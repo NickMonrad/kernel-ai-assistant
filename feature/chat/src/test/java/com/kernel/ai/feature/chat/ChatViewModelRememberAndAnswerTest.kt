@@ -757,7 +757,10 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
                     Case(withAlarm, reply, "Alarm set for 2 pm.\n\n$offered", tools = { alarm2(); refusedCall() }),
                 )
             }.toTypedArray(),
-            Case(question, "I've put it in for you. You could write it on the fridge. Try telling a friend too.", "$notAdded\n\nYou could write it on the fridge. Try telling a friend too.\n\nDo you want me to?", tools = refusedCall),
+            Case(question, "I've put it in for you. You could write it on the fridge. Try telling a friend too.", offered, tools = refusedCall),
+            Case(question, "You should get a reminder an hour before.", offered, tools = refusedCall),
+            Case("I start a late shift on Mondays.", "Thanks, it's all in there for Monday.", offered, tools = refusedCall),
+            Case("I start a late shift on Mondays.", "Good luck. You'll get a nudge.", offered, tools = refusedCall),
             Case("Put my dentist visit on Tuesday at 3 in my calendar.", "I've added your visit to your calendar. You can check it there.", "I've added your visit to your calendar. You can check it there.", tools = refusedCall),
             Case("I start a late shift on Mondays.", "Thanks for telling me about your shifts.", "Thanks for telling me about your shifts.", tools = refusedCall),
             // Another question in the same message keeps its answer, or the user is asked for it again.
@@ -769,16 +772,17 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
                 )
             }.toTypedArray(),
             Case("$visit How long do eggs take?", "About ten minutes.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
-            Case("$visit How long do eggs take?", "About ten minutes. You could write it down.", "$notAdded\n\nYou could write it down.\n\n$again\n\nDo you want me to?", tools = refusedCall),
-            Case("$visit What should I bring?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            Case("$visit How long do eggs take?", "About ten minutes. You could write it down.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            *listOf("$visit What should I bring?", "I have a dentist visit on Tuesday at 3 what should I bring", "$visit Should I set an alarm?", "$visit How do I prepare for the dentist?")
+                .flatMap { said -> listOf("Your ID and insurance card.", "All locked in for Tuesday, see you there.").map { Case(said, it, "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall) } }
+                .toTypedArray(),
             Case("$visit What should I do so I don't forget?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
-            Case("$visit Should I set an alarm?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
-            Case("$visit How do I prepare for the dentist?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
             // Without a clear yes, a statement about a calendar gets the line, also when an alarm was set.
-            *listOf("ok", "yep add it", "yeah, that'd be great").flatMap { said ->
+            *listOf("ok", "yes please", "yep add it", "yeah, that'd be great").flatMap { said ->
                 listOf(
                     Case(said, "Done, it's in your calendar.", offered, question to offered),
-                    Case(said, "Your alarm is set. It's in your calendar too.", "$notAdded\n\nYour alarm is set.\n\nDo you want me to?", question to offered, tools = alarm),
+                    Case(said, "Your alarm is set. It's in your calendar too.", "Alarm set for 2 pm.\n\n$notAdded\n\nYour alarm is set.\n\nDo you want me to?", question to offered, tools = alarm),
+                    Case(said, "It's in your calendar and I've set an alarm.", "Alarm set for 2 pm.\n\n$offered", question to offered, tools = alarm),
                     Case(said, "Your alarm is set.", "Your alarm is set.", question to offered, tools = alarm),
                 )
             }.toTypedArray(),
@@ -786,13 +790,13 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             Case("yes please", "Here is a joke.", "Here is a joke.", question to "Should I set an alarm for the appointment?"),
             Case("Please tell me a joke", "Here is a joke.", "Here is a joke.", question to offered),
             Case("yes please", "I've turned the torch on.", "I've turned the torch on.", question to offered, tools = { kernelAIToolSet.runIntent("toggle_flashlight_on", "{}") }),
-            // Only the claiming sentence goes.
-            Case(question, "I've scheduled it for Tuesday at 3. Put a note on the fridge.", "$notAdded\n\nPut a note on the fridge.\n\nDo you want me to?", tools = refusedCall),
+            // No advice of the model stays after a refused call.
+            Case(question, "I've scheduled it for Tuesday at 3. Put a note on the fridge.", offered, tools = refusedCall),
             Case("yes please", "All sorted for Tuesday at 3.", "$notAdded\n\nAll sorted for Tuesday at 3.\n\nDo you want me to?", question to offered),
             Case("no thanks", "No worries, enjoy your day.", "No worries, enjoy your day.", question to offered),
             // Advice beside a claim excuses only itself.
             Case(question, "Your appointment is set for Tuesday at 3, and you can add a note to it.", offered, tools = refusedCall),
-            Case(question, "You could add it to your calendar, or set a reminder.", "You could add it to your calendar, or set a reminder.", tools = refusedCall),
+            Case(question, "You could add it to your calendar, or set a reminder.", offered, tools = refusedCall),
             // Two claims in one sentence.
             Case("My shed code is 4471. How long do eggs take?", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes."),
             Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.SET.honestReply}\n\nEggs take ten minutes."),

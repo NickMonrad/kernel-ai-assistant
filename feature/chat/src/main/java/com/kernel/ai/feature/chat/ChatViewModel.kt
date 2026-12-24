@@ -2109,19 +2109,21 @@ class ChatViewModel @Inject constructor(
     private fun honestWords(words: String, claims: ClaimChecks): String {
         // Nobody spoke of a calendar: "I start a late shift on Mondays" gets no line about one (#3053).
         if (!isCalendarLineDue(words)) return withoutUnmadeChanges(words, claims)
-        if (kernelAIToolSet.calendarCreateRefusedThisTurn()) return afterCalendarRefusal(words, claims)
-        val checked = withoutUnmadeChanges(withoutCalendarClaims(words), claims)
-        val own = OwnLines(checked, OwnLines.FIXED)
-        return (own.all + withCalendarRefusal(own.words)).joinToString("\n\n")
+        return calendarReply(words, claims)
     }
 
     /**
-     * The reply after a refused calendar call: what the actions that worked said, what else was not done, then the app's line and offer with the
-     * model's advice between them (#3178).
+     * The reply when no event was added (#3178): what the actions that worked said, when a sentence of the model went, what else was not done, then
+     * the app's line and offer with what stays of the model's [words] between them.
      */
-    private fun afterCalendarRefusal(words: String, claims: ClaimChecks?): String {
-        val denials = claims?.let { OwnLines(withoutUnmadeChanges(words, it), OwnLines.FIXED).all }.orEmpty() - UnexecutedDataChange.ADD.honestReply
-        return (kernelAIToolSet.actionConfirmationsInTurn() + denials + withCalendarRefusal(adviceAfterRefusal(words, (claims ?: turnClaims)?.message.orEmpty()))).joinToString("\n\n")
+    private fun calendarReply(words: String, claims: ClaimChecks?): String {
+        val isRefused = kernelAIToolSet.calendarCreateRefusedThisTurn()
+        val left = if (isRefused) answersAfterRefusal(words, (claims ?: turnClaims)?.message.orEmpty()) else withoutCalendarClaims(words)
+        // After a refused call every claim of the model is judged, also one in a sentence that goes.
+        val own = OwnLines(claims?.let { withoutUnmadeChanges(if (isRefused) words else left, it) } ?: left, OwnLines.FIXED)
+        val denials = if (isRefused) own.all - UnexecutedDataChange.ADD.honestReply else own.all
+        val done = if (isRefused || left != words) kernelAIToolSet.actionConfirmationsInTurn().filter { it !in left } else emptyList()
+        return (done + denials + withCalendarRefusal(if (isRefused) left else own.words)).joinToString("\n\n")
     }
 
     private fun somethingRan(claims: ClaimChecks): Boolean =
@@ -2756,7 +2758,7 @@ class ChatViewModel @Inject constructor(
     /** Jandal's latest reply before the turn whose assistant message is [assistantMsgId] (#3053: read by the calendar gate). */
     /** #3053: the honest reply for a refused calendar create, beside a question about an alarm. Null when nobody speaks of an event. */
     private fun calendarRefusalReply(reply: String): String? =
-        if (kernelAIToolSet.calendarCreateRefusedThisTurn() && isCalendarLineDue(reply)) afterCalendarRefusal(reply, claims = null) else null
+        if (kernelAIToolSet.calendarCreateRefusedThisTurn() && isCalendarLineDue(reply)) calendarReply(reply, claims = null) else null
 
     /** The app says that no event was added: the user agreed to one, or a refused one is what this turn is about (#3053, #3178). */
     private fun isCalendarLineDue(modelReply: String = ""): Boolean = kernelAIToolSet.calendarAgreedNotMade() ||
@@ -2765,12 +2767,13 @@ class ChatViewModel @Inject constructor(
 
     /** #3053: the honest reply when a calendar create was refused and the model wrote nothing. Null otherwise. */
     private fun calendarRefusalFallback(): String? =
-        if (!isCalendarLineDue()) null else if (kernelAIToolSet.calendarCreateRefusedThisTurn()) withCalendarRefusal(adviceAfterRefusal("", turnClaims?.message.orEmpty())) else CalendarEventRequest.FALLBACK_REPLY
+        if (isCalendarLineDue()) calendarReply("", claims = null) else null
 
-    /** The same for a [reply] that claims something that was not done: only the sentences that claim it go, and its advice stays. */
+    /** The same for a [reply] that claims something that was not done: only the sentences that claim it go. */
     private fun calendarRefusalFallback(reply: String, claims: ClaimChecks): String? {
         if (!isCalendarLineDue(reply)) return null
-        if (looksLikeRawToolCall(reply) || looksLikeUnambiguousToolCall(reply)) return calendarRefusalFallback() ?: CalendarEventRequest.FALLBACK_REPLY
+        if (looksLikeRawToolCall(reply) || looksLikeUnambiguousToolCall(reply)) return calendarReply("", claims)
+        if (kernelAIToolSet.calendarCreateRefusedThisTurn()) return honestReply(reply, claims)
         return aroundOwnLines(honestReply(reply, claims), claims) { words ->
             words.split(KEEPS_BOUNDARY).filterNot { looksLikeToolConfirmation(it, claims.savedMemory, onlyDone = true) }.joinToString("").trim()
         }
@@ -6379,7 +6382,9 @@ class ChatViewModel @Inject constructor(
                             accumulatedContent.append(result.text)
                             if (!handoffAckMayBePlaying) voicePresynthesis.onStreamedText(
                                 text = accumulatedContent.toString(),
-                                eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn && !clockAskedAndNotSet(text) && !kernelAIToolSet.codeRefusedInTurn(),
+                                eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn && !clockAskedAndNotSet(text) && !kernelAIToolSet.codeRefusedInTurn() &&
+                                    // The calendar line can come before the first sentence, which would then be heard twice (#3178).
+                                    !kernelAIToolSet.calendarOfferedNotMade(),
                                 toolCalled = toolTouchedReply(),
                             )
                             // #2583: a streamed raw call keeps the bubble in its working state. The shape-only check runs on
@@ -6748,7 +6753,7 @@ class ChatViewModel @Inject constructor(
                                             ?: HONEST_ACTION_FAILURE
                                     // #3053: after a refused create, a blank reply is replaced by the honest fallback.
                                     nativeToolCall != null && kernelAIToolSet.calendarCreateRefusedThisTurn() && fullContent.isBlank() ->
-                                        withCalendarRefusal(adviceAfterRefusal("", claims.message))
+                                        calendarReply("", claims)
                                     // #2864: the model's own text is shown here, so a data-change claim with no action run is replaced.
                                     nativeToolCall != null -> honestReply(fullContent, claims)
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
@@ -7577,7 +7582,7 @@ class ChatViewModel @Inject constructor(
             val skillName = try {
                 org.json.JSONObject(extracted).optString("name", "run_intent")
             } catch (e: Exception) { "run_intent" }
-            val fallback = withCalendarRefusal(adviceAfterRefusal(ToolCallExtractor.withoutCall(raw), turnClaims?.message.orEmpty()))
+            val fallback = calendarReply(ToolCallExtractor.withoutCall(raw), claims = null)
             return Pair(
                 ToolCallInfo(skillName = skillName, requestJson = extracted, resultText = fallback, isSuccess = false),
                 fallback,
