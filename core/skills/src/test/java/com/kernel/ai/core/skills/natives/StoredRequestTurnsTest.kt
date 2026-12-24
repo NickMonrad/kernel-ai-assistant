@@ -94,6 +94,24 @@ class StoredRequestTurnsTest {
     }
 
     @Test
+    fun `a turn with a save stays whole, also when the save failed`() {
+        for (save in listOf("save_memory", "save_important_date")) {
+            for (isSuccess in listOf(true, false)) {
+                val replies = listOf(message("assistant", "Done.", lightsOn), message("assistant", "Reply.", call(save, "{content=bins on Tuesday}", isSuccess)))
+                assertEquals(false, isLeftOut("Turn on the torch and remember bins on Tuesday", replies), "$save $isSuccess")
+            }
+        }
+    }
+
+    @Test
+    fun `with two calls a further part is a request only when one of them holds it`() {
+        val two = listOf(message("assistant", "Done.", call("set_timer", "{duration_seconds=300}")), message("assistant", "Added.", call("add_to_list", "{item=milk}")))
+        assertEquals(true, isLeftOut("Set a timer for 5 minutes, add milk to the list", two))
+        val lost = listOf("Set a timer and add milk to the list, new job at the bakery", "Set a timer, add milk, new job at the bakery", "Set a timer, add milk, cataracts")
+        assertEquals(emptyList<String>(), lost.filter { isLeftOut(it, two) })
+    }
+
+    @Test
     fun `long input stays fast`() {
         for (unit in listOf("i ", "the lights ", ", ", "text sam ", "\u2019", "please ")) {
             val text = unit.repeat(1_000 / unit.length)

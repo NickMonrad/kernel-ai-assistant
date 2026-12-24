@@ -27,10 +27,11 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
             .mapNotNull { reply -> reply.toolCallJson?.let { runCatching { JSONObject(it) }.getOrNull() } }
             .filter { it.optString("skillName").isNotEmpty() }
         val intents = calls.map(::intentOf)
+        if (intents.any { it in SAVES }) return false
         if (!intents.any(::isAction) && !(messages[at].indexExcluded && intents.isEmpty())) return false
         fun stored(filter: (String) -> Boolean) = letters(calls.filterIndexed { i, _ -> filter(intents[i]) }.joinToString(" ") { it.optString("requestJson") })
         val text = messages[at].content.replace('\u2019', '\'')
-        return text.length <= MAX_LENGTH && !saysMore(withoutBody(text, stored { it in SENDS }), stored { it in LISTS }, calls.size)
+        return text.length <= MAX_LENGTH && !saysMore(withoutBody(text, stored { it in SENDS }), stored { it in LISTS }, calls.mapIndexed { i, call -> words("${intents[i]} ${call.optString("requestJson")}") })
     }
 
     private fun intentOf(call: JSONObject): String {
@@ -39,9 +40,9 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
         return INTENT_NAME.find(call.optString("requestJson"))?.let { KernelAIToolSet.resolveRunIntentName(it.groupValues[1]) } ?: skill
     }
 
-    /** A look-up is no action, and a save holds a fact. An unknown name is not taken for an action. */
+    /** A look-up is no action. An unknown name is not taken for an action. */
     private fun isAction(intent: String) =
-        intent !in NOT_ACTIONS && contracts.kindOf(intent).let { it != null && it != IntentKind.INFO } && contracts.mutates(intent)
+        intent != "run_js" && contracts.kindOf(intent).let { it != null && it != IntentKind.INFO } && contracts.mutates(intent)
 
     /** The words of a text or an email are told to someone else. They are the longest run of words that the call holds. */
     private fun withoutBody(text: String, sent: String): String {
@@ -59,25 +60,36 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
         return words.filterIndexed { i, _ -> i !in body }.joinToString(" ")
     }
 
-    /** A second part is taken to say more, unless it is one of the [listed] items, a detail like "11 minutes", or has a call of its own. */
-    private fun saysMore(text: String, listed: String, calls: Int): Boolean {
+    /** A second part is taken to say more, unless it is one of the [listed] items, a detail like "11 minutes", or one of several [calls] holds it. */
+    private fun saysMore(text: String, listed: String, calls: List<Set<String>>): Boolean {
         val request = LEAD.replace(text.trim(), "")
         if (STATEMENT.containsMatchIn(request)) return true
         return LIST_NAME.replace(request, "").split(BREAK).filter { it.isNotBlank() }.drop(1).any { part ->
-            PERSON.containsMatchIn(part) || (calls < 2 && !DETAIL.containsMatchIn(part) && letters(part) !in listed)
+            PERSON.containsMatchIn(part) || (!DETAIL.containsMatchIn(part) && letters(part) !in listed && !(calls.size > 1 && isHeld(part, calls)))
         }
     }
+
+    /** One call holds every word of [part] but the verb: "add milk to the list", and not "new job at the bakery". */
+    private fun isHeld(part: String, calls: List<Set<String>>): Boolean {
+        val named = words(LEAD.replace(part.trim(), "")).drop(1).filter { it.length > 2 && it !in SMALL_WORDS }
+        return named.isNotEmpty() && calls.any { it.containsAll(named) }
+    }
+
+    private fun words(text: String) = text.lowercase().split(NOT_LETTER).filter { it.isNotEmpty() }.toSet()
 
     private fun letters(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
 
     private companion object {
-        val NOT_ACTIONS = setOf("save_memory", "save_important_date", "run_js")
+        /** A save holds a fact, also when it failed. */
+        val SAVES = setOf("save_memory", "save_important_date")
         val SENDS = setOf("send_sms", "send_email")
         val LISTS = setOf("add_to_list", "bulk_add_to_list")
         val INTENT_NAME = Regex("intent_?name[\"']?\\s*[=:]\\s*[\"']?([A-Za-z_]+)", RegexOption.IGNORE_CASE)
 
         /** Longer messages are pasted text. */
         const val MAX_LENGTH = 1_000
+        val SMALL_WORDS = setOf("the", "and", "for", "off", "please")
+        val NOT_LETTER = Regex("[^\\p{L}\\p{N}]+")
         val SPACE = Regex("\\s+")
         val BREAK = Regex("[.,;:!?]+(?:\\s+|$)|\\s+[\u2013\u2014-]\\s+")
 
