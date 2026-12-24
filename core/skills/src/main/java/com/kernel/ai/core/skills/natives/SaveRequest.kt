@@ -74,10 +74,16 @@ object SaveRequest {
 
     private val PART = Regex("(?<=[.,;!?])\\s+")
 
+    private val SECRET_WORDS = setOf("code", "codes", "combination", "combo", "pin", "pins", "password", "passwords", "passcode", "number", "numbers")
+
+    /** Only words about the request, and maybe "code": "the code", "that code, please", "that for me" (#3162). */
+    internal fun isOnlyAskWords(text: String): Boolean =
+        words(plain(text)).all { it in SAVING || it in POINTING || it in SAVE_TAIL || it in YES || it in POLITE || it in SECRET_WORDS || it == "us" }
+
     /** [text] without its "remember that" (#3162): "My gate code is 7719. Remember that." is "My gate code is 7719." */
     internal fun withoutAsk(text: String): String {
         val parts = text.trim().split(PART)
-        val facts = parts.filterNot(::isOnlyAsk)
+        val facts = parts.filterNot { part -> isOnlyAsk(part) || (isOnlyAskWords(part) && words(plain(part)).any { it in CLEAR_SAVING }) }
         return if (facts.isEmpty() || facts.size == parts.size) text.trim() else facts.joinToString(" ").trimEnd(',', ';')
     }
 

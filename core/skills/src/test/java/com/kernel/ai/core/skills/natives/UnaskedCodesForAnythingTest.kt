@@ -137,6 +137,49 @@ class UnaskedCodesForAnythingTest {
     }
 
     @Test
+    fun `a possessive thing needs no longer code than the thing itself`() {
+        val said = listOf("My caravan's code is 516.", "The bach's code is 516.", "My uncle's code is 516.", "The sauna's combination is 516.")
+        assertEquals(emptyList<String>(), said.filter { kept(it) == it || saved(it) != null })
+        assertEquals("That's code 516.", kept("That's code 516."))
+    }
+
+    @Test
+    fun `only the last word after for makes a code harmless`() {
+        val said = listOf("The code for the paint shed is 5160.", "The code for the old blue colour lab is 5160.", "The code for the checkout office is 516.")
+        assertEquals(emptyList<String>(), said.filter { kept(it) == it })
+        val harmless = listOf("The code for the discount is KEA20.", "The code for the blue paint, 5160, is on the tin.", "The code for the voucher KEA20 still works.")
+        assertEquals(emptyList<String>(), harmless.filter { kept(it) != it })
+    }
+
+    @Test
+    fun `an error on a device is no secret`() {
+        val shown = listOf(
+            "My oven shows code E204.", "The dryer says code 516.", "The dishwasher is flashing code 5160.", "Our heat pump gives code U4-01.", "The printer gives me code 5160.",
+            "My fridge keeps displaying code E204.",
+        )
+        assertEquals(emptyList<String>(), shown.filter { kept(it) != it })
+        val told = listOf("Mum gave me the code 5160.", "My phone shows the code 5160.", "He showed me the caravan code 5160.")
+        assertEquals(emptyList<String>(), told.filter { kept(it) == it })
+    }
+
+    @Test
+    fun `other harmless kinds, and a gift code is not one`() {
+        val said = listOf("My occupation code is 5160.", "My tracking code is NZ5160.", "My project code is 5160.", "My code editor is VS2022.")
+        assertEquals(emptyList<String>(), said.filter { kept(it) != it || saved(it) != it })
+        assertEquals("", kept("My gift code is KOWH5160."))
+    }
+
+    @Test
+    fun `the words of the request are not saved`() {
+        val asks = listOf("Remember the code.", "Remember that code, please.", "Remember that for me.", "Save that code for me.", "Please remember this code.")
+        val saves = listOf("My gate code is 7719.", "The caravan code is 5160.").flatMap { code -> asks.map { code to saved("$code $it") } }
+        assertEquals(emptyList<Pair<String, String?>>(), saves.filter { (code, text) -> text != null && text != code })
+        assertEquals("My gate code is 7719.", saved("My gate code is 7719. Remember the code."))
+        assertEquals("My gate code is 7719.", saved("My gate code is 7719. Remember that code, please."))
+        assertEquals("My gate code is 7719.", saved("My gate code is 7719. Remember that for me."))
+    }
+
+    @Test
     fun `asking for one code does not keep another`() {
         val said = "My caravan code is 5160. My boat code is 3302."
         val chat = listOf(said, "Save the boat code.").map { UnaskedSecrets.Said(byUser = true, it) }

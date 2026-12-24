@@ -44,14 +44,22 @@ internal object SecretText {
     private val HARMLESS = setOf(
         "post", "postal", "zip", "area", "country", "region", "dialling", "dialing", "calling", "dress", "error", "fault", "status", "discount", "promo", "promotion",
         "promotional", "voucher", "coupon", "referral", "product", "item", "stock", "part", "model", "batch", "source", "bar", "qr", "colour", "color", "paint", "tax",
-        "course", "paper", "subject", "flight", "airport", "stop", "highway", "morse",
+        "course", "paper", "subject", "flight", "airport", "stop", "highway", "morse", "occupation", "tracking", "project",
     )
 
-    /** The same after the word: "the code for the discount". Not "the code for the staff area". */
+    /** The same as the last word after it: "the code for the discount". Not "the code for the staff area", nor "for the paint shed". */
     private val HARMLESS_FOR = setOf("discount", "promo", "promotion", "voucher", "coupon", "checkout", "paint", "colour", "color", "error", "fault")
 
     /** Before "code" these are no thing that has a code: "I write code", "use code KEA20". */
     private val NO_THING = setOf("i", "we", "you", "they", "can", "write", "writes", "writing", "wrote", "written", "read", "reading", "some", "more", "use", "using")
+
+    /** "My oven shows code E204": an error on a device. Not "Mum gave me the code 4821". */
+    private val SHOWS = setOf(
+        "show", "shows", "showing", "showed", "says", "saying", "gives", "giving", "displays", "displaying", "displayed", "flashes", "flashing", "flashed", "blinks", "blinking", "throws", "throwing",
+    )
+
+    /** "My code editor", "the code review". */
+    private val CODE_AS_WORK = setOf("editor", "review", "club")
     private val ASKING = setOf("remember", "save", "store", "keep", "note", "log", "record", "add", "forget", "down", "memory", "reference", "please", "following")
 
     /** Things a code, combination or PIN is often for. A code for any other thing counts too; these also read in "gate 4 code" or "4821 opens the gate". */
@@ -165,9 +173,9 @@ internal object SecretText {
             // "My work login is ana77", not "my login time is 0830".
             "login" -> Kind.PIN.takeIf { before != null && before != "to" && owner !in NO_THING && (tokens[at].breaks || next == null || next in LINKS || next in PREPOSITIONS) }
             in CODES -> when {
-                owner in HARMLESS || owner in NO_THING || isHarmlessFor(tokens, at) -> null
-                isKnown || end > at -> Kind.CODE
-                // "The code is 4821" and "Mum's code is 4821".
+                owner in HARMLESS || owner in NO_THING || isHarmlessFor(tokens, at) || isShown(tokens, at) || (next in CODE_AS_WORK && !tokens[at].breaks) -> null
+                isKnown || end > at || isPossessive(before) -> Kind.CODE
+                // "The code is 4821".
                 before == null || before in OWNERS || before.endsWith("'s") || before in LINKS || before in ASKING || before in setOf("same", "with", "and") -> when {
                     next !in PREPOSITIONS || tokens.getOrNull(at + 2)?.word in FOR_WHOM -> Kind.BARE_CODE
                     // "The code to get into the cabin is 5160".
@@ -189,8 +197,24 @@ internal object SecretText {
 
     private fun isOfNoun(word: String) = word in OWNERS || word in PLACES || word in THINGS || word in NUMBERED || word.endsWith("'s") || word == "seed" || word == "credit" || word == "debit"
 
-    private fun isHarmlessFor(tokens: List<Token>, at: Int): Boolean = !tokens[at].breaks && tokens.getOrNull(at + 1)?.word in PREPOSITIONS &&
-        (at + 2..minOf(at + 5, tokens.size - 1)).map(tokens::get).takeWhile { it.sentence == tokens[at].sentence && !endsThing(it) }.any { it.word in HARMLESS_FOR }
+    /** "The caravan's", "Mum's". Not "that's" or "here's". */
+    private fun isPossessive(word: String?) = word != null && word.endsWith("'s") && word !in LINKS && word !in POINTS && word !in setOf("what's", "there's")
+
+    private fun isShown(tokens: List<Token>, at: Int): Boolean {
+        val before = tokens.subList(maxOf(0, at - 2), at).takeLastWhile { it.sentence == tokens[at].sentence && !it.breaks }.map { it.word }
+        return (if (before.lastOrNull() in setOf("me", "us")) before.dropLast(1) else before).lastOrNull() in SHOWS
+    }
+
+    private fun isHarmlessFor(tokens: List<Token>, at: Int): Boolean {
+        if (tokens[at].breaks || tokens.getOrNull(at + 1)?.word !in PREPOSITIONS) return false
+        var last = at + 1
+        while (last + 1 < tokens.size && last < at + PLACE_WORDS && !tokens[last].breaks) {
+            val next = tokens[last + 1]
+            if (next.sentence != tokens[at].sentence || endsThing(next) || next.word.any(Char::isDigit)) break
+            last++
+        }
+        return tokens[last].word in HARMLESS_FOR
+    }
 
     private fun endsThing(token: Token) = isNumber(token) || token.word in LINKS || token.word in NEW_CLAUSE || token.word in PREPOSITIONS || token.word in NO_THING || token.word in FOR_WHOM
 

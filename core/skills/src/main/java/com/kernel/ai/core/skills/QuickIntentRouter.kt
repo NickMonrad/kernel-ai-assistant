@@ -6581,7 +6581,7 @@ class QuickIntentRouter(
                         val joined = when {
                             kept.isBlank() -> content
                             // "Remember that code."
-                            THAT_CODE_RE.matches(content) && UnaskedSecrets.namesOne(kept) -> kept
+                            SaveRequest.isOnlyAskWords(content) && UnaskedSecrets.namesOne(kept) -> kept
                             else -> joinStatement(kept, content)
                         }
                         return RouteResult.RegexMatch(tail.intent.copy(params = tail.intent.params + ("content" to joined)))
@@ -6885,8 +6885,6 @@ class QuickIntentRouter(
         val sentenceEnd = head.last() in ".!?"
         return "$head ${if (sentenceEnd) startSentence(content) else content}"
     }
-
-    private val THAT_CODE_RE = Regex("(?:codes?|combination|pins?|passwords?|numbers?)[.!]?", RegexOption.IGNORE_CASE)
 
     private fun startSentence(text: String): String =
         if (text.length > 1 && text[1].isUpperCase()) text else text.replaceFirstChar { it.uppercaseChar() }
