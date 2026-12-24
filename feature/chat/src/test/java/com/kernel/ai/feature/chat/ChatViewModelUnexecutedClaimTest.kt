@@ -221,7 +221,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         every { kernelAIToolSet.terminalToolName() } returns null
         viewModel = createViewModel(routerThatFallsThrough())
         advanceUntilIdle()
-        viewModel.onInputChanged("My caravan code is 5160")
+        viewModel.onInputChanged("My caravan code is 5160. Any tips for a trip?")
         viewModel.sendMessage()
         advanceUntilIdle()
         assertTrue(seen.single().let { "Nice caravan!" in it && "saved" !in it }, "$seen")
@@ -256,7 +256,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
             }
             viewModel = createViewModel(routerThatFallsThrough())
             advanceUntilIdle()
-            viewModel.onInputChanged("My caravan code is 5160")
+            viewModel.onInputChanged("My caravan code is 5160. Any tips for a trip?")
             viewModel.sendMessage()
             advanceUntilIdle()
             val expected = when {

@@ -65,12 +65,15 @@ class SavedMemoryCheck @Inject constructor(
         // All rows, so that a forgotten message or a forget request is seen and not skipped over.
         val messages = messageDao.getByConversation(conversationId)
         val last = messages.indexOfLast { it.role == "user" }
-        if (last < 1 || !SaveRequest.isSaveThat(messages[last].content)) return null
+        if (last < 1) return null
+        // "Yes please" to the app's own line about a code (#3162).
+        val keepsCode = messages[last - 1].role == "assistant" && UnaskedSecrets.wantsKept(messages[last].content, messages[last - 1].content) == true
+        if (!keepsCode && !SaveRequest.isSaveThat(messages[last].content)) return null
         val earlier = messages.take(last)
         if (earlier.any { it.role == "assistant" && OutsideContent.isMarked(it.toolCallJson) }) return null
         val at = earlier.indexOfLast { it.role == "user" }
         if (at < 0 || earlier[at].forgetState != null || answersQuestion(earlier, at)) return null
-        return SaveThat.statement(earlier[at].content)
+        return SaveThat.statement(earlier[at].content) ?: if (keepsCode) UnaskedSecrets.onlyCode(earlier[at].content) else null
     }
 
     /** The fact in the user's last [message], which asks to keep it, or why there is none (#3135). */

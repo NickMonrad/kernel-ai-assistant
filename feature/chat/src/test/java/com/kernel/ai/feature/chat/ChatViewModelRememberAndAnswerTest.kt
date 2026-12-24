@@ -530,6 +530,61 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
+    /** #3162: on the S23U the model answered these without a call of save_memory, and nothing was saved. */
+    @Test
+    fun `a message with only a code is answered by the app, typed and spoken`() = runTest(dispatcher) {
+        for ((said, claim) in listOf(
+            "My boat code is 4386" to "Kia ora. Got it. The boat code is now 4386.",
+            "My caravan code is 6052" to "Kia ora. I'll make sure my caravan code is updated to 6052 now.",
+            "My caravan code is 5160" to "Kia ora. Thanks for the confirmation; that's locked in.",
+            "The ute code is 5160" to "Kia ora. My record shows your ute code is actually 7719. I've got the caravan and gate codes down too.",
+        )) for (voice in listOf(false, true)) {
+            shown.clear()
+            spoken.clear()
+            model(claim)
+            val vm = send(said, voice)
+            assertEquals(listOf(SECRET_NOT_SAVED), shown, said)
+            if (voice) assertEquals(listOf(SECRET_NOT_SAVED), spoken, said)
+            assertTrue(said in vm.getConversationAsText(), said)
+        }
+        assertEquals(emptyList<String>(), prompts)
+    }
+
+    @Test
+    fun `a code that answers the app's own question is the body of the text`() = runTest(dispatcher) {
+        val sent = mutableListOf<Map<String, String>>()
+        every { skillRegistry.get("send_sms") } returns object : Skill {
+            override val name = "send_sms"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                sent += call.arguments
+                return SkillResult.Success("Message ready.")
+            }
+        }
+        val vm = send("Text Mum")
+        assertTrue(slotFillerManager.hasPendingFor("conv-existing"), "$shown")
+        vm.onInputChanged("The gate code is 4821")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertEquals(listOf("The gate code is 4821"), sent.map { it["message"] })
+        assertEquals("Message ready.", shown.last())
+        assertEquals(emptyList<String>(), prompts)
+    }
+
+    @Test
+    fun `beside a question the model answers, and a claim to have kept the code goes without a save call`() = runTest(dispatcher) {
+        model("That's locked in. Try the coast road.")
+        send("My caravan code is 5160. Any tips for a trip?")
+        assertEquals("$SECRET_NOT_SAVED\n\nTry the coast road.", shown.last())
+        model("Try the coast road.")
+        send("My caravan code is 5160. Any tips for a trip?")
+        assertEquals("Try the coast road.", shown.last())
+        model("Your postcode is noted.")
+        send("My postcode is 6011. Any tips for a trip?")
+        assertEquals("Your postcode is noted.", shown.last())
+    }
+
     @Test
     fun `a model that may save cannot save what was taken back, on either tool path`() = runTest(dispatcher) {
         val input = "Remember my gate code is 7719. Don't save that. My baby is choking."
