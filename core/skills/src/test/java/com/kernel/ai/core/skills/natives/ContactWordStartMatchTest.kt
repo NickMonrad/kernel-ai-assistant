@@ -227,6 +227,8 @@ class ContactWordStartMatchTest {
                 .filter { (i, name) ->
                     // A confirmed contact is re-read by its id (#2980); the fake's contact id is row index + 1.
                     if (selection?.contains("${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?") == true) (i + 1).toString() == args?.firstOrNull()
+                    // #3016: a stored ID is confirmed by reading the contact with that _id from Contacts.
+                    else if (selection == "${ContactsContract.Contacts._ID} = ?") (i + 1).toString() == args?.firstOrNull()
                     else likeMatches(selection, args, name)
                 }
             when (projection?.size) {

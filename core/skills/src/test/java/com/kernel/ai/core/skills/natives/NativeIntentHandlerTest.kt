@@ -1321,6 +1321,7 @@ class NativeIntentHandlerTest {
             ),
         )
 
+        stubLiveContactName("42", "Alice Smith") // #3016: the stored ID still names Alice Smith
         val method = NativeIntentHandler::class.java.getDeclaredMethod(
             "resolveContactEmail",
             String::class.java,
@@ -1363,6 +1364,7 @@ class NativeIntentHandlerTest {
             ),
         )
 
+        stubLiveContactName("42", "Alice Smith") // #3016: the stored ID still names Alice Smith
         val method = NativeIntentHandler::class.java.getDeclaredMethod(
             "resolveContactEmail",
             String::class.java,
@@ -1404,6 +1406,7 @@ class NativeIntentHandlerTest {
             ),
         )
 
+        stubLiveContactName("42", "Alice Smith") // #3016: the stored ID still names Alice Smith
         val method = NativeIntentHandler::class.java.getDeclaredMethod(
             "resolveContactEmail",
             String::class.java,
@@ -6254,6 +6257,332 @@ class NativeIntentHandlerTest {
         coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { calendarBirthdayLookup.findBirthday(any()) } returns null
         every { calendarBirthdayLookup.hasPermission() } returns hasCalendarPermission
+    }
+
+    // ── #3016: a saved nickname's stored contact ID is checked before email uses it ──
+    //
+    // Call and text read the stored phone number from the alias row and never query Contacts by ID, so they keep the
+    // #2980/#3013 behaviour, including dialling without READ_CONTACTS. Email reads the contact by its stored ID, so it
+    // needs the check below and READ_CONTACTS.
+
+    private data class DeviceContact(val id: String, val name: String, val phone: String?, val email: String? = null)
+
+    /**
+     * A small device contacts table behind the mocked resolver. An ID query (selection on the CONTACT_ID column) returns
+     * that contact's rows; any other query returns every row and lets the normal scoring pick. Phone projections have
+     * six columns, email projections five.
+     */
+    private fun stubDeviceContacts(vararg contacts: DeviceContact) {
+        every { contentResolver.query(any(), any(), any(), any(), any()) } answers {
+            val projection = secondArg<Array<String>?>().orEmpty()
+            val selection = thirdArg<String?>().orEmpty()
+            val args = arg<Array<String>?>(3).orEmpty()
+            val byId = "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?"
+            val byContactsId = "${ContactsContract.Contacts._ID} = ?"
+            when {
+                projection.size == 1 && selection == byContactsId ->
+                    rowsCursor(contacts.filter { it.id == args.firstOrNull() }.map { listOf(it.name) })
+                projection.size == 1 -> rowsCursor(contacts.map { listOf(it.name) })
+                projection.size == 2 -> rowsCursor(contacts.map { listOf(it.id, it.name) })
+                projection.size == 6 -> {
+                    val rows = if (selection.contains(byId)) contacts.filter { it.id == args.firstOrNull() } else contacts.toList()
+                    phoneCursor(*rows.mapNotNull { c -> c.phone?.let { PhoneRow(c.id, c.name, it) } }.toTypedArray())
+                }
+                else -> {
+                    val rows = if (selection.contains(byId)) contacts.filter { it.id == args.firstOrNull() } else contacts.toList()
+                    emailCursor(*rows.mapNotNull { c -> c.email?.let { EmailRow(it, c.name, c.id) } }.toTypedArray())
+                }
+            }
+        }
+    }
+
+    /** A cursor over [rows]; column i is row[i]. */
+    private fun rowsCursor(rows: List<List<String?>>): Cursor {
+        val cursor = mockk<Cursor>()
+        var index = -1
+        every { cursor.moveToNext() } answers {
+            index += 1
+            index < rows.size
+        }
+        every { cursor.getString(any()) } answers { rows[index][firstArg()] }
+        every { cursor.close() } just Runs
+        return cursor
+    }
+
+    /** An accent-only spelling of a saved nickname, as the repository returns it: Folded, not Exact. */
+    private fun savedFoldedNickname(alias: String, displayName: String, contactId: String, phone: String) {
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.Folded(ContactAliasEntity(
+            alias = alias,
+            displayName = displayName,
+            contactId = contactId,
+            phoneNumber = phone,
+        ))
+    }
+
+    /** The saved nickname the repository returns for [alias]: stored name, stored ID and cached number. */
+    private fun savedNickname(alias: String, displayName: String, contactId: String, phone: String) {
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.Exact(ContactAliasEntity(
+            alias = alias,
+            displayName = displayName,
+            contactId = contactId,
+            phoneNumber = phone,
+        ))
+    }
+
+    private fun resolveContactMatchFor(name: String): NativeIntentHandler.ContactMatch? {
+        val method = NativeIntentHandler::class.java.getDeclaredMethod("resolveContactMatch", String::class.java)
+            .apply { isAccessible = true }
+        return method.invoke(handler, name) as NativeIntentHandler.ContactMatch?
+    }
+
+    private fun resolveContactEmailMatchFor(name: String): NativeIntentHandler.EmailMatch? {
+        val method = NativeIntentHandler::class.java.getDeclaredMethod("resolveContactEmailMatch", String::class.java)
+            .apply { isAccessible = true }
+        return method.invoke(handler, name) as NativeIntentHandler.EmailMatch?
+    }
+
+    @Test
+    fun `call and text by nickname use the stored number even when its ID now belongs to someone else (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(DeviceContact("9", "Gordon Pike", "0215550102"))
+
+        val match = resolveContactMatchFor("mum")
+
+        assertEquals("0215550101", match?.phoneNumber)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `call and text by nickname work with no contacts permission, from the stored number (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_DENIED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        every { contentResolver.query(any(), any(), any(), any(), any()) } throws SecurityException("denied")
+
+        assertEquals("0215550101", resolveContactMatchFor("mum")?.phoneNumber)
+    }
+
+    @Test
+    fun `email by nickname whose ID now belongs to someone else goes to the stored name, never that person (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("9", "Gordon Pike", phone = null, email = "gordon@example.com"),
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen@example.com"),
+        )
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("helen@example.com", match?.address)
+        assertEquals("77", match?.contactId)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `email by nickname whose ID is gone and whose stored name is only similar asks first (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(DeviceContact("77", "Helen Marsh-Jones", phone = null, email = "helen@example.com"))
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("helen@example.com", match?.address)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.CLOSE, match?.strength)
+    }
+
+    @Test
+    fun `email by nickname whose ID is gone and whose stored name is not found opens nothing (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(DeviceContact("12", "Ruth Ashby", phone = null, email = "ruth@example.com"))
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `email by a renamed contact's nickname opens nothing when the stored name is gone (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Mary Smith", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(DeviceContact("9", "Mary Jones", phone = null, email = "mary@example.com"))
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `email by nickname with two contacts named as stored picks nobody (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen1@example.com"),
+            DeviceContact("78", "Helen Marsh", phone = null, email = "helen2@example.com"),
+        )
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `email by nickname with accents and capitals still matches its own contact (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Renée Ostrow", contactId = "9", phone = "0215550104")
+        stubDeviceContacts(DeviceContact("9", "RENEE OSTROW", phone = "0215550104", email = "renee@example.com"))
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("renee@example.com", match?.address)
+        assertEquals("9", match?.contactId)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `email by nickname with no contacts permission opens nothing from the stored ID (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_DENIED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        every { contentResolver.query(any(), any(), any(), any(), any()) } throws SecurityException("denied")
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `email for a nickname whose ID is gone asks about the one different person with the spoken name (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedFoldedNickname(alias = "jose", displayName = "Ann Ray", contactId = "9", phone = "0299000009")
+        stubDeviceContacts(
+            DeviceContact("1", "Ann Ray", phone = null, email = "ann@example.com"),
+            DeviceContact("2", "José Ruiz", phone = null, email = "jose@example.com"),
+        )
+
+        val match = resolveContactEmailMatchFor("José")
+
+        assertEquals("jose@example.com", match?.address)
+        assertEquals("2", match?.contactId)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.CLOSE, match?.strength)
+    }
+
+    @Test
+    fun `email for a nickname whose ID is gone picks nobody when the spoken name is several people (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedFoldedNickname(alias = "jose", displayName = "Ann Ray", contactId = "9", phone = "0299000009")
+        stubDeviceContacts(
+            DeviceContact("1", "Ann Ray", phone = null, email = "ann@example.com"),
+            DeviceContact("2", "José Ruiz", phone = null, email = "jose1@example.com"),
+            DeviceContact("3", "José Ruiz", phone = null, email = "jose2@example.com"),
+        )
+
+        assertNull(resolveContactEmailMatchFor("José"))
+    }
+
+    @Test
+    fun `email for a stored name shared by two contacts picks nobody even when only one has an email (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen1@example.com"),
+            DeviceContact("78", "Helen Marsh", phone = "0215550105", email = null),
+        )
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `a valid ID whose number was removed is still confirmed by its name in Contacts (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("9", "Helen Marsh", phone = null, email = "helen9@example.com"),
+            DeviceContact("78", "Helen Marsh", phone = "0215550105", email = "helen78@example.com"),
+        )
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("helen9@example.com", match?.address)
+        assertEquals("9", match?.contactId)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `send_email to a stale nickname with two people of the stored name opens no composer (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen1@example.com"),
+            DeviceContact("78", "Helen Marsh", phone = null, email = "helen2@example.com"),
+        )
+
+        val result = handleIntent("send_email", mapOf("contact" to "mum", "subject" to "Hi", "body" to "Hello"))
+
+        assertInstanceOf(SkillResult.Failure::class.java, result)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `email for an exact nickname whose ID is gone uses the stored name, not a similar spoken name (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("31", "Mum's Plumber", phone = null, email = "plumber@example.com"),
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen@example.com"),
+        )
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("helen@example.com", match?.address)
+        assertEquals("77", match?.contactId)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `email for an exact nickname whose ID is gone ignores several people matching the spoken word (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("21", "Mum Jane", phone = null, email = "jane@example.com"),
+            DeviceContact("22", "Mum Susan", phone = null, email = "susan@example.com"),
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen@example.com"),
+        )
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("helen@example.com", match?.address)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `email for a stale nickname whose stored-name lookup fails opens nothing and does not throw (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(DeviceContact("77", "Helen Marsh", phone = null, email = "helen@example.com"))
+        every { contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any()) } throws
+            IllegalStateException("boom")
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `send_email to a stale nickname says what helps and opens no composer (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen1@example.com"),
+            DeviceContact("78", "Helen Marsh", phone = null, email = "helen2@example.com"),
+        )
+
+        val result = handleIntent("send_email", mapOf("contact" to "mum", "subject" to "Hi", "body" to "Hello"))
+
+        val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+        assertTrue(failure.error.contains("full name"), failure.error)
+        assertFalse(failure.error.contains("Say the name again"), failure.error)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    /** A live contact with [id] still named [name], so a stored nickname's ID passes the #3016 check. */
+    private fun stubLiveContactName(id: String, name: String) {
+        // Only the Contacts-by-ID query (one column) and phone-projection queries (six columns), so the email stubs of a
+        // test are not overridden.
+        every { contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any()) } returns
+            rowsCursor(listOf(listOf(name)))
+        every { contentResolver.query(any(), match<Array<String>> { it.size == 6 }, any(), any(), any()) } returns
+            phoneCursor(PhoneRow(id, name, "021999888"))
     }
 
     private data class PhoneRow(
