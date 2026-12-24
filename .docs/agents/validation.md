@@ -50,6 +50,7 @@ adb -s "$SERIAL" shell am instrument -w \
 ```
 
 - Other modules: build `:feature:settings:assembleDebugAndroidTest`, install `feature/settings/build/outputs/apk/androidTest/debug/settings-debug-androidTest.apk`, then run `adb -s <serial> shell pm list instrumentation` to get its runner.
+- A test in `:app` runs the code of the Jandal app that is installed on the phone, so install the debug APK of the same checkout first. When the app must stay as it is, put the test in the library module instead: its test APK holds the module's own code.
 - `install -r` refuses a lower versionCode (`INSTALL_FAILED_VERSION_DOWNGRADE`): raise `-PversionCode`.
 - Judge the result by the `am instrument` summary: only `OK (N tests)` is a pass. `FAILURES!!!`, `Process crashed` or no summary is a failure; do not rely on the exit code alone.
 - Keep the phone awake and unlocked (above), and report the serial and the summary.

@@ -1819,7 +1819,9 @@ class ActionsViewModel @Inject constructor(
         replayOfPlaceQuestion: Boolean,
         holdSeq: Int = InferenceGenerationService.NO_HANDOFF,
     ) {
-        val normalizedQuery = if (inputMode == InputMode.Voice) normalizeVoiceCommand(query) else query.trim()
+        // #3064: normalising can turn a call for help into another command ("call 111 and add milk to the shopping list" into a list item).
+        val normalizedQuery =
+            if (inputMode == InputMode.Voice && !quickIntentRouter.isEmergencyCall(query)) normalizeVoiceCommand(query) else query.trim()
         if (normalizedQuery.isBlank()) {
             InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
@@ -1881,10 +1883,10 @@ class ActionsViewModel @Inject constructor(
                 _uiState.value = UiState.Executing
 
                 // #3056: an emergency call in a joined request runs here, and the other parts do not. A hand-off to chat can get
-                // lost while no screen collects it (locked phone, screen off).
-                val routeResult = quickIntentRouter.route(normalizedQuery).let { routed ->
-                    (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed
-                }
+                // lost while no screen collects it (locked phone, screen off). The reply names the other parts (#3064).
+                val routed = quickIntentRouter.route(normalizedQuery)
+                val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
+                val routeResult = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed
                 // A chat hand-off passes the hold to the chat turn, which releases it only after taking its own hold on
                 // acceptance (#2000, #2264). A spoken local answer passes it to its speech (#2000). Every other route
                 // releases it when it finishes (see finally).
@@ -1930,7 +1932,7 @@ class ActionsViewModel @Inject constructor(
                             handoffForgetMemoryToChat(normalizedQuery, inputMode, holdSeq)
                         } else if (!primeInPlaceSlotIfNeeded(normalizedQuery, routeResult.intent, inputMode)) {
                             holdPassedOn = executeRoutedIntent(
-                                normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_REGEX, holdSeq,
+                                normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_REGEX, holdSeq, emergencyNote,
                             )
                         }
                     }
@@ -2635,6 +2637,7 @@ class ActionsViewModel @Inject constructor(
         inputMode: InputMode,
         route: IntentRoute,
         holdSeq: Int,
+        note: String? = null,
     ): Boolean {
         // #2230: an offer left by another surface (chat) is not this command's question; drop it before running.
         placeQuestionOffers?.take()
@@ -2652,11 +2655,12 @@ class ActionsViewModel @Inject constructor(
             offerPlaceMiss(query, offer.shapedAfter(query), inputMode)
             return false
         }
-        quickActionDao.insert(result.entity)
+        val resultText = listOfNotNull(result.entity.resultText, note).joinToString(" ")
+        quickActionDao.insert(result.entity.copy(resultText = resultText))
         return speakForVoice(
             inputMode,
-            result.entity.resultText,
-            spokenOverride = result.spokenSummary,
+            resultText,
+            spokenOverride = result.spokenSummary?.let { spoken -> listOfNotNull(spoken, note).joinToString(" ") },
             userValues = intent.params.values,
             holdSeq = holdSeq,
         )

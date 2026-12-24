@@ -258,6 +258,37 @@ class EmergencyCallHandlerTest {
         assertDiallerOnly(call("the police"), "111")
     }
 
+    /** #3126 */
+    @Test
+    fun `a contact called Ambo Dave is still called, and a call for the ambos opens the dialler`() {
+        allPermissions()
+        contacts = listOf("Ambo Dave" to "0210000001")
+        call("Ambo Dave")
+        assertEquals(listOf(Started(Intent.ACTION_CALL, "tel:0210000001")), started)
+        for (words in listOf("the ambos", "an ambo dad's collapsed", "ambo dave's collapsed", "an ambulance at 5 Main Street")) {
+            started.clear()
+            assertDiallerOnly(call(words), "111")
+        }
+    }
+
+    /** "Call the pigs" is the police, unless a contact has exactly that name. */
+    @Test
+    fun `the pigs open the dialler, and a contact with pigs in the name is still called`() {
+        allPermissions()
+        contacts = listOf("Pigs and Whistles" to "0210000001")
+        for (words in listOf("the pigs", "the pigs someone's breaking in")) {
+            assertDiallerOnly(call(words), "111")
+            started.clear()
+        }
+        call("Pigs and Whistles")
+        assertEquals(listOf(Started(Intent.ACTION_CALL, "tel:0210000001")), started)
+
+        started.clear()
+        contacts = listOf("The Pigs" to "0210000002")
+        call("the pigs")
+        assertEquals(listOf(Started(Intent.ACTION_CALL, "tel:0210000002")), started)
+    }
+
     @Test
     fun `a contact saved with an emergency number opens the dialler too`() {
         allPermissions()
@@ -325,7 +356,7 @@ class EmergencyCallHandlerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["Mum", "021 111 000", "111 2345"])
+    @ValueSource(strings = ["Mum", "021 111 000", "111 2345", "Ambo Dave", "the police station"])
     fun `a locked phone still refuses other calls`(contact: String) {
         allPermissions()
         locked = true

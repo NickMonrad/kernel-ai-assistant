@@ -29,6 +29,7 @@ import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
 import io.mockk.Runs
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -303,6 +304,11 @@ class ActionsViewModelLockedActionTest {
             "set a timer for 5 minutes and call the police,the police",
             "turn on the torch and call the police and call an ambulance,the police",
             "he's not breathing call 111 and turn on the torch,111",
+            "text Sam Wilson and call 111,111",
+            "call 111 and add milk to the shopping list,111",
+            "call one one one and add milk to the shopping list,111",
+            "he told me to get out call the police,the police",
+            "turn on the torch and call triple nought,000",
         ],
     )
     fun `a joined emergency request opens the dialler here, with no screen to collect a hand-off`(query: String, contact: String) =
@@ -348,6 +354,20 @@ class ActionsViewModelLockedActionTest {
 
         assertTrue(runs.none { it.arguments["intent_name"] == "make_call" }, "$runs")
         assertEquals(listOf(ActionsViewModel.UiEvent.NavigateToChat(query, speakResponse = false)), events)
+    }
+
+    @Test
+    fun `the reply to a joined emergency request names what was not done (#3064)`() = runTest(dispatcher) {
+        useRealRouter()
+        for (mode in InputMode.entries) for (lockedPhone in listOf(true, false)) {
+            locked = lockedPhone
+            viewModel = newViewModel()
+            viewModel.executeAction("turn on the torch and call 111", mode)
+            advanceUntilIdle()
+        }
+        val reply = "done I haven't done the rest yet: turn on the torch. Ask me again."
+        coVerify(exactly = 4) { quickActionDao.insert(match { it.resultText == reply }) }
+        coVerify(exactly = 2) { voiceOutputController.openStreamingSession(match { "turn on the torch" in it.text }) }
     }
 
     @Test
