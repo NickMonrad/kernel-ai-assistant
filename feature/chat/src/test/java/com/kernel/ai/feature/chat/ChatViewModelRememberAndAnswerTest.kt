@@ -1,5 +1,10 @@
 package com.kernel.ai.feature.chat
 
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import com.kernel.ai.core.inference.BackendType
+import com.kernel.ai.core.inference.BackgroundStartRefusedException
+import com.kernel.ai.core.inference.ContextOverflowException
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.KernelAIToolSet
@@ -23,6 +28,7 @@ import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
+import com.kernel.ai.feature.chat.model.ChatUiState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -31,10 +37,12 @@ import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -43,6 +51,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 /**
  * #2956: "remember X. <something else>" through the whole chat, with the real router, the real [KernelAIToolSet] and its gate,
@@ -139,6 +149,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             every { mock.pendingSlotFor(any(), any()) } returns null
         }
         val vm = createViewModel(router)
+        chat = vm
         advanceUntilIdle()
         if (voice) {
             vm.startVoiceInput()
@@ -585,6 +596,33 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals("Your postcode is noted.", shown.last())
     }
 
+    /** #3162: the yes can be about the answer behind the line, so nothing is saved, and the line comes again. */
+    @Test
+    fun `a clear yes after the line and an answer gets the line again, and saves nothing`() = runTest(dispatcher) {
+        for ((request, count) in listOf("yes please" to 1, "Yes" to 1, "ok save it" to 1, "yes and what's the weather" to 0, "thanks" to 0)) for (reply in listOf("Okay, saved.", "Take the coast road, it's quieter.")) {
+            shown.clear()
+            contents.clear()
+            model("Try the coast road.")
+            val vm = send("My caravan code is 5160. Any tips for a trip?")
+            assertEquals("$SECRET_NOT_SAVED\n\nTry the coast road.", shown.last())
+            model(reply)
+            vm.onInputChanged(request)
+            vm.sendMessage()
+            advanceUntilIdle()
+            val text = shown.last()
+            assertEquals(count, text.split(SECRET_NOT_SAVED).size - 1, "$request: $text")
+            assertTrue(count == 0 || (text.startsWith(SECRET_NOT_SAVED) && "Okay, saved" !in text), "$request: $text")
+            assertEquals(emptyList<String>(), contents, request)
+        }
+        // Without the line before it, a yes is an ordinary one.
+        model("Try the coast road.")
+        val vm = send("Any tips for a trip?")
+        vm.onInputChanged("yes please")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertEquals("Try the coast road.", shown.last())
+    }
+
     /** #3162: which words claim a save can't be listed, so the line is always there, first and once, shown and spoken. */
     @Test
     fun `every reply beside a told code starts with the app's line`() = runTest(dispatcher) {
@@ -610,12 +648,89 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             override val schema = SkillSchema()
             override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("Done.")
         }
-        for ((params, hasLine) in listOf("""{"title":"boat 4386"}""" to false, """{"title":"milk"}""" to true)) {
+        for ((params, hasLine) in listOf(
+            """{"title":"boat 4386"}""" to false, """{"title":"boat four three eight six"}""" to false, """{"title":"boat 4-3-8-6"}""" to false, """{"title":"milk"}""" to true, """{"title":"boat four three eight seven"}""" to true,
+        )) {
             shown.clear()
             model("Okay.") { kernelAIToolSet.runIntent("create_note", params) }
             send("My boat code is 4386, what should I do with it?")
             assertEquals(hasLine, shown.last().startsWith(SECRET_NOT_SAVED), "$params: $shown")
         }
+    }
+
+    private class End(val isStored: Boolean = true, val isSpoken: Boolean = true, val window: Int? = null, val model: suspend FlowCollector<GenerationResult>.() -> Unit)
+
+    private fun says(text: String): suspend FlowCollector<GenerationResult>.() -> Unit = { emit(GenerationResult.Token(text)); emit(GenerationResult.Complete(durationMs = 1L)) }
+
+    /** The chat of the last [send]. A stop comes from the model's flow, before the wait for the next word runs out. */
+    private lateinit var chat: ChatViewModel
+
+    private val ends = mapOf(
+        "answer" to End(model = says("Try the coast road.")),
+        "false claim twice" to End(model = says("I've turned on the heater.")),
+        "raw tool call twice" to End(model = says("""{"name":"run_intent","arguments":{"intent_name":"toggle_flashlight_on"}}""")),
+        "nothing twice" to End(model = says("")),
+        "tool that failed" to End(model = { kernelAIToolSet.runIntent("create_note", """{"title":"milk"}"""); says("Okay.")() }),
+        "closed with text" to End(model = { emit(GenerationResult.Token("Try the coast road.")) }),
+        "closed without text" to End(model = {}),
+        "engine error" to End(isStored = false, isSpoken = false, model = { emit(GenerationResult.Error("engine failed")) }),
+        "too hot" to End(isStored = false, model = { emit(GenerationResult.Error(THERMAL_CRITICAL_NOTICE)) }),
+        // These two leave voice mode, so nothing is spoken.
+        "exception" to End(isSpoken = false, model = { throw IllegalStateException("broken") }),
+        "chat too long" to End(model = { throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries") }),
+        "background start refused" to End(model = { throw BackgroundStartRefusedException() }),
+        "window too small" to End(isSpoken = false, window = 2000, model = says("never")),
+        "stopped" to End(isSpoken = false, model = { emit(GenerationResult.Token("Try the coast road.")); chat.cancelGeneration() }),
+        "stopped with an exception" to End(isSpoken = false, model = { emit(GenerationResult.Token("Try the coast road.")); chat.cancelGeneration(); throw CancellationException("stopped") }),
+        "stopped before a word" to End(isStored = false, isSpoken = false, model = { chat.cancelGeneration(); throw CancellationException("stopped") }),
+        "left" to End(isSpoken = false, model = { emit(GenerationResult.Token("Try the coast road.")); ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(chat); throw CancellationException("left") }),
+    )
+
+    /** #3162: however a turn ends, its last text on screen, in the chat history and spoken says that the code isn't saved, once. */
+    @ParameterizedTest
+    @CsvSource(
+        "answer", "false claim twice", "raw tool call twice", "nothing twice", "tool that failed", "closed with text", "closed without text", "engine error", "too hot", "exception", "chat too long", "background start refused",
+        "window too small", "stopped", "stopped with an exception", "stopped before a word", "left",
+    )
+    fun `the app's line is on every way a turn can end`(name: String) {
+        val end = ends.getValue(name)
+        for (voice in listOf(false, true)) for ((said, count) in listOf("My caravan code is 5160. Any tips for a trip?" to 1, "Any tips for a trip?" to 0)) {
+            tearDown()
+            setUp()
+            endsWithLine("$name voice=$voice", end, voice, said, count)
+        }
+    }
+
+    private fun endsWithLine(name: String, end: End, voice: Boolean, said: String, count: Int) = runTest(dispatcher) {
+        shown.clear()
+        spoken.clear()
+        every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
+        every { skillRegistry.get("run_intent") } returns object : Skill {
+            override val name = "run_intent"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Failure("run_intent", "I couldn't add that note.")
+        }
+        end.window?.let {
+            every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(it)
+            every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(BackendType.GPU)
+            every { skillRegistry.buildNativeDeclarations() } returns (1..10).joinToString("\n") { n -> "  - skill_$n: " + "x".repeat(70) }
+        }
+        every { inferenceEngine.generate(any()) } answers { flow { end.model(this) } }
+        val vm = send(said, voice)
+        val screen = vm.uiState.launchIn(this)
+        advanceUntilIdle()
+        screen.cancel()
+        val texts = listOfNotNull(
+            "screen" to (vm.uiState.value as ChatUiState.Ready).messages.last().content.takeUnless { name.startsWith("left") }, ("stored" to (if (name.startsWith("left")) shown.firstOrNull() else shown.lastOrNull()).orEmpty()).takeIf { end.isStored },
+            ("spoken" to spoken.joinToString(" ")).takeIf { voice && end.isSpoken },
+        )
+        for ((where, text) in texts) if (text != null) {
+            assertTrue(text.isNotBlank(), "$name $where")
+            assertEquals(count, text.split("code or password isn't saved").size - 1, "$name $where: $text")
+            assertTrue(count == 0 || text.startsWith(SECRET_NOT_SAVED), "$name $where: $text")
+        }
+        if (end.window != null) verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
     @Test

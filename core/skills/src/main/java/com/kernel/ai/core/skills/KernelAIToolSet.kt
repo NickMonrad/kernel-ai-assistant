@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.permissions.requiredReply
+import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.NativeIntentHandler
 import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
@@ -514,6 +515,8 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var lastSaveRefusal: String? = null
     @Volatile private var codeRefusedThisTurn = false
     @Volatile private var codesToldThisTurn = emptySet<String>()
+    /** The codes were told in the turn before, and the yes to it can be about something else: a memory saved now is an answer to it. */
+    @Volatile private var codesUntilSaveThisTurn = false
     @Volatile private var clockSetThisTurn = false
     /** The confirmations of the memories the model saved in this turn. */
     private val savedThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -591,9 +594,11 @@ class KernelAIToolSet @Inject constructor(
         previousAssistantReply: String? = null,
         calendarRequestConfirmed: Boolean = false,
         codesToldUnasked: Set<String> = emptySet(),
+        codesUntilSave: Boolean = false,
     ) {
         turnUserMessage = userMessage
         codesToldThisTurn = codesToldUnasked
+        codesUntilSaveThisTurn = codesUntilSave
         turnPreviousUserMessage = previousUserMessage
         turnPreviousAssistantReply = previousAssistantReply
         // #3053: a router hand-off that already asked for the event this turn. It lives for this turn only.
@@ -708,8 +713,8 @@ class KernelAIToolSet @Inject constructor(
     fun codeRefusedInTurn(): Boolean = codeRefusedThisTurn || codeToldInTurn()
 
     /** The message tells a code nobody asked to keep, and no action that worked used it, in a note or a text (#3162). */
-    fun codeToldInTurn(): Boolean = codesToldThisTurn.isNotEmpty() && (codeRefusedThisTurn || !actionToolSucceededThisTurn ||
-        actionRequestsThisTurn.none { request -> request.lowercase().filter(Char::isLetterOrDigit).let { text -> codesToldThisTurn.any { it in text } } })
+    fun codeToldInTurn(): Boolean = codesToldThisTurn.isNotEmpty() && !(codesUntilSaveThisTurn && memorySavedInTurn()) && (codeRefusedThisTurn || !actionToolSucceededThisTurn ||
+        actionRequestsThisTurn.none { UnaskedSecrets.isUsedIn(it, codesToldThisTurn) })
 
     /**
      * What the user is told about this turn's saves after one was refused (#2452): the confirmations, then the refusal unless

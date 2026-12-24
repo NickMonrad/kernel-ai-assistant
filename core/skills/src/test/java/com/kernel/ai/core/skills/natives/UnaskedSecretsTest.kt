@@ -48,8 +48,11 @@ class UnaskedSecretsTest {
             "My lucky number is 4386", "My locker is number 101", "My pin came in the post", "I lost my pin", "I changed my wifi password", "My new password is so long", "The alarm code changed", "The code was wrong", "My phone code won't work", "My code compiles now",
             "I need a new gate code", "The gate code is on the fridge", "Mum forgot her PIN", "My PIN got blocked", "The door has a code", "My wifi password is the dog's name", "Our gate has no code", "The password expired",
             "My login details are lost", "Our team password was funny", "The login is hopeless", "My password is a disgrace", "Our wifi password is stupidly long",
-        ).filter(::isAllOf)
-        assertEquals(emptyList<String>(), lost)
+        )
+        assertEquals(emptyList<String>(), lost.filter(::isAllOf))
+        // A word that can be a password, and codes of letters and digits.
+        val told = listOf("The class code is MATH101", "The password is bluebird", "The unit code is HIST210", "My team code is WARRIORS", "The booking code is QZX7PL", "The room code is B204", "My friend code is KIWI77")
+        assertEquals(told, lost.filter { UnaskedSecrets.toldIn(it, chat(it)).isNotEmpty() })
     }
 
     @Test
@@ -106,6 +109,29 @@ class UnaskedSecretsTest {
     fun `a code told beside other words is told, a question about it is not`() {
         for (said in listOf("My gate code is 7719, is that a good one?", "My caravan code is 5160. Any tips for a trip?", "I got locked out and the gate code is 7719")) assertTrue(UnaskedSecrets.isToldIn(said, chat(said)), said)
         for (said in listOf("Is my gate code 7719?", "so is my gate code 7719", "Remember my gate code is 7719. Any tips?", "My postcode is 6011. Any tips?")) assertEquals(false, UnaskedSecrets.isToldIn(said, chat(said)), said)
+    }
+
+    /** #3162: the app's line is only for a code. What is taken out of a text to keep stays as strict as it was. */
+    @Test
+    fun `a word for how a password is gets no line, a word that can be one does`() {
+        for (said in listOf(
+            "My wifi password is rubbish", "my password is terrible", "The wifi password is unreadable", "My password is embarrassing", "My passcode is ridiculous", "my password is hopeless", "Our password is shared", "my password is silly.",
+            "my username is locked again", "My username is taken", "my login is blocked", "my password is so dumb", "my password is kinda weird", "My password is compromised, what now?", "My PIN isn't working", "What's my gate code?",
+        )) assertEquals(emptySet<String>(), UnaskedSecrets.toldIn(said, chat(said)), said)
+        for (said in listOf(
+            "my password is dragon", "my password is monkey", "the wifi password is Rubbish", "the wifi password is \"rubbish\"", "my password is rubbish77", "my password is alfred", "My gate code is 7719", "My password is rubbish and my gate code is 7719",
+        )) assertTrue(UnaskedSecrets.toldIn(said, chat(said)).isNotEmpty(), said)
+        assertEquals("", kept("my password is rubbish", "Kiri's password is rubbish"))
+    }
+
+    @Test
+    fun `a code in an action's request is found, as digits or as words`() {
+        for ((said, request) in listOf(
+            "my boat code is 6052" to "note: boat six oh five two", "my boat code is six oh five two" to "note: boat 6052", "my boat code is 6052" to "six o five two", "my boat code is 4452" to "double four five two", "my boat code is double four five two" to "4 4 5 2",
+            "my boat code is 6052" to "sixty fifty-two", "my boat code is 6052" to "6-0-5-2", "my pin is triple seven two" to "7772", "my wifi password is Bluebird77" to "bluebird77", "my boat code is 6052" to "{\"text\":\"boat\\nsix zero five two\"}",
+            "my boat code is 4007" to "four double oh seven", "my boat code is 1943" to "nineteen forty three",
+        )) assertTrue(UnaskedSecrets.isUsedIn(request, UnaskedSecrets.toldIn(said, chat(said))), "$said: $request")
+        for (request in listOf("boat six oh five three", "buy milk", "6 eggs and 52 plates", "")) assertEquals(false, UnaskedSecrets.isUsedIn(request, UnaskedSecrets.toldIn("my boat code is 6052", chat("my boat code is 6052"))), request)
     }
 
     @Test
