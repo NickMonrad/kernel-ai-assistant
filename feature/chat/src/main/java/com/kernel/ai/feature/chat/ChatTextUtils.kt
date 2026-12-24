@@ -1018,6 +1018,15 @@ internal enum class UnexecutedDataChange(val honestReply: String) {
     SAVE("I haven't saved that yet. Want me to remember it?"),
     ADD("I haven't added that yet. Want me to add it?"),
     SET("I haven't set that yet. Want me to set it?"),
+
+    /** A removal or a cancel of something the phone or Jandal keeps (#2920). No offer: a "yes" would go to the model again. */
+    REMOVE(
+        "I haven't removed or cancelled anything. Say which one, like 'cancel my 7am alarm' or 'delete the reminder to call the vet'. " +
+            "Calendar events can only be deleted in your calendar app.",
+    ),
+
+    /** A removal and another change, both claimed and neither made (#2920): the user must not count on the reminder. */
+    NOTHING_DONE("I haven't removed, saved or set anything. Please ask me for one thing at a time."),
 }
 
 /** A day of the month as a number or a word ("14th", "the fourteenth", "twelfth"), then "of month" optional. */
@@ -1064,7 +1073,7 @@ private val AFFIRMATIVE_REPLY = Regex(
 
 /** Whether a turn's user message asked for a data change, directly or as a yes to an honest offer (#2864). */
 internal fun userAskedForDataChange(userText: String, previousAssistantReply: String?): Boolean =
-    dataChangeRequested(userText) ||
+    (dataChangeRequested(userText) && !editsText(userText)) ||
         isAffirmativeToHonestOffer(userText, previousAssistantReply) ||
         bareObjectDeleteRequested(userText, previousAssistantReply)
 
@@ -1076,21 +1085,14 @@ internal fun takenBackDataChange(route: QuickIntentRouter.RouteResult.Clauses, u
     route.handOff?.frame != null && route.clauses.isEmpty() && route.takenBack == null && route.skipped.isNotEmpty() &&
         userText.split(SENTENCE_BOUNDARY).any { dataChangeRequested(it.trim()) }
 
-/** Words in an earlier assistant reply that show a saved memory, list item, reminder or alarm was in play. */
-private val MEMORY_MENTION = Regex(
-    """\b(?:memory|memories|saved|remembered|noted|list|reminders?|alarms?|timers?)\b|""" +
-        """\b(?:your|my)\b(?:\s+[a-z']+){0,2}\s+(?:names?|birthdays?|anniversar(?:y|ies)|pets?|partners?|preferences?|""" +
-        """contacts?|tasks?|facts?|records?|notes?)\b""",
-)
-
 /**
  * "Delete it" or "remove that" with nothing after the object opens the gate only when the previous assistant reply
- * mentioned something saved (#2864). "Delete this paragraph and tighten the rest" is an editing request.
+ * read back something kept for the user (#2864), not after a text or list that Jandal made up (#2892). "Delete this paragraph and tighten the rest" is an editing request.
  */
 private val BARE_OBJECT_DELETE = Regex("""^(?!.*\?).*\b(?:forget|delete|remove|erase)\b (?:that|it|this)(?:[ ,]+(?:please|thanks|thank you))*\s*[.!]?\s*$""")
 
 private fun bareObjectDeleteRequested(userText: String, previousAssistantReply: String?): Boolean {
-    if (previousAssistantReply == null || !MEMORY_MENTION.containsMatchIn(previousAssistantReply.lowercase())) return false
+    if (previousAssistantReply == null || !readsBackOwnData(previousAssistantReply)) return false
     return BARE_OBJECT_DELETE.containsMatchIn(userText.lowercase().replace('\u2019', '\''))
 }
 
@@ -1131,7 +1133,7 @@ private val UNEXECUTED_CHANGE_CLAIMS: List<Pair<UnexecutedDataChange, Regex>> = 
     UnexecutedDataChange.SET to Regex("""\bi(?:'ve| have| will|'ll)? set (?:up )?(?:a |an |the |your |my )?(?:reminder|alarm|timer)s?\b"""),
     UnexecutedDataChange.SET to Regex("""\b(?:your|my)\b.*\b(?:reminder|alarm|timer)s?\b.*\b(?:is|are|has been|have been)\sset\b"""),
     UnexecutedDataChange.SET to Regex("""^(?:reminder|alarm|timer)s? (?:is |was |has been )?set\b"""),
-    UnexecutedDataChange.SET to Regex("""\bi(?:'ll| will) remind you\b"""),
+    UnexecutedDataChange.SET to Regex("""\bi(?:'ll| will) (?:remind you|(?:get|give|send|create|make|add|have) (?:you )?(?:a |an |the |that |your )(?:[a-z]+ )?(?:reminder|alarm|timer)s?)\b"""),
 )
 
 /**
@@ -1148,7 +1150,7 @@ internal fun forgetAsked(userText: String, previousAssistantReply: String?, prev
 }
 
 private const val GONE = "(?:forgotten|forgot|disregarded|deleted|removed|erased|wiped|cleared|discarded|dropped)"
-private const val SOFTLY = "(?:(?:now|just|already|also|all|completely|successfully) )*"
+private const val SOFTLY = "(?:(?:gone ahead and|went ahead and|now|just|already|also|all|completely|successfully) )*"
 private const val HAS_BEEN = "(?:is|are|'s|has been|have been) $SOFTLY"
 
 /** What Jandal says first: "Okay, done. ", "Yeah, got it, ". */
@@ -1244,10 +1246,12 @@ internal fun unexecutedDataChange(
     userAskedForDataChange: Boolean,
     savedMemory: String? = null,
     forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
+    removalAsked: RemovalAsked = RemovalAsked.NO,
 ): UnexecutedDataChange? {
     if (claimsToForget(response, forgetAsked)) return UnexecutedDataChange.FORGET_REQUEST
+    if (claimsRemoval(response, removalAsked)) return UnexecutedDataChange.REMOVE
     if (!userAskedForDataChange) return null
-    val text = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase().replace('’', '\'')
+    val text = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase().replace('’', '\'').let(::withoutSoftWords)
     val chunks = text.split(SENTENCE_BOUNDARY).map { it.trim() }.filter { it.isNotEmpty() }
     for (chunk in chunks) {
         if (chunk.endsWith("?")) continue
@@ -1269,6 +1273,8 @@ internal fun unexecutedDataChange(
  * The reply to show. A turn in which an action ran keeps its reply. Otherwise a claim of a data change, made when the
  * user asked for one, gets the honest reply for that change (#2864). A false denial of this turn's save goes too (#2956).
  * A claim to have forgotten needs an action that can delete ([deletionMayHaveRun]), not just any tool (#3040).
+ * A claim to have removed or cancelled something needs a tool that did so in this turn ([removalRan], #2920). When the reply
+ * holds more than that claim, only its sentences go.
  */
 internal fun replyWithoutUnexecutedChange(
     response: String,
@@ -1279,13 +1285,31 @@ internal fun replyWithoutUnexecutedChange(
     deletionMayHaveRun: Boolean = toolRanThisTurn,
     /** The reply already starts with what was not saved (#2452). A claim that is left must not delete the answer. */
     saveReported: Boolean = false,
+    removalAsked: RemovalAsked = RemovalAsked.NO,
+    removalRan: Boolean = false,
 ): String {
-    if (!deletionMayHaveRun && claimsToForget(response, forgetAsked)) return UnexecutedDataChange.FORGET_REQUEST.honestReply
+    fun claimsAnotherChange(text: String) = !toolRanThisTurn && savedMemory == null && !saveReported &&
+        unexecutedDataChange(text, userAskedForDataChange || removalAsked == RemovalAsked.BESIDE) in OTHER_CHANGES
+    if (!deletionMayHaveRun && claimsToForget(response, forgetAsked)) {
+        return (if (claimsAnotherChange(withoutRemovalClaims(response, RemovalAsked.BESIDE))) UnexecutedDataChange.NOTHING_DONE else UnexecutedDataChange.FORGET_REQUEST).honestReply
+    }
+    if (!removalRan && claimsRemoval(response, removalAsked)) {
+        val rest = withoutRemovalClaims(response, removalAsked)
+        val isAnswer = (removalAsked != RemovalAsked.OUTRIGHT || toolRanThisTurn || savedMemory != null || saveReported) &&
+            rest.any(Char::isLetterOrDigit) && !ONLY_ACKNOWLEDGES.matches(rest.lowercase())
+        return when {
+            claimsAnotherChange(rest) -> UnexecutedDataChange.NOTHING_DONE.honestReply
+            isAnswer -> "$rest\n\n${UnexecutedDataChange.REMOVE.honestReply}"
+            else -> UnexecutedDataChange.REMOVE.honestReply
+        }
+    }
     if (toolRanThisTurn) return response
     val text = if (saveReported) response else withoutSaveDenials(response, savedMemory)
     val claim = unexecutedDataChange(text, userAskedForDataChange, savedMemory) ?: return text
     return if (saveReported && claim == UnexecutedDataChange.SAVE) text else claim.honestReply
 }
+
+private val OTHER_CHANGES = setOf(UnexecutedDataChange.SAVE, UnexecutedDataChange.ADD, UnexecutedDataChange.SET)
 
 /** Shown when a reply was nothing but a denial of a save that was made in the same turn (#2956). */
 internal const val SAVE_STANDS_REPLY = "What you asked me to remember is saved."

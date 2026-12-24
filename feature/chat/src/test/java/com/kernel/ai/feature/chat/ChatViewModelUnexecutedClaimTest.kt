@@ -3,6 +3,7 @@ package com.kernel.ai.feature.chat
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.RemovalRuns
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillResult
@@ -13,6 +14,8 @@ import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.slot.SlotAnswers
 import com.kernel.ai.core.skills.slot.SlotFillResult
+import com.kernel.ai.feature.chat.model.ChatMessage
+import com.kernel.ai.feature.chat.model.ChatUiState
 import com.kernel.ai.feature.chat.model.toolCallInfoFromJson
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -22,6 +25,7 @@ import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -124,6 +128,50 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         coVerify {
             conversationRepository.addMessage(any(), eq("assistant"), eq(UnexecutedDataChange.FORGET_REQUEST.honestReply), any(), any(), any())
         }
+    }
+
+    /** Sends [userTurn]; the model writes [reply] in small pieces. Returns what the screen showed for the reply, in order. */
+    private fun kotlinx.coroutines.test.TestScope.screenOf(userTurn: String, reply: String, beforeReply: () -> Unit = {}): List<String> {
+        val viewModel = createViewModel(routerThatFallsThrough())
+        val frames = mutableListOf<String>()
+        val collector = launch {
+            viewModel.uiState.collect { state ->
+                val reply = (state as? ChatUiState.Ready)?.messages?.lastOrNull { it.role == ChatMessage.Role.ASSISTANT } ?: return@collect
+                if (frames.lastOrNull() != reply.content) frames += reply.content
+            }
+        }
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            beforeReply()
+            for (piece in reply.chunked(4)) {
+                emit(GenerationResult.Token(piece))
+                kotlinx.coroutines.delay(1)
+            }
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+        advanceUntilIdle()
+        viewModel.onInputChanged(userTurn)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        collector.cancel()
+        return frames
+    }
+
+    @Test
+    fun `a false claim of a removal never shows, not even while it streams`() = runTest(dispatcher) {
+        val frames = screenOf("I'll sleep in tomorrow", "Enjoy it. I've gone ahead and cancelled your 6am alarm. Sleep well.")
+        assertTrue(frames.contains("Enjoy it."), "$frames")
+        assertEquals("Enjoy it. Sleep well.\n\n${UnexecutedDataChange.REMOVE.honestReply}", frames.last())
+        assertEquals(emptyList<String>(), frames.dropLast(1).filter { "cancelled" in it })
+        coVerify { conversationRepository.addMessage(any(), eq("assistant"), eq(frames.last()), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a removal that a tool made in the turn is shown as the model says it`() = runTest(dispatcher) {
+        val reply = "I've cancelled your 6am alarm."
+        val frames = screenOf("I'll sleep in tomorrow", reply) {
+            RemovalRuns.note(SkillCall("run_intent", mapOf("intent_name" to "cancel_alarm")), SkillResult.Success("Cancelled."))
+        }
+        assertEquals(reply, frames.last())
     }
 
     /** A turn in which the tool set refused a save and the model wrote [reply]. [andThen] adds a tool that ran after it. */
