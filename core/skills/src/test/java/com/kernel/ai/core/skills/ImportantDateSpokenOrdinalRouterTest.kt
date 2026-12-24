@@ -89,7 +89,7 @@ class ImportantDateSpokenOrdinalRouterTest {
             "my next appointment is the fifth",
             "my mum's birthday is the twenty first",
             "my favourite number is twenty first",
-            "my password is soup fifth",
+            "my favourite is soup fifth",
             "my seat is aisle fourth",
             "my parking spot is level third",
             "my birthday is next first",

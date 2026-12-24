@@ -307,6 +307,10 @@ The Settings → Core Memories screen provides:
 
 - **Bulk delete (#110):** Multi-select mode allows the user to select multiple core memories and delete them in one action. A checkbox appears on each memory entry when multi-select is active; a confirm-delete action removes all selected entries from both the Room table and the `core_memories_vec` vec0 table.
 - **CRUD operations:** Individual core memories can be viewed, edited, and deleted. New memories can be added manually.
+- **Delete and chat messages (#3116):** A delete on the Memory screen ends in the same transaction as "forget X": the chat messages
+  linked to the memory, or that state all of it, are marked as forgotten. They stay visible in the chat but are no longer
+  summarised, searched or replayed. For an episodic memory only the messages that state all of it
+  are marked. The match is strict: a message that is not plainly the same statement is left alone.
 - **Category filtering:** Memories are grouped and filterable by category (`user` vs `agent_identity`).
 - **Memory stats:** The screen shows total counts for core memories and episodic memories.
 
@@ -454,7 +458,7 @@ Current deterministic slot-fill coverage in this sprint is:
 | `make_call` | `contact` |
 | `save_memory` | `content` |
 | `forget_memory` | `query` (chat only; finds matching memories, chat summaries and messages, and a saved date with that label, and asks; deletes nothing) |
-| `confirm_forget_memory` | `memory_ids` (set by the forget question, chat only; deletes what the question showed after a yes) |
+| `confirm_forget_memory` | `memory_ids` (set by the forget question, chat only; deletes what the question showed after a yes, in one transaction. That includes a user profile sentence that says only the forgotten fact; the question quotes it) |
 | `create_list` | `list_name` |
 
 `add_to_list` has no implicit default shopping-list fallback in this slot contract.

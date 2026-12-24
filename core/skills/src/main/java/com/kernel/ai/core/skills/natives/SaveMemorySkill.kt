@@ -6,9 +6,14 @@ import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.repository.MemoryOrigin
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
+import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.RememberTurn
+import com.kernel.ai.core.skills.RouterClauses
+import com.kernel.ai.core.skills.RouterLeads
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
+import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.skills.SkillParameter
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
@@ -36,6 +41,17 @@ const val REST_NOT_SUPPORTED =
     "The rest isn't saved, because I couldn't match it to what you've said in this chat. " +
         "Tell me the whole fact in one message so I can save it."
 
+/** Shown when the model tried to save a code, PIN or password that the user did not ask to keep (#2981), if the reply needs it. */
+const val SECRET_NOT_SAVED =
+    "That code or password isn't saved. To have me keep it, say \"remember\" and then the whole thing in one message."
+
+/** Shown when the user asked to keep something and there is no clear fact (#3135). */
+const val SAVE_NOT_CLEAR = "That isn't saved. To have me keep it, say \"remember\" and then the whole thing in one message."
+
+/** The same, for a fact about "she", "he", "it" or "they". */
+const val SAVE_NEEDS_NAME = "That isn't saved. To have me keep it, say \"remember\" and then the whole thing in one message, with the name."
+
+private const val SECRET_NOT_SAVED_DETAIL = "Nothing was saved: the user did not ask to keep this code or password."
 private const val SAVE_NOT_SUPPORTED_DETAIL = "Nothing was saved: the text is not supported by the user's messages in this chat."
 
 /**
@@ -106,22 +122,93 @@ bulk_add_to_list (two or more items) for that instead.
     """.trimIndent()
 
     /**
-     * True when the check refuses [modelContent], so that the tool set can answer the model without ending the turn (#2452). A text that
-     * [execute] answers with a question or adds to a list is not refused.
+     * What the user is told when the check refuses [modelContent], or null when it does not, so that the tool set can answer the
+     * model without ending the turn (#2452). A text that [execute] answers with a question or adds to a list is not refused.
      */
-    suspend fun refuses(modelContent: String, conversationId: String?): Boolean = withContext(Dispatchers.IO) {
+    suspend fun refusal(modelContent: String, conversationId: String?): String? = withContext(Dispatchers.IO) {
         val userName = userProfileRepository.getName()
-        val content = factToSave(modelContent, conversationId, userName)
-        clarificationPromptForSaveMemory(content, userName) == null &&
-            dictatedListIntent(listRouter, content, userName) == null &&
-            savedMemoryCheck.verdict(normaliseSaveContent(content, userName), conversationId, userName) != SavedMemoryVerdict.SUPPORTED
+        val content = factToSave(modelContent, conversationId, userName) ?: return@withContext SECRET_NOT_SAVED
+        SAVE_NOT_SUPPORTED.takeIf {
+            clarificationPromptForSaveMemory(content, userName) == null &&
+                dictatedListIntent(listRouter, content, userName) == null &&
+                savedMemoryCheck.verdict(normaliseSaveContent(content, userName), conversationId, userName) != SavedMemoryVerdict.SUPPORTED
+        }
     }
 
-    /** The fact in the model's text, or the user's own statement before "save that". Empty when there is neither, so Jandal asks (#3103). */
-    private suspend fun factToSave(modelContent: String, conversationId: String?, userName: String?): String {
+    /**
+     * The fact in the model's text, or the user's own statement before "save that". Empty when there is neither, so Jandal asks (#3103).
+     * Codes and passwords that the user did not ask to keep are taken out; null when nothing else is left (#2981).
+     */
+    private suspend fun factToSave(modelContent: String, conversationId: String?, userName: String?): String? {
         val reading = SaveThat.read(modelContent, userName)
-        if (!reading.mayUseStatement) return reading.text
-        return savedMemoryCheck.statementBeforeSaveThat(conversationId)?.takeIf(reading::fits) ?: reading.text
+        val fact = if (reading.mayUseStatement) savedMemoryCheck.statementBeforeSaveThat(conversationId)?.takeIf(reading::fits) ?: reading.text else reading.text
+        if (!SecretText.mayBeIn(fact)) return fact
+        return UnaskedSecrets.without(fact, savedMemoryCheck.chat(conversationId)).ifBlank { null }
+    }
+
+    /**
+     * Saves the fact in [message] when the user asked to keep it and the model did not call this tool (#3135). It has the same checks
+     * as the model's own call. Null when the message does not ask.
+     */
+    suspend fun saveAsked(message: String, conversationId: String): SkillResult? {
+        val reading = withContext(Dispatchers.IO) { savedMemoryCheck.askedFact(message, conversationId) }
+        return when (reading) {
+            AskedFact.Reading.NotAsked -> null
+            is AskedFact.Reading.Fact -> SkillOutcomeEvents.execute(
+                this, SkillCall(name, mapOf("content" to reading.text), route = IntentRoute.LLM_TOOL, conversationId = conversationId),
+            )
+            else -> SkillResult.Failure(name, if ((reading as? AskedFact.Reading.Unclear)?.needsName == true) SAVE_NEEDS_NAME else SAVE_NOT_CLEAR)
+        }
+    }
+
+    companion object {
+        /** True when [message] asks Jandal to keep a fact, or to remember something, so that a turn that ran nothing has to say so (#3135). */
+        fun asksToKeep(message: String): Boolean = AskedFact.read(message) != AskedFact.Reading.NotAsked || opensWithRemember(message)
+
+        /** "Remember to feed the cat. My shed code is 3302.", and nothing in it is taken back. */
+        private fun opensWithRemember(message: String): Boolean = message.length <= RememberTurn.MAX_CHARS &&
+            RouterClauses.isExplicitSave(RouterLeads.strip(message).text) && RememberTurn.sentences(message).none { RememberTurn.takeBack(it.text) != null }
+    }
+
+    /**
+     * What the user is told when an action ran and what they also asked to keep was not saved (#3135). Null when they asked for nothing
+     * else, or when the words are in [actionText]: then they are the text of the message or the alarm. A list takes single words, so one is enough.
+     * [nothingRan]: the turn could not act at all, so "keep that in mind" alone is not saved either. No fact is named then: there can be
+     * more than one, and none is saved. [answered]: a look-up ran, so the line may only speak of the save.
+     */
+    fun notSavedBesideAction(message: String, actionText: String, nothingRan: Boolean = false, answered: Boolean = false): String? {
+        val reading = AskedFact.read(message)
+        val said = when (reading) {
+            is AskedFact.Reading.Fact -> reading.text
+            is AskedFact.Reading.Unclear -> reading.text
+            AskedFact.Reading.Before -> return SAVE_NOT_CLEAR.takeIf { nothingRan }
+            AskedFact.Reading.NotAsked -> return (if (answered) SAVE_NOT_CLEAR else ForgetMemoryReplies.JOINED).takeIf { nothingRan && opensWithRemember(message) }
+        }
+        if (reading is AskedFact.Reading.Unclear && AskedFact.isCommand(said)) return null
+        fun stems(text: String) = SavedMemoryText.words(text.replace('_', ' ')).map { it.norm }.filter { it !in SavedMemoryText.SMALL }.map(SavedMemoryText::stem).toSet()
+        val words = stems(said)
+        val line = if ((reading as? AskedFact.Reading.Unclear)?.needsName == true) SAVE_NEEDS_NAME else SAVE_NOT_CLEAR
+        return when {
+            nothingRan || words.isEmpty() -> line
+            (words intersect stems(actionText)).size.let { if (KernelAIToolSet.LIST_INTENTS.any(actionText::contains)) it > 0 else it * 2 > words.size } -> null
+            else -> line.replaceFirst("That", "\"$said\"")
+        }
+    }
+
+    /**
+     * Answers "save that" without the model (#3143): the user's clear statement before it is saved, or Jandal says that nothing is when
+     * there is nothing to save. Null when the message before may hold a fact that only the model can read.
+     */
+    suspend fun saveThat(request: String, conversationId: String, sourceMessageIds: List<String>): SkillResult? {
+        val hasStatement = withContext(Dispatchers.IO) { savedMemoryCheck.statementBeforeSaveThat(conversationId) } != null
+        if (!hasStatement) {
+            if (!withContext(Dispatchers.IO) { savedMemoryCheck.nothingBeforeSaveThat(conversationId) }) return null
+            return SkillResult.Failure(name, SAVE_NOT_SUPPORTED, technicalDetail = SAVE_NOT_SUPPORTED_DETAIL)
+        }
+        // [execute] reads the statement again from [request], with every check of a model's call.
+        return SkillOutcomeEvents.execute(
+            this, SkillCall(name, mapOf("content" to request), route = IntentRoute.LLM_TOOL, sourceMessageIds = sourceMessageIds, conversationId = conversationId),
+        )
     }
 
     override suspend fun execute(call: SkillCall): SkillResult {
@@ -130,7 +217,12 @@ bulk_add_to_list (two or more items) for that instead.
         return withContext(Dispatchers.IO) {
             try {
                 val userName = userProfileRepository.getName()
-                val rawContent = if (call.route == IntentRoute.LLM_TOOL) factToSave(givenContent, call.conversationId, userName) else givenContent
+                val rawContent = if (call.route == IntentRoute.LLM_TOOL) {
+                    factToSave(givenContent, call.conversationId, userName)
+                        ?: return@withContext SkillResult.Failure(name, SECRET_NOT_SAVED, technicalDetail = SECRET_NOT_SAVED_DETAIL)
+                } else {
+                    givenContent
+                }
                 clarificationPromptForSaveMemory(rawContent, userName)?.let { prompt ->
                     return@withContext SkillResult.DirectReply(prompt)
                 }

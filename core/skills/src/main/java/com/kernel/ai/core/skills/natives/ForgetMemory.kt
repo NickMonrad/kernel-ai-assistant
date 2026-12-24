@@ -36,9 +36,6 @@ class ForgetMemoryPending @Inject constructor() {
     /** What the last forget turn did. The chat reads this flag, not the reply's words (#2939). */
     @Volatile var lastOutcome: ForgetOutcome = ForgetOutcome.NOT_ACTED
 
-    /** The router's query for the last forget request, as the handler received it (#2939). */
-    @Volatile var lastQuery: String = ""
-
     /** The id of the user message being handled, set by the chat before a turn runs; the matcher leaves it out (#2939). */
     @Volatile var requestMessageId: String? = null
 
@@ -181,11 +178,100 @@ object ForgetMemoryMatcher {
         }
     }
 
-    /** The forget clause of [text]: its first clause (#2939). */
-    fun clause(text: String): String = clauses(text).firstOrNull().orEmpty()
+    /** The forget clause of the request [text]: its first part (#2939). */
+    fun clause(text: String): String = requestParts(text).firstOrNull().orEmpty()
 
-    /** True when [text] is one clause: a request with a real second statement is not one (#2939). */
-    fun isSingleClause(text: String): Boolean = clauses(text).size <= 1
+    /**
+     * What the request [text] says beside the forget clause that is a new statement: "he's called Max" (#3006). It has its
+     * own subject and verb and follows a complete first part, so "Kiri, my cousin, works at the mill" and "on Tuesdays, I go
+     * to yoga" have none. Thanks, a reason ("because …"), a question and a remark about the request or the forgotten thing
+     * ("it's wrong", "she was my fish") are none either.
+     */
+    fun newStatements(text: String): List<String> {
+        val sentences = sentenceParts(singleSpaced(text))
+        val first = firstSentenceParts(sentences.firstOrNull() ?: return emptyList())
+        val beside = if (COMPLETE.containsMatchIn(first[0])) first.drop(1) else emptyList()
+        return (beside + sentences.drop(1).flatMap { splitAtNewSubject(it) }).filter { part ->
+            val said = part.replaceFirst(STATEMENT_LEAD, "")
+            !part.endsWith("?") && NEW_STATEMENT.containsMatchIn(said) && !REMARK.containsMatchIn(said)
+        }
+    }
+
+    private fun requestParts(text: String): List<String> {
+        val sentences = sentenceParts(singleSpaced(text))
+        return firstSentenceParts(sentences.firstOrNull() ?: return emptyList()) + sentences.drop(1)
+    }
+
+    /**
+     * The first sentence of a request, split as [clauses] does, and also at ", actually I live in Napier" and where the same
+     * thing gets a second name with no comma, as speech gives it: "my dog is called biscuit he's called max" (#3006).
+     */
+    private fun firstSentenceParts(sentence: String): List<String> {
+        val parts = splitAtNewSubject(sentence)
+        val first = parts[0]
+        val cut = SECOND_NAME.find(first)?.groups?.get(1)?.range
+            ?: CORRECTION_BREAK.find(first)?.range?.takeIf { COMPLETE.containsMatchIn(first.substring(0, it.first)) }
+            ?: return parts
+        return listOf(first.substring(0, cut.first).trim(), first.substring(cut.last + 1).trim()) + parts.drop(1)
+    }
+
+    /** One space for each run of them, so that no pattern below reads a long run again and again. Line ends stay. */
+    private fun singleSpaced(text: String): String = text.trim().replace(SPACES, " ")
+    private val SPACES = Regex("[^\\S\\n]+")
+
+    /** A word with no comma after it. */
+    private const val W = "[^\\s,]+"
+    private const val LEAD_WORDS = "(?:actually|now|instead|no|turns out|these days)"
+    private const val PRONOUN = "(?:i|he|she|they|we|it)"
+    private const val OWNER = "(?:my|our|his|her|their|its|the)"
+    internal const val STATEMENT_VERB =
+        "(?:is|isn['’]t|are|aren['’]t|was|were|has|had|have|lives?|works?|likes?|loves?|hates?|prefers?|goes|got|went|came|left|became|will|\\p{L}{2,}ed)"
+
+    private val CORRECTION_BREAK = Regex(", (?=$LEAD_WORDS,? (?:$PRONOUN|my)\\b)", RegexOption.IGNORE_CASE)
+
+    /**
+     * "my dog is called biscuit | he's called max", "my dog's name is Biscuit and his name is Max": one plain subject, its
+     * name, and straight after it a second name. Anything between them ("Jo reckons her real name is …") is no second name.
+     * Group 1 is what lies between.
+     */
+    private val SECOND_NAME = Regex(
+        "^(?i:$OWNER (?:[^\\s,'’]+ ){1,2}?(?:is|was) (?:called|named)|$OWNER (?:$W )?\\p{L}+['’]s name (?:is|was)|(?:my|his|her|its|their) name is|" +
+            "(?:he|she|it|they)(?:['’]?(?:s|re)| is| are) (?:called|named)) " +
+            "(?:(?:\\p{Lu}[^\\s,]* ){1,2}?\\p{Lu}[^\\s,]*|$W)" +
+            "((?i:(?: and| but)?(?: remember(?: that)?)?) )" +
+            "(?i:(?:he|she|it|they)(?:['’]?(?:s|re)| is| are) (?:now )?(?:called|named)|(?:his|her|its|their) name is) (?!(?i:that|this|so|after|by|what)\\b)\\S",
+    )
+
+    /** A part that can stand alone: a statement, or a thing that belongs to someone ("my old address", "Mum's birthday"). */
+    private val COMPLETE = Regex(
+        "^(?!(?:when|if|since|after|before|while|because|as|once|until|on|in|at|for|from|with|during|every|last|next|this|that)\\b)" +
+            "(?:$PRONOUN(?:['’]\\p{L}+)? \\S|$OWNER \\S|(?:$W )?\\p{L}+['’]s \\S|(?:$W ){1,3}?$STATEMENT_VERB(?: |$))",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val STATEMENT_LEAD = Regex("^(?:(?:$LEAD_WORDS|oh|well|and|but|also),? ){1,3}", RegexOption.IGNORE_CASE)
+
+    /** A subject with a verb and no comma between them: "he's called …", "I eat …", "my new one is …", "Max is …". */
+    private val NEW_STATEMENT = Regex(
+        "^(?:(?i:$PRONOUN)(?:['’]\\p{L}+)? \\S" +
+            "|(?i:$OWNER) (?:$W ){1,5}?(?i:$STATEMENT_VERB)(?: |$)|(?i:$OWNER) (?:$W ){0,3}?\\p{L}+['’]s (?i:called|named|now|in|at|on)\\b" +
+            "|(?i:$OWNER) (?i:name)['’]s " +
+            "|(?!(?i:who|what|where|when|why|how|which|this|that|there|here|you)\\b)\\p{Lu}$W (?:\\p{Lu}$W )?(?i:$STATEMENT_VERB)(?: |$))",
+    )
+
+    /** About the request ("I don't need it", "I told you") or about what is forgotten ("it's wrong", "she was my fish"). */
+    private val REMARK = Regex(
+        "\\byou(?:['’]\\p{L}+|r)?\\b|^(?:he|she|it|they) (?:was|were|wasn['’]t|weren['’]t|used to)\\b" +
+            "|^i(?:['’]m| am| was)? (?:(?:just|only|so|really) )?(?:sorry|joking|kidding|wrong|sold it$|got (?:muddled|confused|mixed up)|made (?:a mistake|(?:it|that) up)|changed my mind|" +
+            "got (?:it|that) wrong|mean|meant|said|hope|appreciate|(?:don['’]t|do not|no longer) (?:need|want|care|like) (?:it|that|this))\\b" +
+            "|^i['’]d (?:appreciate|like|love|rather|prefer)\\b" +
+            "|^it (?:doesn['’]t|does not|never|got) " +
+            "|^(?:i|we|he|she|they)(?:['’](?:s|ve)| has| have)? moved on$" +
+            "|(?:['’]s|\\b(?:is|are|isn['’]t|aren['’]t)) (?:(?:not|no|longer|just|all|a|an|so|really|very|too|been) ){0,3}" +
+            "(?:true|right|correct|wrong|incorrect|old|outdated|out of date|changed|private|personal|important|relevant|embarrassing|nonsense|mistake|joke|typo|lie|thing)" +
+            "(?: (?:now|any ?more|information|info))?$",
+        RegexOption.IGNORE_CASE,
+    )
 
     /**
      * A forget phrase needs two words that say something to hide chat messages; one ("my car", "I've got a dog") is too
@@ -405,13 +491,7 @@ object ForgetMessageMatcher {
         fun byUser(i: Int) = eligible[i].role == "user"
         if (asked.isAboutMyName(userName)) {
             // Jandal uses the name in many replies. Only a sentence that gives the name states it (#2954).
-            val name = asked.askedName.ifEmpty { userName }
-            split.forEachIndexed { i, ss ->
-                ss.firstOrNull { t ->
-                    asked.hasNegation == t.negatesNear { it in name } &&
-                        (t.givesUserName(name, name) || t.introduces(name, byUser(i)))
-                }?.let { quotes[i] = it }
-            }
+            split.forEachIndexed { i, ss -> ss.firstOrNull { givesName(it, asked, byUser(i), userName) }?.let { quotes[i] = it } }
         } else {
             val corpus = split.flatMapIndexed { i, ss ->
                 ss.mapIndexed { j, sentence -> ForgetMemoryCandidate(id = "$i|$j", text = sentence.text, isCore = false) to sentence }
@@ -460,6 +540,36 @@ object ForgetMessageMatcher {
         statedMemories = statedMemories,
     )
 
+    private fun givesName(sentence: ForgetText, asked: ForgetText, byUser: Boolean, userName: Set<String>): Boolean {
+        val name = asked.askedName.ifEmpty { userName }
+        return asked.hasNegation == sentence.negatesNear { it in name } &&
+            (sentence.givesUserName(name, name) || sentence.introduces(name, byUser))
+    }
+
+    /**
+     * The ids of the [messages] with a sentence that states the whole of one of [facts], for a delete that asks about no
+     * message (#3116): see [ForgetText.saysAllOf]. Rather misses one than hides one that only looks alike.
+     */
+    fun messagesStating(facts: List<String>, messages: List<ForgetMessageSource>, userName: Set<String>): Set<String> {
+        val found = HashSet<String>()
+        val split = HashMap<String, List<ForgetText>>()
+        for (fact in facts.distinct().map(::ForgetText)) {
+            val isName = fact.isAboutMyName(userName)
+            // Every one of these must be in the message, so most messages are not split into sentences.
+            val needed = if (isName) listOfNotNull(beginnings(fact, listOf(fact), userName)) else fact.toldBy(userName).map(::beginningsOf)
+            if (needed.isEmpty()) continue
+            for (m in messages) {
+                if (m.id in found || !needed.all { ForgetText.mayHave(m.content, it) }) continue
+                val byUser = m.role == "user"
+                val isStated = split.getOrPut(m.id) { sentences(m.content).map(::ForgetText) }.any {
+                    if (isName) givesName(it, fact, byUser, userName) else it.saysAllOf(fact, byUser, userName)
+                }
+                if (isStated) found += m.id
+            }
+        }
+        return found
+    }
+
     /** How the words start that a message must have one of to match anything, or null when that cannot be told. */
     private fun beginnings(asked: ForgetText, facts: List<ForgetText>, userName: Set<String>): Set<String>? {
         if (asked.isAboutMyName(userName)) {
@@ -467,10 +577,12 @@ object ForgetMessageMatcher {
         }
         if (facts.any { it.bare.isEmpty() }) return null
         val words = facts.flatMapTo(HashSet()) { it.on(it.basis) }
-        val naming = if (ForgetText.NAME in words) setOf("name", "call") else emptySet()
         // "Taking up the cello" for "learning the cello" has the cello too, so an activity needs no words of its own.
-        return (words + naming).flatMapTo(HashSet(), ForgetText::beginnings)
+        return words.flatMapTo(HashSet(), ::beginningsOf)
     }
+
+    private fun beginningsOf(word: String): Set<String> =
+        ForgetText.beginnings(word) + if (word == ForgetText.NAME) ForgetText.beginnings("call") else emptySet()
 
     /** [sentence] for a question. When the fact stands past the part that fits, the quote starts at its clause (#3050). */
     private fun quoteOf(sentence: String, wanted: Set<String>): String {
@@ -595,7 +707,32 @@ object ForgetMemoryReplies {
 
     /** "Forget everything about me", "wipe your memory" (#3040). */
     const val EVERYTHING = "I can't clear everything from here. You can see and delete what I remember in Settings, under Memory."
+
+    /** After a forget, when the same message also said something new: it was not saved (#3006). One short statement is quoted. */
+    fun notSaved(statements: List<String>): String {
+        if (statements.isEmpty()) return ""
+        val quote = statements.singleOrNull()?.trimEnd('.', '!', ',')?.takeIf { it.length <= MAX_REST_QUOTE }
+        return " I haven't saved the rest" + (if (quote == null) " of your message." else ": \"$quote\".") + " Say it again if you want me to remember it."
+    }
+
+    private const val MAX_REST_QUOTE = 80
+
     const val NOTHING_PENDING = "There's no memory waiting to be forgotten."
+
+    /** Added when the profile says it in a sentence that says more, or that is not surely about the same thing (#2954, #3009). */
+    const val IN_PROFILE = " Your profile still mentions it. You can change it in Settings, under User Profile."
+
+    /** Only some words of it are there, and they may be about something else (#3009). */
+    const val MAYBE_IN_PROFILE = " Your profile may still mention it. You can check and change it in Settings, under User Profile."
+
+    fun inProfile(rest: ForgetProfileRest): String = when (rest) {
+        ForgetProfileRest.STATED -> IN_PROFILE
+        ForgetProfileRest.MAYBE -> MAYBE_IN_PROFILE
+        ForgetProfileRest.NONE -> ""
+    }
+
+    /** The profile was edited after the question, and everything was left as it was (#3009). */
+    const val PROFILE_CHANGED = "Your profile changed since I asked, so I haven't removed anything. Please ask me again."
     const val EXPIRED = "That's expired. Say 'forget that …' again."
 
     /** Everything the question was about went away on another screen before the yes (#2954). */
@@ -617,15 +754,23 @@ object ForgetMemoryReplies {
         // At most five are listed. The rest stay, and the user is told (#2954).
         val more = ask.plan.unlisted.let { if (it == 0 || ask.picked != null) "" else " There ${if (it == 1) "is" else "are"} $it more." }
         if (ask.mustChoose && ask.plan.aboutDate) return lead + whichDay(ask)
-        if (matches.isEmpty() && d.dates.isEmpty()) return lead + withoutMemory(d.messages, d.summaries)
+        val profileNote = if (d.profile.isEmpty()) "" else " It also removes ${quoted(d.profile)} from your profile."
+        if (matches.isEmpty() && d.dates.isEmpty()) {
+            if (d.messages.isEmpty() && d.summaries.isEmpty() && d.profile.isNotEmpty()) {
+                val them = if (d.profile.distinctBy { it.text }.size == 1) "it" else "them"
+                return "${lead}I found no saved memory about that, but your profile says ${quoted(d.profile)}. Shall I remove $them from your profile? Say yes."
+            }
+            return lead + withoutMemory(d.messages, d.summaries) + profileNote
+        }
         if (ask.mustChoose) {
             return "${lead}I found ${matches.size} memories about that: ${numbered(matches) { ask.plan.deletion(setOf(it.id)) }}$more " +
                 "Which one should I forget? Say the number, or say all of them." +
-                if (d.dates.isEmpty()) "" else " All of them also deletes ${savedDates(d.dates)}."
+                (if (d.dates.isEmpty()) "" else " All of them also deletes ${savedDates(d.dates)}.") +
+                onlyWithAll(ask, matches)
         }
         val notes = summaryNote(d.summaries) + if (d.messages.isEmpty()) "" else {
             " It also stops using ${chatMessages(d.messages.size)} that ${mentionVerb(d.messages.size)} it${mentionList(d.messages)}."
-        }
+        } + profileNote
         if (matches.isEmpty()) {
             val them = if (d.dates.size == 1) "it" else "them"
             return "${lead}I found ${savedDates(d.dates)}. Shall I forget $them? Say yes to delete $them.$notes"
@@ -647,15 +792,29 @@ object ForgetMemoryReplies {
                 "the saved date".takeIf { d.dates.isNotEmpty() },
                 chatMessages(d.messages.size).takeIf { d.messages.isNotEmpty() },
                 chatSummaries(d.summaries.size).takeIf { d.summaries.isNotEmpty() },
+                inProfile(d),
             )
             "${i + 1}. \"${day.text}\"${if (parts.isEmpty()) "" else parts.joinToString(", ", " (", ")")}."
         }
-        return "I found ${ask.offered.size} different ones: $list Which one should I forget? Say the number, or say all of them."
+        return "I found ${ask.offered.size} different ones: $list Which one should I forget? Say the number, or say all of them." +
+            onlyWithAll(ask, ask.offered)
+    }
+
+    /** The profile sentences that go with "all" but with none of the [choices], so no number has quoted them (#3009). */
+    private fun onlyWithAll(ask: ForgetAsk, choices: List<ForgetMemoryCandidate>): String {
+        val shown = choices.flatMap { ask.plan.deletion(setOf(it.id)).profile }.toSet()
+        val rest = ask.deletion.profile.filter { it !in shown }
+        return if (rest.isEmpty()) "" else " All of them also removes ${quoted(rest)} from your profile."
     }
 
     /** "the saved date Mum's birthday, 3 June" (#2958). */
     private fun savedDates(dates: List<ForgetDate>): String =
         "the saved ${if (dates.size == 1) "date" else "dates"} " + listed(dates.map { it.text })
+
+    /** "I have a dog called Biscuit", always in full (#3009). */
+    private fun quoted(profile: List<ForgetProfileSentence>): String = listed(profile.map { it.text }.distinct().map { "\"${it.trimEnd('.', '!')}\"" })
+
+    private fun inProfile(d: ForgetDeletion): String? = if (d.profile.isEmpty()) null else "your profile: ${quoted(d.profile)}"
 
     /** No saved memory: only chat messages, chat summaries or both. */
     private fun withoutMemory(messages: List<ForgetMessageCandidate>, summaries: List<ForgetSummary>): String {
@@ -681,6 +840,7 @@ object ForgetMemoryReplies {
             if (c.newSummaries > 0) add("${c.newSummaries} new ${if (c.newSummaries == 1) "chat summary" else "chat summaries"}")
             if (c.newMessages > 0) add("${c.newMessages} new ${if (c.newMessages == 1) "chat message" else "chat messages"}")
             if (c.newDates > 0) add("${c.newDates} new saved ${if (c.newDates == 1) "date" else "dates"}")
+            if (c.newProfile > 0) add("${c.newProfile} new ${if (c.newProfile == 1) "sentence" else "sentences"} in your profile")
             if (c.edited > 0) add("${c.edited} that changed")
         }
         return if (parts.isEmpty()) "" else "Since I asked, I found ${listed(parts)}. "
@@ -718,31 +878,39 @@ object ForgetMemoryReplies {
         matches: List<ForgetMemoryCandidate>,
         goingWith: (ForgetMemoryCandidate) -> ForgetDeletion? = { null },
     ): String = matches.withIndex().joinToString(" ") { (i, memory) ->
-        val messages = goingWith(memory)?.messages.orEmpty()
-        val summaries = goingWith(memory)?.summaries.orEmpty()
+        val going = goingWith(memory)
+        val messages = going?.messages.orEmpty()
+        val summaries = going?.summaries.orEmpty()
         val parts = listOfNotNull(
             messages.takeIf { it.isNotEmpty() }?.let { m -> "${chatMessages(m.size)}${like(m.size)}\"${(m.firstOrNull { it.saysMore } ?: m[0]).quote}\"" },
             summaries.takeIf { it.isNotEmpty() }?.let { s ->
                 chatSummaries(s.size) + if (messages.isNotEmpty()) "" else "${like(s.size)}\"${ForgetMessageMatcher.shorten((s.firstOrNull { it.saysMore } ?: s[0]).row.text)}\""
             },
+            going?.let(::inProfile),
         )
         "${i + 1}. \"${memory.text}\"${if (parts.isEmpty()) "" else parts.joinToString(", ", " (", ")")}."
     }
 
     private fun like(count: Int): String = if (count == 1) ": " else " like "
 
-    /** The reply after a forget (#2581, #2939): [markedCount] chat messages stopped being used; they stay visible. */
+    /**
+     * The reply after a forget (#2581, #2939): [markedCount] chat messages stopped being used; they stay visible. It says
+     * "Forgotten" only when the profile no longer has it and no delete failed (#3009).
+     */
     fun forgotten(
         matches: List<ForgetMemoryCandidate>,
         markedCount: Int = 0,
         summaryCount: Int = 0,
-        profileStillMentions: Boolean = false,
+        profileRest: ForgetProfileRest = ForgetProfileRest.NONE,
         unlisted: Int = 0,
         changed: Int = 0,
         dates: List<ForgetDate> = emptyList(),
         datesFailed: Boolean = false,
+        profileRemoved: List<ForgetProfileSentence> = emptyList(),
     ): String {
-        val profilePart = if (profileStillMentions) " Your profile still mentions it. You can change it in Settings, under User Profile." else ""
+        val profilePart = (if (profileRemoved.isEmpty()) "" else " I also removed ${quoted(profileRemoved)} from your profile.") +
+            inProfile(profileRest)
+        val isAllGone = profileRest == ForgetProfileRest.NONE && !datesFailed
         val gone = dates.takeUnless { datesFailed }.orEmpty()
         val tail = (if (datesFailed) " I couldn't delete ${savedDates(dates)}. You can remove it under Important dates in Settings." else "") +
             profilePart +
@@ -754,16 +922,17 @@ object ForgetMemoryReplies {
         val msgs = if (markedCount == 0) "" else "the ${chatMessages(markedCount).removePrefix("1 ")}"
         if (matches.isEmpty() && gone.isEmpty()) {
             return when {
-                summaryCount == 0 && markedCount == 0 -> "That didn't work.$tail"
+                summaryCount == 0 && markedCount == 0 ->
+                    if (profileRemoved.isEmpty()) "That didn't work.$tail" else "Okay,${tail.replaceFirst(" I also removed", " I removed")}"
                 summaryCount == 0 -> "Okay, I stopped using $msgs $stopped$tail"
                 markedCount == 0 -> "Okay, I deleted ${chatSummaries(summaryCount)}.$tail"
                 else -> "Okay, I deleted ${chatSummaries(summaryCount)} and stopped using $msgs $stopped$tail"
             }.replace("  ", " ")
         }
         val head = when {
-            matches.isEmpty() -> "Forgotten: ${savedDates(gone)}."
-            matches.size == 1 -> "Forgotten: \"${matches[0].text}\"."
-            else -> "Forgotten ${matches.size} memories."
+            matches.isEmpty() -> "${if (isAllGone) "Forgotten:" else "I deleted"} ${savedDates(gone)}."
+            matches.size == 1 -> "${if (isAllGone) "Forgotten:" else "I deleted the memory"} \"${matches[0].text}\"."
+            else -> "${if (isAllGone) "Forgotten" else "I deleted"} ${matches.size} memories."
         } + if (matches.isEmpty() || gone.isEmpty()) "" else " I also deleted ${savedDates(gone)}."
         val summaryPart = if (summaryCount == 0) "" else " I also deleted ${chatSummaries(summaryCount)}."
         val msgPart = if (markedCount == 0) "" else " I also stopped using $msgs $stopped"

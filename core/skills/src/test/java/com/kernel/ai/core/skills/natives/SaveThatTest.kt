@@ -19,7 +19,9 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.flowOf
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -199,6 +201,59 @@ class SaveThatTest {
         assertNull(saved(nothing, row(0, "user", "save that")), "empty chat")
         assertNull(saved(nothing), "no rows")
         assertEquals("What would you like me to remember?", toolSet.terminalToolResult())
+    }
+
+    /** Row C2c of the S21 checks (#3146). The model still gets these after "yes, remember that" to a question. */
+    @Test
+    fun `a text about the request only is not saved after a recipe`() {
+        for (content in listOf(
+            "remember that", "remember that Nick said Yes, remember that", "User agreed to remember that", "Nick confirmed the request to save", "The user said yes, please remember this",
+        )) {
+            for (request in listOf("yes, remember that", "ok save that recipe")) {
+                assertNull(saved(content, row(0, "user", "Give me a simple pancake recipe"), row(1, "assistant", "Mix flour, egg and milk. Anything else?"), row(2, "user", request)), content)
+            }
+        }
+        assertEquals("Nick likes to be told the plan early", after("I like to be told the plan early", "Nick likes to be told the plan early"))
+        assertEquals("The bins go out on Friday", saved("The bins go out on Friday", row(0, "user", "bin day?"), row(1, "assistant", "The bins go out on Friday. Right?"), row(2, "user", "yes, remember that")))
+    }
+
+    @Test
+    fun `the app answers a message that only asks for a save`() {
+        val none = "Good to know."
+        for (text in listOf("save that", "Yes, remember that!", "remember that", "bear that in mind", "keep that in mind please", "don't forget that", "add that to your memory", "write that down", "can you remember this?", "make a note of that", "righto save that")) {
+            assertTrue(SaveRequest.isForTheApp(text, none), text)
+            assertTrue(SaveRequest.isForTheApp(text, null), text)
+        }
+        for (text in listOf(
+            "keep it", "keep that", "keep it down", "keep it cool please", "store it cool", "save that recipe", "remember that I'm vegan", "add that", "put it in", "can you write it for me", "will that save", "forget that", "don't save that", "yes", "save", "save that and set a timer",
+        )) assertFalse(SaveRequest.isForTheApp(text, none), text)
+        for (reply in listOf("Would you like the metric version?", "Mix it. Want more? Just ask.", "I can remember that for you.", "Let me know if I should keep it.", "I'll save it if you\u2019d like.")) {
+            assertFalse(SaveRequest.isForTheApp("yes, remember that", reply), reply)
+            assertTrue(SaveRequest.isForTheApp("remember that", reply), reply)
+        }
+    }
+
+    @Test
+    fun `an answer to an offer to save or keep goes to the model`() {
+        for (text in listOf("keep it", "save it", "remember that", "yes, save it")) {
+            assertFalse(SaveRequest.isForTheApp(text, "Do you want to save it or cancel?"), text)
+        }
+        assertFalse(SaveRequest.isForTheApp("keep it", "Keep the alarm or cancel it?"))
+    }
+
+    @Test
+    fun `only a plain question or command holds no fact`() {
+        for (text in listOf(
+            "How old is the oldest tree?", "how old is the oldest tree", "Give me a simple pancake recipe", "What's the capital of Peru?", "where is the ladder", "How do I make scones?",
+            "What can I cook tonight?", "Can you tell me a story?", "Set a timer for ten minutes", "turn on the torch", "please explain gravity", "how many people live in Nelson".replace("live", "are"),
+        )) assertTrue(SaveThat.holdsNoFact(text), text)
+        for (text in listOf(
+            "My passport expires in March", "I start work at seven", "Start a new job on Monday", "Bin day changed to Thursday", "Book club starts at six", "Play rehearsal runs late", "Corin moved to Napier",
+            "Will is my brother", "May suits me best", "Had two teeth out", "Turn 40 in June", "Open late on Fridays, the library", "When it rains the gate sticks", "What I love is jazz", "How I take tea: black",
+            "What can I cook tonight, I'm vegan", "What can I cook for my son?", "Give me a recipe that Rosalind can eat", "Give me a recipe, no nuts", "Did you know Hester is vegan?", "Did I say I moved to Nelson?",
+            "What's good for a cold? I sneeze a lot", "Remind me my car service is due", "Text Mum I'm late", "Set an alarm for six because I start early", "Prefer tea over coffee", "Level 3, bay 12", "thanks", "",
+            "Give me ideas for Rosalind's birthday", "The dog hates thunder", "Our lease ends in October", "Never eat olives", "Tell me when the bus goes",
+        )) assertFalse(SaveThat.holdsNoFact(text), text)
     }
 
     @Test

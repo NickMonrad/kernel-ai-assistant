@@ -1,0 +1,656 @@
+package com.kernel.ai.feature.chat
+
+import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.QuickIntentRouter.MatchedIntent
+import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillCall
+import com.kernel.ai.core.skills.SkillExecutor
+import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
+import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
+import com.kernel.ai.core.skills.natives.SaveMemorySkill
+import com.kernel.ai.core.skills.slot.SlotFillerManager
+import com.kernel.ai.core.skills.slot.SlotSpec
+import com.kernel.ai.core.voice.VoiceCaptureMode
+import com.kernel.ai.core.voice.VoiceInputEvent
+import com.kernel.ai.core.voice.VoiceInputStartResult
+import com.kernel.ai.core.voice.VoiceOutputResult
+import com.kernel.ai.core.voice.VoiceSpeakRequest
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.spyk
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/**
+ * #2956: "remember X. <something else>" through the whole chat, with the real router, the real [KernelAIToolSet] and its gate,
+ * the real [SkillExecutor] and a scripted model. So the order is the chat's own: the clause saves, the turn state is reset,
+ * then the model calls its tools.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
+
+    override val kernelAIToolSet: KernelAIToolSet = spyk(KernelAIToolSet { skillRegistry })
+    override val slotFillerManager = SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+    private val realExecutor by lazy { SkillExecutor(skillRegistry) }
+
+    private val remember = "Remember my gate code is 7719. I've fallen."
+    private val saved = "my gate code is 7719. I've fallen"
+    private val advice = "Stay still. Try calling 111 if you can't get up."
+
+    private val contents = mutableListOf<String>()
+    private var saveResult: (String) -> SkillResult = { SkillResult.Success("Saved: \"$it\".") }
+    private val prompts = mutableListOf<String>()
+    private val shown = mutableListOf<String>()
+    private val spoken = mutableListOf<String>()
+    private val voiceInput = MutableSharedFlow<VoiceInputEvent>(extraBufferCapacity = 8)
+
+    private val saveSkill = object : Skill {
+        override val name = "save_memory"
+        override val description = name
+        override val schema = SkillSchema()
+        override suspend fun execute(call: SkillCall): SkillResult {
+            val content = call.arguments["content"].orEmpty()
+            return saveResult(content).also { if (it is SkillResult.Success) contents += content }
+        }
+    }
+
+    private val calendarNeedsPermission = object : Skill {
+        override val name = "create_calendar_event"
+        override val description = name
+        override val schema = SkillSchema()
+        override suspend fun execute(call: SkillCall): SkillResult =
+            SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, "create_calendar_event", mapOf("title" to "dentist", "date" to "2027-01-05"))
+    }
+
+    @BeforeEach
+    override fun setUp() {
+        super.setUp()
+        LockedActionGate.install(locked = { false }, optIn = { false })
+        // The fixture stubs the gate away for its mock. Here the real one runs.
+        coEvery { kernelAIToolSet.withFramedTurnGate<Any?>(any(), any()) } coAnswers { callOriginal() }
+        coEvery { skillExecutor.execute(any(), any()) } coAnswers { realExecutor.execute(firstArg(), secondArg()) }
+        every { skillRegistry.get("save_memory") } returns saveSkill
+        coEvery { userProfileRepository.getName() } returns "Kiri"
+        coEvery { conversationRepository.addMessage(any(), "assistant", capture(shown), any(), any(), any()) } returns "assistant-msg"
+        // Each speech is one session, opened with its whole text.
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            spoken += firstArg<VoiceSpeakRequest>().text
+            VoiceOutputResult.Spoken
+        }
+        coEvery { voiceOutputController.openStreamingSession(any()) } coAnswers {
+            spoken += firstArg<VoiceSpeakRequest>().text
+            voiceStreamingSession
+        }
+        coEvery { voiceStreamingSession.append(any(), any()) } returns VoiceOutputResult.Spoken
+    }
+
+    @AfterEach
+    override fun tearDown() {
+        super.tearDown()
+        LockedActionGate.install(locked = { false }, optIn = { false })
+        LockedActionGate.cancelPending()
+    }
+
+    /** Each generation runs [tools] on the real toolset, then streams [reply]. */
+    private fun model(vararg replies: String, tools: suspend () -> Unit = {}) {
+        var pass = 0
+        every { inferenceEngine.generate(capture(prompts)) } answers {
+            val reply = replies[minOf(pass++, replies.lastIndex)]
+            flow {
+                tools()
+                emit(GenerationResult.Token(reply))
+                emit(GenerationResult.Complete(durationMs = 1L))
+            }
+        }
+    }
+
+    private fun TestScope.send(text: String, voice: Boolean = false, route: RouteResult? = null): ChatViewModel {
+        if (voice) {
+            spokenResponsesEnabled.value = true
+            every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+            every { voiceInputController.events } returns voiceInput
+            coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        }
+        val router = if (route == null) realRouter else mockk<QuickIntentRouter>(relaxed = true).also { mock ->
+            every { mock.route(any()) } answers { if (firstArg<String>() == text) route else realRouter.route(firstArg()) }
+            every { mock.pendingSlotFor(any(), any()) } returns null
+        }
+        val vm = createViewModel(router)
+        advanceUntilIdle()
+        if (voice) {
+            vm.startVoiceInput()
+            advanceUntilIdle()
+            voiceInput.tryEmit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, text, captureSessionId = 1L))
+        } else {
+            vm.onInputChanged(text)
+            vm.sendMessage()
+        }
+        advanceUntilIdle()
+        return vm
+    }
+
+    @Test
+    fun `the save runs once and the model answers with the help advice visible`() = runTest(dispatcher) {
+        model(advice)
+        send(remember)
+        assertEquals(listOf(saved), contents)
+        assertEquals(advice, shown.last())
+        assertTrue(prompts.first().contains("Do not save it again"), prompts.first())
+        assertTrue(prompts.first().contains("I've fallen."), prompts.first())
+    }
+
+    @Test
+    fun `a model that saves the same fact again stores it once and its reply stays visible`() = runTest(dispatcher) {
+        for (repeat in listOf(saved, "my gate code is 7719", "Kiri's gate code is 7719", "The user's gate code is 7719.")) {
+            contents.clear()
+            shown.clear()
+            model(advice) { kernelAIToolSet.saveMemory(repeat) }
+            send(remember)
+            assertEquals(listOf(saved), contents, repeat)
+            assertEquals(advice, shown.last(), repeat)
+        }
+    }
+
+    @Test
+    fun `a repeat save written as text is stored once and the words around it stay visible`() = runTest(dispatcher) {
+        val calls = listOf(
+            """{"name":"save_memory","arguments":{"content":"my gate code is 7719"}}""",
+            """<|tool_call>call:save_memory{content:<|"|>my gate code is 7719<|"|>}<tool_call|>""",
+        )
+        for (call in calls) {
+            contents.clear()
+            shown.clear()
+            model("$advice\n$call")
+            send(remember)
+            assertEquals(listOf(saved), contents, call)
+            assertEquals(advice, shown.last(), call)
+        }
+    }
+
+    @Test
+    fun `a second fact the model saves is stored`() = runTest(dispatcher) {
+        model("Okay.") { kernelAIToolSet.saveMemory("Kiri is on blood thinners") }
+        send("Remember I'm allergic to nuts. I'm also on blood thinners.")
+        assertEquals(listOf("I'm allergic to nuts. I'm also on blood thinners", "Kiri is on blood thinners"), contents)
+    }
+
+    @Test
+    fun `a true claim of the save is shown`() = runTest(dispatcher) {
+        for (claim in listOf("I've saved that. $advice", "Got it, I've noted your gate code. $advice", "I've saved that. Want a reminder too?")) {
+            shown.clear()
+            model(claim)
+            send(remember)
+            assertEquals(claim, shown.last())
+        }
+    }
+
+    @Test
+    fun `a claim of a save that failed or only asked a question is not shown`() = runTest(dispatcher) {
+        val results = listOf(SkillResult.Failure("save_memory", "The memory store is full."), SkillResult.DirectReply("Which recipe do you mean?"))
+        for (result in results) {
+            shown.clear()
+            saveResult = { result }
+            model("I've saved that.")
+            send("Remember the pancakes recipe. What's a good side dish?")
+            send(remember)
+            assertEquals(emptyList<String>(), contents)
+            assertTrue(shown.none { it.contains("I've saved") }, "$result: $shown")
+        }
+    }
+
+    @Test
+    fun `a claim of another action after a real save is not shown`() = runTest(dispatcher) {
+        val claims = listOf(
+            "I've turned on the heater.", "I've saved that and I've added milk to your list.",
+            "I've saved your appointment to your calendar.", "I've saved your reminder for 5pm.",
+            "I've also saved your contact details for Tama.", "I've saved your 5 p.m. appointment.", "I've saved the event.",
+            "I've noted your alarm.", "I've saved your timer.", "I've saved your list.", "Got it, I've saved your note.",
+        )
+        for (claim in claims) {
+            shown.clear()
+            model(claim)
+            send("Remember my gate code is 7719. It's freezing, warm the house up.")
+            assertTrue(shown.none { it.contains(claim) }, "$claim: $shown")
+        }
+    }
+
+    /** #2956: the word only counts as the thing saved or the place it went, so these help replies stay visible. */
+    @Test
+    fun `a true claim of the save beside help advice is shown`() = runTest(dispatcher) {
+        val contact = "Remember my emergency contact is Tama. I've fallen."
+        val rows = listOf(
+            remember to "I've saved that, now please contact 111. Stay still.",
+            remember to "I've noted that, and in the event of pain call 111.",
+            remember to "I've saved your gate code - contact a neighbour if you can't get up.",
+            remember to "I've saved that and please note the time you fell.",
+            remember to "I've noted that you should contact a doctor today.",
+            remember to "I've saved your gate code and your emergency contact can help.",
+            remember to "I've saved your gate code, and your list of medicines will help the paramedics.",
+            "Remember my reminder is on the fridge. I've fallen." to "I've saved that and your reminder. $advice",
+            remember to "I've saved that in the event you need it. $advice",
+            contact to "I've saved your emergency contact. Stay still and call 111.",
+            contact to "Got it, I\u2019ve noted your emergency contacts. $advice",
+        )
+        for ((said, claim) in rows) {
+            shown.clear()
+            model(claim)
+            send(said)
+            assertEquals(claim, shown.last(), claim)
+        }
+    }
+
+    @Test
+    fun `a claim that something else was saved is not shown when the saved memory does not name it`() = runTest(dispatcher) {
+        val contact = "Remember my emergency contact is Tama. I've fallen."
+        val rows = listOf(
+            remember to "I've saved your emergency contact. Stay still and call 111.",
+            remember to "I've saved that to your calendar. $advice",
+            remember to "I've saved your gate code and a reminder for 5pm.",
+            remember to "I've saved your gate code, and also a 5 p.m. reminder. $advice",
+            remember to "I've saved that, your dentist appointment and the timer. $advice",
+            remember to "I've noted that and the calendar entry. $advice",
+            remember to "I've saved it as a reminder. $advice",
+            remember to "I've saved Tama's contact details. $advice",
+            remember to "I've saved your gate code in your contacts. $advice",
+            contact to "I've saved your emergency contact to your calendar. $advice",
+        )
+        for ((said, claim) in rows) {
+            shown.clear()
+            model(claim)
+            send(said)
+            assertTrue(shown.none { it.contains(claim) }, "$claim: $shown")
+        }
+    }
+
+    @Test
+    fun `a take-back stores nothing, says so and starts no model turn`() = runTest(dispatcher) {
+        model(advice)
+        send("Remember my gate code is 7719. Actually, don't save that.")
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(listOf("I won't save that."), shown)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    /** #3135: these turns let the model only read, so its "I'll keep that in mind" is not true. */
+    @Test
+    fun `a fact to keep in a turn that runs nothing is reported as not saved`() = runTest(dispatcher) {
+        every { skillRegistry.get("save_memory") } returns SaveMemorySkill(memoryRepository, embeddingEngine, userProfileRepository, mockk(relaxed = true), mockk(relaxed = true))
+        val rows = listOf(
+            "Call Mum. Never mind. I'm vegan, keep that in mind.",
+            "Turn on the torch. Scrap that. The bins go out on Tuesday, remember that.",
+            // More than one fact: none is named, since naming one would hide the others.
+            "Turn on the torch. Scrap that. I'm vegan. My sister lives in Nelson. The bins go out on Tuesday, keep that in mind.",
+            "Remember my gate code is 7719. My sister lives in Nelson. The bins go out on Tuesday. I like tea.",
+            "Remember my gate code is 7719. Don't save that. I'm vegan, keep that in mind.",
+            "Turn on the torch and set a timer for 5 minutes and add milk to my list and call Mum and play music. We're moving in May, don't forget that.",
+        )
+        for (said in rows) for (claim in listOf("Got it, I'll keep that in mind.", "Noted! What else is on today?")) {
+            shown.clear()
+            model(claim)
+            send(said)
+            assertEquals(if ("else" in claim) "$SAVE_NOT_CLEAR\n\nWhat else is on today?" else SAVE_NOT_CLEAR, shown.last(), said)
+        }
+        // Nothing was asked to be kept.
+        shown.clear()
+        model("Okay, no call.")
+        send("Call Mum. Never mind. I'm vegan.")
+        assertEquals("Okay, no call.", shown.last())
+        coVerify(exactly = 0) { memoryRepository.addCoreMemory(any(), any(), any(), any(), any(), any()) }
+    }
+
+    /** The router refuses this turn whole: "remember to" is a task and the code beside it is not asked for (#2981). */
+    @Test
+    fun `a remember request in a turn that runs nothing is reported as not done, whatever the model says`() = runTest(dispatcher) {
+        every { skillRegistry.get("save_memory") } returns SaveMemorySkill(memoryRepository, embeddingEngine, userProfileRepository, mockk(relaxed = true), mockk(relaxed = true))
+        val said = "Remember to feed the cat. My shed code is 3302. My dog is called Max."
+        for (claim in listOf(
+            "Got it, I'll keep that in mind.", "Okay, noted.", "Got it! I'll remember to feed the cat, your shed code and Max.", "I've added feeding the cat to your list and saved your shed code.", "I've saved that.",
+        )) {
+            shown.clear()
+            model(claim)
+            send(said)
+            assertEquals(ForgetMemoryReplies.JOINED, shown.last(), claim)
+        }
+        shown.clear()
+        model("Max is a great name!")
+        send(said)
+        assertEquals("${ForgetMemoryReplies.JOINED}\n\nMax is a great name!", shown.last())
+        assertEquals(emptyList<String>(), contents)
+        // A look-up ran, so something was done: the line speaks of the save only, and the answer stays.
+        val weather = object : Skill {
+            override val name = "get_weather_gps"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("18 degrees and sunny in Nelson.")
+        }
+        every { skillRegistry.get("get_weather_gps") } returns weather
+        shown.clear()
+        model("It's 18 degrees and sunny in Nelson.") { kernelAIToolSet.getWeather("Nelson", "0") }
+        send("Remember to feed the cat. My shed code is 3302. What's the weather like in Nelson today?")
+        assertTrue(shown.none { ForgetMemoryReplies.JOINED in it } && shown.last().startsWith(SAVE_NOT_CLEAR) && "18 degrees" in shown.last(), "$shown")
+        // Recall is no request.
+        shown.clear()
+        model("It sounds like a good trip.")
+        send("Remember when we went to Taupo? Turn on the torch and set a timer for 5 minutes and add milk to my list and call Mum.")
+        assertTrue(shown.none { ForgetMemoryReplies.JOINED in it }, "$shown")
+    }
+
+    /** #3007 */
+    @Test
+    fun `a command that is taken back runs no skill and starts no model turn, typed or spoken`() = runTest(dispatcher) {
+        model(advice)
+        for (said in listOf("Delete all my alarms. No, don't.", "Call Mum. Never mind.", "Turn on the torch. Scrap that.", "delete all my alarms no don't")) {
+            for (voice in listOf(false, true)) {
+                shown.clear()
+                spoken.clear()
+                send(said, voice)
+                assertEquals(listOf("OK, I haven't done anything."), shown, said)
+                assertEquals(if (voice) listOf("OK, I haven't done anything.") else emptyList<String>(), spoken, said)
+            }
+        }
+        verify(exactly = 0) { skillRegistry.get(any()) }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    /** #3007 */
+    @Test
+    fun `a new command after a take-back is named in the reply, and no skill or model runs`() = runTest(dispatcher) {
+        model("I've called Dad.")
+        val lines = listOf("I won't call Mum.", "I haven't done the rest yet: call Dad. Ask me again.")
+        for (voice in listOf(false, true)) {
+            shown.clear()
+            send("Call Mum. No, don't. Call Dad.", voice)
+            assertEquals(lines, shown)
+        }
+        // Speech reads the colon as a full stop.
+        assertEquals(listOf(lines.joinToString(" ").replace(": ", ". ")), spoken)
+        verify(exactly = 0) { skillRegistry.get(any()) }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    /** #3007: a recording skill stands in for the phone, so nothing dials. */
+    @Test
+    fun `an emergency call goes on after words for someone else, and stops after a clear take-back`() = runTest(dispatcher) {
+        val called = mutableListOf<String?>()
+        every { skillRegistry.get("make_call") } returns object : Skill {
+            override val name = "make_call"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                called += call.arguments["contact"]
+                return SkillResult.Success("Recorded.")
+            }
+        }
+        model(advice)
+        send("Call the police. Don't do it!")
+        send("Call 111. Don't you dare!", voice = true)
+        assertEquals(listOf<String?>("the police", "111"), called)
+        for (said in listOf("Call the police. No, don't.", "Call 111. Never mind.", "Call an ambulance. Don't call them.")) send(said)
+        assertEquals(2, called.size)
+    }
+
+    /** #3007 */
+    @Test
+    fun `a call for help after a taken-back command is answered and nothing runs`() = runTest(dispatcher) {
+        model(advice)
+        send("Delete all my alarms. No, don't. I've fallen.")
+        assertEquals(advice, shown.last())
+        assertTrue(shown.any { "I won't delete all your alarms." in it }, "$shown")
+        verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
+    /** #3022: the model tries to save here. The turn is read-only, so nothing happens, whatever the harmless words are. */
+    @Test
+    fun `the model may not act on a harmless sentence after a take-back`() = runTest(dispatcher) {
+        model("Okay.") { kernelAIToolSet.saveMemory("my shed code is 3302") }
+        for (said in listOf("Delete all my alarms. No, don't. I'm feeling a bit flat today.", "Cancel my 7am alarm. No, don't. I've got a sore knee.")) send(said)
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(2, prompts.size)
+        assertTrue(prompts.none { "Delete all my alarms. No" in it }, "$prompts")
+        verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
+    @Test
+    fun `a take-back with a call for help is answered, and nothing is stored`() = runTest(dispatcher) {
+        model(advice)
+        send("Remember my gate code is 7719. Scrap that. I've fallen.")
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(advice, shown.last())
+        assertTrue(prompts.first().contains("It was not saved"), prompts.first())
+        assertTrue(shown.any { it.contains("I won't save that.") }, shown.toString())
+    }
+
+    @Test
+    fun `thanks and a plain sentence start no model turn`() = runTest(dispatcher) {
+        model(advice)
+        send("Remember my gate code is 7719. Thanks mate.")
+        send("Remember my shed code is 3302. It's under the pot.")
+        assertEquals(listOf("my gate code is 7719", "my shed code is 3302. It's under the pot"), contents)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a spoken turn is one speech, the answer`() = runTest(dispatcher) {
+        model(advice)
+        send(remember, voice = true)
+        assertEquals(listOf(advice), spoken)
+    }
+
+    /** The turn's model may answer but not act or save, and no skill runs: as before for "Never mind.", and after a second take-back. */
+    @Test
+    fun `a command after a take-back runs no skill and the model may not run or save anything`() = runTest(dispatcher) {
+        model("Okay.") { kernelAIToolSet.saveMemory("my shed code is 3302") }
+        for (said in listOf("Cancel all my alarms. Scrap that.", "Call 111. Never mind.", "Turn on the torch.", "Remember my shed code is 3302.")) {
+            send("Remember my gate code is 7719. Scrap that. $said")
+        }
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(4, prompts.size)
+        verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
+    @Test
+    fun `a command that ran beside a taken-back save still runs once, and nothing is stored`() = runTest(dispatcher) {
+        val ran = mutableListOf<String>()
+        every { skillRegistry.get("set_timer") } returns object : Skill {
+            override val name = "set_timer"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                ran += name
+                return SkillResult.Success("Timer set.")
+            }
+        }
+        model(advice)
+        send("Remember my gate code is 7719. Don't save that. Set a timer for 5 minutes.")
+        assertEquals(listOf("set_timer"), ran)
+        assertEquals(emptyList<String>(), contents)
+        assertTrue(shown.any { "I won't save that." in it }, "$shown")
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+
+        send("Remember my gate code is 7719. Don't save that. Set a timer for 5 minutes. Scrap that.")
+        assertEquals(listOf("set_timer"), ran)
+        assertEquals(emptyList<String>(), contents)
+    }
+
+    @Test
+    fun `a model that may save cannot save what was taken back, on either tool path`() = runTest(dispatcher) {
+        val input = "Remember my gate code is 7719. Don't save that. My baby is choking."
+        for (text in listOf(advice, "$advice\n" + """{"name":"save_memory","arguments":{"content":"my gate code is 7719"}}""")) {
+            contents.clear()
+            shown.clear()
+            model(text) { kernelAIToolSet.saveMemory("Kiri's gate code is 7719") }
+            send(input)
+            assertEquals(listOf("My baby is choking."), contents, text)
+            assertEquals(advice, shown.last(), text)
+        }
+    }
+
+    /** A spoken turn: a save, a calendar card, then a model reply that [end]s badly. Then the user grants the permission. */
+    private fun TestScope.assertOldLineNotSpokenAfter(end: (ChatViewModel) -> Unit, reply: suspend FlowCollector<GenerationResult>.() -> Unit) {
+        every { skillRegistry.get("create_calendar_event") } returns calendarNeedsPermission
+        val event = MatchedIntent("create_calendar_event", mapOf("title" to "dentist", "date" to "2027-01-05"))
+        val text = "a joined turn that stops"
+        val clauses = listOf(
+            RouteResult.Clauses.Clause("Remember my gate code is 7719.", RouteResult.RegexMatch(MatchedIntent("save_memory", mapOf("content" to "my gate code is 7719")))),
+            RouteResult.Clauses.Clause("the stop", RouteResult.RegexMatch(event)),
+        )
+        every { inferenceEngine.generate(capture(prompts)) } answers { flow { reply() } }
+        val vm = send(text, voice = true, route = RouteResult.Clauses(text, clauses, help))
+        end(vm)
+        advanceUntilIdle()
+        assertEquals(1, prompts.size)
+        assertTrue(shown.any { it.contains("calendar", ignoreCase = true) }, "$shown")
+        spoken.clear()
+
+        every { skillRegistry.get("create_calendar_event") } returns object : Skill by calendarNeedsPermission {
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.DirectReply("Dentist booked.")
+        }
+        vm.onCalendarPermissionGranted()
+        advanceUntilIdle()
+        assertEquals(listOf("Dentist booked."), spoken)
+    }
+
+    @Test
+    fun `after a model turn that ends in an error, the old card line is not spoken later`() = runTest(dispatcher) {
+        assertOldLineNotSpokenAfter(end = {}) { emit(GenerationResult.Error("engine failed")) }
+    }
+
+    @Test
+    fun `after the user stops the model turn, the old card line is not spoken later`() = runTest(dispatcher) {
+        val stopped = CompletableDeferred<Unit>()
+        assertOldLineNotSpokenAfter(end = { it.cancelGeneration(); stopped.complete(Unit) }) { stopped.await() }
+    }
+
+    private val help = RouteResult.FallThrough(input = "I've fallen.", handOff = "I've fallen.")
+
+    /** A save, then a clause that stops the turn, then the router's hand-off. Spoken, so the order of the speech is checked. */
+    private fun TestScope.assertHelpAnsweredBeside(stop: RouteResult, cardWords: String, reply: String = advice) {
+        val save = RouteResult.Clauses.Clause(
+            "Remember my gate code is 7719.",
+            RouteResult.RegexMatch(MatchedIntent("save_memory", mapOf("content" to "my gate code is 7719"))),
+        )
+        model(reply)
+        val text = "a joined turn that stops"
+        send(text, voice = true, route = RouteResult.Clauses(text, listOf(save, RouteResult.Clauses.Clause("the stop", stop)), help))
+
+        assertEquals(listOf("my gate code is 7719"), contents)
+        assertTrue(shown.any { it.contains(cardWords, ignoreCase = true) }, "$shown")
+        if (reply == advice) {
+            assertEquals(advice, shown.last())
+            assertEquals(1, prompts.size)
+        }
+        // One speech: the answer first, then the question, so a mic that reopens for it never opens over the answer.
+        val speech = spoken.single()
+        assertTrue(speech.startsWith(shown.last().take(20)), "$speech / $shown")
+        assertTrue(speech.contains(cardWords, ignoreCase = true), speech)
+    }
+
+    @Test
+    fun `after a permission card, the call for help is answered and the card line is said last`() = runTest(dispatcher) {
+        every { skillRegistry.get("create_calendar_event") } returns calendarNeedsPermission
+        val event = MatchedIntent("create_calendar_event", mapOf("title" to "dentist", "date" to "2027-01-05"))
+        assertHelpAnsweredBeside(RouteResult.RegexMatch(event), "calendar")
+    }
+
+    @Test
+    fun `after a question for a missing detail, the call for help is answered and the question is said last`() = runTest(dispatcher) {
+        val reminder = MatchedIntent("add_reminder", mapOf("item" to "call mum"))
+        assertHelpAnsweredBeside(RouteResult.NeedsSlot(reminder, SlotSpec("time", "What time?")), "What time?")
+    }
+
+    @Test
+    fun `when the model says nothing twice, the open question is still spoken`() = runTest(dispatcher) {
+        val reminder = MatchedIntent("add_reminder", mapOf("item" to "call mum"))
+        assertHelpAnsweredBeside(RouteResult.NeedsSlot(reminder, SlotSpec("time", "What time?")), "What time?", reply = "")
+    }
+
+    @Test
+    fun `when the reply is a false claim twice, the open question is still spoken`() = runTest(dispatcher) {
+        val reminder = MatchedIntent("add_reminder", mapOf("item" to "call mum"))
+        assertHelpAnsweredBeside(RouteResult.NeedsSlot(reminder, SlotSpec("time", "What time?")), "What time?", reply = "I've turned on the heater.")
+    }
+
+    /** Phone finding: the save stays, so nothing may say that it was not kept, and the model never gets the words. */
+    @Test
+    fun `a sentence about the thing in the fact gets no line and no model turn, typed or spoken`() = runTest(dispatcher) {
+        model("It's not in the saved memory anymore.")
+        for (said in listOf("Please don't keep it.", "Don't store it.", "Don't hang on to it.")) {
+            for (voice in listOf(false, true)) {
+                contents.clear()
+                shown.clear()
+                spoken.clear()
+                send("Remember the milk is off. $said", voice)
+                assertEquals(listOf("the milk is off"), contents, said)
+                assertEquals(1, shown.size, "$said $shown")
+                assertTrue((shown + spoken).none { "won't" in it || "anymore" in it }, "$said $shown $spoken")
+            }
+        }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a real take-back beside the same fact stores nothing and says so`() = runTest(dispatcher) {
+        model(advice)
+        for (said in listOf("Don't save that.", "Please don't keep it in your memory.")) {
+            shown.clear()
+            send("Remember the milk is off. $said")
+            assertEquals(listOf("I won't save that."), shown, said)
+        }
+        assertEquals(emptyList<String>(), contents)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a model that says the memory is gone is neither shown nor spoken`() = runTest(dispatcher) {
+        for (voice in listOf(false, true)) {
+            shown.clear()
+            spoken.clear()
+            model("It's not in the saved memory anymore. $advice")
+            send(remember, voice)
+            assertEquals(advice, shown.last(), "voice=$voice")
+            assertTrue(spoken.none { "anymore" in it }, "$spoken")
+        }
+    }
+
+    /** #3007: the hand-off has lost the taken-back command, so the claim check reads the whole turn. */
+    @Test
+    fun `a claim that the alarm was set is not shown when the alarm was taken back`() = runTest(dispatcher) {
+        for (reply in listOf("Your alarm is set for 8am.", "Reminder set for 6pm.")) {
+            model(reply)
+            for (said in listOf("Set an alarm for 7am. Actually no. Make it 8am on weekdays.", "Set an alarm for 7am. Actually no. Is 8am better?")) {
+                for (voice in listOf(false, true)) {
+                    shown.clear()
+                    spoken.clear()
+                    send(said, voice)
+                    assertTrue(shown.isNotEmpty() && (shown + spoken).none { reply in it }, "$said $shown $spoken")
+                }
+            }
+        }
+        model("8am is a good time.")
+        send("Set an alarm for 7am. Actually no. Is 8am better?")
+        assertEquals("8am is a good time.", shown.last())
+        verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+}

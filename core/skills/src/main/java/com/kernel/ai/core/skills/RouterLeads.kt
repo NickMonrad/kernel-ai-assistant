@@ -188,18 +188,24 @@ object RouterLeads {
     /** Slots that hold dictated text (a message body, note or memory). Their punctuation is the user's words. */
     val PAYLOAD_SLOTS: Set<String> = setOf("content", "message", "body", "note", "subject")
 
+    /** More than a sign-off has ("thanks heaps"), and more than the two words before it. */
+    private const val SIGN_OFF_CHARS = 80
+
     private fun stripTrailing(text: String, signOffRe: Regex): String {
         var current = text
-        while (true) {
-            val match = signOffRe.find(current) ?: break
+        // As for the leads: more sign-offs than anyone says are left in. Each step reads only the end of the text.
+        repeat(MAX_LEAD_STEPS) { step ->
+            val end = current.indexOfLast { !it.isWhitespace() && it !in ",.!?;" } + 1
+            val match = signOffRe.find(current, maxOf(0, end - SIGN_OFF_CHARS)) ?: return current
             val before = current.substring(0, match.range.first)
-            if (MESSAGE_BODY_RE.containsMatchIn(before)) break
-            val words = before.trim().split(WHITESPACE_RE).filter { it.isNotEmpty() }.map { it.trimEnd(',', ';').lowercase() }
+            // Later steps read a part of the same words.
+            if (step == 0 && MESSAGE_BODY_RE.containsMatchIn(before)) return current
+            val words = before.trimEnd().takeLast(SIGN_OFF_CHARS).trim().split(WHITESPACE_RE).filter { it.isNotEmpty() }.map { it.trimEnd(',', ';').lowercase() }
             val previous = words.lastOrNull().orEmpty()
-            if (previous in BINDING_WORDS) break
-            if (previous in TURN_TOGGLE_WORDS && words.getOrNull(words.size - 2) == "turn") break
+            if (previous in BINDING_WORDS) return current
+            if (previous in TURN_TOGGLE_WORDS && words.getOrNull(words.size - 2) == "turn") return current
             val next = before.trimEnd(' ', '\t', ',', ';')
-            if (next.isBlank()) break
+            if (next.isBlank()) return current
             current = next
         }
         return current

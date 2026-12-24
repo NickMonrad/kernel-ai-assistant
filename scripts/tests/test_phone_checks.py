@@ -26,7 +26,10 @@ create table conversations (id text, pendingReplyUserMsgId text);
 create table messages (id text, conversationId text, role text, content text, timestamp integer, forget_state text);
 create table core_memories (content text, createdAt integer, origin text, status text);
 create table important_dates (label text, month integer, day integer, created_at integer);
-create table scheduled_alarms (entry_type text, label text, createdAt integer);
+create table scheduled_alarms (id text, entry_type text, label text, createdAt integer, triggerAtMillis integer, enabled integer,
+  duration_ms integer, alarm_hour integer, alarm_minute integer);
+create table list_items (text text, createdAt integer, notificationTime integer);
+create table episodic_memories (content text, createdAt integer);
 create table quick_actions (userQuery text, skillName text, resultText text, timestamp integer);
 """
 EVIDENCE = {"replies.txt", "log.txt", "database.json", "kernel_db"}
