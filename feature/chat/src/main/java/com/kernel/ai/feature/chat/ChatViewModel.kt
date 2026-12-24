@@ -4410,7 +4410,22 @@ class ChatViewModel @Inject constructor(
                                     showSettingsActionsFor(skillResult)
                                     appendAssistantMessage(convId, skillResult.error, shouldIndex = false)
                                 }
-                                else -> appendAssistantMessage(convId, "Something went wrong.", shouldIndex = false)
+                                // #3176: the results a command given in one go shows, with the same text and settings button.
+                                is SkillResult.CapabilityRequired -> presentCapabilityRequired(
+                                    convId, text, fillResult.intentName, slotParams, submitMode, skillResult,
+                                )
+                                is SkillResult.SlotQuestion -> {
+                                    // Registered before the question is shown, so the next reply answers it and a one-shot voice turn reopens the mic.
+                                    slotFillerManager.startSlotFill(convId, skillResult.request)
+                                    appendAssistantMessage(
+                                        convId,
+                                        skillResult.request.promptMessage,
+                                        shouldIndex = false,
+                                        spokenSummary = skillResult.request.promptMessage,
+                                    )
+                                }
+                                is SkillResult.UnknownSkill, is SkillResult.ParseError ->
+                                    appendAssistantMessage(convId, "Something went wrong.", shouldIndex = false)
                             }
                         }
                         return true
