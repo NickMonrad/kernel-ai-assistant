@@ -6186,7 +6186,11 @@ class QuickIntentRouter(
     private fun takenBack(input: String, sentences: List<RememberTurn.Sentence>, route: RouteResult): RouteResult? {
         // A lead word ("Actually.") says nothing, so it is not a sentence in between.
         val firstOther = sentences.indices.drop(1).firstOrNull { !RememberTurn.isLeadWord(sentences[it].text) } ?: return null
-        val at = (firstOther..sentences.lastIndex).firstOrNull {
+        // "Actually no, don't." takes a command back (#3007), and a remembered code too (#3162).
+        val isCodeBack = sentences[firstOther].text.let {
+            RememberTurn.commandTakeBack(it)?.kind == RememberTurn.BackKind.PLAIN && RememberTurn.isClearTakeBack(it) && !RememberTurn.isBareDont(it)
+        } && UnaskedSecrets.namesOne(sentences.first().text)
+        val at = if (isCodeBack) firstOther else (firstOther..sentences.lastIndex).firstOrNull {
             // With a sentence in between, "Never mind." may be about that one. Only "don't save that" is clearly about the save.
             RememberTurn.takeBack(sentences[it].text) != null && (it == firstOther || RememberTurn.isExplicitTakeBack(sentences[it].text))
         } ?: return null

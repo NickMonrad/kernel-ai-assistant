@@ -186,6 +186,35 @@ class UnaskedCodesForAnythingTest {
     }
 
     @Test
+    fun `a comma after don't does not hide the refusal`() {
+        val said = listOf("don't, um, save that", "please don't, save it", "do not, please, remember that", "don't, um, please save that").flatMap {
+            listOf("My gate code is 7719, $it", "My gate code is 7719. $it.", "The caravan code is 7719. ${it.replaceFirstChar(Char::uppercase)}")
+        }
+        assertEquals(emptyList<String>(), said.filter { "7719" in kept(it) || saved(it) != null })
+    }
+
+    @Test
+    fun `not another number is no refusal`() {
+        val said = listOf("My gate code is 7719 not 7718, remember that", "Remember my gate code is 7719, not 7718.", "The gate code is 7719 not 7718 remember that", "7719 not 7718 is my gate code, remember that")
+        assertEquals(emptyList<String>(), said.filter { "7719" !in kept(it) })
+        assertEquals("My gate code is 7719 not 7718", saved("My gate code is 7719 not 7718, remember that"))
+    }
+
+    @Test
+    fun `a remembered code is taken back with actually no don't, and a fact is as before`() {
+        listOf("Actually no, don't.", "No wait, don't.", "Actually, no, don't, sorry.").forEach { back ->
+            val route = router.route("Remember my caravan code is 5160. $back") as? QuickIntentRouter.RouteResult.Clauses
+            assertEquals("my caravan code is 5160", route?.takenBack, back)
+            assertEquals(0, route?.clauses?.size, back)
+            assertEquals(null, (router.route("Remember my dog is called Max. $back") as? QuickIntentRouter.RouteResult.Clauses)?.takenBack, back)
+        }
+        // Said to someone in the room, or about the thing.
+        listOf("Don't bother.", "Cancel it.").forEach { said ->
+            assertEquals(null, (router.route("Remember my caravan code is 5160. $said") as? QuickIntentRouter.RouteResult.Clauses)?.takenBack, said)
+        }
+    }
+
+    @Test
     fun `an ordinary fact is saved as before`() {
         val said = listOf("My dog is called Max and I don't want to keep the farm", "My plan is to sell, I don't want to keep the farm.", "My dog's name is Max, never forget it")
         assertEquals(said, said.map(::saved))

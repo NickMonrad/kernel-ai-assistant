@@ -28,14 +28,17 @@ object UnaskedSecrets {
     /** [message], on its own, says a secret without asking to keep it. */
     fun isIn(message: String): Boolean = without(message, listOf(Said(byUser = true, message))) != message
 
+    /** [text] says a secret, asked for or not. */
+    fun namesOne(text: String): Boolean = SecretText.secrets(SecretText.tokens(text)).isNotEmpty()
+
     /** [text] with a code, without its "remember that" (#3162): "My gate code is 7719. Remember that." is "My gate code is 7719." */
     fun withoutAsk(text: String): String {
         val facts = text.trim().split(PART).filterNot(SaveRequest::isOnlyAsk)
-        return if (facts.isEmpty() || SecretText.secrets(SecretText.tokens(text)).isEmpty()) text.trim() else facts.joinToString(" ").trimEnd(',', ';')
+        return if (facts.isEmpty() || !namesOne(text)) text.trim() else facts.joinToString(" ").trimEnd(',', ';')
     }
 
-    /** "Don't save or remember that" and "don't go and save it" are one clause here. */
-    private fun clauses(text: String) = KeepRequest.clauses(ONE_REQUEST.replace(text, " "))
+    /** "Don't save or remember that", "don't go and save it" and "don't, um, save that" are one clause here. */
+    private fun clauses(text: String) = KeepRequest.clauses(ONE_REQUEST.replace(DONT_COMMA.replace(text, "$1 "), " "))
 
     /**
      * What [clause] asks to keep. For a code only a clear request counts (#3162): one with a "don't", "not", "never" or "forget" in it asks
@@ -100,6 +103,8 @@ object UnaskedSecrets {
             var wasIt = false
             for (i in at) {
                 val token = tokens[i]
+                // "7719 not 7718" refuses nothing.
+                if (token.word == "not" && tokens.getOrNull(i + 1)?.word?.first()?.isDigit() == true) continue
                 val noun = nounAt[i]
                 val secret = secretAt[i]
                 val isThat = (noun != null && isIt(noun, null)) || (secret != null && isIt(null, secret.text)) || token.word == "something"
@@ -233,7 +238,8 @@ object UnaskedSecrets {
     // Checked on the phone's ICU engine too: SavedMemoryGroundingDeviceTest.
     private val PART = Regex("(?<=[.,;!?])\\s+")
     private val ONE_REQUEST = Regex(" (?:or|(?:go|try) and) ")
-    private val NEW_REQUEST = Regex(" (?=(?:please|(?:can|could|would|will) (?:you|u)) )")
+    private val DONT_COMMA = Regex("\\b(don't|dont|do not),(?: \\p{L}+,)? ")
+    private val NEW_REQUEST = Regex("(?<!\\b(?:don't|dont|do not)) (?=(?:please|(?:can|could|would|will) (?:you|u)) )")
     private val DONT_FORGET = Regex("\\b(?:don't|dont|do not|not|never|won't)(?: (?:you|ever|let|me|us|please|to|dare|go|and)){0,4} forget\\b")
     private val UNCLEAR = Regex("\\b(?:don't|dont|not|never|no need|(?<!\\bi )(?<!\\balways )forget)\\b")
     private val POINTS = Regex("\\b(?:that|this|it|these|those)\\b")
