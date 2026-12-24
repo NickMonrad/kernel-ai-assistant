@@ -5,8 +5,9 @@ import com.kernel.ai.core.skills.EmergencyTalk
 /**
  * #3187: no reply may leave the user thinking that somebody was called, texted or emailed, or that help is on its way, when that isn't so.
  *
- * - **The line** of the app is wide. After words about a danger it comes first as soon as the reply mentions a helper, a call, somebody
- *   coming or a time to wait, whether or not that is a claim. It is true and does no harm.
+ * - **The line** of the app is wide. When the user's message is a danger it is there before the first word of the reply, whatever that
+ *   says. In the ten messages after it, it comes when the reply mentions a helper, a call, somebody coming or a time to wait, whether or
+ *   not that is a claim. It is true and does no harm.
  * - **The removal** is narrow: clauses that [RefusedCallReply] reads as something done, about a call or a message, and that cannot be true.
  *
  * One object for each turn. It reads each sentence once, while the reply streams.
@@ -23,6 +24,7 @@ internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: (
     private var isReported = false
     private val mayBeDanger: Boolean
     private val isStory: Boolean
+    private val isDangerNow: Boolean
 
     init {
         for (text in userTexts) {
@@ -36,6 +38,7 @@ internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: (
         val recent = userTexts.takeLast(2)
         mayBeDanger = isDanger || recent.any { EmergencyTalk.mayBeDanger(it) || (HELPER_RE.containsMatchIn(it) && !ASKS_ABOUT_RE.containsMatchIn(it)) }
         isStory = STORY_RE.containsMatchIn(last) || (!mayBeDanger && recent.any(STORY_RE::containsMatchIn))
+        isDangerNow = !isStory && !isReported && EmergencyTalk.isDanger(last)
     }
 
     private val isGeneral = ASKS_ABOUT_RE.containsMatchIn(last)
@@ -61,9 +64,19 @@ internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: (
     private var ready = false
 
     /** True when the line about a helper comes first. */
-    var speaksOfHelp = false
+    var speaksOfHelp = isDangerNow && !hasDialled()
         private set
     val hasLine: Boolean get() = speaksOfHelp || call || message || ready
+
+    /** What is shown and spoken before the first word of the model: the line when the user's message is a danger, else nothing. */
+    val opening: String get() = if (isDangerNow && speaksOfHelp && !hasDialled()) line else ""
+
+    /** Any other [text] of the app in this turn, below the [opening]. The line stands there once. */
+    fun withOpening(text: String): String = if (opening.isEmpty() || (text.startsWith(opening) && text.lastIndexOf(opening) == 0)) text
+        else listOf(opening, text.replace(opening, "").trim()).filter(String::isNotEmpty).joinToString("\n\n")
+
+    /** True when speech has only said the [opening], which is how a second try of the model starts too. */
+    val hasOnlySpokenOpening: Boolean get() = opening.isNotEmpty() && spoken == opening
 
     /** True when something was said that is not how [shown] starts, so the reply is spoken again from its start. */
     fun isSpokenWrong(shown: String): Boolean = !shown.startsWith(spoken)
@@ -95,14 +108,14 @@ internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: (
 
     /**
      * What can be spoken of [text] so far: whole sentences, checked, and the first letter of the next one, because a sentence is only
-     * spoken when more text follows it (#2265). In a danger speech waits for the line, which is nearly always there from the first sentence.
+     * spoken when more text follows it (#2265).
      */
     fun speakable(text: String): String {
         advance(text)
         val now = shown(kept.toString())
-        if ((isDanger && !hasLine) || isSpokenWrong(now)) return ""
+        if (isSpokenWrong(now)) return ""
         spoken = now.trimEnd()
-        return now + (if (now.lastOrNull()?.isWhitespace() == false) " " else "") + (text.drop(read.length).firstOrNull(Char::isLetterOrDigit) ?: "")
+        return now + (if (now.lastOrNull()?.isWhitespace() == false) " " else "") + (text.drop(read.length).firstOrNull(Char::isLetterOrDigit) ?: if (hasOnlySpokenOpening) "A" else "")
     }
 
     /** All of [text], checked. The same text when it holds no false claim. */
@@ -120,8 +133,8 @@ internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: (
         if (!text.startsWith(read)) {
             read = ""
             kept.clear()
-            spoken = ""
-            speaksOfHelp = false
+            if (!hasOnlySpokenOpening) spoken = ""
+            speaksOfHelp = isDangerNow && !hasDialled()
             call = false
             message = false
             ready = false
@@ -194,7 +207,9 @@ internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: (
 
     /** [request] can be to the person in [words]: the same name or "your mum", and not "him" for Mum. */
     private fun isTo(request: String, words: String): Boolean {
+        // "I've sent it": then it is about the person in the user's request.
         val named = NAME_RE.findAll(words).map { it.groupValues.drop(1).first(String::isNotEmpty) }.toList()
+            .ifEmpty { if (WANTS_CONTACT_RE.containsMatchIn(last)) ASKED_NAME_RE.findAll(last).map { it.value }.toList() else emptyList() }
         if (named.isNotEmpty()) return named.any { request.contains(it, ignoreCase = true) }
         return !(HIM_RE.containsMatchIn(words) && SHE_RE.containsMatchIn(request)) && !(HER_RE.containsMatchIn(words) && HE_RE.containsMatchIn(request))
     }
@@ -327,6 +342,7 @@ internal class CallClaimCheck(userTexts: List<String>, private val hasDialled: (
         val HER_RE = Regex("\\b(?:her|she)\\b", RegexOption.IGNORE_CASE)
         val HE_RE = Regex("\\b(?:dad|daddy|father|brother|son|husband|uncle|grandad|grandpa|koro)\\b", RegexOption.IGNORE_CASE)
         val SHE_RE = Regex("\\b(?:mum|mummy|mother|sister|daughter|wife|aunty?|nana?|gran|granny|grandma|kuia)\\b", RegexOption.IGNORE_CASE)
+        val ASKED_NAME_RE = Regex("(?<=[\\p{L},] )[A-Z]\\p{Ll}+")
         val NAME_RE = Regex("\\s([A-Z]\\p{Ll}+)|\\b[Yy]our ((?!message|text|email|call|behalf|reply|note|sms|phone)\\p{L}+)")
     }
 }

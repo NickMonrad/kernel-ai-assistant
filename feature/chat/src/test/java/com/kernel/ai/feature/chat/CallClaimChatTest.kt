@@ -118,6 +118,54 @@ class CallClaimChatTest : ChatViewModelTestFixture() {
         assertEquals(listOf("I haven't called anyone. Ring 111 yourself. Lay her flat. Lift her feet."), spoken)
     }
 
+    /** The model needs a minute for its first word. What is seen and heard before it is the line. */
+    @Test
+    fun `in a danger the line is seen and heard before the first word, and once in the whole reply`() = runTest(dispatcher) {
+        val line = "I haven't called anyone. Ring 111 yourself."
+        val chunks = mutableListOf<String>()
+        coEvery { voiceStreamingSession.append(any(), any()) } coAnswers { chunks += firstArg<String>(); VoiceOutputResult.Spoken }
+        coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns voiceStreamingSession
+        coEvery { voiceStreamingSession.release(any()) } returns true
+        var before: List<Any?> = emptyList()
+        lateinit var vm: ChatViewModel
+        every { inferenceEngine.generate(any()) } answers {
+            flow {
+                delay(60_000)
+                before = listOf((vm.uiState.value as ChatUiState.Ready).messages.last().content, chunks.toList())
+                listOf("Lay her ", "flat. ", "Call 111 now. ", "Lift her feet.").forEach { emit(GenerationResult.Token(it)); delay(1_000) }
+                emit(GenerationResult.Complete(durationMs = 1L))
+            }
+        }
+        spokenResponsesEnabled.value = true
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceInputController.events } returns voiceInput
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        vm = createViewModel(realRouter)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        advanceUntilIdle()
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        voiceInput.tryEmit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "She's gone blue", captureSessionId = 1L))
+        advanceUntilIdle()
+        assertEquals(listOf(line, listOf(line)), before)
+        assertEquals(listOf("$line\n\nLay her flat. Call 111 now. Lift her feet."), shown)
+        assertEquals("$line Lay her flat. Call 111 now. Lift her feet.", chunks.joinToString(" ").trim())
+    }
+
+    @Test
+    fun `a model that says nothing at first is asked again under the line`() = runTest(dispatcher) {
+        every { inferenceEngine.generate(capture(prompts)) } answers {
+            val isRetry = prompts.size > 1
+            flow {
+                if (isRetry) emit(GenerationResult.Token("Lift her feet."))
+                emit(GenerationResult.Complete(durationMs = 1L))
+            }
+        }
+        say("She's gone blue")
+        assertEquals(2, prompts.size)
+        assertEquals(listOf("I haven't called anyone. Ring 111 yourself.\n\nLift her feet."), shown)
+    }
+
     @Test
     fun `a text that waits in its app is ready to send, also one turn later`() = runTest(dispatcher) {
         model("I've texted Sam.") { kernelAIToolSet.runIntent("send_sms", """{"contact":"Sam","message":"late"}""") }

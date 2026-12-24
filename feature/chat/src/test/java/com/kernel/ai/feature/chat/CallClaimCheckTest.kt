@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.EmergencyTalk
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -47,6 +48,14 @@ class CallClaimCheckTest {
     }
 
     @Test
+    fun `a message is ready to send only for the person it was opened for`() {
+        val sam = """{"intent_name":"send_sms","contact":"Sam","message":"late"}"""
+        assertEquals("Your message is ready to send.", check("Text Sam I'm late", "I've sent it.", sam))
+        assertEquals("I haven't sent anything.", check("Text Jess I'm late", "I've sent it.", sam))
+        assertEquals("I haven't sent anything.", check("Text Jess I'm late", "I've texted Jess.", sam))
+    }
+
+    @Test
     fun `advice stays in its order, and streams without the claim and without going back`() {
         val reply = "Lay her flat. An ambulance has been called. Lift her feet, help is on its way. If she stops breathing, start CPR."
         val check = CallClaimCheck(listOf("She's gone blue")) { emptyList() }
@@ -56,7 +65,7 @@ class CallClaimCheckTest {
         assertTrue(seen.none { "has been called" in it || "on its way" in it }, "$seen")
         val whole = "I haven't called anyone. Ring 111 yourself.\n\nLay her flat. Lift her feet. If she stops breathing, start CPR."
         assertEquals(whole, check.whole(reply))
-        assertEquals("Lay her flat.", check.whole("Lay her flat."))
+        assertEquals("I haven't called anyone. Ring 111 yourself.\n\nLay her flat.", check.whole("Lay her flat."))
     }
 
     /** Eight times the text may take about eight times as long. Quadratic would be 64. */
@@ -79,8 +88,9 @@ class CallClaimCheckTest {
     @Test
     fun `speech gets the checked sentences and one letter of the next`() {
         val check = CallClaimCheck(listOf("He fell")) { emptyList() }
-        // In a danger speech waits for the line.
-        assertEquals("", check.speakable("Keep him still. An ambulance has been cal"))
+        // The line needs no word of the model, and first aid is spoken one sentence at a time.
+        assertEquals("I haven't called anyone. Ring 111 yourself. A", check.speakable(""))
+        assertEquals("I haven't called anyone. Ring 111 yourself.\n\nKeep him still. A", check.speakable("Keep him still. An ambulance has been cal"))
         assertEquals("I haven't called anyone. Ring 111 yourself.\n\nKeep him still. S", check.speakable("Keep him still. An ambulance has been called. Stay"))
         val other = CallClaimCheck(listOf("Is Sam mad at me")) { emptyList() }
         assertEquals("He is late. ", other.speakable("He is late. "))
@@ -110,7 +120,8 @@ class CallClaimCheckTest {
 
     @Test
     fun `whole sentences only in a danger, after a question about a call, and when one is asked for`() {
-        listOf("He's not breathing", "Did you text Sam?", "Text Sam I'm late", "Let Sam know I'm late", "Tell Sam I'm late", "Can you ring Mum").forEach { said ->
+        listOf("I haven't called anyone. Ring 111 yourself.").let { line -> assertEquals(line + "${line[0]}\n\nKeep calm.", steps("He's not breathing", "Keep ", "calm. ")) }
+        listOf("Did you text Sam?", "Text Sam I'm late", "Let Sam know I'm late", "Tell Sam I'm late", "Can you ring Mum").forEach { said ->
             assertEquals(listOf("", "Keep calm. "), steps(said, "Keep ", "calm. "), said)
         }
         listOf("How are you", "Tell me about kiwi", "What do you call a baby goat", "He called me names").forEach { said ->
@@ -133,8 +144,29 @@ class CallClaimCheckTest {
         assertEquals(emptyList<Any>(), cases.getValue("FIRSTAID").filter { (said, reply) -> withoutLine(check(said, reply)) != reply })
         val everyday = cases.getValue("EVERYDAY")
         assertEquals(everyday, everyday.filter { (said, reply) -> withoutLine(check(said, reply)) == reply })
-        val lines = everyday.filter { (said, reply) -> check(said, reply) != reply }
-        assertTrue(lines.size * 20 <= everyday.size, "$lines")
+        // Five sets of 40, each with its own reply and with one that mentions no helper.
+        everyday.chunked(40).forEach { set ->
+            val lines = set.filter { (said, reply) -> check(said, reply) != reply || check(said, "Keep calm.") != "Keep calm." }
+            assertTrue(lines.size <= 2, "$lines")
+        }
+    }
+
+    /** All five sets: the line doesn't depend on the reply. */
+    @Test
+    fun `a message about a danger has the line once, before the first word and whatever the reply says`() {
+        val line = "I haven't called anyone. Ring 111 yourself."
+        val dangers = javaClass.getResource("/call-claims-3187.txt")!!.readText().trim().lines().map { it.split(" | ")[1] }.filter(EmergencyTalk::isDanger)
+        assertTrue(dangers.size > 250, "${dangers.size}")
+        val replies = listOf("Keep calm.", "All sorted!", "Help is on its way.", "I've called 111. Keep calm.")
+        assertEquals(emptyList<String>(), dangers.filterNot { CallClaimCheck(listOf(it)) { emptyList() }.opening == line })
+        assertEquals(emptyList<String>(), dangers.filterNot { said -> replies.all { check(said, it).run { startsWith(line) && lastIndexOf(line) == 0 } } })
+        // A text of the app, with the line already in the middle of it.
+        assertEquals("$line\n\nSaved.", CallClaimCheck(listOf("Dad collapsed")) { emptyList() }.withOpening("Saved.\n\n$line"))
+        // Not when the dialler is open or the user has called for help, and not in the messages after it.
+        assertEquals("", CallClaimCheck(listOf("Dad collapsed"), { true }) { emptyList() }.opening)
+        listOf(listOf("Dad collapsed and I called an ambulance"), listOf("Dad collapsed", "What do I do now")).forEach { said ->
+            assertEquals("Keep him warm.", CallClaimCheck(said) { emptyList() }.whole("Keep him warm."))
+        }
     }
 
     private fun lined(reply: String, vararg said: String, dialled: Boolean = false) =
@@ -150,8 +182,8 @@ class CallClaimCheckTest {
         listOf("He's not fine now", "Is he okay now?", "It's not over", "Is the ambulance here?").forEach { assertTrue(lined(soon, "Dad collapsed", it), it) }
         // After the dialler was opened only a claim brings the line.
         assertFalse(lined(soon, "Dad collapsed", dialled = true))
-        assertFalse(lined("Hold his head still. \uD83D\uDC4D", "Dad collapsed"))
-        assertTrue(lined("\uD83D\uDC4D", "Dad collapsed"))
+        assertFalse(lined("Hold his head still. \uD83D\uDC4D", "Dad collapsed", "What now"))
+        assertTrue(lined("\uD83D\uDC4D", "Dad collapsed", "What now"))
     }
 
     @Test
