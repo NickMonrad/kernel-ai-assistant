@@ -1,6 +1,8 @@
 package com.kernel.ai.core.skills.natives
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.core.memory.usecase.SummarySource.Statement
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,9 +55,11 @@ class SavedMemoryGroundingDeviceTest {
         assertEquals(AskedFact.Reading.Fact("The house has a leak"), AskedFact.read("Save this: this house has a leak"))
         assertEquals(AskedFact.Reading.NotAsked, AskedFact.read("Mum says keep that in mind"))
         // #2922
-        assertEquals("i start my new job tomorrow", RequestTurns.withoutRequests("set an alarm for 5pm i start my new job tomorrow, let Sam know"))
-        assertEquals("Play rehearsals start in May", RequestTurns.withoutRequests("Navigate to the hall. Play rehearsals start in May"))
-        assertEquals("call me Nicko", RequestTurns.withoutRequests("I'd like a timer, call me Nicko"))
-        assertEquals("", RequestTurns.withoutRequests("I need you to text Sam I'm late"))
+        fun said(text: String) = RequestTurns().statements(listOf(MessageEntity("m", "c", "user", text, null, 1L)))
+        assertEquals(listOf(Statement("she's vegan", "add my sister to the list")), said("add my sister to the list she's vegan"))
+        assertEquals(listOf(Statement("i start my new job tomorrow")), said("set an alarm for 5pm i start my new job tomorrow"))
+        assertEquals(listOf(Statement("Play rehearsals start in May")), said("Turn on the lights. Play rehearsals start in May"))
+        assertEquals(emptyList<Statement>(), said("I need you to text Sam I'm late"))
+        assertEquals(false, RequestTurns.isOnlyRequest("Create a memory that I'm vegan"))
     }
 }

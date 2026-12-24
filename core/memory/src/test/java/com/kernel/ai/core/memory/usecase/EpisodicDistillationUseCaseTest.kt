@@ -42,7 +42,8 @@ class EpisodicDistillationUseCaseTest {
 
     private lateinit var useCase: EpisodicDistillationUseCase
     private var summaryFilter: (List<String>) -> List<String> = { it }
-    private var summarySource: (List<MessageEntity>) -> List<String> = { messages -> messages.filter { it.role == "user" }.map { it.content } }
+    private var summarySource: (List<MessageEntity>) -> List<SummarySource.Statement> =
+        { messages -> messages.filter { it.role == "user" }.map { SummarySource.Statement(it.content) } }
 
     private val conversationId = "conv-1"
     private val storedSentence = "My sister lives in Nelson and she loves hiking."
@@ -134,12 +135,26 @@ class EpisodicDistillationUseCaseTest {
         val prompt = slot<String>()
         coEvery { inferenceEngine.generateOnceOutcome(capture(prompt), any(), any(), any()) } returns
             OneShotOutcome.Completed("The user's dog is not named Biscuit.\n$storedSentence")
-        summarySource = { messages -> messages.filter { it.role == "user" && "Biscuit" !in it.content }.map { it.content } }
+        summarySource = { messages -> messages.filter { it.role == "user" && "Biscuit" !in it.content }.map { SummarySource.Statement(it.content) } }
 
         useCase.distil(conversationId, lastDistilledAt = null)
 
         assertFalse("Biscuit" in prompt.captured)
         assertEquals(listOf(storedSentence), stored)
+    }
+
+    @Test
+    fun `a request that explains a statement is marked, and no memory rests on it alone (#2922)`() = runTest {
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        val prompt = slot<String>()
+        coEvery { inferenceEngine.generateOnceOutcome(capture(prompt), any(), any(), any()) } returns
+            OneShotOutcome.Completed("The user wants to add their sister to the list.\nThe user's sister is vegan these days.")
+        summarySource = { listOf(SummarySource.Statement("she's vegan", asked = "Add my sister to the list")) }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertTrue("User: she's vegan (Not a fact" in prompt.captured)
+        assertEquals(listOf("The user's sister is vegan these days."), stored)
     }
 
     @Test

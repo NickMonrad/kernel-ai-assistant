@@ -305,7 +305,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
                 return Step.Settled(generated = false)
             }
 
-            val turnLines = userTurns.map { "User: $it" }
+            val turnLines = userTurns.map { it.line() }
             val transcript = turnLines.joinToString("\n")
 
             val sentenceRange = when {
@@ -338,6 +338,9 @@ Return only standalone memory sentences, one per line, with no bullets or number
             }
 
             val transcriptTokens = tokenize(transcript)
+            // A request in the transcript only explains a statement, so a memory needs a word that the user said (#2922).
+            val askedTokens = tokenize(userTurns.joinToString("\n") { it.asked })
+            val saidTokens = tokenize(userTurns.joinToString("\n") { it.said }) - askedTokens
             val sentences = response.lines()
                 .map { LEADING_JUNK.replace(it.trim(), "") }
                 // First, so that no later step sees or logs an unasked code (#2981).
@@ -345,7 +348,8 @@ Return only standalone memory sentences, one per line, with no bullets or number
                 .filter { it.length >= MIN_SENTENCE_LENGTH }
                 .filterNot { isEphemeralSentence(it) }
                 .filter { sentence ->
-                    val grounded = isGroundedInTranscript(sentence, transcriptTokens)
+                    val grounded = isGroundedInTranscript(sentence, transcriptTokens) &&
+                        (askedTokens.isEmpty() || tokenize(sentence).any { it in saidTokens })
                     if (!grounded) {
                         Log.w(TAG, "Episodic distillation dropped an ungrounded sentence (len=${sentence.length})")
                     }

@@ -84,7 +84,6 @@ import com.kernel.ai.core.skills.natives.SAVE_NEEDS_NAME
 import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
-import com.kernel.ai.core.skills.natives.RequestTurns
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.SaveRequest
@@ -2850,22 +2849,20 @@ class ChatViewModel @Inject constructor(
                         IntroChat.SKIP_REPLY to false
                     } else {
                         // A code or password goes into the profile only when the user asks for it (#2981).
-                        // A request beside the introduction is not part of the profile (#2922).
-                        val stated = RequestTurns.withoutRequests(text)
-                        val toKeep = UnaskedSecrets.without(stated, listOf(UnaskedSecrets.Said(byUser = true, text)))
+                        val toKeep = UnaskedSecrets.without(text, listOf(UnaskedSecrets.Said(byUser = true, text)))
                         val combined = IntroChat.combined(
                             existing = userProfileRepository.get(),
                             reply = toKeep,
                             maxLength = userProfileRepository.maxLength,
                         )
                         val ok = toKeep.isNotBlank() && saveIntroText(combined)
-                        val saved = when {
+                        val message = when {
                             toKeep.isBlank() -> SECRET_NOT_SAVED
                             !ok -> IntroChat.SAVE_FAILED_REPLY
-                            toKeep != stated -> IntroChat.savedReply(userProfileRepository.getName()) + "\n\n" + SECRET_NOT_SAVED
+                            toKeep != text -> IntroChat.savedReply(userProfileRepository.getName()) + "\n\n" + SECRET_NOT_SAVED
                             else -> IntroChat.savedReply(userProfileRepository.getName())
                         }
-                        (if (stated == text) saved else saved + "\n\n" + IntroChat.REQUEST_NOT_DONE) to ok
+                        message to ok
                     }
                     storeReply(convId, result.first, messageId = replyId)
                     leaveOutOfIndex(replyId)
@@ -2891,7 +2888,7 @@ class ChatViewModel @Inject constructor(
                 }
             }
             val (reply, saved) = outcome ?: return@launch
-            speakAssistantReplyIfNeeded(reply, IntroChat.SAVED_SPOKEN.takeIf { saved && SECRET_NOT_SAVED !in reply && IntroChat.REQUEST_NOT_DONE !in reply })
+            speakAssistantReplyIfNeeded(reply, IntroChat.SAVED_SPOKEN.takeIf { saved && SECRET_NOT_SAVED !in reply })
         }
     }
 
@@ -4018,12 +4015,8 @@ class ChatViewModel @Inject constructor(
         val convId = conversationId ?: return
         // #2530: the intro chat's reply goes to the profile. It returns before any generation or routing.
         if (pendingIntro) {
-            if (IntroChat.isSkip(text) || RequestTurns.withoutRequests(text).isNotBlank()) {
-                handleIntroReply(convId, text, submitMode)
-                return
-            }
-            // #2922: "Set an alarm for 7" says nothing about the user. The intro ends and the request goes its usual way.
-            setIntroPending(false)
+            handleIntroReply(convId, text, submitMode)
+            return
         }
         val isLoadSkillAbortProbeFollowUp = BuildConfig.DEBUG &&
             pendingLoadSkillAbortProbeFollowUpConversationId == convId &&
