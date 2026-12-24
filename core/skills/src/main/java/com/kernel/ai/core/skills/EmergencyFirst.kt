@@ -375,7 +375,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
     private fun commandsIn(pieces: List<String>): List<String> = pieces
         .flatMap { piece ->
             val sentences = if (piece.length <= RouterClauses.PASTE_CHARS) listOf(piece) else RememberTurn.sentences(piece).map { it.text }.filter { it.length <= RouterClauses.PASTE_CHARS }.take(MAX_NAMED)
-            sentences.flatMap { RouterClauses.split(it.replace(EDGE_JOIN_RE, "").trim()) }
+            sentences.flatMap { RouterClauses.split(it.replace(EDGE_JOIN_RE, "").replace(DASH_RE, ". ").trim()) }
         }
         .map { RouterLeads.strip(it).text.replace(EDGE_JOIN_RE, "").replace(EDGE_END_RE, "") }
         .map(::commandAfterStatement)
@@ -412,11 +412,14 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         val JOIN_WORD_RE = Regex("""(?:^|[\s,;])$JOIN_WORD(?:\s|$)""", CASE)
         val CONTRAST_RE = Regex("""(?:^|[\s,;])(?:but|so)(?:\s|$)""", CASE)
         val CUT_RE = Regex("""[.,!?;:]+(?:\s+$JOIN_WORD(?=\s))*+\s+|\s[-–—]\s+|\n\s*|\s$JOIN_WORD(?:\s+$JOIN_WORD(?=\s))*+\s+""", CASE)
-        val EDGE_JOIN_RE = Regex("""^(?:[\s,.!?;:-]|$JOIN_WORD\s)++|(?:\s$JOIN_WORD){1,4}\s*$""", CASE)
+        val EDGE_JOIN_RE = Regex("""^(?:[\s,.!?;:–—-]|$JOIN_WORD\s)++|(?:\s$JOIN_WORD){1,4}\s*$""", CASE)
+
+        /** "he's choking – text Mum": the words after a dash are a part of their own, as in [CUT_RE]. */
+        val DASH_RE = Regex("""\s[-–—]\s""")
 
         val OTHER_SERVICE_RE = Regex("""^[\s,]*(?:$JOIN_WORD\s+)?${EmergencyCall.SERVICE_WITH_ARTICLE}(?![\w'’])(?=[\s,.!?]*(?:$|$JOIN_WORD\s))""", CASE)
 
-        val EDGE_END_RE = Regex("""(?:[\s,.!?;:-]|\s(?:no|actually|wait|sorry)){1,8}$""", CASE)
+        val EDGE_END_RE = Regex("""(?:[\s,.!?;:–—-]|\s(?:no|actually|wait|sorry)){1,8}$""", CASE)
 
         const val DIGIT = """(?:[0-9]|zero|oh|nought|one|two|nine)"""
         val NUMBER_END_RE = Regex("""(?:^|\W)$DIGIT$""", CASE)

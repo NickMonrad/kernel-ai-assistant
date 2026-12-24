@@ -87,6 +87,8 @@ class EmergencyFirstTest {
         value = [
             "turn on the torch and call 111|111 / I haven't done the rest yet: turn on the torch. Ask me again.",
             "call 111 and turn on the torch|111 / I haven't done the rest yet: turn on the torch. Ask me again.",
+            "Stop the music. Call 111, he's choking – text Mum!|111 / I haven't done the rest yet: stop the music, text Mum. Ask me again.",
+            "call 111 – turn on the torch|111 / I haven't done the rest yet: turn on the torch. Ask me again.",
             "Stop the music. Call 111. Text Mum.|111 / I haven't done the rest yet: stop the music, text Mum. Ask me again.",
             "add milk and bread to my list and call 111|111 / I haven't done the rest yet: add milk and bread to my list. Ask me again.",
             "call 111 and tell me how to do CPR|111 / I haven't done the rest yet: tell me how to do CPR. Ask me again.",
