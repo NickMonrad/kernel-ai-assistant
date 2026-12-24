@@ -69,6 +69,7 @@ class EpisodicDistillationUseCase @Inject constructor(
     private val embeddingEngine: EmbeddingEngine,
     private val mealPlanSessionRepository: MealPlanSessionRepository,
     private val summaryFilter: SummaryFilter,
+    private val requestOnlyTurns: RequestOnlyTurns,
 ) {
 
     companion object {
@@ -295,7 +296,9 @@ Return only standalone memory sentences, one per line, with no bullets or number
             // Only user turns feed distillation (#1823). Assistant turns, tool results and
             // tool-backed replies (Wikipedia, weather, email, ...) can state things the user never
             // said, so they stay out until #1824's explicit user-confirmation flow exists.
-            val userTurns = nonEphemeral.filter { it.role == "user" }
+            // A turn that only asked for an action ("remind me to walk the dog") is no fact about the user either (#2922).
+            val requests = requestOnlyTurns.find(messages)
+            val userTurns = nonEphemeral.filter { it.role == "user" && it.id !in requests }
             if (userTurns.isEmpty()) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: no user turns")
                 markAttempted(conversationId, messages, distilledAt)
