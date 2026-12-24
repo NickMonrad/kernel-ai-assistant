@@ -195,9 +195,110 @@ class RagRepositoryTest {
 
         val result = ragRepository.getRelevantContext("who are flight of the conchords", conversationId = "test-conv")
 
-        assertTrue(result.contains("[Core Memories"), "Output must contain the long-term memory section")
+        assertTrue(result.contains("[NZ Cultural Context"), "Kiwi memory must sit under the cultural heading")
+        assertTrue(!result.contains("[Core Memories"), "Kiwi memory must not sit under the user-facts heading (#3052)")
         assertTrue(result.contains("[NZ Context: Flight of the Conchords]"), "Kiwi memory should be formatted as NZ context")
         assertTrue(result.contains("musical comedy duo"), "Kiwi definition should be injected into the prompt")
+    }
+
+    @Test
+    fun `getRelevantContext — user facts only get the Core Memories heading and no cultural heading`() = runTest {
+        coEvery { embeddingEngine.embedQuery(any()) } returns floatArrayOf(1.0f, 0.0f, 0.0f)
+        coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns listOf(
+            MemorySearchResult(id = "core-1", content = "User's bird is a parrot", source = "core", score = 0.95f),
+        )
+
+        val result = ragRepository.getRelevantContext("what is my bird called", conversationId = "c")
+
+        assertTrue(result.contains("[Core Memories — permanent facts about the user]"))
+        assertTrue(result.contains("User's bird is a parrot"))
+        assertTrue(result.contains("[End of core memories]"))
+        assertFalse(result.contains("[NZ Cultural Context"), "No culture entries means no cultural section")
+    }
+
+    @Test
+    fun `getRelevantContext — culture entries only get the cultural heading and no user-facts heading`() = runTest {
+        coEvery { embeddingEngine.embedQuery(any()) } returns floatArrayOf(1.0f, 0.0f, 0.0f)
+        coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns listOf(
+            MemorySearchResult(
+                id = "kiwi-1",
+                content = "",
+                source = "kiwi",
+                score = 0.96f,
+                term = "Kererū",
+                definition = "The New Zealand wood pigeon, a native bird.",
+            ),
+        )
+
+        val result = ragRepository.getRelevantContext("what is a kererū", conversationId = "c")
+
+        assertTrue(result.contains("[NZ Cultural Context — general New Zealand knowledge, not facts about the user]"))
+        assertTrue(result.contains("[NZ Context: Kererū] The New Zealand wood pigeon"))
+        assertTrue(result.contains("[End of NZ cultural context]"))
+        assertFalse(result.contains("[Core Memories"), "Culture entries must not be presented as user facts")
+        assertFalse(result.contains("permanent facts about the user"))
+    }
+
+    @Test
+    fun `getRelevantContext — user facts and culture entries each get their own section, user facts first`() = runTest {
+        coEvery { embeddingEngine.embedQuery(any()) } returns floatArrayOf(1.0f, 0.0f, 0.0f)
+        coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns listOf(
+            MemorySearchResult(id = "kiwi-1", content = "", source = "kiwi", score = 0.97f,
+                term = "Pavlova", definition = "A meringue dessert NZ claims."),
+            MemorySearchResult(id = "core-1", content = "User likes dark mode", source = "core", score = 0.95f),
+        )
+
+        val result = ragRepository.getRelevantContext("dessert and my settings", conversationId = "c")
+
+        val coreStart = result.indexOf("[Core Memories — permanent facts about the user]")
+        val coreEnd = result.indexOf("[End of core memories]")
+        val culturalStart = result.indexOf("[NZ Cultural Context")
+        val culturalEnd = result.indexOf("[End of NZ cultural context]")
+        assertTrue(coreStart >= 0 && culturalStart >= 0, "Both headings must be present")
+        assertTrue(coreEnd < culturalStart, "User facts section must close before the cultural section opens")
+        assertTrue(result.indexOf("User likes dark mode") in coreStart until coreEnd, "User fact must sit under the user-facts heading")
+        assertTrue(result.indexOf("[NZ Context: Pavlova]") in culturalStart until culturalEnd, "Culture entry must sit under the cultural heading")
+    }
+
+    @Test
+    fun `getRelevantContext — no memories gives an empty string with neither heading`() = runTest {
+        coEvery { embeddingEngine.embedQuery(any()) } returns floatArrayOf(1.0f, 0.0f, 0.0f)
+        coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns emptyList()
+
+        assertEquals("", ragRepository.getRelevantContext("hello", conversationId = "c"))
+    }
+
+    @Test
+    fun `getRelevantContext — tight budget keeps user facts and drops culture entries that do not fit, headers included`() = runTest {
+        coEvery { embeddingEngine.embedQuery(any()) } returns floatArrayOf(1.0f, 0.0f, 0.0f)
+        coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns listOf(
+            MemorySearchResult(id = "core-1", content = "User likes dark mode", source = "core", score = 0.95f),
+            MemorySearchResult(id = "kiwi-1", content = "", source = "kiwi", score = 0.90f,
+                term = "Pavlova", definition = "A".repeat(120)),
+        )
+
+        val maxTokens = 120
+        val result = ragRepository.getRelevantContext("settings and dessert", conversationId = "c", maxTokens = maxTokens)
+
+        assertTrue(result.contains("User likes dark mode"), "User fact fits and must stay")
+        assertFalse(result.contains("[NZ Cultural Context"), "Culture section must be dropped when its heading does not fit")
+        assertTrue(result.length <= maxTokens * 3, "Injected block must stay within the token budget (${result.length} chars)")
+    }
+
+    @Test
+    fun `getRelevantContext — a higher-scoring culture entry does not push a long user fact out of the 4K budget`() = runTest {
+        coEvery { embeddingEngine.embedQuery(any()) } returns floatArrayOf(1.0f, 0.0f, 0.0f)
+        coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns listOf(
+            MemorySearchResult(id = "kiwi-1", content = "", source = "kiwi", score = 0.99f,
+                term = "Kererū", definition = "A native New Zealand wood pigeon."),
+            MemorySearchResult(id = "core-1", content = "U".repeat(300), source = "core", score = 0.90f),
+        )
+
+        // 204 tokens is the 4K-window episodic budget. The long user fact costs ~101 tokens and fits once its heading is charged.
+        val result = ragRepository.getRelevantContext("what is my bird called", conversationId = "c", maxTokens = 204)
+
+        assertTrue(result.contains("U".repeat(300)), "Long user fact must stay in the budget")
+        assertFalse(result.contains("[NZ Cultural Context"), "The culture section no longer fits once the user fact is charged first")
     }
 
     @Test
@@ -297,9 +398,9 @@ class RagRepositoryTest {
                 MessageEntity(id = "msg-c", conversationId = "conv-1", role = "assistant", content = "Long SECRETBODY " + "x".repeat(400),
                     thinkingText = null, timestamp = 2L),
             )
-            // Budget: this chat keeps its share of the ~150 left after framing (#2875). The long hit is shortened to fit
-            // what is left of it, so both hits are injected (B4).
-            ragRepository.getRelevantContext("shed", conversationId = "conv-1", maxTokens = 200)
+            // Budget: this chat keeps its share of what is left after framing (#2875). The long hit is shortened to fit
+            // what is left of it, so both hits are injected (B4). 236 was 200 before the cultural heading (#3052).
+            ragRepository.getRelevantContext("shed", conversationId = "conv-1", maxTokens = 236)
 
             val logged = mutableListOf<String>()
             verify { Log.d("RagRepository", capture(logged)) }
