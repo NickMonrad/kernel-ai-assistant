@@ -26,7 +26,6 @@ import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
@@ -279,13 +278,6 @@ class ContactWordStartMatchTest {
             val f = fixture(case.contacts)
             assertEquals(case.expected, resolveEmail(f, case.said, case.contacts), "said='${case.said}'")
         }
-    }
-
-    @Test
-    fun `a contact is known by the first words of the name`() = kotlinx.coroutines.runBlocking {
-        val handler = fixture(listOf("Ana Reid", "Joanne Park", "Rosewood Garage")).handler
-        for (name in listOf("Ana", "ana", "Ana Reid", "Joanne")) assertTrue(handler.isContact(name), name)
-        for (name in listOf("Jo", "Anne", "Reid", "Ana Bell", "Rose")) assertFalse(handler.isContact(name), name)
     }
 
     @Test

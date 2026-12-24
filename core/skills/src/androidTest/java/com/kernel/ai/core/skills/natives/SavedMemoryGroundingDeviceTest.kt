@@ -44,10 +44,10 @@ class SavedMemoryGroundingDeviceTest {
         assertEquals("The gate code is 4821", kept("The gate code is 4821", "the old code doesn't work please remember the gate code is 4821"))
         assertEquals("", kept("The gate code is 4821", "you don't need to remember the gate code 4821"))
         assertEquals("", kept("Nick's PIN is 0001", "my PIN is triple zero one"))
-        assertEquals(AskedFact.Reading.About("she's allergic to nuts", ""), AskedFact.read("btw she's allergic to nuts, so please keep that in mind"))
+        assertEquals(AskedFact.Reading.Unclear("she's allergic to nuts", needsName = true), AskedFact.read("btw she's allergic to nuts, so please keep that in mind"))
         assertEquals(AskedFact.Reading.Fact("I have got a cat"), AskedFact.read("Keep in mind that I've got a cat, thanks!"))
-        assertEquals(AskedFact.Reading.Unclear, AskedFact.read("she's a queen \uD83D\uDE02 keep that in mind"))
+        assertEquals(AskedFact.Reading.Unclear(), AskedFact.read("she's a queen \uD83D\uDE02 keep that in mind"))
+        assertEquals(AskedFact.Reading.Fact("The house has a leak"), AskedFact.read("Save this: this house has a leak"))
         assertEquals(AskedFact.Reading.NotAsked, AskedFact.read("Mum says keep that in mind"))
-        assertEquals("sister", NamedPerson.inMemories("Rosalind", listOf("Nick's sister is called Rosalind"), setOf("nick"))?.relation)
     }
 }

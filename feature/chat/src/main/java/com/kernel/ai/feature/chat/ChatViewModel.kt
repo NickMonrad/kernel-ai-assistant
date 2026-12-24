@@ -77,6 +77,7 @@ import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.SkillExecutor
+import com.kernel.ai.core.skills.natives.SAVE_NEEDS_NAME
 import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
@@ -1870,16 +1871,18 @@ class ChatViewModel @Inject constructor(
                 ?: (skillRegistry.get("save_memory") as? SaveMemorySkill)?.notSavedBesideAction(message, kernelAIToolSet.actionRequestsInTurn()) ?: return reply
             askedSaveReport = report
             // A blank reply gets the action's own confirmation later, with the report.
-            return if (reply.isBlank()) reply else replyAfterUnsaved(reply, report)
+            if (reply.isBlank()) return reply
+            val shown = replyAfterUnsaved(reply, report, actionRan = true)
+            return if (shown == report) listOfNotNull(report, kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }).joinToString("\n\n") else shown
         }
-        askedSaveReport?.let { return withSaveOutcome(reply, it, saved = it != SAVE_NOT_CLEAR) }
+        askedSaveReport?.let { return withSaveOutcome(reply, it, saved = "isn't saved" !in it) }
         // These passes are followed by another one, in which the model may still save.
         val isRepeated = (reply.isBlank() && !blankRetried) || looksLikeRawToolCall(reply) || looksLikeUnambiguousToolCall(reply) ||
             (kernelAIToolSet.loadSkillCalledInCurrentAttempt() && !kernelAIToolSet.terminalToolCalledInCurrentAttempt())
         if (isRepeated || kernelAIToolSet.saveHandledInTurn() || LockedActionGate.turnHoldText() != null) return reply
         val skill = skillRegistry.get("save_memory") as? SaveMemorySkill ?: return reply
         val outcome = skill.saveAsked(message, convId) ?: return reply
-        val isUnclear = (outcome as? SkillResult.Failure)?.error == SAVE_NOT_CLEAR
+        val isUnclear = (outcome as? SkillResult.Failure)?.error.let { it == SAVE_NOT_CLEAR || it == SAVE_NEEDS_NAME }
         if (isUnclear && looksLikeToolConfirmation(reply) && !hallucinationRetryAttempted) return reply
         // "What would you like me to remember?" is already honest.
         if (isUnclear && reply.trim().endsWith("?") && replyAfterUnsaved(reply, "") == reply) return reply

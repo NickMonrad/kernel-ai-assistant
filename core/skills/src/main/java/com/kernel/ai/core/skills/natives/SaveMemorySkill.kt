@@ -36,8 +36,11 @@ const val REST_NOT_SUPPORTED =
 const val SECRET_NOT_SAVED =
     "That code or password isn't saved. To have me keep it, say \"remember\" and then the whole thing in one message."
 
-/** Shown when the user asked to keep something and Jandal can't tell what or whom it is about (#3135). */
-const val SAVE_NOT_CLEAR = "That isn't saved. To have me keep it, say \"remember\" and then the whole thing in one message, with the name."
+/** Shown when the user asked to keep something and there is no clear fact (#3135). */
+const val SAVE_NOT_CLEAR = "That isn't saved. To have me keep it, say \"remember\" and then the whole thing in one message."
+
+/** The same, for a fact about "she", "he", "it" or "they". */
+const val SAVE_NEEDS_NAME = "That isn't saved. To have me keep it, say \"remember\" and then the whole thing in one message, with the name."
 
 private const val SECRET_NOT_SAVED_DETAIL = "Nothing was saved: the user did not ask to keep this code or password."
 private const val SAVE_NOT_SUPPORTED_DETAIL = "Nothing was saved: the text is not supported by the user's messages in this chat."
@@ -139,30 +142,36 @@ bulk_add_to_list (two or more items) for that instead.
      * as the model's own call. Null when the message does not ask.
      */
     suspend fun saveAsked(message: String, conversationId: String): SkillResult? {
-        val reading = withContext(Dispatchers.IO) { savedMemoryCheck.askedFact(message, conversationId, userProfileRepository.getName(), nativeIntentHandler::isContact) }
+        val reading = withContext(Dispatchers.IO) { savedMemoryCheck.askedFact(message, conversationId) }
         return when (reading) {
             AskedFact.Reading.NotAsked -> null
             is AskedFact.Reading.Fact -> SkillOutcomeEvents.execute(
                 this, SkillCall(name, mapOf("content" to reading.text), route = IntentRoute.LLM_TOOL, conversationId = conversationId),
             )
-            else -> SkillResult.Failure(name, SAVE_NOT_CLEAR)
+            else -> SkillResult.Failure(name, if ((reading as? AskedFact.Reading.Unclear)?.needsName == true) SAVE_NEEDS_NAME else SAVE_NOT_CLEAR)
         }
     }
 
     /**
-     * What the user is told when an action ran and the fact they also asked to keep was not saved (#3135). Null when there is no such
-     * fact, or when its words are in [actionText]: then they are the text of the note or the message.
+     * What the user is told when an action ran and what they also asked to keep was not saved (#3135). Null when they asked for nothing
+     * else, or when the words are in [actionText]: then they are the text of the message or the alarm.
      */
     fun notSavedBesideAction(message: String, actionText: String): String? {
-        val fact = when (val reading = AskedFact.read(message)) {
+        val reading = AskedFact.read(message)
+        val said = when (reading) {
             is AskedFact.Reading.Fact -> reading.text
-            is AskedFact.Reading.Thing -> reading.text
-            is AskedFact.Reading.About -> reading.text
+            is AskedFact.Reading.Unclear -> reading.text
             else -> return null
         }
+        if (reading is AskedFact.Reading.Unclear && AskedFact.isCommand(said)) return null
         fun stems(text: String) = SavedMemoryText.words(text.replace('_', ' ')).map { it.norm }.filter { it !in SavedMemoryText.SMALL }.map(SavedMemoryText::stem).toSet()
-        val words = stems(fact)
-        return if ((words intersect stems(actionText)).size * 2 > words.size) null else SAVE_NOT_CLEAR.replaceFirst("That", "\"$fact\"")
+        val words = stems(said)
+        val line = if ((reading as? AskedFact.Reading.Unclear)?.needsName == true) SAVE_NEEDS_NAME else SAVE_NOT_CLEAR
+        return when {
+            words.isEmpty() -> line
+            (words intersect stems(actionText)).size * 2 > words.size -> null
+            else -> line.replaceFirst("That", "\"$said\"")
+        }
     }
 
     override suspend fun execute(call: SkillCall): SkillResult {

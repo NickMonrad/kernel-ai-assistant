@@ -1152,12 +1152,31 @@ private val KEEPS_IT = Regex(
     """\b(?:noted|remembered|memori[sz]ed|(?:saved|stored)(?! by)|in mind|to memory|my memory)\b|\b(?:i'll|i will|i've|i have) (?:\w+ ){0,2}(?:remember|keep|note|save|store)\b|\b(?:won't|will not) forget\b""",
 )
 
-/** [reply] with [report] first and without the sentences that say the fact is kept. Questions, offers and "not saved" stay. */
-internal fun replyAfterUnsaved(reply: String, report: String): String {
-    val left = replyAfterRefusedSave(reply, false, "", "").split(SENTENCE_BOUNDARY).filterNot { sentence ->
-        val text = sentence.lowercase().replace('\u2019', '\'').trim()
-        KEEPS_IT.containsMatchIn(text) && !text.endsWith("?") && !UNEXECUTED_CHANGE_EXCLUSIONS.containsMatchIn(text.replace("won't forget", "").replace("not forget", ""))
-    }.joinToString("").trim()
+/** The model's own "that isn't saved", which [replyAfterUnsaved] says already. */
+private val SAYS_UNSAVED = Regex("""\b(?:isn't|is not|wasn't|not been|haven't|have not|couldn't|could not|can't|didn't|did not|not) (?:\w+ )?saved?\b""")
+private val CLAUSE_START = Regex("(?=,? (?:and|but|so) |, | [\u2013\u2014-] )")
+private val DONE_WORD = Regex("""\b(?:set|started|added|sent|on|off|ready|created|calling|playing|opened|running|cancelled|stopped|done)\b""")
+private val LOOSE_COMMA = Regex(",(?=[.!])")
+private val JOINING = Regex("^(?:[,\\s\u2013\u2014-]|(?:and|but|so) )+")
+
+/**
+ * [reply] with [report] first and without the sentences that say the fact is kept. Questions and offers stay. When an action ran, only
+ * the clause goes: "Timer set, and noted that you're vegan" keeps "Timer set".
+ */
+internal fun replyAfterUnsaved(reply: String, report: String, actionRan: Boolean = false): String {
+    fun keepsIt(text: String) = KEEPS_IT.containsMatchIn(text) && !text.endsWith("?") && !UNEXECUTED_CHANGE_EXCLUSIONS.containsMatchIn(text.replace("won't forget", "").replace("not forget", ""))
+    fun String.plain() = lowercase().replace('\u2019', '\'').trim()
+    val own = if (report.isEmpty()) reply else reply.replace(report, "")
+    val left = replyAfterRefusedSave(own, false, "", "").split(SENTENCE_BOUNDARY).mapNotNull { sentence ->
+        val clauses = if (actionRan) sentence.split(CLAUSE_START) else emptyList()
+        val at = clauses.indexOfFirst { keepsIt(it.plain()) }
+        when {
+            report.isNotEmpty() && SAYS_UNSAVED.containsMatchIn(sentence.plain()) -> null
+            !keepsIt(sentence.plain()) -> sentence
+            else -> clauses.filterIndexed { i, clause -> i < at || (i > at && !keepsIt(clause.plain()) && DONE_WORD.containsMatchIn(clause.plain())) }
+                .joinToString("").replace(JOINING, "").trimEnd('.', ' ').takeIf { it.isNotEmpty() }?.let { "${it.replaceFirstChar(Char::uppercase)}. " }
+        }
+    }.joinToString("").replace(LOOSE_COMMA, "").trim().removePrefix(if (reply.trim().startsWith("And ")) "" else "And ").replaceFirstChar(Char::uppercase)
     val hasAnswer = left.any(Char::isLetterOrDigit) && !ONLY_ACKNOWLEDGES.matches(left.lowercase().replace("understood", "ok"))
     return if (hasAnswer) listOf(report, left).filter { it.isNotEmpty() }.joinToString("\n\n") else report
 }

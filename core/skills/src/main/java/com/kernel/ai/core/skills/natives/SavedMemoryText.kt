@@ -14,7 +14,7 @@ internal object SavedMemoryText {
     // All of these run on the phone's ICU engine too: SavedMemoryGroundingDeviceTest.
     private val MARKS = Regex("\\p{M}+")
     private val WORD = Regex("[\\p{L}\\p{N}]+(?:'\\p{L}+)*")
-    private val SENTENCE_END = Regex("(?<![.!?;])[.!?;]+\\s+|\\n+")
+    private val SENTENCE_END = Regex("[.!?;]+\\s+|\\n+")
     private val LEADING_NUMBER = Regex("^\\d+")
     private val THOUSANDS = Regex("(?<=\\d),(?=\\d{3}(?!\\d))")
     private val ISO_DATE = Regex("(?<!\\d)\\d{4}-\\d{2}-\\d{2}(?!\\d)")

@@ -268,6 +268,8 @@ class KernelAIToolSet @Inject constructor(
             "Nothing was saved: this is a code, PIN, password or ID number, and the user did not ask you to remember it. Do not say that it is saved. Answer what the user asked."
 
         /** Tools that change device or memory state. Only their successes may be confirmed to the user (#2473). */
+        /** Actions that keep the user's words somewhere the user can find them. */
+        private val KEEPING_INTENTS = setOf("add_reminder", "create_calendar_event", "save_important_date", "create_note", "add_to_list", "bulk_add_to_list", "create_list")
         private val ACTION_TOOL_NAMES = setOf("run_intent", "save_memory")
         /** Read-only tools whose result is shown to the user if their pass is cut after the tool ran (#2595). */
         private val VISIBLE_READ_RESULT_TOOL_NAMES = setOf("query_wikipedia")
@@ -604,9 +606,12 @@ class KernelAIToolSet @Inject constructor(
     fun saveHandledInTurn(): Boolean = actionRequestsThisTurn.isNotEmpty() || saveFailedThisTurn || savedThisTurn.isNotEmpty() ||
         framedTurnGate?.let { gate -> gate.refusalForSkill("save_memory") != null || (gate.ranIntents + gate.failedIntents).any(::isAction) } == true
 
-    /** An action was called in this turn and no save: a fact the user also asked to keep is not saved (#3135). */
-    fun actionWithoutSaveInTurn(): Boolean = !saveFailedThisTurn && !memorySavedInTurn() && "save_memory" !in turnToolNames &&
-        (actionRequestsThisTurn.isNotEmpty() || framedTurnGate?.ranIntents.orEmpty().any(::isAction))
+    /** An action was called in this turn and nothing keeps what the user asked to keep: no memory, reminder, event, note or list item (#3135). */
+    fun actionWithoutSaveInTurn(): Boolean {
+        val ran = framedTurnGate?.ranIntents.orEmpty().filter(::isAction)
+        return !saveFailedThisTurn && !memorySavedInTurn() && "save_memory" !in turnToolNames && (actionRequestsThisTurn.isNotEmpty() || ran.isNotEmpty()) &&
+            KEEPING_INTENTS.none { intent -> intent in ran || actionRequestsThisTurn.any { "\"intent_name\":\"$intent\"" in it } }
+    }
 
     fun actionRequestsInTurn(): String = actionRequestsThisTurn.joinToString("\n")
 

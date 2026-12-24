@@ -111,7 +111,9 @@ class SaveMemoryGroundingSkillTest {
                 toolSet.resetTurnState()
                 toolSet.runIntent(intent, "{}")
                 toolSet.getSystemInfo()
-                assertTrue(toolSet.saveHandledInTurn() && toolSet.actionWithoutSaveInTurn() && intent in toolSet.actionRequestsInTurn(), intent)
+                assertTrue(toolSet.saveHandledInTurn() && intent in toolSet.actionRequestsInTurn(), intent)
+                // A list, a note, a reminder or an event keeps the words.
+                assertEquals(intent !in setOf("add_to_list", "create_note", "add_reminder", "create_calendar_event"), toolSet.actionWithoutSaveInTurn(), intent)
             }
             // A lookup keeps nothing.
             for (lookup in listOf("get_time", "get_battery")) {
@@ -134,8 +136,6 @@ class SaveMemoryGroundingSkillTest {
             val start = System.nanoTime()
             val reading = AskedFact.read(message)
             if (message.trim().length > 1_000) assertFalse(reading is AskedFact.Reading.Fact)
-            // The message before can be as long.
-            NamedPerson.only("she", text, text, setOf("nick")) { null }
             val ms = (System.nanoTime() - start) / 1_000_000
             assertTrue(ms < 100, "${text.take(20)}: $ms ms")
         }

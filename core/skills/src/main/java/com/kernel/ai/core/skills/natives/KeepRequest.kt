@@ -88,6 +88,7 @@ internal object KeepRequest {
     class Found(val target: Target, val before: String?, val after: String?)
 
     private val REPORTED = Regex("(?:\\b(?:says?|said|saying|goes|reads|wrote|(?:told|tell(?:s|ing)?|asked|remind(?:s|ed|ing)) (?:me|us|him|her|them))[\\s,:]*|[\"\u201c]\\s*)$")
+    private val LABEL = Regex("^(?: (?:this|that|it|these))?(?: (?:down|please|for (?:me|later)|(?:in|to) (?:your )?memory))?\\s?:")
     private val BREAK = Regex("[,;:\u2013\u2014]\\s*")
 
     /** The first request in [sentence] to keep a fact. Unlike [of] it does not count one that is only reported: "Mum says keep that in mind". */
@@ -99,7 +100,7 @@ internal object KeepRequest {
             val from = BREAK.findAll(lead).lastOrNull()?.let { it.range.last + 1 } ?: 0
             if (REPORTED.containsMatchIn(lead) || !isRequest(lead.substring(from), verb.value)) continue
             val rest = same.substring(verb.range.last + 1)
-            val isLabel = rest.startsWith(":")
+            val isLabel = LABEL.containsMatchIn(rest)
             val target = if (isLabel) Target.OPEN else target(rest.trim(' ', ',').substringBefore(',').trimEnd('.', '!', '?').take(NEAR), verb.value)
             if (target == Target.OTHER) continue
             val isSame = lower.length == sentence.length
@@ -110,7 +111,7 @@ internal object KeepRequest {
 
     /** The words after the request. "Keep that in mind" was read as "remember that", so its "that" is not where [rest] has it. */
     private fun after(rest: String, lower: String, sentence: String): String? =
-        listOf(rest, THAT_FIRST.replace(rest, "")).firstOrNull(lower::endsWith)?.let { sentence.takeLast(it.length) }
+        listOf(LABEL.replace(rest, ""), rest, THAT_FIRST.replace(rest, "")).firstOrNull(lower::endsWith)?.let { sentence.takeLast(it.length) }
 
     private val THAT_FIRST = Regex("^ $OBJECT\\b")
 

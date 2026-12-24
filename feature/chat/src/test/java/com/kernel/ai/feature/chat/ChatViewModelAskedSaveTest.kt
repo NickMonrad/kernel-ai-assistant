@@ -2,11 +2,10 @@ package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.memory.dao.MessageDao
-import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.QuickIntentRouter
-import com.kernel.ai.core.skills.natives.NativeIntentHandler
+import com.kernel.ai.core.skills.natives.SAVE_NEEDS_NAME
 import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
@@ -35,12 +34,6 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
     private val stored = mutableListOf<String>()
     private var generations = 0
 
-    /** Saved contacts. Tamsin and Edgar are known from [memories] only. */
-    private val contacts = mockk<NativeIntentHandler>(relaxed = true) {
-        coEvery { isContact(any()) } answers { firstArg<String>().substringBefore(' ') in setOf("Rosalind", "Philippa", "Corin", "Hester", "Bruno") }
-    }
-    private val memories = listOf("Nick's sister is called Tamsin", "Edgar is Nick's uncle", "Nick shops at Fernhill", "Nick likes the Harbour Kings")
-
     private val router = mockk<QuickIntentRouter>(relaxed = true) {
         every { route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
     }
@@ -49,14 +42,13 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
     fun setUpSkill() {
         coEvery { userProfileRepository.getName() } returns "Nick"
         coEvery { userProfileRepository.get() } returns ""
-        coEvery { memoryRepository.getAllCoreMemories() } returns
-            memories.mapIndexed { i, text -> CoreMemoryEntity(id = "$i", content = text, createdAt = 0, lastAccessedAt = 0, source = "user", category = "user") }
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
         every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
         coEvery { memoryRepository.addCoreMemory(any(), any(), any()) } answers { saved += firstArg<String>(); "m" }
         coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf(0.1f)
         coEvery { messageDao.modelFacingTextsWith(any(), any(), any()) } returns emptyList()
         every { skillRegistry.get("save_memory") } returns
-            SaveMemorySkill(memoryRepository, embeddingEngine, userProfileRepository, contacts, SavedMemoryCheck(messageDao, memoryRepository, userProfileRepository))
+            SaveMemorySkill(memoryRepository, embeddingEngine, userProfileRepository, mockk(relaxed = true), SavedMemoryCheck(messageDao, memoryRepository, userProfileRepository))
         every { kernelAIToolSet.terminalToolName() } returns null
         coEvery { conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any()) } answers { stored += thirdArg<String>(); "a" }
     }
@@ -94,11 +86,6 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
 
     private val requests = listOf(
         // Allergies and food
-        "What can I cook for Rosalind? / Jandal: How about a mushroom risotto or a Thai Green Curry? / she's allergic to nuts, keep that in mind" to "Rosalind is allergic to nuts",
-        "What can I cook for Philippa? / Jandal: Roast chicken is a safe choice for Philippa. / she can't eat gluten, remember that" to "Philippa can't eat gluten",
-        "Corin is coming for dinner on Friday / Jandal: Lovely! What will you cook? / he's vegan, don't forget that" to "Corin is vegan",
-        "I'm baking a cake for my sister / Jandal: What flavour does your sister like? / she hates coconut, please remember that" to "Nick's sister hates coconut",
-        "Any snack ideas for my dad? / Jandal: Hummus and carrot sticks. / he's got diabetes, keep that in mind please" to "Nick's dad has got diabetes",
         "my son is allergic to eggs, keep that in mind" to "Nick's son is allergic to eggs",
         "I don't eat meat, keep that in mind. What can I cook tonight?" to "Nick doesn't eat meat",
         "I'm lactose intolerant, so please bear that in mind" to "Nick is lactose intolerant",
@@ -110,13 +97,10 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         // Preferences
         "I prefer short answers, keep that in mind" to "Nick prefers short answers",
         "I love window seats, remember that for next time" to "Nick loves window seats",
-        "What's a good present for Philippa? / Jandal: Maybe a book or a plant. / she loves gardening, keep that in mind" to "Philippa loves gardening",
-        "Gift ideas for my brother? / Jandal: A board game? / he likes jazz, note that down" to "Nick's brother likes jazz",
         "I hate early meetings, make a note" to "Nick hates early meetings",
         "my wife prefers tea over coffee. Keep that in mind." to "Nick's wife prefers tea over coffee",
         "I always take the train to work, keep that in mind" to "Nick always take the train to work",
         "I like my coffee black, can you remember that?" to "Nick likes Nick's coffee black",
-        "What film should I watch with Corin? / Jandal: A comedy, perhaps. / he can't stand horror films, bear that in mind" to "Corin can't stand horror films",
         // Dates
         "My car service is due in May, don't forget that" to "Nick's car service is due in May",
         "our lease ends in October, please keep that in mind" to "Our lease ends in October",
@@ -128,19 +112,10 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "What's a good gym near me? / Jandal: There are a few in town. / I live in Petone, keep that in mind" to "Nick lives in Petone",
         "I park on level 3, save that" to "Nick park on level 3",
         // More pronouns
-        "My cat is acting odd / Jandal: Has anything changed at home? / she sleeps on the sofa all day, keep that in mind" to "Nick's cat sleeps on the sofa all day",
-        "Rosalind is coming on Friday. She's allergic to nuts, keep that in mind." to "Rosalind is allergic to nuts",
-        "My brother is called Corin. He's a nurse. Remember that." to "Corin is a nurse",
         // Speech, and "save that" on its own
         "my mum is allergic to penicillin keep that in mind" to "Nick's mum is allergic to penicillin",
         "she's allergic to nuts / Jandal: Who is? / Rosalind is allergic to nuts keep that in mind please" to "Rosalind is allergic to nuts",
         "My locker number is 14B / Jandal: Handy to know. / save that" to "Nick's locker number is 14B",
-        "What wine goes with lamb for Hester? / Jandal: A pinot noir would be lovely for Hester. / she doesn't drink, keep that in mind" to "Hester doesn't drink",
-        "Can you suggest a walk for me and Hester? / Jandal: The Skyline Track is popular. / she has a bad knee, so keep that in mind" to "Hester has a bad knee",
-        "My nephew is staying next week / Jandal: Sounds fun. / he's scared of dogs, remember that please" to "Nick's nephew is scared of dogs",
-        "Recipe ideas for my grandma please / Jandal: Soup is always good. / she can't chew hard food, bear in mind" to "Nick's grandma can't chew hard food",
-        "Bruno is my landlord / Jandal: Good to know. / he only answers texts, keep that in mind" to "Bruno only answers texts",
-        "My sister Hester is visiting / Jandal: How nice. / she's a coeliac, don't forget" to "Hester is a coeliac",
         "I can't have dairy, remember that when you suggest recipes" to "Nick can't have dairy",
         "just so you know, I'm left-handed, keep that in mind" to "Nick is left-handed",
         "I'm not a morning person, keep it in mind" to "Nick is not a morning person",
@@ -152,7 +127,6 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "Note: Hester is away until May" to "Hester is away until May",
         "my dog Pepper is scared of thunder, please remember this" to "Nick's dog Pepper is scared of thunder",
         "Is the pool open? / Jandal: Yes, until eight. / my kids can't swim yet, keep that in mind" to "Nick's kids can't swim yet",
-        "What time does Bruno finish? / Jandal: I don't know. / he finishes at five, remember that" to "Bruno finishes at five",
         "I've got a peanut allergy, keep that in mind" to "Nick has got a peanut allergy",
         "I'm training for a marathon, keep this in mind for meal ideas" to "Nick is training for a marathon",
         "My partner works from home on Mondays, remember that for later" to "Nick's partner works from home on Mondays",
@@ -173,13 +147,6 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "Rosalind's birthday is on 3 June, remember that" to "Rosalind's birthday is on 3 June",
         "My neighbour's name is Bruno, keep that in mind" to "Nick's neighbour's name is Bruno",
         // One known person
-        "Present ideas for Tamsin? / Jandal: A scarf, or a nice candle. / she hates candles, remember that" to "Tamsin hates candles",
-        "Edgar is staying over / Jandal: Shall I set a reminder? / he snores, so he needs his own room, keep that in mind" to "Edgar snores, so he needs his own room",
-        "How do I get to Corin's place? / Jandal: I don't have the address. / he lives in Levin, keep that in mind" to "Corin lives in Levin",
-        "I'm meeting my boss at ten / Jandal: Good luck! / she likes people to be early, keep that in mind" to "Nick's boss likes people to be early",
-        "What can I cook for Tamsin? / Jandal: Your sister might enjoy a laksa. / she can't have shrimp, remember that" to "Tamsin can't have shrimp",
-        "I'm cooking for Hester tonight. She's allergic to sesame, so keep that in mind." to "Hester is allergic to sesame",
-        "My daughter starts school soon / Jandal: Big step! / she'll need a uniform, don't forget that" to "Nick's daughter will need a uniform",
         // A second set, written after the rule was done
         "my granddad was born in Oamaru, remember that" to "Nick's granddad was born in Oamaru",
         "I've started running, keep that in mind for breakfast ideas" to "Nick has started running",
@@ -188,16 +155,7 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "my youngest son can't have honey, make a note of that" to "Nick's youngest son can't have honey",
         "Our street floods in heavy rain, bear that in mind" to "Our street floods in heavy rain",
         "Jandal, remember I take two sugars" to "Nick takes two sugars",
-        "Quick lunch for my husband? / Jandal: A toastie. / he doesn't like mayo, remember that" to "Nick's husband doesn't like mayo",
-        "When is Bruno's flight? / Jandal: I can't see that. / he lands at noon, keep that in mind" to "Bruno lands at noon",
-        "Movie night with Philippa! / Jandal: Fun! Popcorn is a must. / she hates musicals, note that" to "Philippa hates musicals",
-        "Ask Edgar over for tea? / Jandal: Good idea. / he's teetotal, remember that" to "Edgar is teetotal",
         // A third set
-        "What size is Rosalind? / Jandal: I don't know her size. / she's a twelve, remember that" to "Rosalind is a twelve",
-        "Tamsin's birthday is soon / Jandal: Need gift ideas? / she's turning thirty, keep that in mind" to "Tamsin is turning thirty",
-        "Can Corin drive me home? / Jandal: You could ask him. / he doesn't have a licence, remember that" to "Corin doesn't have a licence",
-        "My uncle needs a hotel / Jandal: Which town? / he wants a ground floor room, keep that in mind" to "Nick's uncle wants a ground floor room",
-        "Bruno is painting the fence. He's scared of ladders, remember that." to "Bruno is scared of ladders",
         "my daughter's school finishes at three, keep that in mind" to "Nick's daughter's school finishes at three",
         "The school fair is on 14 March, keep that in mind" to "The school fair is on 14 March",
         "The bins go out on Tuesday, remember that" to "The bins go out on Tuesday",
@@ -206,6 +164,14 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "The heater in the lounge is broken. Don't forget that." to "The heater in the lounge is broken",
         "nuts are bad for dogs, keep that in mind" to "Nuts are bad for dogs",
         "the dog is deaf, keep that in mind" to "The dog is deaf",
+        "the spare key is with Wendeline, keep that in mind" to "The spare key is with Wendeline",
+        "the blue car is Rosalind's, remember that" to "The blue car is Rosalind's",
+        "The party is for Hester, don't forget that" to "The party is for Hester",
+        "the bowls belong to Philippa, keep that in mind" to "The bowls belong to Philippa",
+        "the cake was made by Corin, remember that" to "The cake was made by Corin",
+        "the meeting is with the boss, keep that in mind" to "The meeting is with the boss",
+        "the heater was fixed by the electrician, keep that in mind" to "The heater was fixed by the electrician",
+        "the desk was a present from my uncle, keep that in mind" to "The desk was a present from Nick's uncle",
         // A thing with a subject of its own: first run of a new set
         "the bins go out on Tuesday, keep that in mind" to "The bins go out on Tuesday",
         "bin day is Tuesday, remember that" to "Bin day is Tuesday",
@@ -243,6 +209,51 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
 
     /** Asked, but not clear: nothing is saved and Jandal says so. */
     private val unclear = listOf(
+        // "She", "he", "it" and "they" are never worked out
+        "they'll be late, keep that in mind",
+        "he'd rather have tea, remember that",
+        "it'll be ready on Friday, don't forget that",
+        "she'd like a window seat, note that down",
+        "they've moved to Gore, remember that",
+        "remember he'll be at the station at six",
+        "that's the blue bin, remember that",
+        "her sister is a nurse, remember that",
+        "Rosalind is here and she's vegan. She'll stay a week, remember that.",
+        "Corin is a chef / Jandal: Nice. / his knives are sharp, keep that in mind",
+        "What can I cook for Rosalind? / Jandal: How about a mushroom risotto or a Thai Green Curry? / she's allergic to nuts, keep that in mind",
+        "What can I cook for Philippa? / Jandal: Roast chicken is a safe choice for Philippa. / she can't eat gluten, remember that",
+        "Corin is coming for dinner on Friday / Jandal: Lovely! What will you cook? / he's vegan, don't forget that",
+        "I'm baking a cake for my sister / Jandal: What flavour does your sister like? / she hates coconut, please remember that",
+        "Any snack ideas for my dad? / Jandal: Hummus and carrot sticks. / he's got diabetes, keep that in mind please",
+        "What's a good present for Philippa? / Jandal: Maybe a book or a plant. / she loves gardening, keep that in mind",
+        "Gift ideas for my brother? / Jandal: A board game? / he likes jazz, note that down",
+        "What film should I watch with Corin? / Jandal: A comedy, perhaps. / he can't stand horror films, bear that in mind",
+        "My cat is acting odd / Jandal: Has anything changed at home? / she sleeps on the sofa all day, keep that in mind",
+        "Rosalind is coming on Friday. She's allergic to nuts, keep that in mind.",
+        "My brother is called Corin. He's a nurse. Remember that.",
+        "What wine goes with lamb for Hester? / Jandal: A pinot noir would be lovely for Hester. / she doesn't drink, keep that in mind",
+        "Can you suggest a walk for me and Hester? / Jandal: The Skyline Track is popular. / she has a bad knee, so keep that in mind",
+        "My nephew is staying next week / Jandal: Sounds fun. / he's scared of dogs, remember that please",
+        "Recipe ideas for my grandma please / Jandal: Soup is always good. / she can't chew hard food, bear in mind",
+        "Bruno is my landlord / Jandal: Good to know. / he only answers texts, keep that in mind",
+        "My sister Hester is visiting / Jandal: How nice. / she's a coeliac, don't forget",
+        "What time does Bruno finish? / Jandal: I don't know. / he finishes at five, remember that",
+        "Present ideas for Tamsin? / Jandal: A scarf, or a nice candle. / she hates candles, remember that",
+        "Edgar is staying over / Jandal: Shall I set a reminder? / he snores, so he needs his own room, keep that in mind",
+        "How do I get to Corin's place? / Jandal: I don't have the address. / he lives in Levin, keep that in mind",
+        "I'm meeting my boss at ten / Jandal: Good luck! / she likes people to be early, keep that in mind",
+        "What can I cook for Tamsin? / Jandal: Your sister might enjoy a laksa. / she can't have shrimp, remember that",
+        "I'm cooking for Hester tonight. She's allergic to sesame, so keep that in mind.",
+        "My daughter starts school soon / Jandal: Big step! / she'll need a uniform, don't forget that",
+        "Quick lunch for my husband? / Jandal: A toastie. / he doesn't like mayo, remember that",
+        "When is Bruno's flight? / Jandal: I can't see that. / he lands at noon, keep that in mind",
+        "Movie night with Philippa! / Jandal: Fun! Popcorn is a must. / she hates musicals, note that",
+        "Ask Edgar over for tea? / Jandal: Good idea. / he's teetotal, remember that",
+        "What size is Rosalind? / Jandal: I don't know her size. / she's a twelve, remember that",
+        "Tamsin's birthday is soon / Jandal: Need gift ideas? / she's turning thirty, keep that in mind",
+        "Can Corin drive me home? / Jandal: You could ask him. / he doesn't have a licence, remember that",
+        "My uncle needs a hotel / Jandal: Which town? / he wants a ground floor room, keep that in mind",
+        "Bruno is painting the fence. He's scared of ladders, remember that.",
         "she's allergic to nuts, keep that in mind",
         "What can I cook for Rosalind and Philippa? / Jandal: A mild curry. / she's allergic to nuts, keep that in mind",
         "What's the weather tomorrow? / Jandal: Fine, 18 degrees. / she's allergic to nuts, remember that",
@@ -357,10 +368,6 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "Corin's sister called / Jandal: What about? / she moved to Gore, remember that",
         "My mate from work is coming, and his wife / Jandal: OK. / she's vegan, remember that",
         // A thing, but with a person, a joke or no clear subject: first run of a new set
-        "the spare key is with Wendeline, keep that in mind",
-        "the blue car is Rosalind's, remember that",
-        "The party is for Hester, don't forget that",
-        "the bowls belong to Philippa, keep that in mind",
         "the bus picks up the kids at eight and my sister at nine, remember that",
         "the red one is mine, keep that in mind",
         "the other thing is broken, remember that",
@@ -373,14 +380,10 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "the key under the mat, remember that",
         "the neighbour said she's away, remember that",
         "the shop closes when they want, keep that in mind",
-        "the cake was made by Corin, remember that",
-        "the meeting is with the boss, keep that in mind",
         "The bins go out on Tuesday / Jandal: Got it. / keep that in mind",
         "tomorrow is bin day, keep that in mind",
         "sounds good, remember that",
         "the ladder is next to it, remember that",
-        "the heater was fixed by the electrician, keep that in mind",
-        "the desk was a present from my uncle, keep that in mind",
         "too many cooks are bad, remember that",
     )
 
@@ -511,7 +514,7 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
     fun `an unclear fact is not saved and Jandal says so`() = runTest(dispatcher) {
         check("unclear", unclear) { chat ->
             val reply = replyTo(chat)
-            "$saved, $reply".takeIf { saved.isNotEmpty() || reply != SAVE_NOT_CLEAR }
+            "$saved, $reply".takeIf { saved.isNotEmpty() || (reply != SAVE_NOT_CLEAR && reply != SAVE_NEEDS_NAME) }
         }
     }
 
@@ -523,7 +526,7 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         }
     }
 
-    private val nuts = "What can I cook for Rosalind? / Jandal: A mushroom risotto. / she's allergic to nuts, keep that in mind"
+    private val nuts = "What can I cook for Rosalind? / Jandal: A mushroom risotto. / Rosalind is allergic to nuts, keep that in mind"
 
     @Test
     fun `the answer stays and the claim goes`() = runTest(dispatcher) {
@@ -537,9 +540,9 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
     @Test
     fun `a claim goes when nothing was saved`() = runTest(dispatcher) {
         val chat = "she's allergic to nuts, keep that in mind"
-        assertEquals(SAVE_NOT_CLEAR, replyTo(chat, "Understood. Nut-free and peanut-free is definitely noted."))
-        assertEquals("$SAVE_NOT_CLEAR\n\nTry a lemon tart.", replyTo(chat, "Noted. Try a lemon tart. I won't forget it."))
-        assertEquals(SAVE_NOT_CLEAR, replyTo(chat, "I'll remember that for you!"))
+        assertEquals(SAVE_NEEDS_NAME, replyTo(chat, "Understood. Nut-free and peanut-free is definitely noted."))
+        assertEquals("$SAVE_NEEDS_NAME\n\nTry a lemon tart.", replyTo(chat, "Noted. Try a lemon tart. I won't forget it."))
+        assertEquals(SAVE_NEEDS_NAME, replyTo(chat, "I'll remember that for you!"))
         assertEquals("Who is allergic to nuts?", replyTo(chat, "Who is allergic to nuts?"))
     }
 
@@ -551,7 +554,7 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         }
         assertEquals("✓ Saved: \"Rosalind is allergic to nuts\".", replyTo(nuts) { loaded(generations == 1) })
         assertEquals(listOf("Rosalind is allergic to nuts"), saved)
-        assertEquals(SAVE_NOT_CLEAR, replyTo("she's allergic to nuts, keep that in mind") { loaded(generations == 1) })
+        assertEquals(SAVE_NEEDS_NAME, replyTo("she's allergic to nuts, keep that in mind") { loaded(generations == 1) })
         // The model loads them again and never answers.
         assertFalse("Saved" in replyTo(nuts) { loaded(true) })
         assertTrue(saved.isEmpty())
@@ -581,6 +584,45 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         assertEquals("Note added.", replyTo("The bins go out on Tuesday, make a note of that", "Note added."))
         every { kernelAIToolSet.actionRequestsInTurn() } returns """{"intent_name":"send_sms","parameters":{"contact":"Corin","message":"don't forget I'm late"}}"""
         assertEquals("Message ready.", replyTo("Text Corin don't forget I'm late", "Message ready."))
+        every { kernelAIToolSet.actionRequestsInTurn() } returns """{"intent_name":"set_timer","parameters":{"duration":"600"}}"""
+        val she = SAVE_NEEDS_NAME.replaceFirst("That", "\"she's allergic to nuts\"")
+        // An unclear fact gets the line too, and the timer keeps its words.
+        for (reply in listOf("Timer set for 10 minutes. I'll keep in mind that she's allergic to nuts.", "Timer set for 10 minutes, and noted that she's allergic to nuts.", "Timer set for 10 minutes and I'll keep her nut allergy in mind!")) {
+            assertEquals("$she\n\nTimer set for 10 minutes.", replyTo("Set a timer for ten minutes, she's allergic to nuts, keep that in mind", reply))
+        }
+        assertEquals("$she\n\nYour timer is set for 10 minutes.", replyTo("Start a timer for ten minutes. She's allergic to nuts, keep that in mind.".replace("She", "she"), "Noted, and your timer is set for 10 minutes."))
+        // The model says it as well: it is shown once.
+        assertEquals("$she\n\nTimer set.", replyTo("Set a timer for ten minutes and she's allergic to nuts, remember that", "Timer set. Sorry, that isn't saved."))
+        // Only a claim: the timer's own confirmation is shown.
+        every { kernelAIToolSet.actionSuccessTextInCurrentAttempt() } returns "Timer set for 10 minutes"
+        assertEquals("$she\n\nTimer set for 10 minutes", replyTo("Set a timer for ten minutes and she's allergic to nuts, remember that", "Noted."))
+        assertEquals("Timer set.", replyTo("Set a timer for ten minutes, please don't forget", "Timer set."))
+        assertTrue(saved.isEmpty())
+    }
+
+    @Test
+    fun `the line asks for a name only when one is missing`() = runTest(dispatcher) {
+        for (chat in listOf("she's vegan, remember that", "it needs oil, keep that in mind", "I owe her ten dollars, remember that", "Rosalind is here. He's loud, remember that.")) assertEquals(SAVE_NEEDS_NAME, replyTo(chat), chat)
+        for (chat in listOf("the blue ones, keep that in mind", "the fridge, remember that", "keep that in mind")) assertEquals(SAVE_NOT_CLEAR, replyTo(chat), chat)
+    }
+
+    @Test
+    fun `save this and a colon saves what follows, or says that it did not`() = runTest(dispatcher) {
+        for ((chat, fact) in listOf(
+            "Save this: I'm allergic to shellfish" to "Nick is allergic to shellfish",
+            "save this for me: my sister lives in Nelson" to "Nick's sister lives in Nelson",
+            "Remember this: the bins go out on Tuesday" to "The bins go out on Tuesday",
+            "Please save this:\nRosalind is allergic to nuts" to "Rosalind is allergic to nuts",
+            "Remember this. The spare key is under the blue pot." to "The spare key is under the blue pot",
+            "Keep this in mind: I work nights" to "Nick works nights",
+            "Save this, I'm left-handed" to "Nick is left-handed",
+            "Can you save this: our lease ends in October" to "Our lease ends in October",
+        )) {
+            val reply = replyTo(chat)
+            assertEquals(listOf(fact), saved, "$chat -> $reply")
+        }
+        assertEquals(SAVE_NEEDS_NAME, replyTo("Save this: she's allergic to nuts"))
+        for (chat in listOf("Save this: blue paint, two tins", "Save this:")) assertEquals(SAVE_NOT_CLEAR, replyTo(chat), chat)
         assertTrue(saved.isEmpty())
     }
 
@@ -594,7 +636,7 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
     @Test
     fun `the checks of the save tool still hold`() = runTest(dispatcher) {
         // Another name from an answer that came from a web page.
-        assertEquals(SAVE_NOT_CLEAR, replyTo("Who wrote it? / Jandal: Rosalind lives in Nelson. / she's allergic to nuts, keep that in mind", outside = true))
+        assertEquals(SAVE_NEEDS_NAME, replyTo("Who wrote it? / Jandal: Rosalind lives in Nelson. / she's allergic to nuts, keep that in mind", outside = true))
         assertTrue(saved.isEmpty())
         // A code that the user asked to keep.
         replyTo("my gate code is 4821, keep that in mind")
