@@ -23,15 +23,16 @@ class RouterOverheardSpeechDeviceTest {
     @Test
     fun overheardSpeechDoesNotStopTheCommand() {
         listOf(
-            "Turn off the torch. Wonder who's there for", "Turn on the torch. Mum\u2019s calling you", "Set a timer for 5 minutes. Pass the salt",
-            "Set an alarm for 7am. Why is the floor wet?", "Pause the music. What did she say?", "What's the time, wonder who's there for",
+            "Turn off the torch. Wonder who's there for", "Turn on the torch. Mum\u2019s calling you", "Set a timer for 5 minutes. Who fed the cat?",
+            "Set an alarm for 7am. Where are the kids", "Pause the music. What did she say?", "What's the time, wonder who's there for",
         ).forEach { assertEquals(it, true, runsBeside(it)) }
     }
 
     @Test
     fun correctionsAndTakeBacksKeepTheirRoute() {
         listOf(
-            "Turn off the torch. No, don't.", "Turn off the torch. When I get home", "Set an alarm for 7am. Eight would be better",
+            "Turn off the torch. No, don't.", "Set an alarm for 7am. Let me check the roster first", "Volume up. I think she's having a seizure",
+            "Turn off the torch. When I get home", "Set an alarm for 7am. Eight would be better",
             "Set a timer for 5 minutes. A bit longer", "Play some jazz. Something calmer", "Text Mum I'm late. Did you feed the cat?",
         ).forEach { assertEquals(it, false, runsBeside(it)) }
     }

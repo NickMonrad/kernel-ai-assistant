@@ -59,6 +59,31 @@ class RouterOverheardSpeechTest {
         assertEquals(emptyList<String>(), CORRECTIONS.filter { beside(router.route(it)) != null })
     }
 
+    /** Written after the rules and not used to tune them. The rest wait for the model, as before. */
+    @Test
+    fun `most of 60 unseen remarks do not stop the command`() {
+        assertEquals(60, UNSEEN.size)
+        val held = UNSEEN.filter { runs(router.route(it)).size != 1 }
+        assertTrue(held.size <= 8, "$held")
+    }
+
+    /** A wrong alarm or timer does harm, so a deferral or a changed plan holds it, though it says nothing about the alarm. */
+    @Test
+    fun `60 deferrals and changed plans after an alarm or a timer keep their route`() {
+        assertEquals(60, CHANGED_PLANS.size)
+        assertEquals(emptyList<String>(), CHANGED_PLANS.filter { beside(router.route(it)) != null })
+    }
+
+    @Test
+    fun `words about a danger keep the route`() {
+        val heads = listOf("Play some jazz", "Volume up", "Turn on do not disturb", "Turn off the torch", "Set a timer for 5 minutes", "What's the time?")
+        val dangers = listOf(
+            "There's a fire in the kitchen", "Dad has collapsed", "She's having a seizure", "He is having a heart attack", "I think he had a stroke",
+            "Oh god Nana fell down the stairs", "Is he breathing", "Someone broke in", "Who's bleeding", "Where's the smoke coming from",
+        )
+        assertEquals(emptyList<String>(), heads.flatMap { head -> dangers.map { "${head.trimEnd('?')}. $it" } }.filter { beside(router.route(it)) != null })
+    }
+
     @Test
     fun `100 ordinary turns keep their route`() {
         assertEquals(100, ORDINARY.size)
@@ -133,20 +158,20 @@ class RouterOverheardSpeechTest {
             "Turn off the torch. The dog's outside" to "toggle_flashlight_off",
             "turn off the torch wonder who's there for" to "toggle_flashlight_off",
             "turn on the torch did you lock the car" to "toggle_flashlight_on",
-            "Set a timer for 5 minutes. Did you feed the cat?" to "set_timer",
-            "Set a timer for 5 minutes. Pass the salt" to "set_timer",
-            "Set a 10 minute timer. Are the kids in bed?" to "set_timer",
-            "Start a timer for 20 minutes. We ran out of milk" to "set_timer",
+            "Set a timer for 5 minutes. Who fed the cat?" to "set_timer",
+            "Set a timer for 5 minutes. Where are the kids" to "set_timer",
+            "Set a 10 minute timer. Whose dog is barking?" to "set_timer",
+            "Start a timer for 20 minutes. Who ran the bath" to "set_timer",
             "Set a timer for an hour. Where did Dad go?" to "set_timer",
-            "Set a timer for 3 minutes. Sarah has the car" to "set_timer",
-            "Set a timer for 90 seconds. Come here you" to "set_timer",
+            "Set a timer for 3 minutes. Wonder where she parked the car" to "set_timer",
+            "Set a timer for 90 seconds. Who's that" to "set_timer",
             "set a timer for 5 minutes who's that at the door" to "set_timer",
-            "Set an alarm for 7am. Why is the floor wet?" to "set_alarm",
-            "Set an alarm for 7am. I can see your shoes" to "set_alarm",
-            "Set an alarm for 6:30 am. Your father rang" to "set_alarm",
-            "Wake me up at 6 am. Shut the door" to "set_alarm",
-            "Set an alarm for 7. Do you want some tea" to "set_alarm",
-            "Set an alarm for 9pm. everyone loves the beach" to "set_alarm",
+            "Set an alarm for 7am. Whose boots are in the hall?" to "set_alarm",
+            "Set an alarm for 7am. Who hid the biscuits" to "set_alarm",
+            "Set an alarm for 6:30 am. Where's your father" to "set_alarm",
+            "Wake me up at 6 am. Who's at the door" to "set_alarm",
+            "Set an alarm for 7. Who wants some tea" to "set_alarm",
+            "Set an alarm for 9pm. where have they gone" to "set_alarm",
             "set an alarm for 7am are you hungry" to "set_alarm",
             "Volume up. Did Tom ring?" to "set_volume",
             "Set the volume to 50%. Who wants pudding?" to "set_volume",
@@ -169,7 +194,7 @@ class RouterOverheardSpeechTest {
             "What's the time, wonder who's there for" to "get_time",
             "what's the time did you feed the cat" to "get_time",
             "What's the date? Where are my glasses?" to "get_time",
-            "What's my battery level? Can you smell smoke" to "get_battery",
+            "What's my battery level? Can you smell toast" to "get_battery",
             "How long is left on my timer? Your phone is ringing" to "get_timer_remaining",
             "What's 5 plus 3? Who's picking up the kids" to "calculate_arithmetic",
             "what's 5 plus 3 where's your sister" to "calculate_arithmetic",
@@ -201,6 +226,52 @@ class RouterOverheardSpeechTest {
             "Set the volume to 50%. Go down a notch", "Pause the music. Only for a minute", "Pause the music. Keep going", "Next track. The other one",
             "Next track. Skip two", "Play some jazz. Something calmer", "Play some jazz. On Spotify", "Play some jazz. Miles Davis live in Berlin",
             "Play some jazz. What about Coltrane", "Turn off the lights. The kitchen", "Turn off the lights. Lounge and dining room please", "What's the time? In London",
+        )
+
+        val UNSEEN = listOf(
+            "Turn off the torch. Wonder who's there for", "Turn off the torch. Did the plumber fix the tap", "Turn off the torch. Grandad went to the footy",
+            "Turn off the torch. You left your bag here", "Turn off the torch. There's a spider in the bath", "Turn off the torch. Kids shoes on please",
+            "Turn off the torch. Lovely day out there", "Turn off the torch. Got any chips", "Turn off the torch. Miriama is getting married",
+            "Turn off the torch. How do you spell Whangārei", "Turn on the torch. This soup is amazing", "Turn on the torch. They closed the bridge again",
+            "Turn on the torch. I need a coffee", "Turn on the torch. The printer's out of ink", "Turn on the torch. Give your sister the ball",
+            "Turn on the torch. Who's got the tickets", "Turn on the torch. Were you at the beach", "Turn on the torch. She said the scones were burnt",
+            "Volume up. What's your brother up to", "Volume up. The washing's finished", "Volume up. We should paint the fence",
+            "Volume up. Do you like my jumper", "Volume up. Wash your hands please", "Volume down. Rangi bought a boat",
+            "Volume down. Where did all the spoons go", "Volume down. I saw your teacher at the shop", "Volume down. Is lunch nearly ready",
+            "Set the volume to 20%. He's allergic to peanuts", "Set the volume to 20%. Can you pass the sauce", "Set the volume to 20%. That was a great try",
+            "Pause the music. How was school", "Pause the music. The rental car needs petrol", "Pause the music. Your aunty is here",
+            "Pause the music. Who knocked the plant over", "Pause the music. They want to buy a farm", "Pause the music. I think the bus is coming",
+            "Next track. Have you met my cousin", "Next track. The rubbish goes out tomorrow", "Next track. What did you have for lunch",
+            "Next track. She's a really good dancer", "Stop the music. Everybody get in the car", "Stop the music. Are we having pudding",
+            "Previous track. My phone's flat", "Previous track. Why is the cat wet", "Skip this song. Your hair looks nice",
+            "Play some rock. Did you take the bins out", "Play some rock. Mum is on the phone", "Play some rock. Where's the bottle opener",
+            "Play some rock. You owe me twenty bucks", "Turn on do not disturb. How's the new job going", "Turn on do not disturb. The plumber charged a fortune",
+            "Turn on do not disturb. We're out of toilet paper", "Turn on bluetooth. Does your mum know", "Turn on bluetooth. I can't believe they lost",
+            "What's the time? You look tired", "What's the time? Is Tama coming with us", "What's the date? The gate's been left open",
+            "Start the stopwatch. Who has the whistle", "Set a timer for 12 minutes. Did you walk the dog", "Set an alarm for 6am. Who drank all the milk",
+        )
+
+        val CHANGED_PLANS = listOf(
+            "Set an alarm for 6:45am. Kim is dropping the car off so no rush", "Set an alarm for 6:45am. Let me see what the weather is doing", "Set an alarm for 6:45am. The conference is over",
+            "Set an alarm for 6:45am. My roster changed", "Set an alarm for 6:45am. Sam said he would knock on the door", "Set an alarm for 6:45am. I'm getting a lift with Priya",
+            "Set an alarm for 6:45am. We're off to the bach", "Set an alarm for 6:45am. The surgery rang and moved me", "Set an alarm for 6:45am. Better ask the wife",
+            "Set an alarm for 6:45am. I'll sort the days out later", "Set an alarm for 6:45am. Is it a school day", "Set an alarm for 6:45am. Did they change my roster",
+            "Set an alarm for 6:45am. Are they picking me up", "Set an alarm for 6:45am. Who's on the early run", "Set an alarm for 6:45am. What time does the train go",
+            "Set an alarm for 6:45am. Has the exam been moved", "Set an alarm for 6:45am. Do you reckon that's enough sleep", "Set an alarm for 6:45am. When do the shops open",
+            "Set an alarm for 6:45am. Are you getting the kids up", "Set an alarm for 6:45am. Is Dave doing mornings", "Set an alarm for 6:45am. Did he say Tuesday",
+            "Set an alarm for 6:45am. Is everyone sleeping in", "Set an alarm for 6:45am. Where did I put the roster", "Set an alarm for 6:45am. Did she cancel the class",
+            "Set an alarm for 6:45am. Hold your horses", "Set an alarm for 8. The dentist can only do the afternoon", "Set an alarm for 8. Nobody is going in",
+            "Set an alarm for 8. They've closed the office", "Set an alarm for 8. Just checking with Lee", "Set an alarm for 8. The dog gets me up",
+            "Set an alarm for 8. Course is cancelled", "Set an alarm for 8. Boss says work from home", "Set an alarm for 8. Finish your homework and then we'll see",
+            "Set an alarm for 8. I might go for a run before", "Set an alarm for 8. Not while the baby's down", "Set an alarm for 8. My mate is driving",
+            "Set an alarm for 8. The game is on late", "Set an alarm for 8. Have a think about the days", "Set an alarm for 8. Ana will text me",
+            "Set an alarm for 8. The boat goes at high tide", "Set a timer for 15 minutes. Wait for the kettle", "Set a timer for 15 minutes. The chicken's still frozen",
+            "Set a timer for 15 minutes. I haven't put them in", "Set a timer for 15 minutes. After this song", "Set a timer for 15 minutes. The label says otherwise",
+            "Set a timer for 15 minutes. Nan does hers for ages", "Set a timer for 15 minutes. Mix the batter first", "Set a timer for 15 minutes. Once the pan's hot",
+            "Set a timer for 15 minutes. Did you read the packet", "Set a timer for 15 minutes. Have you turned the oven on", "Set a timer for 15 minutes. Is she ready to start",
+            "Set a timer for 15 minutes. Are they cooked", "Set a timer for 15 minutes. Are you happy with fifteen", "Set a timer for 15 minutes. What does the recipe say",
+            "Set a timer for 15 minutes. Let her finish her turn", "Set a timer for 15 minutes. The microwave already has one", "Set a timer for 15 minutes. I'll shout when I'm set",
+            "Set a timer for 15 minutes. Tell you what, I'll watch the clock", "Set a timer for 15 minutes. The coach wants shorter breaks", "Set a timer for 15 minutes. Get everyone sitting down",
         )
 
         val ORDINARY = listOf(

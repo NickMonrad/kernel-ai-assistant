@@ -11,8 +11,9 @@ import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.Clauses.Clause
  * It reads only turns that the route gives to the model whole, and it never changes a turn that already runs something:
  * - **What runs?** The commands at the start, when all of them are harmless and easy to undo ([isHarmless]).
  * - **May the rest be about the command?** Then the turn keeps its route, because a wrong run is worse than a model turn. Words that
- *   refer, refuse, correct, count or name a time or a device keep it ([mayRefer]), and so do words that don't show that they are
- *   someone's own sentence ([isOwnSpeech]): "Louder.", "In the kitchen."
+ *   refer, refuse or correct keep it ([mayRefer]), and so do words about a danger ([EmergencyCall.mayBeDanger]). Words that don't show that they are
+ *   someone's own sentence keep it too ([isOwnSpeech]): "Louder.", "In the kitchen." After an alarm or a timer the rule is the
+ *   other way round: only a question who or where someone is lets it run ([isAboutSomeoneElse]).
  * - **Another command in the rest** does not run, and the reply names it: nobody can tell who said it.
  *
  * The model gets the rest as `Clauses.handOff`, as after "Remember X." ([RememberTurn]). Its frame is
@@ -56,12 +57,13 @@ internal class OverheardSpeech(private val routeTurn: (String) -> RouteResult) {
         if (commands.isEmpty() || rest.isEmpty() || commands.size > RouteResult.Clauses.MAX_CLAUSES) return null
         // A question for a missing detail ends the turn, so nothing may come after it.
         if (commands.dropLast(1).any { it.result is RouteResult.NeedsSlot }) return null
-        // A call for help has its own rules (#3064).
-        if (rest.any { EmergencyCall.mentions(it) || mayRefer(it, commands) || RouterClauses.hasNegation(it) || RememberTurn.commandTakeBack(it) != null }) return null
+        // A call for help has its own rules (#3064), and nothing starts before words about a danger.
+        if (rest.any { EmergencyCall.mentions(it) || EmergencyCall.mayBeDanger(it) || mayRefer(it, commands) || RouterClauses.hasNegation(it) || RememberTurn.commandTakeBack(it) != null }) return null
         val (asked, speech) = rest.partition(::isCommand)
         if (asked.isNotEmpty() && (modelCouldAct || asked.any { changesTheSame(it, commands) })) return null
         val strict = commands.any { familyOf(it) in CHOSEN }
         if (speech.isEmpty() || speech.any { !isOwnSpeech(it, strict) }) return null
+        if (commands.any { familyOf(it) == Family.CLOCK } && !speech.all(::isAboutSomeoneElse)) return null
         val text = speech.joinToString(" ")
         return RouteResult.Clauses(
             input = input.trim(),
@@ -129,13 +131,24 @@ internal class OverheardSpeech(private val routeTurn: (String) -> RouteResult) {
     private fun mayRefer(sentence: String, commands: List<Clause>): Boolean {
         // "Who's that?" asks about a person.
         val text = plain(sentence).replace(WHO_IS_IT_RE, "who")
+        fun about(vararg families: Family) = commands.any { familyOf(it) in families }
         return REFERS_RE.containsMatchIn(text) || WORDS_RE.findAll(text).any { it.value in REFERRING || it.value.endsWith("n't") } ||
-            (commands.any { familyOf(it) in MANY } && MANY_RE.containsMatchIn(text)) ||
-            (commands.any { familyOf(it) == Family.CLOCK || familyOf(it) == Family.LOOKUP } && CLOCK_RE.containsMatchIn(text)) ||
-            (commands.any { familyOf(it) == Family.PLAY || familyOf(it) == Family.MEDIA } && MEDIA_RE.containsMatchIn(text)) ||
-            (commands.any { familyOf(it) == Family.PLAY || familyOf(it) == Family.SOUND } && NOISE_RE.containsMatchIn(text)) ||
-            (commands.any { familyOf(it) == Family.LIGHT } && ROOM_RE.containsMatchIn(text)) ||
+            (about(Family.PLAY, Family.MEDIA, Family.SOUND) && SOUND_RE.containsMatchIn(text)) ||
+            (about(Family.PLAY, Family.LIGHT) && IT_RE.containsMatchIn(text)) ||
+            (about(Family.LIGHT) && ROOM_RE.containsMatchIn(text)) ||
             repeatsAWord(text, commands)
+    }
+
+    /**
+     * The one shape that is let through after an alarm or a timer, because a wrong one wakes somebody or lets the dinner burn. A
+     * remark can change the plan without a word about the alarm ("My shift moved.", "Let me check first."), and so can a yes-or-no
+     * question ("Did they cancel school?", "Are they cooked?"). A question who or where someone or something is does not ("Who's at
+     * the door?", "Where are the kids?"), unless it has a time or the speaker in it.
+     */
+    private fun isAboutSomeoneElse(sentence: String): Boolean {
+        val text = plain(sentence).replaceFirst(LEAD_RE, "").removePrefix("i ")
+        return PERSON_QUESTION_RE.containsMatchIn(text) && !SPEAKER_OR_TIME_RE.containsMatchIn(text) &&
+            WORDS_RE.findAll(text).none { it.value in RouterCorrections.NUMBER_WORDS }
     }
 
     /** "Play some jazz. I hate jazz." */
@@ -200,46 +213,38 @@ internal class OverheardSpeech(private val routeTurn: (String) -> RouteResult) {
         /** One of these words is enough: the sentence may point at the command, refuse it, correct it, or change its amount or time. */
         val REFERRING: Set<String> = listOf(
             // Points at it.
-            "it it's its itself that that's that'll this one one's ones same other others another else both either neither",
+            "itself one one's ones same another both either neither",
             // Refuses it or takes it back.
             "no not nah nope never nevermind cannot dont cant wont didnt isnt wasnt wait actually instead rather hold stop cancel cancelled canceled undo scrap scratch forget",
             "ignore disregard abort quit leave keep skip delete remove clear reset revert reverse restore sorry oops whoops wrong mistake error typo kidding joking joke",
             "misheard misunderstood correction correct off",
             // Changes it.
-            "change changed changing switch switched swap swapped replace adjust turn turned turning set setting mean meant prefer except only also until till unless if once",
-            "before after while whenever nicer better worse more less most least higher lower louder quieter softer calmer brighter dimmer darker",
-            "warmer longer shorter faster slower bigger smaller bit little extra max maximum min minimum full percent enough",
-            // A number or a time.
-            "two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty",
-            "forty fifty sixty seventy eighty ninety hundred half quarter couple dozen double twice am pm o'clock oclock noon midday midnight today tonight tomorrow",
-            "morning afternoon evening weekday weekdays weekend weekends monday tuesday wednesday thursday friday saturday sunday",
-            "mondays tuesdays wednesdays thursdays fridays saturdays sundays daily weekly every nightly hour hours minute minutes min mins second seconds sec secs",
-            "day days week weeks month months later earlier sooner soon early late",
-            // Things a command is about.
-            "torch flashlight light lights lamp lamps wifi bluetooth hotspot internet network brightness bright dark dim volume sound audio loud quiet mute",
-            "silent silence ringer music song songs track tracks tune playlist album radio podcast episode spotify youtube netflix plex plexamp speaker speakers",
-            "headphones earbuds timer timers alarm alarms stopwatch countdown reminder reminders snooze mode airplane disturb battery jandal",
+            "change changed switch swap replace adjust turn set mean meant prefer except only also until till unless if once still",
+            "nicer better worse more less higher lower louder quieter softer calmer brighter dimmer darker longer shorter faster slower bit little enough",
         ).flatMap { it.split(' ') }.toSet()
 
         /** The same in more than one word, and wishes: "make the …", "I'd like …", "what about …", "can you do …". */
         val REFERS_RE = Regex(
-            "\\d|\\bwi-fi\\b|\\bas (?:well|soon as|long as)\\b|\\bin case\\b|\\b(?:what|how) about\\b|\\bhang on\\b|\\bback (?:on|to|down|up)\\b" +
+            "^(?:$ASKS(?:'\\w+)? ){0,2}(?:it|that|this|these|those|they'?re)(?:'\\w+)?\\b|^\\p{L}+ (?:it|that|this|them)\\b|\\bwi-fi\\b|\\bas (?:well|soon as|long as)\\b|\\bin case\\b|\\b(?:what|how) about\\b|\\bhang on\\b|\\bback (?:on|to|down|up)\\b" +
                 "|\\b(?:i|we)(?:'d| would| said| say| asked| want| wanted| need| needed| wish| told)\\b|\\b(?:should|would|could|must|ought to) be\\b|\\bwould (?:suit|do|work)\\b|\\bsupposed\\b|\\b(?:asked|told) you to\\b" +
                 "|\\byou (?:heard|did|should|must)\\b|^you got\\b|\\bwhen(?:ever)? (?!(?:is|are|am|was|were|do|does|did|will|would|can|could|should|shall|have|has|had)\\b)|\\bmy (?:bad|fault)\\b|\\bnever mind\\b|\\bgo (?:for|with|to|up|down|back)\\b|\\bthe (?:first|last|next|previous|opposite)\\b" +
                 "|^(?:(?:and|or|but|so|ok|okay|oh|um|uh|please|then|now|just|maybe|perhaps|can you|could you|will you|would you|can we|let's),? )*" +
                 "(?:make|do|try|use|pick|choose|move|push|bump|shift|raise|increase|decrease|reduce|extend|shorten|start|pause|play|repeat|add|put on)\\b(?! you\\b| they\\b| we\\b| i\\b)",
         )
-        /** "Those" and "them" can be about lights, songs and alarms, and not about the torch. */
-        val MANY = setOf(Family.LIGHT, Family.PLAY, Family.MEDIA, Family.CLOCK)
-        val MANY_RE = Regex("\\b(?:these|those|them)\\b")
-        val CLOCK_RE = Regex("\\b(?:times?|clock|then|how (?:long|many|much|far)|wake|asleep|label|called|named)\\b")
-        val MEDIA_RE = Regex("\\b(?:play|plays|playing|played|listen|hear|artist|band|singer|version|live|by)\\b")
-
-        /** Why the sound should not go up, or on. */
-        val NOISE_RE = Regex("\\b(?:asleep|sleep\\w*|ears?|nap|napping|headache)\\b")
+        /** What the sound is about, and why it should not go up, or on. */
+        val SOUND_RE = Regex(
+            "\\b(?:hear|loud|quiet|music|songs?|tracks?|album|radio|playing|played|listen|asleep|sleep\\w*|ears?|nap|napping|headache)\\b",
+        )
+        val IT_RE = Regex("\\b(?:it|them|those)\\b")
         /** Perhaps the light of another room. */
         val ROOM_RE = Regex("\\bin (?:the|my|our|your|his|her|their)\\b")
         val WHO_IS_IT_RE = Regex("\\bwho(?:'s| is| was) (?:that|this|it)\\b|\\bwho (?:that|this|it)(?:'s| is| was)\\b")
+
+        val PERSON_QUESTION_RE = Regex("^(?:wonder(?:ing)? )?(?:who|whose|where)(?:'\\w+)?\\b")
+        val SPEAKER_OR_TIME_RE = Regex(
+            "\\d|\\b(?:i|me|my|we|us|our|\\p{L}*(?:day|night|time)s?|hours?|minutes?|seconds?|weeks?|months?|mornings?|afternoons?|evenings?|noon" +
+                "|early|earlier|late|later|soon|yet|long|much|many|up|first|before|after|then|when)\\b",
+        )
 
         val POLITE_RE = Regex("^(?:can|could|will|would) (?:you|we|i) ")
         val LEAD_RE = Regex("^(?:(?:and|but|so|then|oh|well|um|uh|yeah|yes|ok|okay|hey|please|now),? ){1,4}")

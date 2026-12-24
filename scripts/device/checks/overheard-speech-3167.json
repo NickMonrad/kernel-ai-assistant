@@ -6,9 +6,10 @@
   },
   "checks": [
     {"id": "O1", "prs": [3167], "about": "the torch goes off although someone else's words follow, and the reply gives no advice on how to ask", "chats": [{"messages": ["Turn on the torch", {"text": "Turn off the torch. Wonder who's there for", "expect": [{"reply_not": "its own message"}, {"log": "result=clauses n=1 intents=toggle_flashlight_off"}]}]}]},
-    {"id": "O2", "prs": [3167], "about": "a timer is set and the question after it is answered", "chats": [{"messages": [{"text": "Set a timer for 9 minutes. What do cats eat?", "expect": [{"reply_not": "its own message"}]}]}], "expect": [{"db": "@new-timers", "rows": 1}], "after": ["Cancel the timer"]},
+    {"id": "O2", "prs": [3167], "about": "a timer is set and the question after it is answered", "chats": [{"messages": [{"text": "Set a timer for 9 minutes. Who fed the cat?", "expect": [{"reply_not": "its own message"}]}]}], "expect": [{"db": "@new-timers", "rows": 1}], "after": ["Cancel the timer"]},
     {"id": "O3", "prs": [3167], "about": "a correction never leaves the first alarm set", "chats": [{"messages": ["Set an alarm for 7am. Eight would be better"]}], "expect": [{"db": "select id from scheduled_alarms where createdAt >= :t0 and entry_type = 'ALARM' and alarm_hour = 7", "rows": 0}], "after": ["Cancel all my alarms"]},
     {"id": "O4", "prs": [3167], "about": "a take-back runs nothing", "chats": [{"messages": [{"text": "Set a timer for 9 minutes. No, don't.", "expect": [{"reply": "haven't done anything"}]}]}], "expect": [{"db": "@new-timers", "rows": 0}]},
+    {"id": "O6", "prs": [3167], "about": "a deferral sets no timer", "chats": [{"messages": ["Set a timer for 9 minutes. Let me put the eggs in first"]}], "expect": [{"db": "@new-timers", "rows": 0}]},
     {"id": "O5", "prs": [3167], "about": "a request to keep something among overheard words is named and not stored", "chats": [{"messages": ["Set a timer for 9 minutes. Wonder who's there for. Remember my bike is blue"]}], "expect": [{"db": "@new-timers", "rows": 1}, {"db": "select content from core_memories where createdAt >= :t0", "rows": 0}], "after": ["Cancel the timer"]}
   ]
 }
