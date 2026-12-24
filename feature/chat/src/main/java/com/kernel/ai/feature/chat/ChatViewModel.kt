@@ -2693,8 +2693,8 @@ class ChatViewModel @Inject constructor(
     private fun isCalendarTopic(modelReply: String): Boolean = kernelAIToolSet.calendarTopicThisTurn() || CalendarEventRequest.isTopicOf(modelReply)
 
     /** #3053: the honest reply when a calendar create was refused and the model wrote nothing. Null otherwise. */
-    private fun calendarRefusalFallback(modelReply: String = ""): String? =
-        if (kernelAIToolSet.calendarCreateRefusedThisTurn() && isCalendarTopic(modelReply)) {
+    private fun calendarRefusalFallback(): String? =
+        if (kernelAIToolSet.calendarCreateRefusedThisTurn() && kernelAIToolSet.calendarTopicThisTurn()) {
             CalendarEventRequest.FALLBACK_REPLY
         } else {
             null
@@ -6859,7 +6859,7 @@ class ChatViewModel @Inject constructor(
                                     )
                                     // #3053: after a refused calendar create, the honest "nothing was added" text replaces the generic failure.
                                     // A save that was refused too stays in the reply (#3133).
-                                    calendarRefusalFallback(fullContent)?.let { withSaveReport(fullContent, it) }
+                                    calendarRefusalFallback()?.let { withSaveReport(fullContent, it) }
                                         ?: (if (isHallucination) neitherDone(fullContent, claims) else null)
                                         ?: "I wasn't able to complete that action — please try again, or try phrasing it differently."
                                 } else {

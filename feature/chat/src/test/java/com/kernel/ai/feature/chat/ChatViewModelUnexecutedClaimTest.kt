@@ -411,9 +411,9 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         val question = "I have a dentist visit on Tuesday at 3. What should I do so I don't forget?"
         every { kernelAIToolSet.calendarCreateRefusedThisTurn() } returns true
         modelReplies(offer)
-        assertEquals("I haven't added anything to your calendar.\n\n$offer\n\nDo you want me to?", storedReplyTo(question).first)
+        assertEquals(offer, storedReplyTo(question).first)
         modelReplies("I've added it to your calendar. If you'd like me to set an alarm too, just let me know!")
-        assertEquals(CalendarEventRequest.FALLBACK_REPLY, storedReplyTo(question).first)
+        assertTrue(storedReplyTo(question).first.startsWith("I wasn't able to complete that action"))
     }
 
     private fun searchRan() {

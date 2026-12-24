@@ -291,7 +291,10 @@ class ChatViewModelRetryStateMachineTest {
             // Nobody speaks of a calendar.
             "You could set a reminder the day before." to "You could set a reminder the day before.",
             "I've scheduled your visit for Tuesday." to line,
-            "You could write it down. Would you like me to add it to your calendar?" to around("You could write it down."),
+            "You could write it down. Would you like me to add it to your calendar?" to "You could write it down. Would you like me to add it to your calendar?",
+            // A claim and an offer: the question stands once, at the end.
+            "$phone Do you want me to add it to your calendar?" to line,
+            "$phone You could write it down. Would you like me to add it to your calendar?" to around("You could write it down."),
             "I haven't put it in your calendar. You could write it down." to around("You could write it down."),
             line to line,
         )) for (stopped in listOf(false, true)) {
@@ -348,7 +351,7 @@ class ChatViewModelRetryStateMachineTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { skill.execute(any()) }
-        // The claim is never shown. The reply speaks of a calendar, so the app says that nothing was added (#3178).
+        // The claim is never shown. This turn does not speak of a calendar, so the generic honest failure stands.
         assertFalse(savedContents.last().contains("Done, I've added"))
         assertFalse(savedContents.last().contains("added the bin day"))
     }
