@@ -29,9 +29,9 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
         val intents = calls.map(::intentOf)
         if (intents.any { it in SAVES }) return false
         if (!intents.any(::isAction) && !(messages[at].indexExcluded && intents.isEmpty())) return false
-        fun stored(filter: (String) -> Boolean) = letters(calls.filterIndexed { i, _ -> filter(intents[i]) }.joinToString(" ") { it.optString("requestJson") })
+        fun stored(kinds: Set<String>) = calls.filterIndexed { i, _ -> intents[i] in kinds }.map { it.optString("requestJson") }
         val text = messages[at].content.replace('\u2019', '\'')
-        return text.length <= MAX_LENGTH && !saysMore(withoutBody(text, stored { it in SENDS }), stored { it in LISTS }, calls.mapIndexed { i, call -> words("${intents[i]} ${call.optString("requestJson")}") })
+        return text.length <= MAX_LENGTH && !saysMore(withoutBody(text, stored(SENDS)), letters(stored(LISTS).joinToString(" ")), calls.mapIndexed { i, call -> words("${intents[i]} ${call.optString("requestJson")}") })
     }
 
     private fun intentOf(call: JSONObject): String {
@@ -44,10 +44,47 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
     private fun isAction(intent: String) =
         intent != "run_js" && contracts.kindOf(intent).let { it != null && it != IntentKind.INFO } && contracts.mutates(intent)
 
-    /** The words of a text or an email are told to someone else. They are the longest run of words that the call holds. */
-    private fun withoutBody(text: String, sent: String): String {
-        if (sent.isEmpty()) return text
+    /**
+     * The words of a text or an email are told to someone else, and the contact is no fact. Each value of the calls is taken out
+     * once, whole. When one is not in the text word for word, only the longest run of words that the calls hold is.
+     */
+    private fun withoutBody(text: String, sends: List<String>): String {
+        if (sends.isEmpty()) return text
         val words = text.split(SPACE)
+        val sent = sends.map(::sentValues)
+        if (sent.any { it.keys.none { key -> key != "contact" } }) return withoutLongestRun(words, sends)
+        // The longest first, so a name inside the message is not taken for the contact.
+        val left = sent.flatMap { it.values }.distinct().sortedByDescending { it.length }.fold(words as List<String>?) { rest, value -> rest?.let { withoutValue(it, value) } }
+        return left?.joinToString(" ") ?: withoutLongestRun(words, sends)
+    }
+
+    /** The contact and the words of a stored call, as letters. The model's calls are JSON, the router's are a printed map. */
+    private fun sentValues(request: String): Map<String, String> {
+        val values = if (JSON_START.containsMatchIn(request)) {
+            val call = runCatching { JSONObject(request) }.getOrNull() ?: return emptyMap()
+            val params = call.optJSONObject("parameters") ?: call
+            SENT_KEYS.associateWith { params.optString(it) }
+        } else {
+            SENT_VALUE.findAll(request).associate { it.groupValues[1] to it.groupValues[2] }
+        }
+        return values.mapValues { letters(it.value) }.filterValues { it.isNotEmpty() }
+    }
+
+    /** [words] without the first run that is exactly [value], or null when there is none. */
+    private fun withoutValue(words: List<String>, value: String): List<String>? {
+        for (from in words.indices) {
+            var run = ""
+            for (to in from until words.size) {
+                run += letters(words[to])
+                if (run == value) return words.take(from) + words.drop(to + 1)
+                if (!value.startsWith(run)) break
+            }
+        }
+        return null
+    }
+
+    private fun withoutLongestRun(words: List<String>, sends: List<String>): String {
+        val sent = letters(sends.joinToString(" "))
         var body = IntRange.EMPTY
         for (from in words.indices) {
             var run = ""
@@ -79,40 +116,50 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
 
     private fun letters(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
 
-    private companion object {
+    companion object {
+        /**
+         * What a reply without a call card stores about a text or an email (#2922), or null for any other intent. It has no result,
+         * so the chat shows no card for it.
+         */
+        fun messageCall(intent: String, params: Map<String, String>): String? =
+            if (intent in SENDS) JSONObject(mapOf("skillName" to intent, "requestJson" to params.toString())).toString() else null
+
         /** A save holds a fact, also when it failed. */
-        val SAVES = setOf("save_memory", "save_important_date")
-        val SENDS = setOf("send_sms", "send_email")
-        val LISTS = setOf("add_to_list", "bulk_add_to_list")
-        val INTENT_NAME = Regex("intent_?name[\"']?\\s*[=:]\\s*[\"']?([A-Za-z_]+)", RegexOption.IGNORE_CASE)
+        private val SAVES = setOf("save_memory", "save_important_date")
+        private val SENDS = setOf("send_sms", "send_email")
+        private val SENT_KEYS = listOf("contact", "message", "subject", "body")
+        private val SENT_VALUE = Regex("(?:^\\{|, )(contact|message|subject|body)=(.*?)(?=, \\w+=|\\}$)", RegexOption.DOT_MATCHES_ALL)
+        private val JSON_START = Regex("^\\s*\\{\\s*\"")
+        private val LISTS = setOf("add_to_list", "bulk_add_to_list")
+        private val INTENT_NAME = Regex("intent_?name[\"']?\\s*[=:]\\s*[\"']?([A-Za-z_]+)", RegexOption.IGNORE_CASE)
 
         /** Longer messages are pasted text. */
-        const val MAX_LENGTH = 1_000
-        val SMALL_WORDS = setOf("the", "and", "for", "off", "please")
-        val NOT_LETTER = Regex("[^\\p{L}\\p{N}]+")
-        val SPACE = Regex("\\s+")
-        val BREAK = Regex("[.,;:!?]+(?:\\s+|$)|\\s+[\u2013\u2014-]\\s+")
+        private const val MAX_LENGTH = 1_000
+        private val SMALL_WORDS = setOf("the", "and", "for", "off", "please")
+        private val NOT_LETTER = Regex("[^\\p{L}\\p{N}]+")
+        private val SPACE = Regex("\\s+")
+        private val BREAK = Regex("[.,;:!?]+(?:\\s+|$)|\\s+[\u2013\u2014-]\\s+")
 
         /** "Hey Jandal, can you ...", "I'd like a ...". */
-        val LEAD = Regex(
+        private val LEAD = Regex(
             "^(?:(?:hey|hi|jandal|ok|okay|please|yes|no|and|now|just|(?:can|could|would|will|may) (?:you|i|we)|" +
                 "i(?:'d| would)? (?:want|need|like|love)(?= (?:an?|the|some|you|\\d)\\b))\\b[,.!]?\\s*)+",
             RegexOption.IGNORE_CASE,
         )
 
-        val LIST_NAME = Regex("\\s(?:to|on|onto|into|from|off) (?:my|the|our) .{0,30}\\blist\\b", RegexOption.IGNORE_CASE)
+        private val LIST_NAME = Regex("\\s(?:to|on|onto|into|from|off) (?:my|the|our) .{0,30}\\blist\\b", RegexOption.IGNORE_CASE)
 
         /** Any sign of a statement: a subject, "call me Bex", a verb form that needs one, a reason, or a second phrase with no comma before it. */
-        val STATEMENT = Regex(
+        private val STATEMENT = Regex(
             "\\b(?:i|we|he|she|they|it's|that's|there's|is|are|was|were|am|has|had|who|because|cos|since|so|but)\\b|n't\\b|\\b(?:call|text) me\\b|" +
                 // "Wake me at 6" and "a timer for me", but not "call centres make me anxious".
                 "(?<!^\\p{L}{1,12} )(?<!\\b(?:for|to|with|wake|remind) )\\bme\\b|" +
                 "\\b(?:that|as) (?:my|our|the)\\b|\\b(?:\\d+ ?(?:[ap]m)?|today|tomorrow|tonight|(?:the|my|our|an?|some) \\p{L}+) (?:my|our|his|her|the)\\b",
             RegexOption.IGNORE_CASE,
         )
-        val PERSON = Regex("\\b(?:me|my|us|our|him|his|her|it|its|them|their)\\b", RegexOption.IGNORE_CASE)
+        private val PERSON = Regex("\\b(?:me|my|us|our|him|his|her|it|its|them|their)\\b", RegexOption.IGNORE_CASE)
 
         /** "..., 11 minutes", "..., please". */
-        val DETAIL = Regex("^\\s*(?:\\d\\S*(?:\\s+\\S+){0,2}\\s*$|(?:please|thanks?|jandal)\\b)", RegexOption.IGNORE_CASE)
+        private val DETAIL = Regex("^\\s*(?:\\d\\S*(?:\\s+\\S+){0,2}\\s*$|(?:please|thanks?|jandal)\\b)", RegexOption.IGNORE_CASE)
     }
 }

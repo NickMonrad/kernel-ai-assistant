@@ -29,7 +29,8 @@ class StoredRequestTurnsTest {
         return when (val route = router.route(text)) {
             is RouteResult.RegexMatch -> listOf(ran(route.intent))
             is RouteResult.ClassifierMatch -> listOf(ran(route.intent))
-            is RouteResult.NeedsSlot -> listOf(message("assistant", "What time?", excluded = true))
+            is RouteResult.NeedsSlot ->
+                listOf(message("assistant", "What time?", StoredRequestTurns.messageCall(route.intent.intentName, route.intent.params), excluded = true))
             is RouteResult.Clauses -> route.clauses.mapNotNull { (it.result as? RouteResult.RegexMatch)?.intent?.let(::ran) }
                 .ifEmpty { listOf(message("assistant", "Okay, I haven't done anything.", excluded = true)) }
             is RouteResult.FallThrough -> null
@@ -55,13 +56,12 @@ class StoredRequestTurnsTest {
 
     @Test
     fun `a request with a tool call is left out`() {
-        // The router asks for the subject first, so nothing says yet which words are the email.
-        assertEquals(listOf("Email Tom I'm sick today"), keptOf(requests))
+        assertEquals(emptyList<String>(), keptOf(requests))
     }
 
     @Test
     fun `a later request with a tool call is left out`() {
-        assertEquals(listOf("Email Sue I'll send the form tomorrow"), keptOf(laterRequests))
+        assertEquals(emptyList<String>(), keptOf(laterRequests))
     }
 
     @Test
@@ -74,6 +74,39 @@ class StoredRequestTurnsTest {
     fun `a later turn that says more stays whole`() {
         // The first is the text to Ana, as the router stored it. For the others it plays music and starts a call.
         assertEquals(setOf("Text Ana that I'm late. My car is a Corolla.", "Play therapist at a school", "Call options trader for a bank"), lostOf(laterFacts))
+    }
+
+    @Test
+    fun `a text to a long name is left out, and a fact beside it stays`() {
+        fun reply(contact: String, message: String) =
+            listOf(message("assistant", "SMS composer opened.", StoredRequestTurns.messageCall("send_sms", mapOf("contact" to contact, "message" to message))))
+        assertEquals(true, isLeftOut("Text Stephen Haleworth I'm running late", reply("Stephen Haleworth", "I'm running late")))
+        assertEquals(true, isLeftOut("Text Mary Jane Watson I'm late", reply("Mary Jane Watson", "I'm late")))
+        assertEquals(true, isLeftOut("Text Mary Jane Watson that we won", reply("Mary Jane Watson", "we won")))
+        assertEquals(false, isLeftOut("Text Mary Jane Watson I'm late, she's my boss", reply("Mary Jane Watson", "I'm late")))
+        assertEquals(false, isLeftOut("Text Ana I'm late, I'm a nurse", reply("Ana", "I'm late")))
+        assertEquals(null, StoredRequestTurns.messageCall("set_alarm", mapOf("time" to "05:00")))
+    }
+
+    @Test
+    fun `a fact that repeats words of the message stays, in the router's call and in the model's`() {
+        fun replies(contact: String, message: String): List<List<MessageEntity>> {
+            val params = JSONObject(mapOf("contact" to contact, "message" to message))
+            val model = call("run_intent", JSONObject(mapOf("intent_name" to "send_sms", "parameters" to params)).toString())
+            val router = StoredRequestTurns.messageCall("send_sms", mapOf("intent_name" to "send_sms", "contact" to contact, "message" to message))
+            return listOf(model, router).map { listOf(message("assistant", "Done.", it)) }
+        }
+        fun leftOut(text: String, contact: String, message: String) = replies(contact, message).map { isLeftOut(text, it) }
+        val yes = listOf(true, true)
+        val no = listOf(false, false)
+        assertEquals(no, leftOut("Text Mum I'm running late, I'm running the Auckland marathon", "Mum", "I'm running late"))
+        assertEquals(no, leftOut("Tell Ana I'm off work, I'm off dairy too", "Ana", "I'm off work"))
+        assertEquals(yes, leftOut("Tell Ana I'm off work", "Ana", "I'm off work"))
+        assertEquals(yes, leftOut("Text Mum Mum is late, we wait", "Mum", "Mum is late, we wait"))
+        assertEquals(yes, leftOut("Text Mary Jane Watson I'm late", "Mary Jane Watson", "I'm late"))
+        // The contact is not in an answer, so the longest run is taken out.
+        assertEquals(yes, leftOut("I'm running late", "Mum", "I'm running late"))
+        assertEquals(no, leftOut("I'm running late, I'm running the Auckland marathon", "Mum", "I'm running late"))
     }
 
     @Test
