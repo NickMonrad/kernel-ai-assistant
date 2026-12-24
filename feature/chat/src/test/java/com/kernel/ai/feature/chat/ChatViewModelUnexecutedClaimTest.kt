@@ -352,6 +352,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
             "Remember my gate code is 7719. Forget my shed code.", "Forget my shed code. Remember my gate code is 7719.",
             "Remember that my gate code is 7719, then forget my shed code", "Forget my shed code, then remember that my gate code is 7719",
             "Save that my gate code is 7719 and forget my shed code", "Forget my shed code. What's the weather?",
+            "I'm vegan, keep that in mind. Forget my shed code.", "Forget my shed code. The bins go out on Tuesday, don't forget that.",
         )
         for (text in said) {
             viewModel.onInputChanged(text)

@@ -6323,6 +6323,8 @@ class QuickIntentRouter(
         }
         val isRefused = (routed as? RouteResult.FallThrough)?.frame == FallThroughFrame.UnsafeClauses
         if (!isRefused && (routed !is RouteResult.RegexMatch || routed.intent.intentName != "forget_memory")) return routed
+        // "Forget X. Y, keep that in mind." searched for all of it and dropped Y.
+        if (!isRefused && ForgetWording.isBesideKeptFact(input)) return joined
         val beside = ForgetWording.questionBeside(input) ?: return routed
         return when {
             // "Forget my shed code. Is that ok?" asks about the request itself.
