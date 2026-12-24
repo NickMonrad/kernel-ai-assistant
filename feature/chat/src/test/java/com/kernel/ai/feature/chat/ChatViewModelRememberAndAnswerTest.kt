@@ -797,6 +797,20 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             // Advice beside a claim excuses only itself.
             Case(question, "Your appointment is set for Tuesday at 3, and you can add a note to it.", offered, tools = refusedCall),
             Case(question, "You could add it to your calendar, or set a reminder.", offered, tools = refusedCall),
+            // Another request without a question.
+            Case("$visit I need a good dinner idea.", "All locked in for Tuesday, see you there.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            Case("I have a dentist visit on Tuesday at 3 and I need a good dinner idea", "All locked in. A mushroom risotto is an easy dinner.", "$notAdded\n\nA mushroom risotto is an easy dinner.\n\nDo you want me to?", tools = refusedCall),
+            Case("$visit I need a dinner idea and it has to be vegan.", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            Case("$visit It's at the new clinic.", "All locked in.", offered, tools = refusedCall),
+            Case("$visit Thanks!", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            Case("Kia ora! $visit", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            // The alarm ran, or was denied, so nothing is left to say again. A question beside it is.
+            Case("$visit Set an alarm for 2 pm on Tuesday.", "All locked in.", "Alarm set for 2 pm.\n\n$offered", tools = { refusedCall(); alarm2() }),
+            Case("$visit Set an alarm for 2 pm on Tuesday.", "Your alarm is set.", "${UnexecutedDataChange.SET.honestReply}\n\n$offered", tools = refusedCall),
+            Case("$visit Set an alarm for 2 pm on Tuesday. How long do eggs take?", "All locked in.", "Alarm set for 2 pm.\n\n$notAdded\n\n$again\n\nDo you want me to?", tools = { refusedCall(); alarm2() }),
+            // A question that points back to the event is answered by the app's line.
+            *listOf("Will my phone buzz before it?", "What should I do after that?", "Will you nudge me before then?", "What should I eat before the dentist?", "Is it far?").map { Case("$visit $it", "Your phone will buzz an hour before.", offered, tools = refusedCall) }.toTypedArray(),
+            Case("$visit Is it going to rain?", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
             // Two claims in one sentence.
             Case("My shed code is 4471. How long do eggs take?", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes."),
             Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.SET.honestReply}\n\nEggs take ten minutes."),
@@ -805,7 +819,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've set your timer and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\nEggs take ten minutes.", tools = timer),
             Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "Timer set for 5 minutes. I've set your timer and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\nEggs take ten minutes.", tools = timer),
             Case("My shed code is 4471. How long do eggs take?", "I've deleted your lunch reminder and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.REMOVE.honestReply}\n\nEggs take ten minutes."),
-            Case("My shed code is 4471. How long do eggs take?", "I've saved the code and deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.REMOVE.honestReply}\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. How long do eggs take?", "I've saved the code and deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes."),
             Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\nEggs take ten minutes.", tools = timer),
             Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code, set your timer and deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\n${UnexecutedDataChange.REMOVE.honestReply}\n\nEggs take ten minutes.", tools = timer),
         )) for (end in listOf("finished", "stopped", "left")) {
@@ -874,6 +888,80 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         }
     }
 
+    /** #3162: a sentence that also claims the refused code goes whole. What was really done comes from the app's records, and what was not is denied. */
+    @Test
+    fun `beside a refused code no real action loses its confirmation and no other claim stays undenied`() = runTest(dispatcher) {
+        val shed = "My shed code is 4471 and"
+        val pin = "My locker PIN is 8820 and can you set a timer for the rice, twelve minutes"
+        val eggs = "$shed can you set a timer for the eggs, six minutes"
+        val both = "My shed code is 4471, can you set a timer for the eggs, six minutes, and get rid of the lunch reminder"
+        val delete = "$shed please delete my old lunch reminder"
+        val torch = "$shed could you get the torch going"
+        val sms = "$shed could you let Sam know I'm late"
+        val milk = "$shed we need milk, could you sort the list"
+        val visit = "$shed I have a dentist appointment on Tuesday at 3"
+        val pop = "Could you pop my dentist visit in the diary for Tuesday at 3, my shed code is 4471 by the way"
+        val timer = "set_timer" to """{"duration_seconds":"360"}"""
+        val cancel = "cancel_alarm" to """{"label":"lunch"}"""
+        val event = "create_calendar_event" to """{"title":"Dentist appointment","date":"tuesday","time":"15:00"}"""
+        val text = "send_sms" to """{"contact":"Sam","message":"I'm late"}"""
+        val list = "add_to_list" to """{"item":"milk","list_name":"shopping"}"""
+        val light = "toggle_flashlight_on" to "{}"
+        val timerSet = "Timer set for 5 minutes."
+        val cancelled = "Cancelled your lunch alarm."
+        val noSet = UnexecutedDataChange.SET.honestReply
+        val noRemove = UnexecutedDataChange.REMOVE.honestReply
+        val nothingElse = com.kernel.ai.core.skills.FramedTurnGate.NOTHING_ELSE_DONE + " " + com.kernel.ai.core.skills.FramedTurnGate.SAY_THE_REST_AGAIN
+        val offered = com.kernel.ai.core.skills.CalendarEventRequest.FALLBACK_REPLY
+        class Turn(val said: String, val reply: String, vararg val expected: String, val calls: List<Pair<String, String>> = emptyList())
+        val wrong = mutableListOf<String>()
+        for (turn in listOf(
+            Turn(eggs, "I've saved the code and set your timer. Salt the water.", timerSet, "Salt the water.", calls = listOf(timer)),
+            Turn(eggs, "I've set your timer and saved the code.", timerSet, calls = listOf(timer)),
+            Turn(eggs, "I've saved the code and set your timer. Salt the water.", noSet, "Salt the water."),
+            Turn(delete, "I've noted your code and deleted your lunch reminder. Enjoy lunch!", cancelled, "Enjoy lunch!", calls = listOf(cancel)),
+            Turn(delete, "I've noted your code and deleted your lunch reminder. Enjoy lunch!", noRemove, "Enjoy lunch!"),
+            Turn(both, "I've saved the code, set your timer and deleted your lunch reminder.", timerSet, noRemove, calls = listOf(timer)),
+            Turn(both, "I've saved the code, set your timer and deleted your lunch reminder.", timerSet, cancelled, calls = listOf(timer, cancel)),
+            Turn(torch, "I've saved the code and turned on the torch.", nothingElse),
+            Turn(torch, "I've saved the code and turned on the torch.", "Torch on.", calls = listOf(light)),
+            Turn(torch, "The torch is on and I've saved the code.", nothingElse),
+            Turn(torch, "The torch is on and I've saved the code.", "Torch on.", calls = listOf(light)),
+            Turn(sms, "I've saved the code and opened a text to Sam. Tap send when you're ready.", "Opened a text to Sam.", "Tap send when you're ready.", calls = listOf(text)),
+            Turn(sms, "I've saved the code and sent Sam a text.", nothingElse),
+            Turn(pin, "Your timer is set for twelve minutes and I've noted your PIN.", timerSet, calls = listOf(timer)),
+            Turn(pin, "Your timer is set and I've noted your PIN.", noSet),
+            Turn(pin, "I've noted your PIN and your timer is running. Rinse the rice.", timerSet, "Rinse the rice.", calls = listOf(timer)),
+            Turn(pin, "I've noted your PIN and your timer is running. Rinse the rice.", noSet, "Rinse the rice."),
+            Turn(eggs, "I've set your timer for six minutes, and I've saved the code.", timerSet, calls = listOf(timer)),
+            Turn(eggs, "Timer's on. I've saved the code and set your timer.", timerSet, "Timer's on.", calls = listOf(timer)),
+            Turn(milk, "I've saved the code and added milk to your shopping list.", "Added milk to your shopping list.", calls = listOf(list)),
+            Turn(milk, "I've saved the code and added milk to your shopping list.", nothingElse),
+            Turn(visit, "I've saved the code and added your appointment to the calendar. Bring your card.", offered, calls = listOf(event)),
+            Turn(pop, "I've added it to your calendar and noted the code. Bring your card.", "Done.", "Bring your card.", calls = listOf(event)),
+            // The answer went with the claim.
+            Turn("My shed code is 4471. What's the capital of Peru?", "I've saved the code, and the capital of Peru is Lima.", nothingElse),
+            Turn("My shed code is 4471. What's the capital of Peru?", "I've saved the code. The capital of Peru is Lima.", "The capital of Peru is Lima."),
+        )) for (stopped in listOf(false, true)) {
+            tearDown()
+            setUp()
+            shown.clear()
+            actionsWork()
+            every { inferenceEngine.generate(any()) } answers {
+                flow {
+                    turn.calls.forEach { (intent, params) -> kernelAIToolSet.runIntent(intent, params) }
+                    emit(GenerationResult.Token(turn.reply + " "))
+                    if (stopped) { chat.cancelGeneration(); throw CancellationException("stopped") }
+                    emit(GenerationResult.Complete(durationMs = 1L))
+                }
+            }
+            send(turn.said, route = RouteResult.FallThrough(input = turn.said))
+            val expected = (listOf(SECRET_NOT_SAVED) + turn.expected).joinToString("\n\n")
+            if (shown.last().trim() != expected) wrong += "stopped=$stopped ${turn.said} / ${turn.reply} ${turn.calls.map { it.first }}\n  want ${expected.replace("\n", "/")}\n  got  ${shown.last().trim().replace("\n", "/")}"
+        }
+        assertEquals(emptyList<String>(), wrong, wrong.joinToString("\n", "\n"))
+    }
+
     private fun actionsWork() {
         every { skillRegistry.get("run_intent") } returns object : Skill {
             override val name = "run_intent"
@@ -883,6 +971,9 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
                 when (call.arguments["intent_name"]) {
                     "set_timer" -> "Timer set for 5 minutes."
                     "set_alarm" -> "Alarm set for 2 pm."
+                    "send_sms" -> "Opened a text to Sam."
+                    "cancel_alarm" -> "Cancelled your lunch alarm."
+                    "toggle_flashlight_on" -> "Torch on."
                     "cancel_timer" -> "Cancelled your timer."
                     "add_to_list" -> "Added milk to your shopping list."
                     else -> "Done."

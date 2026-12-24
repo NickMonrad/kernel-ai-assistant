@@ -113,6 +113,9 @@ object CalendarEventRequest {
     /** True when the text speaks of a calendar, an event or an appointment (#3053: gates the calendar fallback). */
     fun mentionsCalendar(text: String?): Boolean = text != null && CALENDAR_WORD.containsMatchIn(normalize(text))
 
+    /** True when [text] names a day or a time, as the words about an event do (#3178). */
+    fun namesDayOrTime(text: String): Boolean = TIME_CUE.containsMatchIn(normalize(text))
+
     /**
      * A statement in the model's [reply] speaks of a calendar, an event, an appointment or a booking, so a refused event is its topic (#3178).
      * An offer to add it, or the advice to add it yourself, does not count: it already says that nothing was added. It excuses only its own
