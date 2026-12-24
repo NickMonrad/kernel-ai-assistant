@@ -1396,8 +1396,11 @@ class KernelAIToolSet @Inject constructor(
     /** True when a create was refused this turn (#3053) and no event was created after all (#3178). ChatViewModel uses it for the fallback and the no-claim check. */
     fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused && !turnCalendarCreated
 
-    /** The user said yes to Jandal's offer to add an event, and this turn created none (#3178): whatever the reply says, the app says so. */
-    fun calendarAgreedNotMade(): Boolean = !turnCalendarCreated && CalendarEventRequest.agreesToOffer(turnUserMessage, turnPreviousAssistantReply)
+    /**
+     * The user said yes to the app's offer to add an event, and this turn created none (#3178): whatever the reply says, the app says so.
+     * Not when another action worked, which may be what the yes was for.
+     */
+    fun calendarAgreedNotMade(): Boolean = !turnCalendarCreated && !actionToolSucceededThisTurn && CalendarEventRequest.agreesToOffer(turnUserMessage, turnPreviousAssistantReply)
 
     /**
      * #3053: true when this turn's user message or Jandal's reply before it speaks of a calendar, an event or an appointment.

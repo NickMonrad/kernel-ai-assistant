@@ -683,12 +683,18 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         val offered = com.kernel.ai.core.skills.CalendarEventRequest.FALLBACK_REPLY
         val question = "I have a dentist visit on Tuesday at 3. How do I remember it?"
         val refusedCall: suspend () -> Unit = { kernelAIToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""") }
+        val timer: suspend () -> Unit = { kernelAIToolSet.runIntent("set_timer", """{"duration_seconds":"300"}""") }
         class Case(val said: String, val reply: String, val expected: String, val before: Pair<String, String>? = null, val tools: suspend () -> Unit = {})
         for (case in listOf(
             // A told code is no text to edit.
             Case("My shed code is 4471. How long do eggs take?", "I've deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes.\n\n${UnexecutedDataChange.REMOVE.honestReply}"),
             // The user agreed to the event and none was made.
             Case("yes please", "Done, it's in your calendar for Tuesday at 3.", offered, question to "$notAdded\n\nYou could write it down.\n\nDo you want me to?"),
+            Case("yes please", "Here is a joke.", "Here is a joke.", question to "Should I set an alarm for the appointment?"),
+            Case("Please tell me a joke", "Here is a joke.", "Here is a joke.", question to offered),
+            Case("yes please", "I've turned the torch on.", "I've turned the torch on.", question to offered, tools = { kernelAIToolSet.runIntent("toggle_flashlight_on", "{}") }),
+            // Only the claiming sentence goes.
+            Case(question, "I've scheduled it for Tuesday at 3. Put a note on the fridge.", "$notAdded\n\nPut a note on the fridge.\n\nDo you want me to?", tools = refusedCall),
             Case("yes please", "All sorted for Tuesday at 3.", "$notAdded\n\nAll sorted for Tuesday at 3.\n\nDo you want me to?", question to offered),
             Case("no thanks", "No worries, enjoy your day.", "No worries, enjoy your day.", question to offered),
             // Advice beside a claim excuses only itself.
@@ -697,10 +703,14 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             // Two claims in one sentence.
             Case("My shed code is 4471. How long do eggs take?", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes."),
             Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.SET.honestReply}\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. How long do eggs take?", "I've saved the code and deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.REMOVE.honestReply}\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\nEggs take ten minutes.", tools = timer),
+            Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code, set your timer and deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\n${UnexecutedDataChange.REMOVE.honestReply}\n\nEggs take ten minutes.", tools = timer),
         )) for (end in listOf("finished", "stopped", "left")) {
             tearDown()
             setUp()
             shown.clear()
+            actionsWork()
             case.before?.let { (said, reply) ->
                 coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
                 model(reply)
@@ -726,6 +736,71 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
                 send(case.said, route = RouteResult.FallThrough(input = case.said))
             }
             assertEquals(case.expected, (if (end == "left" && !again) shown.first() else shown.last()).trim(), "$end: ${case.said} / ${case.reply}")
+        }
+    }
+
+    private fun actionsWork() {
+        every { skillRegistry.get("run_intent") } returns object : Skill {
+            override val name = "run_intent"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success(
+                when (call.arguments["intent_name"]) {
+                    "set_timer" -> "Timer set for 5 minutes."
+                    "cancel_timer" -> "Cancelled your timer."
+                    "add_to_list" -> "Added milk to your shopping list."
+                    else -> "Done."
+                },
+            )
+        }
+    }
+
+    /** #3192: everything worked, so the reply is the model's own, without a denial and without another line of the app. */
+    @Test
+    fun `a true reply stays as it is`() = runTest(dispatcher) {
+        val offered = com.kernel.ai.core.skills.CalendarEventRequest.FALLBACK_REPLY
+        val question = "I have a dentist visit on Tuesday at 3. How do I remember it?"
+        val code = "My shed code is 4471. "
+        class Turn(val said: String, val reply: String, val before: String? = null, val intent: String? = null, val params: String = "{}")
+        for (turn in listOf(
+            Turn("Set a timer for 5 minutes and tell me how long eggs take.", "I've set your timer. Eggs take ten minutes.", intent = "set_timer", params = """{"duration_seconds":"300"}"""),
+            Turn("Set a timer for 5 minutes and tell me how long eggs take.", "Your timer is running. Eggs take ten minutes.", intent = "set_timer", params = """{"duration_seconds":"300"}"""),
+            Turn("Cancel my timer and tell me how long eggs take.", "I've cancelled your timer. Eggs take ten minutes.", intent = "cancel_timer"),
+            Turn("Cancel my timer and tell me how long eggs take.", "Your timer is cancelled. Eggs take ten minutes.", intent = "cancel_timer"),
+            Turn("Add milk to my shopping list and suggest a dinner.", "I've added milk to your shopping list. Try a curry.", intent = "add_to_list", params = """{"item":"milk","list_name":"shopping"}"""),
+            Turn("Turn on the torch and tell me a joke.", "The torch is on. Here is a joke.", intent = "toggle_flashlight_on"),
+            Turn("Put my dentist visit on Tuesday at 3 in my calendar.", "I've added it to your calendar for Tuesday at 3.", intent = "create_calendar_event", params = """{"title":"Dentist visit","date":"tuesday","time":"15:00"}"""),
+            Turn("yes please", "Done, it's in your calendar for Tuesday at 3.", before = offered, intent = "create_calendar_event", params = """{"title":"Dentist visit","date":"tuesday","time":"15:00"}"""),
+            Turn("yes please", "I've turned the torch on.", before = offered, intent = "toggle_flashlight_on"),
+            Turn("yes please", "I've turned the torch on.", before = "Should I turn the torch on for the appointment?", intent = "toggle_flashlight_on"),
+            Turn("Please tell me a joke", "Here is a joke.", before = offered),
+            Turn(code + "Set a timer for 5 minutes and tell me how long eggs take.", "I've set your timer. Eggs take ten minutes.", intent = "set_timer", params = """{"duration_seconds":"300"}"""),
+            Turn(code + "Cancel my timer and tell me how long eggs take.", "I've cancelled your timer. Eggs take ten minutes.", intent = "cancel_timer"),
+            Turn(code + "Turn on the torch and tell me a joke.", "I've turned the torch on. Here is a joke.", intent = "toggle_flashlight_on"),
+            Turn(code + "How long do eggs take?", "Eggs take ten minutes, so set a timer."),
+        )) for (stopped in listOf(false, true)) {
+            tearDown()
+            setUp()
+            shown.clear()
+            actionsWork()
+            turn.before?.let {
+                model(it)
+                send(question, route = RouteResult.FallThrough(input = question))
+            }
+            every { inferenceEngine.generate(any()) } answers {
+                flow {
+                    turn.intent?.let { kernelAIToolSet.runIntent(it, turn.params) }
+                    emit(GenerationResult.Token(turn.reply + " "))
+                    if (stopped) { chat.cancelGeneration(); throw CancellationException("stopped") } else emit(GenerationResult.Complete(durationMs = 1L))
+                }
+            }
+            if (turn.before == null) send(turn.said, route = RouteResult.FallThrough(input = turn.said)) else {
+                chat.onInputChanged(turn.said)
+                chat.sendMessage()
+                advanceUntilIdle()
+            }
+            val expected = (if (turn.said.startsWith(code)) "$SECRET_NOT_SAVED\n\n" else "") + turn.reply
+            assertEquals(expected, shown.last().trim(), "stopped=$stopped ${turn.said}")
         }
     }
 

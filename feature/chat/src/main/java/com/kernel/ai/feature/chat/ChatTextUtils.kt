@@ -913,8 +913,9 @@ private val OFFER_LEAD = Regex(
  * failure message rather than surfacing fabricated confirmation to the user.
  *
  * [savedMemory]: the words of a memory really stored this turn, so "I've saved that" is true (see [withoutMemoryClaims]).
+ * [onlyDone]: "Put a note on the fridge." is advice, not a claim.
  */
-internal fun looksLikeToolConfirmation(response: String, savedMemory: String? = null): Boolean {
+internal fun looksLikeToolConfirmation(response: String, savedMemory: String? = null, onlyDone: Boolean = false): Boolean {
     val lower = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase().replace('\u2019', '\'')
     val actionPhrases = listOf(
         "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
@@ -938,8 +939,7 @@ internal fun looksLikeToolConfirmation(response: String, savedMemory: String? = 
         "i've lit", "i have lit",
         "done!", "all done", "got it, i've", "sure thing",
     )
-    return actionPhrases.any { lower.contains(it) } ||
-        BASE_FORM_ACTION.findAll(lower).any { !OFFER_LEAD.containsMatchIn(lower.substring(0, it.range.first)) }
+    return actionPhrases.any { lower.contains(it) } || (!onlyDone && BASE_FORM_ACTION.findAll(lower).any { !OFFER_LEAD.containsMatchIn(lower.substring(0, it.range.first)) })
 }
 
 /** "I've saved that", "Got it, I've noted your gate code", "Saved to memory", "Noted.": the claim words only (#2956). */
@@ -1669,8 +1669,26 @@ private fun claimsDeed(clause: String, before: String, otherActionRan: Boolean):
  * After another action only words about keeping count: "I've set it for 7" is then true. When nothing else was saved
  * ([otherSaved]), a sentence with a finished save word goes, whatever it is said of. When the code was only [told], the line always
  * stands before the reply, so a sentence about something else stays.
+ *
+ * "I've saved the code and set your timer" claims two things and goes whole. [onOtherDeed] gets the other one as a sentence of its own,
+ * "I've set your timer.", because only the caller knows whether that was done.
  */
-internal fun replyAfterRefusedCode(reply: String, confirmations: String, otherActionRan: Boolean, otherSaved: Boolean = confirmations.isNotEmpty(), told: Boolean = false): String? {
+internal fun replyAfterRefusedCode(reply: String, confirmations: String, otherActionRan: Boolean, otherSaved: Boolean = confirmations.isNotEmpty(), told: Boolean = false, onOtherDeed: (String) -> Unit = {}): String? {
+    var hasTwoDeeds = false
+    val single = reply.split(SENTENCE_BOUNDARY).joinToString("") { sentence ->
+        val clauses = sentence.replace(Regex("(?:gone|went) ahead and "), "").split(CLAUSE_START)
+        val others = clauses.drop(1).filter { OTHER_DEED.containsMatchIn(it) }
+        fun claimsCode(text: String) = replyAfterRefusedCode(text, "", otherActionRan, otherSaved, told) != null
+        if (others.isEmpty() || sentence.trimEnd().endsWith("?") || !claimsCode((clauses - others.toSet()).joinToString("").trimEnd('.', '!') + ".")) return@joinToString sentence
+        hasTwoDeeds = true
+        others.forEach { onOtherDeed("I've ${it.replace(OTHER_DEED, "").trim().trimEnd('.', '!', ',')}.") }
+        // "I've set your timer, saved the code and ...": the first deed is no claim about the code.
+        clauses.first().takeIf { it.any(Char::isLetterOrDigit) && !claimsCode("$it.") }?.let { " ${it.trim()}." }.orEmpty()
+    }
+    if (hasTwoDeeds) {
+        val left = replyAfterRefusedCode(single, confirmations, otherActionRan, otherSaved, told)
+        return left ?: listOf(confirmations, SECRET_NOT_SAVED, single.trim().takeUnless { ONLY_ACKNOWLEDGES.matches(it.lowercase()) }.orEmpty()).filter { it.isNotBlank() }.joinToString("\n\n")
+    }
     fun trimmed(text: String) = text.split("\n").joinToString("\n", transform = ::withoutSaveClaims)
     fun stays(sentence: String) = told && namesOtherThing(sentence)
     val trimmed = if (told) reply.split(SENTENCE_BOUNDARY).joinToString("") { if (stays(it)) it else trimmed(it) } else trimmed(reply)
@@ -1687,8 +1705,6 @@ internal fun replyAfterRefusedCode(reply: String, confirmations: String, otherAc
         // What follows the claim stays only as a new thought: "..., but don't share it".
         val rest = clauses.withIndex().dropWhile { it.index <= at || !Regex("^,? (?:and|but|so) ").containsMatchIn(it.value) }
             .filterNot { claimsDeed(it.value, "", otherActionRan) || (!otherSaved && reportsSave(it.value, "", otherActionRan)) }.joinToString("") { it.value }
-        // "I've saved the code and set your timer": the rest without its "I" would read as an order, so both go.
-        if (SECOND_DEED.containsMatchIn(rest.lowercase())) return@joinToString clauses.take(at).joinToString("").trim().trimEnd(',').let { if (it.any(Char::isLetterOrDigit)) " $it." else "" }
         listOf(clauses.take(at).joinToString(""), rest.replace(JOINING, "")).map { it.trim().trimEnd('.', '!', ',') }.filter { it.any(Char::isLetterOrDigit) }
             .joinToString("") { " ${it.replaceFirstChar(Char::uppercase)}." }
     }.trim()
@@ -1706,7 +1722,7 @@ private val KEEPS_IT = Regex(
 private val SAYS_UNSAVED = Regex("""\b(?:isn't|is not|wasn't|not been|haven't|have not|couldn't|could not|can't|didn't|did not|not) (?:\w+ )?saved?\b""")
 private val CLAUSE_START = Regex("(?=,? (?:and|but|so) |, | [\u2013\u2014-] )")
 private val DONE_WORD = Regex("""\b(?:set|started|added|sent|on|off|ready|created|calling|playing|opened|running|cancelled|stopped|done)\b""")
-private val SECOND_DEED = Regex("^,? ?and (?:(?:i've|i have|i|also|just|then|now) ){0,3}(?:$CLOCK_DONE|$REMOVAL_DONE|sent|turned|switched|called|booked|put|popped|noted)\\b")
+private val OTHER_DEED = Regex("(?i)^,? ?(?:and )?(?:(?:i['\u2019]ve|i have|i|also|just|then|now) ){0,3}(?=(?:$CLOCK_DONE|$REMOVAL_DONE|sent|turned|switched|called|booked|put|popped)\\b)")
 private val LOOSE_COMMA = Regex(",(?=[.!])")
 private val JOINING = Regex("^(?:[,\\s\u2013\u2014-]|(?:and|but|so) )+")
 
