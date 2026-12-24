@@ -4527,6 +4527,7 @@ class ChatViewModel @Inject constructor(
                                     showSettingsActionsFor(skillResult)
                                     appendAssistantMessage(convId, skillResult.error, shouldIndex = false)
                                 }
+                                // #3176: the results a command given in one go shows, with the same text and settings button.
                                 is SkillResult.CapabilityRequired -> presentCapabilityRequired(
                                     convId = convId,
                                     query = text,
@@ -4535,7 +4536,8 @@ class ChatViewModel @Inject constructor(
                                     submitMode = submitMode,
                                     result = skillResult,
                                 )
-                                else -> appendAssistantMessage(convId, "Something went wrong.", shouldIndex = false)
+                                is SkillResult.UnknownSkill, is SkillResult.ParseError ->
+                                    appendAssistantMessage(convId, "Something went wrong.", shouldIndex = false)
                             }
                         }
                         return true
