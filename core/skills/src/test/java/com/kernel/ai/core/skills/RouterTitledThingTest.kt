@@ -9,7 +9,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 
-/** #2914: the words after a titled thing name it. They never run. */
+/** #2914: the words around a note name it. They never run. */
 class RouterTitledThingTest {
 
     private val router = QuickIntentRouter()
@@ -24,7 +24,10 @@ class RouterTitledThingTest {
     @ValueSource(
         strings = [
             "delete the note cancel the alarm",
-            "delete the note, cancel the alarm",
+            "delete my work note cancel the alarm",
+            "delete the alarm note",
+            "chuck out the note cancel the alarm",
+            "I want to delete the note cancel the alarm",
             "delete my note \"cancel the alarm\"",
             "Can you delete the note called cancel the alarm",
             "I need to delete the note cancel the alarm",
@@ -32,7 +35,6 @@ class RouterTitledThingTest {
             "get rid of the note turn off the torch",
             "delete the memo play some music",
             "read me the note cancel the alarm",
-            "delete the reminder cancel the alarm",
         ],
     )
     fun `a command in the name of a thing never runs`(phrase: String) {
@@ -58,6 +60,10 @@ class RouterTitledThingTest {
             "remove the note from my shopping list | remove_from_list",
             "show me the list of timers | list_timers",
             "read the list | get_list_items",
+            "show me a list of pharmacies near me | find_nearby",
+            "delete the note, cancel the alarm | cancel_alarm",
+            "read my note and turn on the lights | smart_home_on",
+            "delete the alarm make a note to buy milk | cancel_alarm",
         ],
     )
     fun `a request about the thing itself keeps its route`(phrase: String, intent: String) {

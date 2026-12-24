@@ -6541,7 +6541,7 @@ class QuickIntentRouter(
      * apply here as well. Tests compare [routeSingle] against it to show that a non-time clause routes unchanged.
      */
     internal fun routeSingleUncorrected(input: String): RouteResult = try {
-        val main = guardTitledThing(input, guardReminderItem(input, guardSmartHomeTarget(input, playDeviceTitle(input, playJoinedQuery(input, routeWithValues(input))))))
+        val main = guardNoteName(input, guardReminderItem(input, guardSmartHomeTarget(input, playDeviceTitle(input, playJoinedQuery(input, routeWithValues(input))))))
         // #2742: a joined object list ("turn on the torch and the lights") names two devices and only one would run. The
         // whole turn goes to the model, so no part of the request is dropped. Only a device or toggle route is checked.
         if (isJoinedDeviceList(input, main)) {
@@ -7036,25 +7036,34 @@ class QuickIntentRouter(
     }
 
     /**
-     * #2914: a request about one thing that has a title or a text of its own ("delete the note …", "read my reminder …",
-     * "open the list …"), with words after it. Those words name the thing.
+     * #2914: a request to remove or read one note: such a verb, then a noun phrase that ends in "note" ("the note", "my work note",
+     * "the alarm note"). Neither a joining word nor a second article fits in the phrase, so "delete the alarm make a note" is none.
      */
-    private val TITLED_THING_RE = Regex(
-        """^(?:(?:can|could|may)\s+i\s+)?(?:delete|remove|get\s+rid\s+of|clear|bin|erase|scrap|trash|open|read(?:\s+(?:me|out))?|show(?:\s+me)?|find(?:\s+me)?|edit|rename)\s+""" +
-            """(?:(?:the|my|that|this|a|our)\s+)?(?:(?:last|latest|new|old|other)\s+)?(?:voice\s+)?(?:note|memo|reminder|list|event)\b[^A-Za-z0-9]*[A-Za-z0-9]""",
+    private val NOTE_REQUEST_RE = Regex(
+        """^(?:(?:(?:can|could|may)\s+i|(?:can|could|would|will)\s+you|(?:i|we)\s+(?:want|wanna|would\s+like|need)(?:\s+(?:you\s+)?to)?|please|just|go\s+ahead\s+and)\s+)*""" +
+            """(?:delete|remove|cancel|get\s+rid\s+of|clear|bin|erase|scrap|trash|wipe|junk|ditch|dump|destroy|discard|(?:chuck|toss|throw)(?:\s+(?:out|away))?""" +
+            """|open|read(?:\s+(?:me|out))?|show(?:\s+me)?|find(?:\s+me)?|edit|rename)\s+""" +
+            """(?:(?:the|my|that|this|a|our)\s+)?(?:(?!(?:and|or|then|but|the|my|that|this|a|an|our|from|off|on|in|to|about|for|with|called|named|notes?|memos?)\b)[^\s,.;:!?]+\s+){0,4}(?:note|memo)\b""",
         RegexOption.IGNORE_CASE,
     )
 
-    /** The changes that a request about a titled thing may make: the ones to that kind of thing. */
-    private val TITLED_THING_INTENTS = LIST_INTENTS + setOf("remove_from_list", "create_note", "open_app")
+    /** What follows "note" when the note is not all of the request: a second command after a joining word or a comma, a place, or the real noun. */
+    private val NOT_ONLY_NOTE_RE = Regex(
+        """(?:[,.;!?]|\b(?:and|then|also|after\s+that)\b)\W*(?:(?:and|then|also|please|now|just|can\s+you|could\s+you)\s+)*(?:${RouterFrames.COMMAND_HEAD}|put|mute|pause|skip|resume|snooze)\b""" +
+            """|^\s+(?:from|off|on|in)\s+(?:the|my|our)\s+(?:\S+\s+){0,2}?(?:list|calendar|diary)\b|^\s+(?:alarm|timer|reminder|list|event|app|notification)s?\b\W*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The changes that a request about a note may make. */
+    private val NOTE_INTENTS = LIST_INTENTS + setOf("remove_from_list", "create_note", "open_app")
 
     /**
      * #2914: the patterns find a command anywhere in a sentence, so "delete the note cancel the alarm" cancelled the next alarm.
-     * The words after a titled thing are its name, and a name never runs. Any other change is a framed Statement fall-through,
-     * so the model can ask which note is meant and cannot cancel the alarm either. A command that only reads ("show me the list
-     * of timers") keeps its route, and so does a call for help, which is found before this step.
+     * The words around "note" name it, and a name never runs. Any other change is a framed Statement fall-through, so the model can
+     * ask which note is meant and cannot cancel the alarm either. "Delete the note and cancel the alarm" holds a second command and
+     * keeps its route, and so does a call for help, which is found before this step.
      */
-    private fun guardTitledThing(input: String, result: RouteResult): RouteResult {
+    private fun guardNoteName(input: String, result: RouteResult): RouteResult {
         val intentName = when (result) {
             is RouteResult.RegexMatch -> result.intent.intentName
             is RouteResult.NeedsSlot -> result.intent.intentName
@@ -7063,9 +7072,10 @@ class QuickIntentRouter(
             is RouteResult.FallThrough -> result.bestGuess?.intentName.takeIf { result.frame == null } ?: return result
             is RouteResult.Clauses -> return result
         }
-        if (intentName in TITLED_THING_INTENTS || !(intentContractRegistry ?: defaultContractRegistry).mutates(intentName)) return result
-        val text = RouterLeads.strip(input).text
-        if (!TITLED_THING_RE.containsMatchIn(RouterFrames.needToRemainder(text) ?: text)) return result
+        if (intentName in NOTE_INTENTS || !(intentContractRegistry ?: defaultContractRegistry).mutates(intentName)) return result
+        val text = RouterLeads.strip(input).text.let { RouterFrames.needToRemainder(it) ?: it }
+        val note = NOTE_REQUEST_RE.find(text) ?: return result
+        if (NOT_ONLY_NOTE_RE.containsMatchIn(text.substring(note.range.last + 1))) return result
         return RouteResult.FallThrough(input = input.trim(), frame = FallThroughFrame.Statement)
     }
 
