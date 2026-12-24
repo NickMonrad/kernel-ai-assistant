@@ -112,21 +112,21 @@ class MiniLMIntentClassifier @Inject constructor(
     override fun classify(input: String): QuickIntentRouter.IntentClassifier.Classification? {
         if (input.isBlank()) return null
         if (vocab == null) {
-            Log.i(TAG, "classify('$input') — not ready (vocab null, initFailed=$initFailed), skipping")
+            Log.i(TAG, "classify(len=${input.length}) — not ready (vocab null, initFailed=$initFailed), skipping")
             return null
         }
         val encoder = vectorizer ?: run {
-            Log.i(TAG, "classify('$input') — not ready (interpreter null), skipping")
+            Log.i(TAG, "classify(len=${input.length}) — not ready (interpreter null), skipping")
             return null
         }
         val phraseVectors = intentPhraseVectors ?: run {
-            Log.i(TAG, "classify('$input') — not ready (phraseVectors null), skipping")
+            Log.i(TAG, "classify(len=${input.length}) — not ready (phraseVectors null), skipping")
             return null
         }
 
-        Log.i(TAG, "classify('$input') — running against ${phraseVectors.size} intents")
+        Log.i(TAG, "classify(len=${input.length}) — running against ${phraseVectors.size} intents")
         if (phraseVectors.isEmpty()) {
-            Log.w(TAG, "classify('$input') — phrase vector map is empty (all embeds failed at init), skipping")
+            Log.w(TAG, "classify(len=${input.length}) — phrase vector map is empty (all embeds failed at init), skipping")
             return null
         }
         val queryEmbedding = encoder.embed(input.lowercase().trim()) ?: return null
@@ -137,13 +137,13 @@ class MiniLMIntentClassifier @Inject constructor(
             if (scores.bestIntent == null || scores.bestScore < MiniLMIntentScorer.CONFIDENCE_THRESHOLD) {
                 Log.i(
                     TAG,
-                    "classify('$input') — below threshold: best=${scores.bestIntent} " +
+                    "classify(len=${input.length}) — below threshold: best=${scores.bestIntent} " +
                         "score=${"%.3f".format(scores.bestScore)} threshold=${MiniLMIntentScorer.CONFIDENCE_THRESHOLD} top5=[$top5Log]",
                 )
             } else {
                 Log.i(
                     TAG,
-                    "classify('$input') — ambiguous: best=${scores.bestIntent} " +
+                    "classify(len=${input.length}) — ambiguous: best=${scores.bestIntent} " +
                         "score=${"%.3f".format(scores.bestScore)} second=${"%.3f".format(scores.secondScore)} " +
                         "margin=${"%.3f".format(scores.bestScore - scores.secondScore)} top5=[$top5Log]",
                 )
@@ -152,7 +152,7 @@ class MiniLMIntentClassifier @Inject constructor(
         }
         Log.i(
             TAG,
-            "classify('$input') -> ${classification.intentName} " +
+            "classify(len=${input.length}) -> ${classification.intentName} " +
                 "(score=${"%.3f".format(classification.confidence)}, " +
                 "margin=${"%.3f".format(scores.bestScore - scores.secondScore)}, top5=[$top5Log])",
         )

@@ -29,7 +29,7 @@ class VoiceCommandHandler @Inject constructor(
     private val placeQuestionOffers: PlaceQuestionOffers,
 ) {
     suspend fun handle(transcript: String, context: Context) {
-        Log.d(TAG, "VoiceCommandHandler: routing transcript=\"$transcript\"")
+        Log.d(TAG, "VoiceCommandHandler: routing transcriptLen=${transcript.length}")
         // #3064: an emergency call in a joined request runs in place, like a single one.
         val routed = quickIntentRouter.route(transcript)
         when (val result = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed) {

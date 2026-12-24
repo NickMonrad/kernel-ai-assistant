@@ -63,7 +63,7 @@ class RunJsSkill @Inject constructor(
         }
         val args = call.arguments - "skill_name"
 
-        Log.d(TAG, "RunJsSkill: executing skill=$skillName args=$args")
+        Log.d(TAG, "RunJsSkill: executing skill=$skillName argKeys=${args.keys}")
 
         return try {
             val result = runner.execute(skillName, args)

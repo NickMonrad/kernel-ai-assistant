@@ -44,7 +44,7 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         coEvery { userProfileRepository.get() } returns ""
         coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
         every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
-        coEvery { memoryRepository.addCoreMemory(any(), any(), any()) } answers { saved += firstArg<String>(); "m" }
+        coEvery { memoryRepository.addCoreMemory(content = any(), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) } answers { saved += firstArg<String>(); "m" }
         coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf(0.1f)
         coEvery { messageDao.modelFacingTextsWith(any(), any(), any()) } returns emptyList()
         every { skillRegistry.get("save_memory") } returns

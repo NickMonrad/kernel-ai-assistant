@@ -190,7 +190,7 @@ class SaveMemoryGroundingSkillTest {
     }
 
     private fun verifySaves(count: Int) =
-        coVerify(exactly = count) { memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) }
+        coVerify(exactly = count) { memory.addCoreMemory(content = any(), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) }
 
     @Test
     fun `a pronoun joined to a person from an older memory is refused, and the reply does not claim a save`() = runTest {
@@ -240,7 +240,7 @@ class SaveMemoryGroundingSkillTest {
     fun `no memory text is logged`() = runTest {
         save("my cat sleeps on the sofa")
         save("Corin sleeps on the sofa")
-        coEvery { memory.addCoreMemory(content = any(), source = any(), embeddingVector = any()) } throws IllegalStateException("cat sofa")
+        coEvery { memory.addCoreMemory(content = any(), source = any(), embeddingVector = any(), origin = any(), sourceMessageIds = any(), statesFact = any()) } throws IllegalStateException("cat sofa")
         save("Nick's cat sleeps on the sofa")
 
         assertTrue(logs.isNotEmpty())

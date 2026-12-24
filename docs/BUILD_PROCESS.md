@@ -21,7 +21,7 @@ A build is a GitHub milestone named `Build N — <theme>`, for example `Build 14
 | Step | What happens | Who |
 |---|---|---|
 | Plan | Set the theme, the goal and the first issue list. Create the milestone. | Owner sets the theme and goal. Agents draft the issue list; the owner approves it. |
-| Work in waves | Agents take issues in waves. Each issue gets its own branch, PR, independent review and CI. See section 5. | Coordinating agent assigns and verifies. Worker agents build and fix. Opus reviews. |
+| Work in waves | Agents take issues in waves. Each issue gets its own branch, PR, independent review and CI. Reviewed changes that need a phone are tested in batches. See section 6. | Coordinating agent assigns and verifies. Worker agents build and fix. Opus reviews. |
 | Feature freeze | The freeze is the first release candidate. From its upload until it is promoted to `main`, `dev` takes only current-build fixes. See section 4 and the [branch rules](play-store/production-runbook.md#branches-dev-main-and-hotfixes). | Agents finish the planned work first. |
 | Release candidate | A known commit on `dev` becomes the candidate, built and uploaded to internal from `dev`. Agents test it and file what they find. Cut a new candidate only when no open current-build bug meets the triage bar, so each candidate is a real candidate for the owner's smoke test. | Agents. |
 | Golden journeys | Run the golden-journey validation (#1329) on the S21 and the S23U. Each phone needs its own passing record. See section 4 for partial journeys. Evidence format: [test-evidence-workflow.md](../.docs/agents/test-evidence-workflow.md). | Agents, on the test phones. |
@@ -90,3 +90,4 @@ The full rules are in [.omp/AGENTS.md](../.omp/AGENTS.md), "Usage rules" and "Br
 - Every PR needs an independent Opus review.
 - Router PRs go round until the review is clean. They also need the router golden-table run on the S21 ([router-golden-table.md](testing/router-golden-table.md)). The S21 is the lower-end phone, so it covers ICU regex and timing. Use the S23U only when the S21 is unavailable, and say so in the PR.
 - Merge on a clean review plus green CI. Never use GitHub auto-merge.
+- Changes that need a phone test are tested and merged in batches of about 10 to 15. Really risky changes go alone. See "Batch testing" in the [evidence policy](../.docs/agents/risk-based-evidence-policy.md#batch-testing).

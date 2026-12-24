@@ -87,7 +87,7 @@ class RagSameChatRetrievalTest {
         coEvery { embeddingDao.getForConversation(any()) } answers {
             entities.filter { it.conversationId == firstArg<String>() }
         }
-        coEvery { embeddingDao.messageForgetStateById(any()) } answers {
+        coEvery { embeddingDao.indexBlockById(any()) } answers {
             messages[firstArg<String>()]?.forgetState ?: ""
         }
         coEvery { messageDao.getModelFacingByIds(any()) } answers {
@@ -217,6 +217,20 @@ class RagSameChatRetrievalTest {
         val result = rag.getRelevantContext("where do I live", conversationId = "this-chat", maxTokens = 1000)
 
         assertFalse(result.contains("Otahuhu"), "the reply of a forgotten exchange came back:\n$result")
+    }
+
+    @Test
+    fun `a forgotten reply alone does not hide the message before it (#3050)`() = runTest {
+        coEvery { embeddingDao.getByRowIds(any()) } answers {
+            val rowIds = firstArg<List<Long>>().toSet()
+            entities.filter { it.rowId in rowIds }
+        }
+        seed("a-user", "chat-a", "My daughter Mia plays netball on Saturdays.", angle = 0.1)
+        seed("a-reply", "chat-a", "Mia and your dog Biscuit will both need a big lunch then.", angle = 0.2, role = "assistant", forgetState = "forgotten")
+
+        val found = rag.searchMessages("netball").map { it.content }
+
+        assertEquals(listOf("My daughter Mia plays netball on Saturdays."), found)
     }
 
     @Test
