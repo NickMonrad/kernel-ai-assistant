@@ -89,8 +89,8 @@ class RememberForgetTest {
             "Remember that Dr. Forget is my dentist | save_memory: Dr. Forget is my dentist",
             // One save, with words about that save.
             "Remember that my gate code is 7719 and don't forget it | save_memory: my gate code is 7719 and don't forget it",
-            // The same save, and since #2956 the model also answers what follows it.
-            "Remember that my gate code is 7719. Don't forget it. | save_memory",
+            "Remember that my gate code is 7719. Don't forget it. | save_memory: my gate code is 7719. Don't forget it",
+            "Remember my gate code is 7719. Don't forget it. | save_memory: my gate code is 7719",
             "Save that my gate code is 7719 and don't forget it | save_memory: my gate code is 7719 and don't forget it",
             "Save that and don't forget it | save_memory: and don't forget it",
             "Remember that my gate code is 7719, forget the old one | save_memory: my gate code is 7719, forget the old one",
@@ -134,7 +134,6 @@ class RememberForgetTest {
             "Forget that I meet people and remember names | model",
             "Forget that I cook and remember every recipe | model",
             "Forget that I travel and remember when it was cheap | model",
-            "Remember my gate code is 7719. Don't forget it. | model",
         ],
     )
     fun `ordinary sentences with remember or forget keep their route`(message: String, expected: String) = assertEquals(expected, outcome(message))

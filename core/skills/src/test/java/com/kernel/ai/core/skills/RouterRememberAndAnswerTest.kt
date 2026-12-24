@@ -66,6 +66,27 @@ class RouterRememberAndAnswerTest {
         }
     }
 
+    /** "Don't forget it." went to a model that could only answer "I haven't saved that yet". */
+    @Test
+    fun `the same request again is saved with no model turn and never reaches the model`() {
+        listOf(
+            "Don't forget it.", "Don\u2019t forget that!", "Please don't forget.", "And don't you forget it.", "Never forget it.", "Remember that.", "Please remember it.", "Keep that in mind.",
+            "Can you keep it in mind?", "Make sure you remember that.", "Be sure you don't forget it.", "I need you to remember this.", "Jot that down.", "Ok, don't forget it, thanks.",
+        ).forEach { said ->
+            val result = router.route("$gate $said")
+            assertInstanceOf(RouteResult.RegexMatch::class.java, result, said)
+            assertTrue(saves(result).single().startsWith("my gate code is 7719"), said)
+            assertEquals("I've fallen.", handOff("$gate $said I've fallen."), said)
+        }
+        assertEquals(listOf("my gate code is 7719. Don't forget it"), saves(router.route("Remember that my gate code is 7719. Don't forget it.")))
+        for (said in listOf("Remember my gate code is 7719. Don't forget it. Actually, don't save that.", "Remember my gate code is 7719. Actually, don't save that. Remember that.")) {
+            assertEquals(emptyList<String>(), saves(router.route(said)), said)
+        }
+        listOf("Don't forget it, I've fallen.", "Can you write it?", "Don't forget your umbrella.", "Don't forget me.", "Do you remember it?", "Will I remember it?", "Don't let me forget to lock up.", "Forget it all, help.").forEach { said ->
+            assertTrue(router.route("$gate $said") !is RouteResult.RegexMatch, said)
+        }
+    }
+
     @Test
     fun `a turn this route already gave to the model whole still goes there whole`() {
         listOf("No pulse.", "No nuts.", "What's a good side dish?").forEach { said ->
