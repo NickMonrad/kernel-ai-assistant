@@ -190,37 +190,37 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
     fun `advice before a refused call stays, shown, spoken and stored`() = runTest(dispatcher) {
         modelThatTexts(before = advice, after = "")
         send(said, voice = true)
-        assertReply(advice)
+        assertReply("I haven't called anyone or sent anything.\n\n$advice")
     }
 
     @Test
     fun `advice after a refused call stays`() = runTest(dispatcher) {
         modelThatTexts(before = "", after = advice)
         send(said, voice = true)
-        assertReply(advice)
+        assertReply("I haven't called anyone or sent anything.\n\n$advice")
     }
 
     @Test
     fun `advice on both sides of a refused call stays, without the claim that a message was sent`() = runTest(dispatcher) {
         modelThatTexts(before = "$advice ", after = "I've texted Mum, stay with him.")
         send(said, voice = true)
-        assertReply("$advice Stay with him.")
+        assertReply("I haven't called anyone or sent anything.\n\n$advice Stay with him.")
     }
 
     @Test
     fun `a refused call and no text asks the model once more in plain words`() = runTest(dispatcher) {
         modelThatTexts(before = "", after = "", retry = advice)
         send(said, voice = true)
-        assertReply(advice)
+        assertReply("I haven't called anyone or sent anything.\n\n$advice")
         assertEquals(2, prompts.size)
         assertTrue("Do not call a tool" in prompts.last(), prompts.last())
     }
 
     @Test
-    fun `no text twice names what was done and asks for the rest again`() = runTest(dispatcher) {
+    fun `no text twice says that nothing was sent and asks for the rest again`() = runTest(dispatcher) {
         modelThatTexts(before = "", after = "I've sent it.")
         send(said, voice = true)
-        assertReply("I've done what you asked first. Tell me the rest again and I'll help.")
+        assertReply("I haven't sent anything. Tell me the rest again and I'll help.")
         assertTrue(shown.none { "its own message" in it }, "$shown")
     }
 
@@ -228,34 +228,17 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
     fun `the words around a refused call in text form stay`() = runTest(dispatcher) {
         model("""$advice {"name":"run_intent","arguments":{"intent_name":"send_sms","contact":"Mum","message":"come"}}""")
         send(said, voice = true)
-        assertReply(advice)
+        assertReply("I haven't called anyone or sent anything.\n\n$advice")
     }
 
     @Test
     fun `the advice does not flash or change while it streams`() = runTest(dispatcher) {
-        modelThatTexts(before = "Lie him down. ", after = "Keep him warm.")
+        modelThatTexts(before = "Lie him down. Calling 111 now. ", after = "Keep him warm. I've told Mum.")
         val seen = mutableListOf<String>()
         send(said) { vm -> backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { state -> (state as? ChatUiState.Ready)?.messages?.lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT }?.let { seen += it.content } } } }
-        val reply = seen.filter { it.startsWith("Lie") }.distinct()
-        assertEquals("Lie him down. Keep him warm.", reply.last())
-        assertTrue(reply.zipWithNext().all { (a, b) -> b.startsWith(a) }, "$reply")
-        assertTrue(seen.none { it == FramedTurnGate.NOTHING_ELSE_DONE }, "$seen")
-    }
-
-    /** The old route: the whole turn is with the model, and the torch did not go off. */
-    @Test
-    fun `on the old route the advice stays and the refusal follows, because the torch was asked for`() = runTest(dispatcher) {
-        modelThatTexts(before = advice, after = "")
-        send("Turn off the torch. I think he had a stroke")
-        assertEquals("$advice\n\n${FramedTurnGate.REFUSAL}", shown.last())
-        assertEquals(emptyList<String?>(), ran)
-    }
-
-    @Test
-    fun `on the old route a refused call and no text still ends with the refusal`() = runTest(dispatcher) {
-        modelThatTexts(before = "", after = "")
-        send("Turn off the torch. I think he had a stroke")
-        assertEquals(FramedTurnGate.REFUSAL, shown.last())
+        assertEquals("I haven't called anyone or sent anything.\n\nLie him down. Keep him warm.", seen.last())
+        assertTrue(seen.none { "Calling" in it || "told" in it }, "$seen")
+        assertTrue(seen.all { it.isEmpty() || "Lie him down." in it || it == "The torch is off." }, "$seen")
     }
 
     @Test

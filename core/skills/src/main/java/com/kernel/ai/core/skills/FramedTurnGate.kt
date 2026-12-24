@@ -79,17 +79,6 @@ class FramedTurnGate(
         if (content.isNotBlank()) savedMemory = listOfNotNull(savedMemory, content).joinToString("\n")
     }
 
-    /**
-     * The reply when the model wrote nothing (#3167), or null when the gate has nothing to say about it. [refused]: what the gate told
-     * the model when it refused a call.
-     */
-    fun replyWithoutText(refused: String?): String? = when {
-        refused == ALREADY_DONE -> refused
-        !besideCommand -> refused
-        ranIntents.isEmpty() -> SAY_THE_REST_AGAIN
-        else -> "I've done what you asked first. $SAY_THE_REST_AGAIN"
-    }
-
     /** The turn's own words for the search index: the hand-off without its system note (#2956). */
     val indexText: String? = handOffText?.replace(HAND_OFF_NOTE_RE, "")
 

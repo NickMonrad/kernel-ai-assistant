@@ -17,5 +17,5 @@ internal fun mockFramedGateToolSet(): KernelAIToolSet =
         // No tool ran: the real toolset returns null here (#3120). A relaxed mock would invent an access need.
         every { it.terminalToolCapabilityRequiredInCurrentAttempt() } returns null
         every { it.terminalToolUserFailureInCurrentAttempt() } returns null
-        every { it.gateRefusalInTurn() } returns null
+        every { it.gateRefusalsInTurn() } returns emptySet()
     }

@@ -114,6 +114,10 @@ internal object ToolCallExtractor {
         return text.removeRange(start, end).replace(EMPTY_FENCE_RE, "").trim()
     }
 
+    /** The intent of the run_intent call [json], or null for another tool. */
+    fun intentName(json: String): String? =
+        runCatching { org.json.JSONObject(json).optJSONObject("arguments")?.optString("intent_name") }.getOrNull()?.takeIf { it.isNotBlank() }
+
     private val EMPTY_FENCE_RE = Regex("```(?:json)?\\s*```")
 
     /** Converts camelCase to snake_case for mapping native tool names to SkillRegistry names. */
