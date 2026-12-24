@@ -384,7 +384,11 @@ class ChatViewModelRetryStateMachineTest {
         dispatcher.scheduler.advanceUntilIdle()
     }
 
-    private val tuesday: java.time.LocalDate = java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.TUESDAY))
+    /** The day of the held call: on a Tuesday before 3 pm that is today. */
+    private val tuesday: java.time.LocalDate = java.time.LocalDateTime.now().let { now ->
+        if (now.dayOfWeek == java.time.DayOfWeek.TUESDAY && now.hour < 15) now.toLocalDate()
+        else now.toLocalDate().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.TUESDAY))
+    }
 
     private val question = "Want me to set an alarm for 3 pm on ${tuesday.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM"))}?"
 
