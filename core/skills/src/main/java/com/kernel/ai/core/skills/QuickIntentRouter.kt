@@ -7027,7 +7027,7 @@ class QuickIntentRouter(
      * wish ("I want to …"). After any other words someone plays: "if you already play the guitar", "my son will play footy".
      */
     private val PLAY_REQUEST_RE = run {
-        val small = """(?:and|but|now|then|also|just|maybe|please|actually|instead|yes|yeah|yep|no|nah|well|ok|okay|cool|sweet|great|thanks|cheers|righto|right|alright|all\s+right|so|um|hey|mate|jandal|go|go\s+on|go\s+ahead\s+and)"""
+        val small = """(?:and|but|now|then|also|just|maybe|please|actually|instead|yes|yeah|yep|no|nah|well|ok|okay|cool|sweet|great|thanks|cheers|righto|right|alright|all\s+right|so|um|hey|mate|jandal|go|go\s+on|go\s+ahead\s+and|forget(?:\s+(?:it|that))?)"""
         val request = """(?:(?:can|could|would|will|won't|can't|couldn't)\s+(?:you|ya|u|i|we)|why\s+don't\s+you|you\s+to|let's|lets|let\s+us""" +
             """|(?:i|we)\s+(?:want\s+to|wanna|need\s+to|have\s+to|would\s+(?:like|love)\s+to)|(?:i|we)'d\s+(?:like|love)\s+to|please)"""
         Regex("""(?:^|[.,;:!?\u2026\u2013\u2014]\s*|\b$request\s+)(?:$small[\s,]+)*play\b""", RegexOption.IGNORE_CASE)
