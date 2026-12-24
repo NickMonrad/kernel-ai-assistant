@@ -623,6 +623,7 @@ fun ChatScreen(
                 isArchived = isArchived,
                 onInputChanged = viewModel::onInputChanged,
                 onSend = viewModel::sendMessage,
+                onSendWhileGenerating = viewModel::sendCallForHelpWhileGenerating,
                 onCancel = viewModel::cancelGeneration,
                 onResponseFeedbackVisible = viewModel::logFirstVisibleResponseFeedback,
                 onFirstThinkingTextVisible = viewModel::logFirstVisibleThinkingText,
@@ -920,6 +921,7 @@ private fun ChatContent(
     isArchived: Boolean = false,
     onInputChanged: (String) -> Unit,
     onSend: () -> Unit,
+    onSendWhileGenerating: () -> Unit,
     onCancel: () -> Unit,
     onStopVoicePlayback: () -> Unit,
     onBack: () -> Unit,
@@ -1266,6 +1268,7 @@ private fun ChatContent(
                     onTextChanged = onInputChanged,
                     onSmartReplySelected = onPlannerSmartReplySelected,
                     onSend = onSend,
+                    onSendWhileGenerating = onSendWhileGenerating,
                     onCancel = onCancel,
                     onStartVoiceInput = onStartVoiceInput,
                     onStartBackAndForthVoiceInput = onStartBackAndForthVoiceInput,
@@ -1724,6 +1727,7 @@ private fun InputBar(
     onTextChanged: (String) -> Unit,
     onSmartReplySelected: (MealPlannerSuggestion) -> Unit,
     onSend: () -> Unit,
+    onSendWhileGenerating: () -> Unit,
     onCancel: () -> Unit,
     onStartVoiceInput: () -> Unit,
     onStartBackAndForthVoiceInput: () -> Unit,
@@ -2136,7 +2140,7 @@ private fun InputBar(
                     // Voice/TTS stop uses separate Close-icon surfaces elsewhere.
                     // Visual distinction: Stop icon + errorContainer background
                     // vs the plain Close-icon IconButtons used for voice stops.
-                    keyboardActions = KeyboardActions(onSend = { if (!isGenerating && sendEnabled) onSend() }),
+                    keyboardActions = KeyboardActions(onSend = { if (sendEnabled) { if (isGenerating) onSendWhileGenerating() else onSend() } }),
                     trailingIcon = {
                         if (isGenerating) {
                             Surface(

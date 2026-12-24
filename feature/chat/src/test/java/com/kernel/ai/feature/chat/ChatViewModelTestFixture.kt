@@ -126,7 +126,7 @@ abstract class ChatViewModelTestFixture {
     protected val skillExecutor: SkillExecutor = mockk(relaxed = true)
     protected open val slotFillerManager: SlotFillerManager = mockk(relaxed = true)
     protected val slotValidationRegistry: SlotValidationRegistry = mockk(relaxed = true)
-    protected val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
+    protected open val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
     protected val toolProvider: ToolProvider = mockk(relaxed = true)
     protected val embeddingEngine: EmbeddingEngine = mockk(relaxed = true)
     protected val voiceInputController: VoiceInputController = mockk(relaxed = true)
@@ -202,7 +202,7 @@ abstract class ChatViewModelTestFixture {
             ConversationEntity(id = id, title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg", "assistant-msg")
         every { conversationRepository.observeConversationById(any()) } answers {
             val id = firstArg<String>()

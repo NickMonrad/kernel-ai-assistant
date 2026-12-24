@@ -23,12 +23,18 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
-        unitTests.all { it.useJUnitPlatform() }
+        unitTests.all {
+            it.useJUnitPlatform()
+            // More than 10,000 tests run in one JVM. They fill the default 512 MB, and the timed tests then wait for the collector.
+            it.maxHeapSize = "1g"
+        }
     }
 
     // Router golden phrase table (#2623): one file, read by the JVM runner here and the device runner in :app.
     sourceSets.getByName("test") {
         resources.srcDir("src/sharedTest/resources")
+        // #3064: the rows of RouterEmergencyCallDeviceTest. EmergencyDeviceRowsTest checks them on the JVM.
+        resources.srcDir("src/androidTest/assets")
         java.srcDir("src/sharedTest/java")
         kotlin.srcDir("src/sharedTest/java")
     }

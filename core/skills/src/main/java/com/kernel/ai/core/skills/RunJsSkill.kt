@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import android.util.Log
+import com.kernel.ai.core.skills.js.JsSkillAllowlist
 import com.kernel.ai.core.skills.js.JsSkillRunner
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -55,9 +56,14 @@ class RunJsSkill @Inject constructor(
     override suspend fun execute(call: SkillCall): SkillResult {
         val skillName = call.arguments["skill_name"]?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure(name, "Missing required parameter: skill_name.")
+        // The name goes into the page address, so only bundled skills run (#3062). Checked before any WebView exists.
+        if (!JsSkillAllowlist.isBundledSkill(skillName)) {
+            Log.w(TAG, "RunJsSkill: refused a skill name that is not bundled")
+            return SkillResult.Failure(name, "Unknown JS skill '$skillName'. Only bundled JS skills can run.")
+        }
         val args = call.arguments - "skill_name"
 
-        Log.d(TAG, "RunJsSkill: executing skill=$skillName args=$args")
+        Log.d(TAG, "RunJsSkill: executing skill=$skillName argKeys=${args.keys}")
 
         return try {
             val result = runner.execute(skillName, args)

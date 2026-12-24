@@ -13,10 +13,18 @@ import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.inference.hardware.HardwareTier
+import com.kernel.ai.core.inference.OneShotOutcome
+import com.kernel.ai.core.memory.dao.MessageDao
+import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.memory.entity.ConversationEntity
+import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.repository.ConversationRepository
+import com.kernel.ai.core.memory.profile.UserProfileYaml
+import com.kernel.ai.core.memory.repository.ForgetMessageSource
+import com.kernel.ai.core.memory.repository.ForgetProfileEdit
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
@@ -25,10 +33,13 @@ import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.natives.ForgetAsk
 import com.kernel.ai.core.skills.natives.ForgetMemoryCandidate
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
+import com.kernel.ai.core.skills.natives.ForgetOutcome
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
+import com.kernel.ai.core.skills.natives.ForgetPlan
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
@@ -43,6 +54,7 @@ import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.intent.PlaceSuggestion
 import com.kernel.ai.core.skills.intent.lookupMissQuestion
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
+import com.kernel.ai.core.skills.natives.NativeIntentHandler
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.skills.slot.SlotValidationResult
@@ -156,6 +168,9 @@ class ChatViewModelForgetMemoryTest {
     private val intentCalls = mutableListOf<Map<String, String>>()
     private val deletedIds = mutableListOf<String>()
 
+    /** Set by a test that needs the production handler behind run_intent instead of the fake one. */
+    private var realHandler: NativeIntentHandler? = null
+
     /** Mirrors NativeIntentHandler's forget decisions, using the production matcher, hold and selection. */
     private val runIntentSkill = object : Skill {
         override val name = "run_intent"
@@ -164,11 +179,15 @@ class ChatViewModelForgetMemoryTest {
 
         override suspend fun execute(call: SkillCall): SkillResult {
             intentCalls += call.arguments
+            realHandler?.let { return it.handle(call.arguments["intent_name"].orEmpty(), call.arguments) }
             return when (call.arguments["intent_name"]) {
                 "forget_memory" -> {
-                    val matches = ForgetMemoryMatcher.matches(call.arguments["query"].orEmpty(), memories)
-                    forgetPending.offer(matches)
-                    SkillResult.DirectReply(if (matches.isEmpty()) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.question(matches))
+                    val query = call.arguments["query"].orEmpty()
+                    val matches = ForgetMemoryMatcher.coreMatches(query, memories, setOf("nick"))
+                    val ask = ForgetAsk(ForgetPlan(query, memories = matches))
+                    forgetPending.offer(ask)
+                    forgetPending.lastOutcome = if (matches.isEmpty()) ForgetOutcome.NOT_ACTED else ForgetOutcome.QUESTION
+                    SkillResult.DirectReply(if (matches.isEmpty()) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.question(ask))
                 }
                 "confirm_forget_memory" -> {
                     val ids = call.arguments[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").filter { it.isNotEmpty() }
@@ -176,12 +195,19 @@ class ChatViewModelForgetMemoryTest {
                         ForgetMemoryPending.Hold.Expired -> SkillResult.DirectReply(ForgetMemoryReplies.EXPIRED)
                         ForgetMemoryPending.Hold.None -> SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
                         is ForgetMemoryPending.Hold.Held -> {
-                            val chosen = ForgetMemoryMatcher.selection(hold.candidates, call.arguments[ForgetMemoryPending.PARAM_CHOICE])
+                            val choice = call.arguments[ForgetMemoryPending.PARAM_CHOICE]
+                            val chosen = if (choice == null) {
+                                hold.ask.offered.takeUnless { hold.ask.mustChoose }
+                            } else {
+                                ForgetMemoryMatcher.selection(hold.ask.offered, choice)
+                            }
                             if (chosen == null) {
-                                SkillResult.DirectReply(ForgetMemoryReplies.question(hold.candidates))
+                                forgetPending.lastOutcome = ForgetOutcome.QUESTION
+                                SkillResult.DirectReply(ForgetMemoryReplies.question(hold.ask))
                             } else {
                                 forgetPending.clear()
                                 deletedIds += chosen.map { it.id }
+                                forgetPending.lastOutcome = ForgetOutcome.FORGOTTEN
                                 SkillResult.DirectReply(ForgetMemoryReplies.forgotten(chosen))
                             }
                         }
@@ -229,7 +255,7 @@ class ChatViewModelForgetMemoryTest {
             ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returns "msg"
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returns "msg"
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
@@ -609,5 +635,231 @@ class ChatViewModelForgetMemoryTest {
         assertEquals(emptyList<Map<String, String>>(), confirmCalls())
         assertTrue(forgetPending.isAwaitingConfirmation())
         coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
+
+    /**
+     * Saved messages get ids "id-N" as the store would give them; marks and reads go through those ids (#2939). Returns
+     * the set of ids marked as forget commands or forgotten.
+     */
+    private fun trackSavedMessages(): MutableSet<String> {
+        val saved = mutableListOf<String>()
+        val marked = mutableSetOf<String>()
+        var next = 0
+        // The store keeps the id the chat passes (#2939): the saved message is the on-screen message.
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } answers {
+            (arg<String?>(5) ?: "id-${++next}").also { saved += it }
+        }
+        coEvery { conversationRepository.markForgetCommand(any()) } answers { marked += firstArg<List<String>>() }
+        coEvery { conversationRepository.getMessagesOnce(any()) } answers {
+            saved.map { savedId ->
+                mockk<MessageEntity>(relaxed = true) {
+                    every { id } returns savedId
+                    every { forgetState } returns if (savedId in marked) "command" else null
+                }
+            }
+        }
+        return marked
+    }
+
+    @Test
+    fun `a no marks the forget turns and never the fact`() = runTest(dispatcher) {
+        val marked = trackSavedMessages()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        say(vm, "no")
+
+        // The request, the question, the no and the kept reply: four forget-flow turns. No fact message is among them.
+        assertEquals(4, marked.size, "marked: $marked")
+    }
+
+    @Test
+    fun `a forget that matched nothing marks only its own request and reply`() = runTest(dispatcher) {
+        val marked = trackSavedMessages()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I have a boat")
+
+        assertEquals(2, marked.size, "marked: $marked")
+    }
+
+    @Test
+    fun `a confirmed single-clause forget marks the request, the question, the yes and the reply`() = runTest(dispatcher) {
+        val marked = trackSavedMessages()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        say(vm, "yes")
+
+        assertEquals(4, marked.size, "marked: $marked")
+    }
+
+    @Test
+    fun `a confirmed forget is shown as forgotten on the chat's own messages, so replay drops it (#2939)`() = runTest(dispatcher) {
+        // The stored reply id must be the id on screen; otherwise the mark never reaches the message the chat replays.
+        trackSavedMessages()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        say(vm, "yes")
+
+        val shown = vm.messagesSnapshot.filter { it.role == ChatMessage.Role.ASSISTANT && it.forgetState == "command" }
+        assertTrue(shown.isNotEmpty(), "no assistant reply on screen carries the forget mark")
+    }
+
+    @Test
+    fun `a request with a second statement is not found by its own yes (#2954)`() = runTest(dispatcher) {
+        // The real handler and the ids the chat really passes: at the yes, the pending id is the one of the "yes".
+        val texts = linkedMapOf("m1" to "My old address is 1 Old Road.")
+        coEvery { conversationRepository.addUserMessageMarkingPending(any(), any(), any(), any()) } answers {
+            secondArg<String>().also { texts[it] = thirdArg() }
+        }
+        val excluded = mutableListOf<String?>()
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } answers {
+            excluded += firstArg<String?>()
+            texts.filterKeys { it != firstArg<String?>() }.map { (id, t) -> ForgetMessageSource(id, "conv-existing", "user", t) }
+        }
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(
+            CoreMemoryEntity(id = "c1", rowId = 0, content = "Nick's old address is 1 Old Road", createdAt = 0, lastAccessedAt = 0, source = "user"),
+        )
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
+        coEvery { userProfileRepository.getName() } returns "Nick"
+        coEvery { userProfileRepository.get() } returns ""
+        useRealHandler()
+        val request = "Forget my old address. My new one is 5 Kea Street."
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        // The handler plans on a background thread, so wait for each reply.
+        say(vm, request)
+        awaitConversation(vm, "Shall I forget it?")
+        say(vm, "yes")
+        awaitConversation(vm, "Forgotten:")
+
+        val requestId = texts.entries.single { it.value == request }.key
+        val yesId = texts.entries.single { it.value == "yes" }.key
+        assertEquals(listOf<String?>(requestId, yesId), excluded, "the ids the chat passed")
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("c1"), emptyList(), listOf("m1")) }
+    }
+
+    /** #3006: what the chat stored and left unmarked, as the store hands it to the summariser. */
+    private suspend fun summaryInput(texts: Map<String, String>, marked: Set<String>): String {
+        val messageDao = mockk<MessageDao>(relaxed = true)
+        val engine = mockk<InferenceEngine>(relaxed = true)
+        val prompts = mutableListOf<String>()
+        every { engine.resolvedMaxTokens } returns MutableStateFlow(7000)
+        coEvery { engine.generateOnceOutcome(capture(prompts), any(), any(), any()) } returns OneShotOutcome.Completed("")
+        coEvery { messageDao.getModelFacingByConversation(any()) } returns texts.filterKeys { it !in marked }.entries.mapIndexed { i, (id, t) ->
+            MessageEntity(id = id, conversationId = "conv-existing", role = "user", content = t, thinkingText = null, timestamp = i.toLong())
+        }
+        val planner = mockk<MealPlanSessionRepository> { coEvery { hasAnySessionForConversation(any()) } returns false }
+        EpisodicDistillationUseCase(messageDao, mockk(relaxed = true), memoryRepository, engine, embeddingEngine, planner, summaryFilter = { sentences, _ -> sentences }).distil("conv-existing", null)
+        return prompts.joinToString("\n")
+    }
+
+    @Test
+    fun `#3006 a later summary never gets a request to forget that also says something new`() = runTest(dispatcher) {
+        val cases = listOf(
+            "Forget that I'm allergic to nuts, I'm allergic to kiwifruit" to "yes",
+            "Forget that I'm allergic to nuts. I'm allergic to kiwifruit now." to "yes",
+            "Forget that I'm allergic to nuts, because that's wrong" to null,
+            "Forget that I'm allergic to nuts, thanks mate" to "yes",
+            "Forget that I'm allergic to nuts, I'm allergic to kiwifruit" to "no",
+            "Forget that I'm allergic to nuts and remember I'm allergic to kiwifruit" to null,
+        )
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(
+            CoreMemoryEntity(id = "c1", rowId = 0, content = "Nick is allergic to nuts", createdAt = 0, lastAccessedAt = 0, source = "user"),
+        )
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns emptyList()
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
+        coEvery { userProfileRepository.getName() } returns "Nick"
+        coEvery { userProfileRepository.get() } returns ""
+        for ((request, answer) in cases) {
+            val marked = trackSavedMessages()
+            val texts = linkedMapOf("s1" to "I work in Otaki.", "s2" to "I have two cats.", "s3" to "I like jazz.", "s4" to "I play tennis.")
+            coEvery { conversationRepository.addUserMessageMarkingPending(any(), any(), any(), any()) } answers {
+                secondArg<String>().also { texts[it] = thirdArg() }
+            }
+            useRealHandler()
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            say(vm, request)
+            awaitConversation(vm, if (answer != null) "Shall I forget it?" else if ("remember" in request) ForgetMemoryReplies.JOINED else ForgetMemoryReplies.NO_MATCH)
+            if (answer != null) say(vm, answer)
+            if (answer == "yes") {
+                awaitConversation(vm, "Forgotten:")
+                assertEquals("kiwifruit" in request, "I haven't saved the rest: \"I'm allergic to kiwifruit\"" in vm.getConversationAsText(), request)
+            }
+
+            assertTrue(request in texts.values, "$texts")
+            val input = summaryInput(texts, marked)
+            assertTrue(input.contains("I play tennis"), input)
+            assertFalse(input.contains("nuts"), "$request / $answer: $input")
+        }
+    }
+
+    private fun useRealHandler() {
+        realHandler = NativeIntentHandler(
+            context = mockk(relaxed = true),
+            clockRepository = mockk(relaxed = true),
+            clockAlertController = mockk(relaxed = true),
+            listItemDao = mockk(relaxed = true),
+            listNameDao = mockk(relaxed = true),
+            contactAliasRepository = mockk(relaxed = true),
+            importantDateRepository = mockk(relaxed = true),
+            calendarBirthdayLookup = mockk(relaxed = true),
+            calendarEventStore = mockk(relaxed = true),
+            memoryRepository = memoryRepository,
+            embeddingEngine = embeddingEngine,
+            cookingConversionService = mockk(relaxed = true),
+            currencyConversionService = mockk(relaxed = true),
+            userProfileRepository = userProfileRepository,
+            noteDao = mockk(relaxed = true),
+            noteSmartTitleUseCase = mockk(relaxed = true),
+            listNotificationScheduler = mockk(relaxed = true),
+            forgetMemoryPending = forgetPending,
+        )
+    }
+
+    @Test
+    fun `the open chat's next prompt no longer has a sentence that left the profile (#3009)`() = runTest(dispatcher) {
+        var profile = "I'm Nick. I have a dog called Biscuit. I like jazz.\nI live in Gore."
+        // One value holds two facts, as the model writes them.
+        var structure: UserProfileYaml? = UserProfileYaml(name = "Nick", facts = listOf("Lives in Gore with a dog called Biscuit", "likes jazz"))
+        coEvery { userProfileRepository.getName() } returns "Nick"
+        coEvery { userProfileRepository.get() } answers { profile }
+        coEvery { userProfileRepository.getStructured() } answers { structure }
+        every { modelSettingsRepository.getMaxUserProfileChars(any()) } returns 2_000
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns emptyList()
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
+        coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), any()) } answers {
+            val edit = arg<ForgetProfileEdit>(3)
+            profile = edit.newText
+            structure = structure?.let(edit.structure)
+        }
+        useRealHandler()
+        val prompts = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(capture(prompts)) } just runs
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "Forget that my dog is called Biscuit")
+        awaitConversation(vm, "your profile says")
+        prompts.clear()
+        say(vm, "yes")
+        awaitConversation(vm, "from your profile.")
+        say(vm, "Write me a short poem about the sea")
+        advanceUntilIdle()
+
+        val prompt = prompts.last()
+        listOf("[User Profile]", "name: Nick", "I'm Nick. I like jazz.", "I live in Gore.").forEach { assertTrue(it in prompt, prompt) }
+        assertFalse("dog called" in prompt.substringAfter("[User Profile]").substringBefore("\n\n["), prompt)
     }
 }

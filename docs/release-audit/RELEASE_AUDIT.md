@@ -50,7 +50,7 @@
 
 The EmbeddingGemma row above is retained because it accurately describes the historical AAB audited at `059122dc`; it is **not** the current `main` release architecture. Current source uses **Arctic Embed M v1.5** for RAG embeddings:
 
-- Arctic Embed M v1.5 is not bundled in the AAB; it is downloaded on demand from the public rolling release `model-arctic-embed-m-v1.5-current`.
+- Arctic Embed M v1.5 is not bundled in the AAB; it is downloaded on demand from the public release `model-arctic-embed-m-v1.5-current`.
 - The uncased WordPiece vocabulary is downloaded alongside the model.
 - Arctic is public/ungated, so normal download does not require Hugging Face authentication or licence acceptance.
 - EmbeddingGemma and its SentencePiece tokenizer are no longer active release dependencies; legacy files are retained only for migration cleanup/evidence where explicitly referenced.

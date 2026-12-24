@@ -77,6 +77,7 @@ interface ConversationDao {
     @Query(
         "SELECT * FROM conversations c WHERE (c.lastDistilledAt IS NULL OR c.updatedAt > c.lastDistilledAt) " +
             "AND (SELECT COUNT(*) FROM messages m WHERE m.conversationId = c.id " +
+            "AND m.forget_state IS NULL " +
             "AND (c.lastDistilledAt IS NULL OR m.timestamp > c.lastDistilledAt)) >= :minMessages " +
             "ORDER BY c.updatedAt DESC",
     )

@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import android.util.Log
+import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
@@ -47,6 +48,10 @@ internal class VoicePresynthesis(
 
     /** Set per turn: the user asked for a data change, so a claim of one in the streamed text ends holding (#2864). */
     private var userAskedForDataChange = false
+    private var forgetAsked = ForgetWording.Asked.NO
+
+    /** Set per turn: the words of a memory really stored before the model's reply, so a claim of that save is true (#2956). */
+    private var savedMemory: String? = null
 
     /** Length of the streamed text at the last chunk scan. */
     private var scannedLength = 0
@@ -61,12 +66,18 @@ internal class VoicePresynthesis(
     val isReleased: Boolean get() = hold?.released == true
 
     /** Starts a new turn. A hold from an earlier turn is discarded, and this turn may hold once. */
-    fun startTurn(userAskedForDataChange: Boolean = false) {
+    fun startTurn(
+        userAskedForDataChange: Boolean = false,
+        savedMemory: String? = null,
+        forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
+    ) {
         discard()
         attempted = false
         disabled = BuildConfig.DEBUG && !StreamedSpeechDebugSwitch.enabled
         scannedLength = 0
         this.userAskedForDataChange = userAskedForDataChange
+        this.savedMemory = savedMemory
+        this.forgetAsked = forgetAsked
     }
 
     /**
@@ -88,8 +99,8 @@ internal class VoicePresynthesis(
         // The final reply runs the same checks before it is spoken. The raw-call and confirmation checks match substrings,
         // so a match in this prefix also matches the whole reply. The data-change claim is matched per sentence, so a
         // later sentence can still reject the turn: the reply is then spoken unstreamed, with the honest reply.
-        if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text) ||
-            unexecutedDataChange(text, userAskedForDataChange) != null
+        if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text, savedMemory) ||
+            unexecutedDataChange(text, userAskedForDataChange, savedMemory, forgetAsked) != null || withoutSaveDenials(text, savedMemory) != text
         ) {
             disableForTurn()
             return

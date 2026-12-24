@@ -31,7 +31,7 @@ class MiniLMPhraseVectorizer(
                 meanPool(tokenEmbeddings[0], mask).l2Normalize()
             }
         } catch (exception: Exception) {
-            Log.e(TAG, "Embed failed for '$text'", exception)
+            Log.e(TAG, "Embed failed (len=${text.length})", exception)
             null
         }
     }

@@ -57,7 +57,7 @@ class RoomSeedStore(
         withContext(Dispatchers.IO) { db.messageEmbeddingDao().getRowIdForMessage(messageId) != null }
 
     override suspend fun deleteEpisodic(episodicId: String) {
-        memory.deleteEpisodicMemory(episodicId)
+        memory.forgetMemoriesAndMessages(coreIds = emptyList(), episodicIds = listOf(episodicId), messageIds = emptyList())
     }
 
     override suspend fun deleteConversation(conversationId: String) {

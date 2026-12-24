@@ -29,16 +29,17 @@ class VoiceCommandHandler @Inject constructor(
     private val placeQuestionOffers: PlaceQuestionOffers,
 ) {
     suspend fun handle(transcript: String, context: Context) {
-        Log.d(TAG, "VoiceCommandHandler: routing transcript=\"$transcript\"")
+        Log.d(TAG, "VoiceCommandHandler: routing transcriptLen=${transcript.length}")
         // #3064: an emergency call in a joined request runs in place, like a single one.
         val routed = quickIntentRouter.route(transcript)
+        val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
         when (val result = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed) {
             is QuickIntentRouter.RouteResult.RegexMatch -> {
                 Log.d(TAG, "VoiceCommandHandler: RegexMatch → ${result.intent.intentName}")
                 if (result.intent.intentName == "start_meal_planner" || result.intent.intentName == "forget_memory") {
                     navigator.navigateToChat(context, transcript)
                 } else {
-                    executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_REGEX)
+                    executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_REGEX, emergencyNote)
                 }
             }
             is QuickIntentRouter.RouteResult.ClassifierMatch -> {
@@ -58,8 +59,15 @@ class VoiceCommandHandler @Inject constructor(
             }
             // A joined request (Clauses) is not produced until a2.2; it opens chat like a fall-through.
             is QuickIntentRouter.RouteResult.Clauses, is QuickIntentRouter.RouteResult.FallThrough -> {
-                Log.d(TAG, "VoiceCommandHandler: FallThrough → opening chat")
-                navigator.navigateToChat(context, transcript)
+                val reply = (result as? QuickIntentRouter.RouteResult.Clauses)?.replyOnly
+                if (reply != null) {
+                    // #3007: the command was taken back. Nothing runs and no chat opens.
+                    quickActionDao.insert(QuickActionEntity(userQuery = transcript, resultText = reply, isSuccess = true))
+                    voiceOutputController.speak(VoiceSpeakRequest(reply))
+                } else {
+                    Log.d(TAG, "VoiceCommandHandler: FallThrough → opening chat")
+                    navigator.navigateToChat(context, transcript)
+                }
             }
         }
     }
@@ -70,6 +78,7 @@ class VoiceCommandHandler @Inject constructor(
         params: Map<String, String>,
         context: Context,
         route: IntentRoute,
+        note: String? = null,
     ) {
         // A deterministic slot question must open the Actions slot sheet, which owns the SlotReply mic (#2082).
         if (quickIntentRouter.pendingSlotFor(intentName, params) != null) {
@@ -110,8 +119,10 @@ class VoiceCommandHandler @Inject constructor(
             navigator.navigateToChat(context, transcript)
             return
         }
-        val entity = buildEntity(transcript, intentName, skillResult).copy(
-            spokenSummary = spokenSummaryFrom(skillResult),
+        val built = buildEntity(transcript, intentName, skillResult)
+        val entity = built.copy(
+            resultText = listOfNotNull(built.resultText, note).joinToString(" "),
+            spokenSummary = spokenSummaryFrom(skillResult)?.let { listOfNotNull(it, note).joinToString(" ") },
         )
         quickActionDao.insert(entity)
         // The widget speaks in one call, so a calendar intro pause (SpeechPause) becomes a plain space.

@@ -817,6 +817,79 @@ class ActionsViewModelTest {
     }
 
     @Test
+    fun `Quick Actions alarm answers 1900 hours and 20 o'clock complete with the clock (#2998)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("set alarm")
+        advanceUntilIdle()
+        assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+        viewModel.onSlotReply("1900 hours")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("19:00", runIntentSkill.calls.single().arguments["time"])
+    }
+
+    @Test
+    fun `Quick Actions alarm answer that is not a clock is asked again and not stored (#3003)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("set alarm")
+        advanceUntilIdle()
+        viewModel.onSlotReply("20 percent")
+        advanceUntilIdle()
+        assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+        assertTrue(runIntentSkill.calls.isEmpty())
+    }
+
+    @Test
+    fun `Quick Actions alarm answer cancel-led is cancelled and nothing is set (#3003)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("set alarm")
+        advanceUntilIdle()
+        viewModel.onSlotReply("cancel the 8pm one")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        assertTrue(runIntentSkill.calls.isEmpty())
+    }
+
+    @Test
+    fun `Quick Actions alarm answer 20 o'clock completes with 20 00 (#2998)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("set alarm")
+        advanceUntilIdle()
+        viewModel.onSlotReply("20 o'clock")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("20:00", runIntentSkill.calls.single().arguments["time"])
+    }
+
+    @Test
     fun `reminder time reply completes an item-first reminder without a day`() = runTest(dispatcher) {
         val runIntentSkill = CapturingRunIntentSkill()
         every { skillRegistry.get(any()) } answers {
