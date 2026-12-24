@@ -8448,8 +8448,9 @@ class ChatViewModel @Inject constructor(
             )
         }
         if (skill == null) return ClauseOutcome.HandOff
-        ranCall = intent.intentName to callParams
         val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.QUICK_REGEX, sourceMessageIds = listOf(userMsgId))
+        // A part that ran stores its call with its card.
+        if (skillResult !is SkillResult.Success && skillResult !is SkillResult.DirectReply) ranCall = intent.intentName to callParams
         placeQuestionOffers?.take()?.let { pendingPlaceDidYouMean = it.shapedAfter(routed) }
         return when (skillResult) {
             is SkillResult.DirectReply ->
