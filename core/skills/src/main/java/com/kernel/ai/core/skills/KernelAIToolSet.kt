@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.permissions.requiredReply
+import com.kernel.ai.core.skills.natives.SearchMemorySkill
 import com.kernel.ai.core.skills.natives.NativeIntentHandler
 import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
@@ -1366,7 +1367,14 @@ class KernelAIToolSet @Inject constructor(
         }
         val diagnosticOrder = recordToolCall("search_memory", request, arguments)
         Log.d(TAG, "ToolSet: searchMemory(queryLen=${query.length})")
-        val result = executeSkill("search_memory", mapOf("query" to query), diagnosticOrder)
+        val result = executeSkill(
+            "search_memory",
+            buildMap {
+                put("query", query)
+                turnUserMessage?.let { put(SearchMemorySkill.QUESTION_ARGUMENT, it) }
+            },
+            diagnosticOrder,
+        )
         lastToolResult = result["result"] ?: result["error"]
         captureTerminalResult("search_memory")
         return result

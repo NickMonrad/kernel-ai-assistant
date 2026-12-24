@@ -78,13 +78,15 @@ data class UserProfileYaml(
             )
         }.getOrNull()
 
+        internal fun isNoValue(text: String): Boolean = text.trim().lowercase() in NO_VALUE
+
         private fun JSONObject.text(key: String): String? = textOf(opt(key))
 
         private fun JSONObject.texts(key: String): List<String> =
             optJSONArray(key)?.let { arr -> (0 until arr.length()).mapNotNull { textOf(arr.opt(it)) } }.orEmpty()
 
         private fun textOf(value: Any?): String? =
-            value?.takeUnless { it == JSONObject.NULL }?.toString()?.trim()?.takeUnless { it.lowercase() in NO_VALUE }
+            value?.takeUnless { it == JSONObject.NULL }?.toString()?.trim()?.takeUnless(::isNoValue)
 
         private fun String.escapeJson(): String =
             replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")

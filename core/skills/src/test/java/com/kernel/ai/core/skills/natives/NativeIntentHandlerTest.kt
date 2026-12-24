@@ -1504,7 +1504,7 @@ class NativeIntentHandlerTest {
         handleIntent("add_to_list", mapOf("item" to "a quarter pound of mince", "list_name" to "shopping"))
         handleIntent(
             "bulk_add_to_list",
-            mapOf("items" to """["an apple","some milk","bread"]""", "list_name" to "shopping"),
+            mapOf("items" to """["an apple",null,"some milk","bread"]""", "list_name" to "shopping"),
         )
 
         assertEquals(

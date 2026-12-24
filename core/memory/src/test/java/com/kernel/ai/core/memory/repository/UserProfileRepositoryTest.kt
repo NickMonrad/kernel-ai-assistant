@@ -135,4 +135,12 @@ class UserProfileRepositoryTest {
         assertNull(repository.getStructured())
         assertEquals("Tama", repository.getStructuredOrParsed().name)
     }
+
+    @Test
+    fun `a typed word for no name is no name`() = runTest {
+        for (text in listOf("Name: Unknown", "Name: None", "My name is Null.")) {
+            coEvery { dao.get() } returns UserProfileEntity(profileText = text, updatedAt = 1L)
+            assertNull(repository.getName(), text)
+        }
+    }
 }

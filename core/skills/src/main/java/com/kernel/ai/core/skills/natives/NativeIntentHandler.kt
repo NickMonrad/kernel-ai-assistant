@@ -2630,7 +2630,7 @@ class NativeIntentHandler @Inject constructor(
         if (itemsParam.isNullOrBlank()) return emptyList()
         return try {
             val arr = org.json.JSONArray(itemsParam)
-            (0 until arr.length()).map { arr.getString(it).trim() }.filter { it.isNotBlank() }
+            (0 until arr.length()).filterNot(arr::isNull).map { arr.getString(it).trim() }.filter { it.isNotBlank() }
         } catch (_: Exception) {
             itemsParam.split(",").map { it.trim() }.filter { it.isNotBlank() }
         }

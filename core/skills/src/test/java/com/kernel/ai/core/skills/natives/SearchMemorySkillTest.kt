@@ -398,44 +398,52 @@ class SearchMemorySkillTest {
         assertTrue(reply.contains("No relevant memories found"))
     }
 
-    private suspend fun recall(query: String, memories: List<MemorySearchResult> = emptyList()): SkillResult {
+    private val longProfile = "I live in Hamilton and work as a nurse. " + "I have been to many towns. ".repeat(50) +
+        "My gate code is 4821. My alarm code is 9930. My wifi password is Kowhai77. I like jazz.\nPIN:\n6614"
+
+    private suspend fun recall(query: String, question: String? = null, memories: List<MemorySearchResult> = emptyList()): SkillResult {
         coEvery { userProfileRepository.getName() } returns null
+        coEvery { userProfileRepository.get() } returns longProfile
+        coEvery { userProfileRepository.getStructuredOrParsed() } returns UserProfileYaml(role = "nurse", location = "Hamilton")
         coEvery { ragRepository.searchMessages(any(), any(), any()) } returns emptyList()
         coEvery { ragRepository.searchCoreAndEpisodic(any(), any(), includeSiblingContext = false) } returns memories
-        return skill.execute(SkillCall("search_memory", mapOf("query" to query)))
+        return skill.execute(SkillCall("search_memory", buildMap { put("query", query); question?.let { put("question", it) } }))
+    }
+
+    private fun profileIn(result: SkillResult): List<String> =
+        assertInstanceOf(SkillResult.Success::class.java, result).content.substringAfter("answer the question]\n").lines().map { it.trim() }
+
+    @Test
+    fun `a question about likes gets only the likes from a long profile`() = runTest {
+        assertEquals(listOf("I like jazz."), profileIn(recall("What music do I like?")))
+        assertEquals(listOf("I like jazz."), profileIn(recall("music taste")))
+        assertEquals(listOf("I like jazz."), profileIn(recall("music", question = "What music am I into?")))
     }
 
     @Test
-    fun `topical recall with no saved memory gives the model the profile`() = runTest {
-        coEvery { userProfileRepository.getStructuredOrParsed() } returns UserProfileYaml(context = listOf("I like jazz"))
-
-        val evidence = assertInstanceOf(SkillResult.Success::class.java, recall("What music do I like?")).content
-
-        assertTrue(evidence.contains("User Profile"))
-        assertTrue(evidence.contains("I like jazz"))
+    fun `a question about something else gets the sentences that share a word with it`() = runTest {
+        assertEquals(listOf("The user's role: nurse", "I live in Hamilton and work as a nurse."), profileIn(recall("Where do I work?")))
+        assertInstanceOf(SkillResult.DirectReply::class.java, recall("What's my sister called?"))
     }
 
     @Test
-    fun `topical recall puts the profile after the saved memories, each line once`() = runTest {
-        coEvery { userProfileRepository.getStructuredOrParsed() } returns
-            UserProfileYaml(facts = listOf("I like jazz"), context = listOf("I like jazz."), rules = listOf("be brief"))
-
-        val memory = MemorySearchResult(id = "coffee", content = "my favourite coffee is a flat white", source = "core", score = 0.2f)
-        val evidence = assertInstanceOf(SkillResult.Success::class.java, recall("What's my favourite coffee?", listOf(memory))).content
-
-        assertTrue(evidence.indexOf("flat white") in 0 until evidence.indexOf("User Profile"))
-        assertEquals(1, Regex("I like jazz").findAll(evidence).count())
-        assertTrue(evidence.contains("Preferences: be brief"))
+    fun `a code or password is given only when the user asks for that one`() = runTest {
+        assertEquals(listOf("My gate code is 4821."), profileIn(recall("gate code", question = "What's my gate code?")))
+        assertEquals(listOf("My wifi password is Kowhai77."), profileIn(recall("What's the wifi password?")))
+        assertEquals(listOf("PIN: 6614"), profileIn(recall("What's my PIN?")).filter { "6614" in it })
+        for (question in listOf("What colour is my gate?", "Is my wifi any good?", "What's my gate password?", "What's my bank PIN?")) {
+            assertInstanceOf(SkillResult.DirectReply::class.java, recall("gate alarm wifi code password PIN", question), question)
+        }
     }
 
     @Test
-    fun `topical recall keeps a long profile short`() = runTest {
-        coEvery { userProfileRepository.getStructuredOrParsed() } returns
-            UserProfileYaml(facts = List(40) { "fact number $it " + "word ".repeat(15) })
+    fun `the profile stands after the saved memories and is not in what the chat stores`() = runTest {
+        val memory = MemorySearchResult(id = "tea", content = "my favourite tea is oolong", source = "core", score = 0.2f)
+        val evidence = assertInstanceOf(SkillResult.Success::class.java, recall("What's my favourite tea?", memories = listOf(memory))).content
+        assertTrue(evidence.indexOf("oolong") in 0 until evidence.indexOf("I like jazz."))
 
-        val evidence = assertInstanceOf(SkillResult.Success::class.java, recall("What music do I like?")).content
-
-        assertTrue(evidence.contains("fact number 0 "))
-        assertTrue(evidence.length < 1300, "${evidence.length}")
+        val stored = toVisibleMemorySearchResult(evidence)
+        assertTrue(stored.contains("oolong") && stored.contains("User Profile"))
+        assertFalse(stored.contains("jazz"))
     }
 }

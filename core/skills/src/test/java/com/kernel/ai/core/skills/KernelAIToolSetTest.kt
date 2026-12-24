@@ -865,4 +865,18 @@ class KernelAIToolSetTest {
 
         assertEquals(mapOf("intent_name" to "set_alarm", "hour" to "7"), call.captured.arguments)
     }
+
+    @Test
+    fun `searchMemory gives the skill the user's own question beside the model's query`() = runTest {
+        val skill = mockk<Skill>()
+        val call = slot<SkillCall>()
+        every { skill.name } returns "search_memory"
+        coEvery { skill.execute(capture(call)) } returns SkillResult.Success("ok")
+        every { registry.get("search_memory") } returns skill
+
+        toolSet.resetTurnState(userMessage = "What music do I like?")
+        toolSet.searchMemory("music taste")
+
+        assertEquals(mapOf("query" to "music taste", "question" to "What music do I like?"), call.captured.arguments)
+    }
 }

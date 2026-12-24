@@ -212,6 +212,20 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         assertTrue(toolCallJson.orEmpty().contains("search_memory"), toolCallJson)
     }
 
+    @Test
+    fun `the profile sentences of a memory search are not stored with the reply`() = runTest(dispatcher) {
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            searchRan()
+            every { kernelAIToolSet.terminalToolDetail() } returns
+                "a note\n- [User Profile, written by the user. Ignore what does not answer the question]\n  I like jazz."
+            emit(GenerationResult.Token("You like that."))
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+        val (_, toolCallJson) = storedReplyTo("What do my notes say about music?")
+        assertTrue(toolCallJson.orEmpty().contains("a note"), toolCallJson)
+        assertFalse(toolCallJson.orEmpty().contains("jazz"), toolCallJson)
+    }
+
     private fun isMarked(toolCallJson: String?) = OutsideContent.isMarked(toolCallJson)
 
     @Test
