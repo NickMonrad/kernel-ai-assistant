@@ -12,6 +12,7 @@ import android.telephony.TelephonyManager
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.AliasLookup
 import com.kernel.ai.core.memory.ContactAliasRepository
+import com.kernel.ai.core.memory.entity.ContactAliasEntity
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
@@ -276,6 +277,27 @@ class EmergencyCallHandlerTest {
         val result = call("the police")
         assertEquals(listOf(Started(Intent.ACTION_CALL, "tel:0210000001")), started)
         assertInstanceOf(SkillResult.Success::class.java, result)
+    }
+
+    /** #3013 beside #3125: only a nickname spelled exactly like the service comes before the dialler. */
+    @Test
+    fun `a nickname that is like the service only without its accents does not take the call`() {
+        allPermissions()
+        contacts = listOf("Police Pal" to "0210000002")
+        coEvery { aliases.lookup("police") } returns
+            AliasLookup.Folded(ContactAliasEntity(alias = "pólice", displayName = "Ann Ray", contactId = "9", phoneNumber = "0210000001"))
+        assertDiallerOnly(call("the police"), "111")
+        contacts = emptyList()
+        started.clear()
+        assertDiallerOnly(call("the police"), "111")
+    }
+
+    /** #3001 beside #3125: "Did you mean Pólice?" is never asked about a call for help. */
+    @Test
+    fun `an accent twin of a contact named like the service opens the dialler and asks nothing`() {
+        allPermissions()
+        contacts = listOf("Police" to "0210000001", "Pólice" to "0210000001")
+        assertDiallerOnly(call("the police"), "111")
     }
 
     @ParameterizedTest

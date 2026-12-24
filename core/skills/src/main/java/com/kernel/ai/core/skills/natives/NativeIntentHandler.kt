@@ -2009,6 +2009,7 @@ class NativeIntentHandler @Inject constructor(
     /**
      * The name of a saved contact or nickname called exactly [service] ("the police" or "police"), when it has one number to call.
      * Never on a locked phone: the lock gate lets an emergency request through, and only the dialler may follow from that.
+     * A nickname that is like the service only without its accents, or a contact that would be asked about, does not count (#2980, #3004).
      */
     private suspend fun contactNamedLikeService(service: String): String? {
         if (LockedActionGate.isLockedNow()) return null
@@ -2017,10 +2018,11 @@ class NativeIntentHandler @Inject constructor(
             android.content.pm.PackageManager.PERMISSION_GRANTED
         return withContext(Dispatchers.IO) {
             names.firstOrNull { name ->
-                val saved = resolvesWithoutContacts(name) || canRead && runCatching {
+                val nickname = contactAliasRepository.lookup(aliasKey(name)) is AliasLookup.Exact
+                val saved = nickname || canRead && runCatching {
                     queryContactDisplayNames("${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} = ? COLLATE NOCASE", arrayOf(name)).isNotEmpty()
                 }.getOrDefault(false)
-                saved && resolveContactNumber(name) != null
+                saved && resolveContactMatch(name)?.strength == ContactMatchStrength.EXACT
             }
         }
     }
