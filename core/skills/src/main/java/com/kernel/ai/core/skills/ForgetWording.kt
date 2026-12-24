@@ -354,7 +354,7 @@ object ForgetWording {
     private fun forgetJoiner(text: String): MatchResult? = JOINER.findAll(text).firstOrNull { FORGET_VERB.containsMatchIn(text.substring(it.range.last + 1)) }
 
     /** "Mum wants me to relax and forget Dave": what someone else asks of the user, not a request to Jandal. */
-    private val TOLD_TO = re("\\b(?:wants?|wanted|needs?|needed|expects?|expected|asked|asks|told|tells|likes?)\\s+(?:me|us|him|her|them)\\s+to\\b")
+    private val TOLD_TO = re("\\b(?:wants?|wanted|needs?|needed|expects?|expected|asked|asks|told|tells|likes?|for)\\s+(?:me|us|him|her|them)\\s+to\\b")
 
     private fun isToldTo(message: String): Boolean =
         forgetJoiner(message)?.let { it.groupValues[1].isEmpty() && TOLD_TO.containsMatchIn(message.substring(0, it.range.first)) } == true

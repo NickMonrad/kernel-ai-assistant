@@ -72,6 +72,8 @@ class RememberForgetTest {
             "Remember that Mum wants me to relax, then forget Dave | save_memory: Mum wants me to relax, then forget Dave",
             "Remember Mum wants me to relax and forget Dave | model",
             "Mum wants me to relax and forget Dave | model",
+            "Remember Mum is keen for me to relax and forget Dave | model",
+            "Remember that Mum is keen for us to relax and forget Dave | save_memory: Mum is keen for us to relax and forget Dave",
             "My plan is to move on and forget my ex | save_memory: My plan is to move on and forget my ex",
             "My mum is old and forgets her keys | save_memory: My mum is old and forgets her keys",
             "Remember that I'm old and forget my glasses | save_memory: I'm old and forget my glasses",
