@@ -158,16 +158,23 @@ bulk_add_to_list (two or more items) for that instead.
         }
     }
 
+    companion object {
+        /** True when [message] asks Jandal to keep a fact (#3135). */
+        fun asksToKeep(message: String): Boolean = AskedFact.read(message) != AskedFact.Reading.NotAsked
+    }
+
     /**
      * What the user is told when an action ran and what they also asked to keep was not saved (#3135). Null when they asked for nothing
      * else, or when the words are in [actionText]: then they are the text of the message or the alarm. A list takes single words, so one is enough.
+     * [nothingRan]: the turn could not act at all, so "keep that in mind" alone is not saved either.
      */
-    fun notSavedBesideAction(message: String, actionText: String): String? {
+    fun notSavedBesideAction(message: String, actionText: String, nothingRan: Boolean = false): String? {
         val reading = AskedFact.read(message)
         val said = when (reading) {
             is AskedFact.Reading.Fact -> reading.text
             is AskedFact.Reading.Unclear -> reading.text
-            else -> return null
+            AskedFact.Reading.Before -> return SAVE_NOT_CLEAR.takeIf { nothingRan }
+            AskedFact.Reading.NotAsked -> return null
         }
         if (reading is AskedFact.Reading.Unclear && AskedFact.isCommand(said)) return null
         fun stems(text: String) = SavedMemoryText.words(text.replace('_', ' ')).map { it.norm }.filter { it !in SavedMemoryText.SMALL }.map(SavedMemoryText::stem).toSet()
