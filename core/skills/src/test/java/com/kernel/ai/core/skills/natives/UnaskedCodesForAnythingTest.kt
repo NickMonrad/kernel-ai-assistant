@@ -214,6 +214,29 @@ class UnaskedCodesForAnythingTest {
         }
     }
 
+    private fun takenBack(said: String) = (router.route(said) as? QuickIntentRouter.RouteResult.Clauses)?.takeIf { it.clauses.isEmpty() }?.takenBack
+
+    @Test
+    fun `a comma in place of the full stop still takes the code back`() {
+        listOf("Remember my caravan code is 5160, actually no, don't", "Remember my caravan code is 5160, no, don't. Thanks.").forEach { assertEquals("my caravan code is 5160", takenBack(it), it) }
+        assertEquals(null, takenBack("Remember my dog is called Max, actually no, don't"))
+    }
+
+    @Test
+    fun `oh wait, don't takes the code back`() {
+        listOf("Remember my caravan code is 5160. Oh wait, don't.", "Remember my caravan code is 5160, oh wait, don't").forEach { assertEquals("my caravan code is 5160", takenBack(it), it) }
+        assertEquals(null, takenBack("Remember my dog is called Max. Oh wait, don't."))
+    }
+
+    @Test
+    fun `more about the code after a comma is still saved`() {
+        val rows = listOf(
+            "Remember my gate code is 7719, actually it's for the shed" to "my gate code is 7719, actually it's for the shed",
+            "Remember my gate code is 7719, wait, don't use the old one" to "my gate code is 7719, wait, don't use the old one",
+        )
+        assertEquals(rows, rows.map { (said, _) -> said to (router.route(said) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.params?.get("content") })
+    }
+
     @Test
     fun `an ordinary fact is saved as before`() {
         val said = listOf("My dog is called Max and I don't want to keep the farm", "My plan is to sell, I don't want to keep the farm.", "My dog's name is Max, never forget it")

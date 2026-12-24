@@ -6132,6 +6132,10 @@ class QuickIntentRouter(
     private fun answerBesideRemember(input: String, route: RouteResult): RouteResult {
         if (frameBypass()) return route
         val sentences = RememberTurn.sentences(input)
+        // "Remember my gate code is 7719, actually no, don't": the comma stands for a full stop (#3162).
+        val first = sentences.firstOrNull()?.text.orEmpty()
+        val comma = (maxOf(0, first.length - 40) until first.length).firstOrNull { first[it] == ',' && takesCodeBack(first.take(it), first.substring(it + 1).trim()) }
+        if (comma != null) return input.trimStart().replaceRange(comma, comma + 1, ".").let { answerBesideRemember(it, routeTurn(it)) }
         if (sentences.size < 2 || !RememberTurn.isRememberHead(RouterLeads.strip(sentences.first().text).text)) return route
         takenBack(input, sentences, route)?.let { return it }
         // Thanks are left out only when the rest still saves whole. Otherwise the route stands.
@@ -6186,11 +6190,7 @@ class QuickIntentRouter(
     private fun takenBack(input: String, sentences: List<RememberTurn.Sentence>, route: RouteResult): RouteResult? {
         // A lead word ("Actually.") says nothing, so it is not a sentence in between.
         val firstOther = sentences.indices.drop(1).firstOrNull { !RememberTurn.isLeadWord(sentences[it].text) } ?: return null
-        // "Actually no, don't." takes a command back (#3007), and a remembered code too (#3162).
-        val isCodeBack = sentences[firstOther].text.let {
-            RememberTurn.commandTakeBack(it)?.kind == RememberTurn.BackKind.PLAIN && RememberTurn.isClearTakeBack(it) && !RememberTurn.isBareDont(it)
-        } && UnaskedSecrets.namesOne(sentences.first().text)
-        val at = if (isCodeBack) firstOther else (firstOther..sentences.lastIndex).firstOrNull {
+        val at = if (takesCodeBack(sentences.first().text, sentences[firstOther].text)) firstOther else (firstOther..sentences.lastIndex).firstOrNull {
             // With a sentence in between, "Never mind." may be about that one. Only "don't save that" is clearly about the save.
             RememberTurn.takeBack(sentences[it].text) != null && (it == firstOther || RememberTurn.isExplicitTakeBack(sentences[it].text))
         } ?: return null
@@ -6227,6 +6227,13 @@ class QuickIntentRouter(
             takenBack = content,
         )
     }
+
+    private val WAIT_DONT_RE = Regex("(?:oh,? )?wait,? (?:don['\u2019]?t|do not)[.!]*", RegexOption.IGNORE_CASE)
+
+    /** "Actually no, don't." takes a command back (#3007), and a remembered code too (#3162). So does "Oh wait, don't." */
+    private fun takesCodeBack(save: String, said: String): Boolean = (WAIT_DONT_RE.matches(said) ||
+        RememberTurn.commandTakeBack(said)?.kind == RememberTurn.BackKind.PLAIN && RememberTurn.isClearTakeBack(said) && !RememberTurn.isBareDont(said)) &&
+        RememberTurn.isRememberHead(RouterLeads.strip(save).text) && UnaskedSecrets.namesOne(save)
 
     /** The turn without this step, when it is the save and exactly one more clause that acts. Thanks at the end do not change that. */
     private fun besideTakeBack(input: String, sentences: List<RememberTurn.Sentence>, route: RouteResult): RouteResult.Clauses? {
