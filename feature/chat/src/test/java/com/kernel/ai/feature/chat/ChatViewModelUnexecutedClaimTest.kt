@@ -405,16 +405,13 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `after a refused calendar event the advice is shown, and a claim or an offer of the model is not`() = runTest(dispatcher) {
+    fun `after a refused calendar event no advice, claim or offer of the model is shown`() = runTest(dispatcher) {
         val offer = "You should set a reminder or add it to your calendar for Tuesday at 3 PM. If you'd like me to set an alarm or " +
             "block out that time for you, just let me know, and I can take care of it!"
         val question = "I have a dentist visit on Tuesday at 3. What should I do so I don't forget?"
         every { kernelAIToolSet.calendarCreateRefusedThisTurn() } returns true
         modelReplies(offer)
-        assertEquals(
-            "I haven't added anything to your calendar.\n\nYou should set a reminder or add it to your calendar for Tuesday at 3 PM.\n\nDo you want me to?",
-            storedReplyTo(question).first,
-        )
+        assertEquals(CalendarEventRequest.FALLBACK_REPLY, storedReplyTo(question).first)
         modelReplies("I've added it to your calendar. If you'd like me to set an alarm too, just let me know!")
         assertEquals(CalendarEventRequest.FALLBACK_REPLY, storedReplyTo(question).first)
     }
