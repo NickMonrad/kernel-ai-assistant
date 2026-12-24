@@ -83,13 +83,13 @@ interface ConversationDao {
     )
     suspend fun getUndistilledCandidates(minMessages: Int): List<ConversationEntity>
 
-    @Query("SELECT * FROM conversations WHERE title IS NULL OR title LIKE '%' || :query || '%' ESCAPE '\\' ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM conversations WHERE title LIKE '%' || :query || '%' ESCAPE '\\' ORDER BY updatedAt DESC")
     fun searchByTitle(query: String): Flow<List<ConversationEntity>>
 
-    @Query("SELECT * FROM conversations WHERE archivedAt IS NULL AND (title IS NULL OR title LIKE '%' || :query || '%' ESCAPE '\\') ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM conversations WHERE archivedAt IS NULL AND title LIKE '%' || :query || '%' ESCAPE '\\' ORDER BY updatedAt DESC")
     fun searchActive(query: String): Flow<List<ConversationEntity>>
 
-    @Query("SELECT * FROM conversations WHERE archivedAt IS NOT NULL AND (title IS NULL OR title LIKE '%' || :query || '%' ESCAPE '\\') ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM conversations WHERE archivedAt IS NOT NULL AND title LIKE '%' || :query || '%' ESCAPE '\\' ORDER BY updatedAt DESC")
     fun searchArchived(query: String): Flow<List<ConversationEntity>>
 
     @Query("UPDATE conversations SET pinned = CASE WHEN pinned = 1 THEN 0 ELSE 1 END WHERE id = :id")
