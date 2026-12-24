@@ -133,7 +133,7 @@ class RunIntentSkill @Inject constructor(
             )),
         )
 
-        val MODEL_CALLABLE_INTENTS =
+        internal val MODEL_CALLABLE_INTENTS =
             MODEL_ACTION_CATEGORIES.flatMap { category -> category.actions.map { it.name } }
 
         // #2424 — the compact instruction text, shared with the unknown-intent hint budget check.

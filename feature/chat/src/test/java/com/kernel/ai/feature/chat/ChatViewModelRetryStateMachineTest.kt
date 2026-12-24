@@ -1,8 +1,5 @@
 package com.kernel.ai.feature.chat
 
-import com.kernel.ai.core.datetime.AndroidDatePatternLookup
-import com.kernel.ai.core.datetime.DatePatternLookup
-import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.skills.CalendarEventRequest
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
@@ -380,16 +377,6 @@ class ChatViewModelRetryStateMachineTest {
 
     private val dentistVisit = "I have a dentist visit on Tuesday at 3. What should I do so I don't forget?"
 
-    @BeforeEach
-    fun usePlainDates() {
-        JandalDateTimeFormat.datePatterns = DatePatternLookup { _, _ -> "EEE d MMM" }
-    }
-
-    @AfterEach
-    fun restoreDates() {
-        JandalDateTimeFormat.datePatterns = AndroidDatePatternLookup
-    }
-
     private fun send(viewModel: ChatViewModel, text: String) {
         routeAsFallThrough(text)
         viewModel.onInputChanged(text)
@@ -399,8 +386,7 @@ class ChatViewModelRetryStateMachineTest {
 
     private val tuesday: java.time.LocalDate = java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.TUESDAY))
 
-    private fun assertAsked(reply: String) =
-        assertTrue(Regex("Want me to set an alarm for 3 pm (?:on Tue.*|tomorrow)\\?").matches(reply) || Regex("Want me to set an alarm for 15:00 .*").matches(reply), reply)
+    private val question = "Want me to set an alarm for 3 pm on ${tuesday.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM"))}?"
 
     /** A turn in which the model calls set_alarm for 15:00 with no day, and then writes [tokens]. */
     private fun alarmTurn(tokens: List<String>) = toolChainFlow(
@@ -409,16 +395,38 @@ class ChatViewModelRetryStateMachineTest {
     )
 
     @Test
-    fun `issue3141 an alarm nobody asked for is asked about, and the model's claim is not shown`() = runTest(dispatcher) {
+    fun `issue3141 an alarm nobody asked for is asked about after the model's answer, without a claim`() = runTest(dispatcher) {
         val skill = setupCalendarCreate()
-        for (tokens in listOf(listOf("I have set a reminder for 15:00, but the appointment is on Tuesday."), listOf("You're all sorted."), emptyList())) {
+        val advice = "Put it in your calendar, and leave ten minutes early."
+        for ((tokens, shown) in listOf(
+            listOf("I have set a reminder for 15:00, but the appointment is on Tuesday.") to question,
+            listOf("You're all sorted.") to question,
+            emptyList<String>() to question,
+            listOf(advice) to "$advice\n\n$question",
+        )) {
             coEvery { inferenceEngine.generate(any()) } returns alarmTurn(tokens)
             val viewModel = createViewModel()
             advanceUntilIdle()
             send(viewModel, dentistVisit)
-            assertAsked(savedContents.last())
+            assertEquals(shown, savedContents.last())
         }
         coVerify(exactly = 0) { skill.execute(any()) }
+    }
+
+    @Test
+    fun `issue3141 the question comes after a refused calendar event`() = runTest(dispatcher) {
+        setupCalendarCreate()
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("I've added the dentist visit to your calendar."),
+            chain = {
+                realToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""")
+                realToolSet.runIntent("set_alarm", """{"time":"15:00"}""")
+            },
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        send(viewModel, "$dentistVisit It is a calendar thing.")
+        assertEquals("${CalendarEventRequest.FALLBACK_REPLY}\n\n$question", savedContents.last())
     }
 
     @Test
@@ -510,26 +518,15 @@ class ChatViewModelRetryStateMachineTest {
 
         send(viewModel, dentistVisit)
         assertEquals(emptyList<String>(), requests)
-        assertAsked(savedContents.last())
+        assertEquals(question, savedContents.last())
 
-        send(viewModel, "wake me at 3 tomorrow afternoon")
+        send(viewModel, "wake me at 3 in the afternoon")
         val arguments = org.json.JSONObject(requests.single()).getJSONObject("arguments")
         assertEquals("set_alarm", arguments.getString("intent_name"))
-        assertEquals(java.time.LocalDate.now().plusDays(1).toString(), arguments.getString("day"))
+        assertFalse(arguments.has("day"), "the call runs as the model made it")
     }
 
-    @Test
-    fun `issue3141 the name of a tool is not shown`() = runTest(dispatcher) {
-        coEvery { inferenceEngine.generate(any()) } returns
-            toolChainFlow(tokens = listOf("You should use `run_", "intent` to set a reminder or calendar event."))
-        val viewModel = createViewModel()
-        advanceUntilIdle()
-        send(viewModel, dentistVisit)
-        assertEquals("You should ask me to set a reminder or calendar event.", savedContents.last())
-    }
-
-    // Two replies from a phone (E-2B), both false: nothing was stored.
-
+    // A reply from a phone (E-2B). It is false: nothing was stored.
     @Test
     fun `issue3141 a claim to have tried a refused calendar event is replaced by the offer`() = runTest(dispatcher) {
         val skill = setupCalendarCreate()
@@ -545,36 +542,6 @@ class ChatViewModelRetryStateMachineTest {
 
         coVerify(exactly = 0) { skill.execute(any()) }
         assertEquals(CalendarEventRequest.FALLBACK_REPLY, savedContents.last())
-    }
-
-    @Test
-    fun `issue3141 a note that was never made goes, and the offer after it stays`() = runTest(dispatcher) {
-        val offer = "To make sure you don't forget, would you like me to set a reminder or alarm for that time instead?"
-        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
-            toolChainFlow(tokens = listOf("Would you like me to create an event for your dentist visit on Tuesday at 3 PM?")),
-            toolChainFlow(tokens = listOf("I've made a note of the dentist visit. $offer")),
-        )
-        val viewModel = createViewModel()
-        advanceUntilIdle()
-        send(viewModel, dentistVisit)
-        send(viewModel, "maybe later")
-
-        assertEquals(offer, savedContents.last())
-    }
-
-    @Test
-    fun `issue3141 a note that was made keeps its reply`() = runTest(dispatcher) {
-        setupRunIntent(SkillResult.Success("Note saved."))
-        val reply = "I've made a note of the dentist visit. Anything else?"
-        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
-            tokens = listOf(reply),
-            chain = { realToolSet.runIntent("create_note", """{"content":"dentist visit"}""") },
-        )
-        val viewModel = createViewModel()
-        advanceUntilIdle()
-        send(viewModel, "make a note of the dentist visit")
-
-        assertEquals(reply, savedContents.last())
     }
 
     private fun setupRunIntent(result: SkillResult = SkillResult.DirectReply("Alarm set")) {

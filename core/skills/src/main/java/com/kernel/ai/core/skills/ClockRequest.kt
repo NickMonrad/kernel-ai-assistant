@@ -9,14 +9,17 @@ import java.text.Normalizer
 import java.time.Clock
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.temporal.ChronoUnit
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 /**
- * #3141: what happens to an alarm, a timer or a reminder that the model wants to set. A clear request runs. A clear no does not.
- * Everything else is asked by the app with the exact time and day, and a yes runs that call. So the patterns here need not know
- * every way to ask: a request they miss costs one question.
+ * #3141: an alarm, a timer or a reminder that the model wants to set runs, unless
+ *  - the user said no,
+ *  - the message shows no wish for one and answers nothing that Jandal said, or
+ *  - the message names another day than the call.
+ * In the last two cases the app asks, and a yes runs the held call.
  *
- * ICU-safe, and only the first [MAX_READ] characters of a message are read, so a long paste costs nothing.
+ * ICU-safe, and only the start and the end of a long message are read.
  */
 object ClockRequest {
 
@@ -26,207 +29,153 @@ object ClockRequest {
     fun isClockIntent(intentName: String?): Boolean = intentName in INTENTS
 
     internal sealed interface Decision {
-        data class Run(val args: Map<String, String>) : Decision
+        object Run : Decision
 
-        /** Nothing is set, and the user sees [reply]. A yes to it runs [held], when there is one. */
-        data class Stop(val reply: String, val held: Map<String, String>? = null) : Decision
+        /** The user said no. */
+        object No : Decision
+
+        /** [question] is asked after the model's answer. A yes runs [held]. [what] names it when it is not the first one. */
+        data class Ask(val question: String, val held: Map<String, String>, val what: String) : Decision
     }
-
-    internal const val NOTHING_SET = "No worries. I haven't set anything new."
-    private const val WHICH_DAY = "Which day should that be for?"
 
     internal fun decide(
         intentName: String,
         args: Map<String, String>,
         userText: String?,
-        previousUserText: String?,
         previousReply: String?,
         clock: Clock = Clock.systemDefaultZone(),
     ): Decision {
         // No message: no turn is in progress.
-        if (userText.isNullOrBlank()) return Decision.Run(args)
-        val isLong = userText.length > MAX_READ
-        val text = if (isLong) "" else normalize(userText)
-        val reply = normalize(previousReply.orEmpty().takeLast(MAX_READ))
-        val before = normalize(previousUserText.orEmpty().takeLast(MAX_READ))
-        val isAnswer = !isLong && isAnswer(text, before, reply)
-        if (!isLong && !isAnswer && isNo(text)) return Decision.Stop(NOTHING_SET)
-        val isClear = isAnswer || clauses(text).any(::asks) || isNote(text)
-        if (intentName == "set_timer") return if (isClear) Decision.Run(args) else askTimer(args)
+        if (userText.isNullOrBlank()) return Decision.Run
+        val text = normalize(if (userText.length > MAX_READ) userText.take(MAX_READ / 2) + "\n" + userText.takeLast(MAX_READ / 2) else userText)
+        val isAnswer = isAnswer(text, previousReply)
+        if (isNo(text, isAnswer)) return Decision.No
+        val isWanted = isAnswer || wants(text)
+        if (intentName == "set_timer") {
+            val seconds = args["duration_seconds"]?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+            return if (isWanted || seconds == null) Decision.Run else ask("a timer for ${durationText(seconds)}", args)
+        }
 
-        val time = args["time"]?.let { resolveTime(it) }
-        if (time == null) return if (isClear) Decision.Run(args) else Decision.Stop("What time should I set it for?")
+        // The skill itself asks for a missing time.
+        val time = args["time"]?.let { resolveTime(it) } ?: return Decision.Run
         val now = LocalDateTime.now(clock)
-        val next = defaultReminderDate(time, now)
+        val today = now.toLocalDate()
         val callText = args["day"]?.ifBlank { null } ?: args["date"]?.ifBlank { null }
-        val callDate = callText?.let { resolveCalendarDate(it, clock) ?: (RequestedDay.find(normalize(it), clock) as? RequestedDay.Clear)?.date }
-        val named = if (isLong) RequestedDay.Unclear(null) else day(text, before.takeIf { isAnswer }, reply.takeIf { isAnswer }, clock)
+        // A call without a day means the next time the clock shows that time.
+        val callDate = if (callText == null) defaultReminderDate(time, now) else resolveCalendarDate(callText, clock)
+        val named = RequestedDay.find(text, clock)
+        val other = (named as? RequestedDay.One)?.date
+            // "Thursday" said on a Thursday can be today. A day whose time has passed is not what is meant.
+            ?.takeIf { it != callDate && !(it == today.plusWeeks(1) && callDate == today) && it.atTime(time).isAfter(now) }
+        if (isWanted && other == null && named != RequestedDay.Unclear) return Decision.Run
 
-        fun ask(date: LocalDate?): Decision {
-            if (date == null) return Decision.Stop(WHICH_DAY)
-            if (!date.atTime(time).isAfter(now)) return Decision.Stop("That time has already passed. What time should I set it for?")
-            return Decision.Stop(question(intentName, args, date.atTime(time), now), args - "date" + ("day" to date.toString()))
-        }
-        return when {
-            !isClear -> ask(
-                when (named) {
-                    is RequestedDay.Clear -> named.date
-                    is RequestedDay.Unclear -> named.guess ?: callDate ?: next.takeIf { isLong }
-                    RequestedDay.None -> callDate?.takeIf { it.atTime(time).isAfter(now) } ?: next
-                },
-            )
-            named is RequestedDay.Clear -> when {
-                named.date == callDate -> Decision.Run(args - "date" + ("day" to callText.orEmpty()))
-                named.date.atTime(time).isAfter(now) -> Decision.Run(args - "date" + ("day" to named.date.toString()))
-                else -> ask(named.date)
-            }
-            // "Thursday", said on a Thursday, and the call says today.
-            named is RequestedDay.Unclear && named.guess == now.toLocalDate().plusWeeks(1) && callDate == now.toLocalDate() -> Decision.Run(args)
-            named is RequestedDay.Unclear -> ask(callDate ?: named.guess)
-            callText == null || callDate == next -> Decision.Run(args)
-            // The model said today for a time that has passed: the next one is meant.
-            callDate == now.toLocalDate() -> Decision.Run(args - "date" - "day")
-            else -> ask(callDate)
-        }
+        val date = other ?: callDate?.takeIf { it.atTime(time).isAfter(now) } ?: defaultReminderDate(time, now)
+        val held = args - "date" + ("day" to date.toString())
+        val item = args["item"]?.trim()?.takeIf { intentName == "add_reminder" && it.isNotEmpty() }?.let { ": $it" }.orEmpty()
+        val what = "${if (intentName == "set_alarm") "an alarm" else "a reminder"} for ${timeText(time)} on ${dayText(date)}$item"
+        return if (isWanted) Decision.Ask("Did you mean ${dayText(date)}, ${timeText(time)}?", held, what) else ask(what, held)
     }
 
-    private fun askTimer(args: Map<String, String>): Decision {
-        val seconds = args["duration_seconds"]?.trim()?.toLongOrNull()?.takeIf { it > 0 } ?: return Decision.Stop("How long should the timer be?")
-        val parts = listOf(seconds / 3600 to "hour", seconds % 3600 / 60 to "minute", seconds % 60 to "second").filter { it.first > 0 }
-        return Decision.Stop("Want me to set a timer for ${parts.joinToString(" ") { (n, unit) -> if (n == 1L) "1 $unit" else "$n ${unit}s" }}?", args)
-    }
+    private fun ask(what: String, held: Map<String, String>) = Decision.Ask("Want me to set $what?", held, what)
 
-    private fun question(intentName: String, args: Map<String, String>, at: LocalDateTime, now: LocalDateTime): String {
-        val style = DateTimeDisplaySettings.current()
-        val day = when (ChronoUnit.DAYS.between(now.toLocalDate(), at.toLocalDate())) {
-            0L -> "today"
-            1L -> "tomorrow"
-            in 2L..6L -> "on ${JandalDateTimeFormat.formatWeekdayName(at.toLocalDate(), style)}"
-            else -> "on ${JandalDateTimeFormat.formatWeekdayDayMonth(at.toLocalDate(), style)}"
-        }
-        val whenText = "${JandalDateTimeFormat.formatTime(at.toLocalTime(), style).replace(":00 ", " ")} $day"
-        val item = args["item"]?.trim().orEmpty()
-        return if (intentName == "add_reminder" && item.isNotEmpty()) "Want me to set a reminder for $whenText: $item?"
-        else "Want me to set ${if (intentName == "set_alarm") "an alarm" else "a reminder"} for $whenText?"
-    }
+    internal fun dayText(date: LocalDate): String =
+        date.format(DateTimeFormatter.ofPattern("EEEE d MMMM", DateTimeDisplaySettings.current().locale))
 
-    // ---- Is it a request? -------------------------------------------------------------------------------------------
+    internal fun timeText(time: LocalTime): String =
+        JandalDateTimeFormat.formatTime(time, DateTimeDisplaySettings.current()).replace(":00 ", " ")
 
-    private const val NOUN = "(?:alarms?|timers?|reminders?|countdowns?|wake-?up(?: call)?s?)"
+    private fun durationText(seconds: Long): String =
+        listOf(seconds / 3600 to "hour", seconds % 3600 / 60 to "minute", seconds % 60 to "second").filter { it.first > 0 }
+            .joinToString(" ") { (n, unit) -> if (n == 1L) "1 $unit" else "$n ${unit}s" }
+
+    // ---- Does the user want one? ------------------------------------------------------------------------------------
+
     private const val HOUR = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
-    private const val TIME =
-        "(?:\\b(?:(?:half|quarter) (?:past|to) )?(?:\\d{1,2}(?:[:.]\\d{2})?(?: ?[ap]m)?|$HOUR)\\b(?! ?(?:%|percent|people|times|km))|\\b(?:noon|midday|midnight)\\b)"
-
-    /** Words to Jandal that ask to be woken, warned or reminded, or to set something. */
-    private val COMMAND = Regex(
-        "\\b(?:(?:wak(?:e|ing)|nudg(?:e|ing)|alert|notify|warn|ping|buzz|poke|prod|rouse|remind(?:ing)?) (?:me|us)\\b(?! (?:what|who|whose|how|why|which|where)\\b)|" +
-            "(?:get|call|ring) (?:me|us) (?:up|at|in|out of bed)\\b|(?:let (?:me|us) know|tell (?:me|us)) (?:when|at|in)\\b|" +
-            "give (?:me|us) an? (?:\\w+ )?(?:nudge|shout|buzz|call|ring|yell|poke|hoy|bell|warning)\\b|(?:don't|do not) let (?:me|us)\\b|make sure (?:i|we|i'm|we're)\\b|" +
-            "help (?:me|us) (?:remember|wake|get up)\\b|time me\\b|(?:set|setting|start|put|make|add|create|do|pop|chuck|stick|schedule|have|get|give me|need|want|could use|(?:what|how) about|(?:i|we)(?:'d| would) (?:like|love)) [^,]{0,40}?\\b$NOUN\\b)",
+    private val TIME = Regex(
+        "\\b(?:(?:half|quarter) (?:past|to) |half )?(?:\\d{1,2}(?:[:.]\\d{2})?(?: ?[ap]m)?|$HOUR)\\b(?! ?(?:%|percent|people|times|km))|\\b(?:noon|midday|midnight)\\b",
     )
-
-    /** What may stand directly before [COMMAND] in a request. "The kids wake me" and "I told him to wake me" have something else there. */
-    private val BEFORE_COMMAND = Regex(
-        "(?:^|\\b(?:please|just|you|you to|you can|you could|jandal|also|then|now|so|later|today|tonight|tomorrow|\\w+day|morning|afternoon|evening|night|am|pm|o'clock|minutes?|hours?|\\d+|" +
-            "(?:i|we|i'd|we'd|i'll|can|could|may|might) (?:please |just |really |also |still )?|(?:i|we|i'd|i'll|gonna) (?:need|want|like|love|have|got) to|don't forget to|remember to|able to|possible to|mind|if you|chance of)) ?$",
-    )
-    private val NEGATED = Regex("\\b(?:didn't|doesn't|won't|haven't|hasn't|never|not|don't (?:need|want|have)|stop|used to|already|forgot|always|usually)\\b")
-
-    /** A question for advice or information, unless it asks Jandal to act ("are you able to wake me"). */
-    private val QUESTION = Regex(
-        "^(?:what|how|why|which|who|where|when (?:is|are|do|does|did|should|will|would|can)|should|shall|do|does|did|is|are|am|was|were|has|had|will|would|can|could|may)\\b(?! (?:a|an) \\d)",
-    )
-    private val TO_JANDAL = Regex("^(?:(?:can|could|will|would) (?:you|i|we)|(?:what|how) about|why don't you|are you able|do you (?:mind|think you)|would it be|is (?:it|there) (?:ok|possible|any chance))\\b")
-    private val HAVE = Regex("^(?:i|we|he|she|they|there)(?:'ve| have| has| had| use| set)\\b")
+    private val DURATION = Regex("\\b(?:\\d+|an?|half an|few|$HOUR|\\w+teen|twenty|thirty|forty|fifty)[ -]?(?:sec(?:ond)?s?|min(?:ute)?s?|hrs?|hours?)\\b")
     private val WISH = Regex(
-        "^(?:i|we|i'd|we'd|i'll|i'm|i've)\\b[^,]*?\\b(?:need|want|have to|got to|gotta|must|(?<='d |would )(?:like|love)|should|better|meant to|supposed to|hoping)\\b[^,]{0,30} (?:up|awake|woken|out of bed|reminded|waking)\\b",
+        "\\b(?:wak(?:e|ing|en)|woken|alarms?|timers?|countdown|count down|remind\\w*|alert|nudge|notify|ping|buzz|poke|prod|rouse|warn|time me|" +
+            "let (?:me|us) (?:forget|sleep|oversleep|miss|know)|tell (?:me|us) (?:when|at)|give (?:me|us) an?|make sure (?:i|we)|get me up|be up|" +
+            "when it's|can't (?:be|afford|forget|miss)|keep me|yell at me)\\b|" +
+            "^(?:please |then |now |just )*(?:set|start|do|put|make|try) (?:it|one|that|another|the same|a new)\\b",
     )
+    private val NEED = Regex("\\b(?:(?:need|want|have|got|like|love) to|gotta|must(?:n't)?)\\b")
+    private val QUESTION = Regex(
+        "^(?:what|how|why|which|who|where|when (?:is|are|do|does|did|should|will|would|can)|should|shall|do|does|did|is|are|am|was|were|has|had|have|will|would|can|could|may)\\b",
+    )
+    private val TO_JANDAL = Regex("^(?:(?:can|could|will|would|may) (?:you|i|we)|(?:what|how) about|what if you|shall we|why don't you|are you able|do you (?:mind|think you)|would it be|is (?:it|there) (?:ok|possible|any chance))\\b")
+    private val PAST_OR_HABIT = Regex("\\b(?:was|were|had|did|didn't|went|woke|rang|slept|used to|already|always|usually|never|hate|yesterday|last (?:night|week)|ago|been|took|drove|\\w+ed for)\\b|^(?:i|we) have (?:an?|the|my)\\b")
 
-    private fun asks(clause: String): Boolean {
-        if (QUESTION.containsMatchIn(clause) && !TO_JANDAL.containsMatchIn(clause)) return false
-        if (WISH.containsMatchIn(clause)) return !NEGATED.containsMatchIn(clause)
-        val command = COMMAND.find(clause) ?: return false
-        val before = clause.substring(0, command.range.first)
-        return BEFORE_COMMAND.containsMatchIn(before) && !NEGATED.containsMatchIn(before) && !HAVE.containsMatchIn(clause)
+    /** "I have a dentist visit at 3": what is so, not a wish. */
+    private val STATEMENT = Regex("\\b(?:is|are|has|have|start|starts|finish|finishes|open|opens|leave|leaves|comes|close|closes|like|likes|think|got)\\b|'(?:s|ve|re|m)\\b")
+
+    private fun wants(text: String): Boolean {
+        val clauses = text.split(CLAUSES).map { it.trim().replace(OPENER, "") }.filter { it.isNotEmpty() }
+        val open = clauses.filterNot { (QUESTION.containsMatchIn(it) && !TO_JANDAL.containsMatchIn(it)) || PAST_OR_HABIT.containsMatchIn(it) }
+        val hasQuestion = clauses.any { QUESTION.containsMatchIn(it) && !TO_JANDAL.containsMatchIn(it) }
+        return open.any { WISH.containsMatchIn(it) || (NEED.containsMatchIn(it) && TIME.containsMatchIn(text)) } ||
+            // Hints: "cake's in, 25 minutes", "7 sharp".
+            (!hasQuestion && open.any { DURATION.containsMatchIn(it) || (TIME.containsMatchIn(it) && !STATEMENT.containsMatchIn(it)) })
     }
 
-    /** "Egg timer, 6 minutes", "alarm 7am tomorrow": a note with no verb. */
-    private val VERB = Regex("\\b(?:is|are|was|were|went|goes|rang|have|has|had|set|woke|do|does|did|should|cancel|stop|delete|how|what|why|when)\\b|n't\\b|'(?:s|ve|re)\\b")
-    private fun isNote(text: String): Boolean =
-        text.length <= 60 && NOUN_WORD.containsMatchIn(text) && HAS_TIME.containsMatchIn(text) && !VERB.containsMatchIn(text)
-
-    private val NOUN_WORD = Regex("\\b$NOUN\\b")
-    private val HAS_TIME = Regex(TIME)
-
-    // ---- Is it an answer? -------------------------------------------------------------------------------------------
+    // ---- Is it an answer, a yes or a no? ----------------------------------------------------------------------------
 
     private const val YES = "(?:yes|yeah|yep|yup|ya|aye|ae|ka pai|sure(?: thing)?|ok|okay|great|cool|awesome|sweet(?: as)?|choice|perfect|lovely|nice|alright|all right|" +
         "good idea|great idea|good call|sounds (?:good|great)|that works|that(?:'d| would) be (?:good|great|lovely|nice|perfect)|please(?: do)?|do it|do that|set it|go (?:ahead|for it|on)|" +
         "absolutely|definitely|of course|why not|correct|that's right|exactly)"
     private const val POLITE = "(?:thanks|thank you|cheers|ta|jandal|mate|then|heaps|so much|a lot)"
-    private val ONLY_YES = Regex("^$YES(?:[ ,.!]+(?:$YES|$POLITE))*[ ,.!]*$")
-    private val STARTS_YES = Regex("^$YES\\b")
+    private val ONLY_YES = Regex("^(?:$POLITE[ ,.!]+)?$YES(?:[ ,.!]+(?:$YES|$POLITE))*[ ,.!]*$")
     private val NO = Regex(
-        "^(?:(?:oh |um )?(?:no|nah|nope|yeah nah|never ?mind|maybe later|later|not now|not yet|another time|leave it|skip it|forget it|don't bother|all good|i'm (?:good|fine|all good))(?: $POLITE| need| now| it| all good| not now)*|" +
-            "(?:no need|(?:please )?(?:don't|do not)(?! (?:let|forget|be|miss|want))|i don't (?:need|want) (?:an?|any|the|it|that|you to)|no (?:more )?$NOUN)\\b(?!.*\\b(?:but|instead|until|till|before|make it)\\b).*)$",
+        "^(?:oh |um )?(?:no|nah|nope|yeah nah|never ?mind|maybe later|later|not now|not yet|not today|not sure|another time|leave it|skip it|forget it|don't bother|all good|i'm (?:good|fine|all good))" +
+            "(?: $POLITE| need| now| it| all good| not now)*$",
     )
-    private val THANKS = Regex("^(?:ok |okay |great |cool |no )?(?:thanks|thank you|cheers|ta)(?: $POLITE| for [^0-9]{1,40})*$")
-    private val ACKNOWLEDGED = Regex("^(?:$YES|$POLITE)$")
+    private val NO_COMMAND = Regex(
+        "^(?:please )?(?:no need|(?:don't|do not) (?:set|remind|wake|bother|add|make|create|start|put)|i don't (?:need|want) (?:an?|any|the|that|another) (?:\\w+ )?(?:alarm|timer|reminder)s?|i don't (?:need|want) (?:it|that|one)$)\\b",
+    )
+
+    /** "Don't wake me until 9", "don't set it for 7 but 8": a request. */
+    private val CONTRAST = Regex("\\b(?:but|instead|until|till|before|after|make it|just|only|unless)\\b")
+    private val THANKS = Regex("^$POLITE(?: $POLITE| for [^0-9]{1,40})*$")
+    private val THANKED = Regex("\\b(?:thanks|thank you|cheers|ta)\\b")
+    private val ACKNOWLEDGED = Regex("^(?:$YES|$POLITE)(?: (?:$YES|$POLITE))*$")
+    private val WAS_SET = Regex("\\b(?:alarm|timer|reminder)s?\\b.*\\b(?:set|added)\\b|\\b(?:set|added)\\b.*\\b(?:alarm|timer|reminder)s?\\b|\\bremind you\\b|\\bwake you\\b")
+    private val OFFER = Regex("\\?|\\b(?:i can|i could|let me know|just say|if you(?:'d)? (?:like|want))\\b")
 
     /** True when [text] is only a yes. The app runs the held call for it. */
     fun isYes(text: String): Boolean = text.length <= 80 && ONLY_YES.matches(normalize(text))
 
-    private fun isNo(text: String): Boolean {
+    /** A no, or thanks with nothing to answer. Any part that says something else makes it a request: "not 7, 8". */
+    private fun isNo(text: String, isAnswer: Boolean): Boolean {
         val parts = text.split(PARTS).map { it.trim() }.filter { it.isNotEmpty() }
-        return parts.any { NO.matches(it) || THANKS.matches(it) } && parts.all { NO.matches(it) || THANKS.matches(it) || ACKNOWLEDGED.matches(it) }
+        val noes = parts.count { NO.matches(it) || (NO_COMMAND.containsMatchIn(it) && !CONTRAST.containsMatchIn(it) && TIME.findAll(it).count() < 2) }
+        val thanks = parts.count { THANKS.matches(it) || (ACKNOWLEDGED.matches(it) && THANKED.containsMatchIn(it)) }
+        val rest = parts.count { ACKNOWLEDGED.matches(it) && !THANKED.containsMatchIn(it) && !THANKS.matches(it) }
+        return noes + thanks + rest == parts.size && (noes > 0 || (thanks > 0 && !isAnswer))
     }
 
-    private val CLOCK_WORD = Regex("\\b(?:$NOUN|remind|wake|what time|which day|what day|how long|passed)\\b")
-    private val OFFER = Regex("\\b(?:i can|i could|let me know|just say|if you(?:'d)? (?:like|want))\\b")
-    private val WAS_SET = Regex("\\b$NOUN\\b.*\\b(?:set|added)\\b|\\bset\\b.*\\b$NOUN\\b|\\bi(?:'ll| will) (?:remind|wake)\\b")
-    private val OTHER_SUBJECT = Regex("^(?:the|my|our|he|she|they|we|there|i(?! (?:meant|said|want|need)\\b))\\b")
-
-    private fun isAnswer(text: String, previousUserText: String, reply: String): Boolean {
-        if (text.isEmpty() || reply.isEmpty() || text.split(" ").size > 12) return false
+    /** A short reply to a question or an offer, or a correction of what was just set. A question of the user's own is neither. */
+    private fun isAnswer(text: String, previousReply: String?): Boolean {
+        if (previousReply.isNullOrBlank() || text.split(" ").size > 12) return false
         if (QUESTION.containsMatchIn(text) && !TO_JANDAL.containsMatchIn(text)) return false
-        val sentences = reply.split(SENTENCES)
-        val asked = sentences.any { (it.endsWith("?") || OFFER.containsMatchIn(it)) && CLOCK_WORD.containsMatchIn(it) } ||
-            ('?' in reply && clauses(previousUserText).any(::asks))
-        val says = HAS_TIME.containsMatchIn(text) || RequestedDay.find(text, Clock.systemDefaultZone()) != RequestedDay.None
-        return (asked && !isNo(text) && (STARTS_YES.containsMatchIn(text) || says)) ||
-            (says && WAS_SET.containsMatchIn(reply) && !OTHER_SUBJECT.containsMatchIn(text))
+        val reply = normalize(previousReply.takeLast(MAX_READ))
+        return OFFER.containsMatchIn(reply) || (WAS_SET.containsMatchIn(reply) && (TIME.containsMatchIn(text) || RequestedDay.find(text, Clock.systemDefaultZone()) != RequestedDay.None))
     }
 
-    // ---- Which day? -------------------------------------------------------------------------------------------------
+    // ---- Does the model's answer claim that something is set? -------------------------------------------------------
 
-    private val IN_A_WHILE = Regex("\\bin (?:about |another )?(?:\\d+|an?|half an|$HOUR|\\w+teen|twenty|thirty|forty|fifty)[ -]?(?:\\w+[ -])?(?:secs?|seconds?|mins?|minutes?|hrs?|hours?)\\b")
-    private val PAST = Regex("\\b(?:was|were|did|had|went|last|ago|yesterday|worked|slept|forgot|missed)\\b")
+    private const val DONE = "(?:set|sorted|done|scheduled|added|saved|created|booked|noted|ready|covered|organi[sz]ed|handled|running|started|ticking|going|on it|in place|locked in)"
+    private val CLAIM = Regex(
+        "\\bi(?:'ve| have|'m| am)?(?: just| now| also| already| gone ahead and)* $DONE\\b|\\bi(?:'ll| will|'m going to| am going to) (?:remind|wake|let you know|ping|buzz|nudge|alert|set|make sure)\\b|" +
+            "\\b(?:(?:it|that|everything|you|all)(?:'s| is|'re| are| has been| have been)|(?:alarm|reminder|timer|countdown)s?(?:'s| is| are| has been)?)(?: now| all| already)* $DONE\\b|\\b(?:alarm|reminder|timer|countdown) (?:for|will)\\b|" +
+            "^(?:all |now )?$DONE\\b|\\bgot (?:it|you|that)\\b|\\bconsider it\\b|\\bno worries\\b|\\btaken care\\b|\\bgo(?:es)? off\\b",
+    )
+    private val NOT_A_CLAIM = Regex("\\?$|\\b(?:haven't|have not|hasn't|isn't|not|couldn't|can't|cannot|didn't)\\b")
 
-    /** A part with nothing but a day and a time belongs to the request: "Tomorrow, wake me at 7". */
-    private val WHEN_WORDS = Regex("$TIME|\\b(?:on|at|by|in|the|for|next|this|of|not|morning|arvo|afternoon|evening|night|[a-z]+day|tomorrow|tonight|make|it|please|no|sorry|actually|instead|am|pm|o'clock)\\b|[^a-z]")
-
-    /** [previousUserText] and [previousReply] are given for an answer: they hold the day when the answer has none. */
-    private fun day(text: String, previousUserText: String?, previousReply: String?, clock: Clock): RequestedDay {
-        val clauses = clauses(text)
-        val (request, beside) = clauses.partition { previousReply != null || asks(it) || isNote(it) || WHEN_WORDS.replace(it, "").length <= 2 }
-        val requested = request.map { RequestedDay.find(it, clock) }.filter { it != RequestedDay.None }.distinct()
-        if (requested.size == 1) return requested.single()
-        if (requested.size > 1) return RequestedDay.Unclear(null)
-        if (previousReply != null) {
-            // The last day Jandal named, or the day of the request it asked about.
-            val inReply = RequestedDay.find(lastPartWithDay(previousReply, clock), clock)
-            if (inReply is RequestedDay.Clear) return inReply
-            (inReply as? RequestedDay.Unclear)?.guess?.let { return RequestedDay.Clear(it) }
-            return if (previousUserText.isNullOrEmpty()) RequestedDay.None else day(previousUserText, null, null, clock)
-        }
-        if (clauses.any { IN_A_WHILE.containsMatchIn(it) }) return RequestedDay.None
-        val others = beside.filterNot { PAST.containsMatchIn(it) }.map { RequestedDay.find(it, clock) }.filter { it != RequestedDay.None }
-        if (others.isEmpty()) return RequestedDay.None
-        return RequestedDay.Unclear(others.map { (it as? RequestedDay.Clear)?.date ?: (it as? RequestedDay.Unclear)?.guess }.distinct().singleOrNull())
-    }
-
-    private fun lastPartWithDay(reply: String, clock: Clock): String =
-        reply.split(SENTENCES).lastOrNull { RequestedDay.find(it.trim(), clock) != RequestedDay.None }?.trim()?.trimEnd('?').orEmpty()
+    /** True when a sentence of [reply] can be read as "it is set". In doubt true: the app's question then stands alone. */
+    fun claimsSet(reply: String): Boolean =
+        normalize(reply).split(SENTENCES).any { CLAIM.containsMatchIn(it.trim()) && !NOT_A_CLAIM.containsMatchIn(it.trim()) }
 
     // ---- Text -------------------------------------------------------------------------------------------------------
 
@@ -236,9 +185,7 @@ object ClockRequest {
     private val OPENER = Regex("^(?:(?:hey|hi|hello|kia ora|jandal|oh|um|ok|okay|right|sorry|actually|yeah|yes|no|please|just|also|and|well)\\b[ ,]*)+")
     private val MARKS = Regex("\\p{Mn}+")
 
-    private fun clauses(text: String): List<String> = text.split(CLAUSES).map { it.trim().replace(OPENER, "") }.filter { it.isNotEmpty() }
-
-    private fun normalize(text: String): String = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
+    internal fun normalize(text: String): String = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
         .replace('\u2019', '\'').replace('\u2018', '\'')
         .replace(Regex("\\b([ap])\\.m\\b\\.?"), "$1m").replace(Regex("\\bdont\\b"), "don't").replace(Regex("[ \\t\u00a0\u202f]+"), " ").trim()
 }

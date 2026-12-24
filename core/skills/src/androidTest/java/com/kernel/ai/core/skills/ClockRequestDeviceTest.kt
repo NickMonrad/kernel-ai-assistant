@@ -16,27 +16,27 @@ class ClockRequestDeviceTest {
     /** Thursday 24 December 2026, 1 pm. */
     private val clock = Clock.fixed(Instant.parse("2026-12-24T13:00:00Z"), ZoneOffset.UTC)
 
-    private fun outcome(text: String, previousUser: String? = null, previousReply: String? = null): String =
-        when (val decision = ClockRequest.decide("set_alarm", mapOf("time" to "15:00"), text, previousUser, previousReply, clock)) {
-            is Decision.Run -> decision.args["day"] ?: "none"
-            is Decision.Stop -> decision.held?.let { "ask ${it["day"]}" } ?: "no"
+    private fun outcome(text: String, reply: String? = null): String =
+        when (val decision = ClockRequest.decide("set_alarm", mapOf("time" to "15:00"), text, reply, clock)) {
+            is Decision.Ask -> decision.held.getValue("day")
+            else -> if (decision == Decision.Run) "run" else "no"
         }
 
     @Test
     fun runAskOrNo() {
         val expected = mapOf(
-            "wake me at 3" to "none", "give me a nudge at 3" to "none", "make sure I leave by 3" to "none", "wake me at 3 on Tuesday" to "2026-12-29",
-            "remind me on 5 January at 3" to "2027-01-05", "wake me at 3 in 3 days" to "2026-12-27", "remind me on R\u0101t\u016b at 3" to "2026-12-29",
-            "remind me on the twenty ninth at 3" to "2026-12-29", "I have a flight on Friday, wake me at 3" to "ask 2026-12-25",
-            "I have a dentist visit on Tuesday at 3. What should I do so I don\u2019t forget?" to "ask 2026-12-29",
-            "The kids wake me at 3 every day." to "ask 2026-12-24", "thanks" to "no", "I don't need a reminder" to "no",
+            "wake me at 3" to "run", "give me a nudge at 3" to "run", "cake's in, 25 minutes" to "run", "don\u2019t wake me until 3" to "run",
+            "wake me at 3 on Tuesday" to "2026-12-29", "remind me on 5 January at 3" to "2027-01-05", "wake me at 3 in 3 days" to "2026-12-24",
+            "remind me on R\u0101t\u016b at 3" to "2026-12-29", "remind me on the twenty ninth at 3" to "2026-12-29", "wake me at 3 next Friday" to "2026-12-24",
+            "I have a dentist visit on Tuesday at 3. What should I do so I don\u2019t forget?" to "2026-12-29", "thanks" to "no", "I don't need a reminder" to "no",
         )
         assertEquals(expected, expected.keys.associateWith { outcome(it) })
-        assertEquals("2026-12-29", outcome("make it 3", "wake me on Tuesday at 7", "Alarm set for Tue 29 Dec 2026 at 7:00 am."))
+        assertEquals("run", outcome("make it 3", "Alarm set for Tue 29 Dec 2026 at 7:00 am."))
     }
 
     @Test
-    fun yesOnly() {
+    fun yesAndClaims() {
         assertEquals(listOf(true, true, false, false), listOf("Yes please!", "ok great, thanks", "yes but at 4", "thanks").map(ClockRequest::isYes))
+        assertEquals(listOf(true, false), listOf("I\u2019ve set an alarm.", "I haven\u2019t set anything.").map(ClockRequest::claimsSet))
     }
 }

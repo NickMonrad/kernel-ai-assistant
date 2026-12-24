@@ -658,25 +658,36 @@ class ChatViewModel @Inject constructor(
         if (heldClockChat != convId || !confirmsPendingIntent(held, text)) pendingConfirmationIntent = null
     }
 
-    /** What the app says instead of the model this turn: the lock gate's text (#2673), or a stopped alarm, timer or reminder (#3141). */
-    private fun turnHoldText(): String? = LockedActionGate.turnHoldText()
+    /**
+     * What the app shows for a turn with a held call: the lock gate's text (#2673), or [modelReply] and then the question about an
+     * alarm, timer or reminder that was not run (#3141). A model's text that says something is set is left out.
+     */
+    private fun turnHoldText(modelReply: String = ""): String? = LockedActionGate.turnHoldText()
         ?: kernelAIToolSet.takeIf { it.clockStoppedInTurn() }?.let { tools ->
-            // An action that did run this turn keeps its confirmation.
-            withSaveReport("", listOfNotNull(tools.actionSuccessTextInCurrentAttempt()?.ifBlank { null }, tools.clockStopReply()).joinToString("\n\n"))
+            val done = tools.actionSuccessTextInCurrentAttempt()
+            val answer = when {
+                !done.isNullOrBlank() -> done
+                rawForSpeech(modelReply, shapeOnly = false) || ClockRequest.claimsSet(modelReply) -> calendarRefusalFallback().orEmpty()
+                else -> calendarRefusalReply(modelReply) ?: modelReply.ifBlank { calendarRefusalFallback().orEmpty() }
+            }
+            val question = tools.clockQuestion()
+            withSaveReport("", listOf(answer, question).filter { it.isNotBlank() }.joinToString("\n\n").ifEmpty { "No worries. I haven't set anything new." })
         }
 
     /** Ends the turn with [turnHoldText], when there is one. A held alarm, timer or reminder then waits for the next message. */
-    private suspend fun endHeldTurn(convId: String, streamedMsgId: String): Boolean {
-        val hold = turnHoldText() ?: return false
+    private suspend fun endHeldTurn(convId: String, streamedMsgId: String, modelReply: String = ""): Boolean {
+        val hold = turnHoldText(modelReply) ?: return false
         if (LockedActionGate.turnHoldText() == null) {
             pendingConfirmationIntent = kernelAIToolSet.heldClockCall()
             heldClockChat = convId
-            // The engine holds the model's own text, which the user did not see.
+            // The engine holds the model's own text, which can differ from what the user sees.
             requestHistoryReplay("clockHold")
         }
         replyHeldInsteadOfStream(convId, streamedMsgId, hold)
         return true
     }
+
+    private fun clockQuestionIsOpen(): Boolean = pendingConfirmationIntent?.source == KernelAIToolSet.HELD_CLOCK_SOURCE
 
     /** A yes, or for a forget question a yes or a which-one choice, dispatches the held intent (#2584). */
     private fun confirmsPendingIntent(pending: QuickIntentRouter.MatchedIntent, text: String): Boolean =
@@ -1673,7 +1684,7 @@ class ChatViewModel @Inject constructor(
                         _voiceCaptureState.value = VoiceCaptureState.Idle
                         when {
                             // #2673: on a locked phone the chat's own mic cannot open, so the lock-screen overlay asks once.
-                            answerMicForHold && LockedActionGate.isHeldIn(conversationId) && LockedActionGate.isLockedNow() -> {
+                            answerMicForHold && (LockedActionGate.isHeldIn(conversationId) || clockQuestionIsOpen()) && LockedActionGate.isLockedNow() -> {
                                 _voiceMode.value = null
                                 if (!LockedActionGate.requestAnswerMic()) scheduleLockedAnswerLapse()
                             }
@@ -5750,7 +5761,7 @@ class ChatViewModel @Inject constructor(
                             }
                             accumulatedContent.append(result.text)
                             if (!handoffAckMayBePlaying) voicePresynthesis.onStreamedText(
-                                text = withoutToolNames(accumulatedContent.toString()),
+                                text = accumulatedContent.toString(),
                                 eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn,
                                 toolCalled = toolTouchedReply(),
                             )
@@ -5774,7 +5785,7 @@ class ChatViewModel @Inject constructor(
                             } else {
                                 looksLikeUnambiguousToolCall(streamed) || looksLikeUnfinishedCallLine(streamed)
                             }
-                            val showStreamed = if (rawStreamed || kernelAIToolSet.clockStoppedInTurn()) "" else withoutToolNames(streamed)
+                            val showStreamed = if (rawStreamed || kernelAIToolSet.clockStoppedInTurn()) "" else streamed
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
@@ -5816,15 +5827,10 @@ class ChatViewModel @Inject constructor(
                             if (cutAfterText) Log.w("KernelAI", "pass_idle_after_text: partial reply kept with a retry note")
                             val streamedReply = accumulatedContent.toString()
                             // #2452: after a refused save, the reply loses the model's claims of a save and keeps its answer.
-                            val honestReply = honestAboutSaves(streamedReply)
-                            if (honestReply !== streamedReply) {
+                            val fullContent = honestAboutSaves(streamedReply)
+                            if (fullContent !== streamedReply) {
                                 terminalToolStartOffset = 0
                                 afterTurnReplayReason = "refusedSaveClaimReplaced"
-                            }
-                            // #3141: the names of Jandal's own tools go. The offset moves with the text before it.
-                            val fullContent = withoutToolNames(honestReply)
-                            if (fullContent !== honestReply && terminalToolStartOffset in 0..honestReply.length) {
-                                terminalToolStartOffset = withoutToolNames(honestReply.substring(0, terminalToolStartOffset)).length
                             }
                             if (toolTouchedReply()) voicePresynthesis.discard()
                             val thinking = accumulatedThinking.toString().takeIf { it.isNotBlank() }
@@ -5833,7 +5839,7 @@ class ChatViewModel @Inject constructor(
                             kernelAIToolSet.logToolSequence()
                             // #2673: a held or refused call ends the turn with the gate's own text. Calibration, voice discard
                             // and token accounting above still run first (review L2).
-                            if (endHeldTurn(convId, assistantMsgId)) return@collect
+                            if (endHeldTurn(convId, assistantMsgId, fullContent)) return@collect
                             Log.d("KernelAI", "thinking_save: thinkingLen=${thinking?.length ?: 0}, contentLen=${fullContent.length}")
                             if (!kernelAIToolSet.terminalToolCalledInCurrentAttempt() &&
                                 (kernelAIToolSet.loadSkillResultAbortedInCurrentAttempt() ||
@@ -6016,7 +6022,7 @@ class ChatViewModel @Inject constructor(
                                 tryExecuteToolCall(fullContent, turnGate, memorySourceIds)
                             } else null
                             // A legacy text-form call that the gate held or refused, run just above (review L2).
-                            if (endHeldTurn(convId, assistantMsgId)) return@collect
+                            if (endHeldTurn(convId, assistantMsgId, fullContent)) return@collect
                             // #1859: a native lookup failure with recovery actions opens the same chooser as Quick Actions.
                             if (nativeToolCall != null) {
                                 showSettingsActionsFor(kernelAIToolSet.terminalToolSettingsFailure())
@@ -6090,7 +6096,6 @@ class ChatViewModel @Inject constructor(
                                         forgetAsked = forgetTurn,
                                         deletionMayHaveRun = kernelAIToolSet.deletionMayHaveRunInTurn(),
                                         saveReported = saveReported(),
-                                        actionRanBeforeModel = systemContext != null,
                                     )
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
@@ -6297,7 +6302,6 @@ class ChatViewModel @Inject constructor(
                                         forgetAsked = forgetTurn,
                                         deletionMayHaveRun = kernelAIToolSet.deletionMayHaveRunInTurn(),
                                         saveReported = saveReported(),
-                                        actionRanBeforeModel = systemContext != null,
                                     )
                                 }
                                 _messages.update { msgs ->
@@ -6438,7 +6442,7 @@ class ChatViewModel @Inject constructor(
                     Log.i(TAG, "debug_load_skill_abort_probe=follow_up_flow_settled")
                 }
                 if (!generationResultReceived && !turnCancellationRequest.get()) {
-                    val fullContent = withoutToolNames(honestAboutSaves(accumulatedContent.toString()))
+                    val fullContent = honestAboutSaves(accumulatedContent.toString())
                     val thinking = accumulatedThinking.toString().takeIf { it.isNotBlank() }
                         ?: preservedThinkingText
                     conversationTokens = conversationAfterPass(null, fullContent, thinking)
@@ -6878,15 +6882,12 @@ class ChatViewModel @Inject constructor(
      * Returns null for ParseError/UnknownSkill so Gemma-4 output is treated as plain text.
      * Limits to 1 tool call per Gemma-4 response to prevent loops.
      */
-    /** #3141: the text tool call [json] with the day the user named, or null when it must not run now. Other calls are unchanged. */
-    private fun clockCallToRun(json: String): String? {
-        val call = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return json
-        val arguments = call.optJSONObject("arguments") ?: return json
+    /** #3141: true when the text tool call [json] is an alarm, timer or reminder that must not run now. */
+    private fun clockTextCallStopped(json: String): Boolean {
+        val arguments = runCatching { org.json.JSONObject(json) }.getOrNull()?.optJSONObject("arguments") ?: return false
         val intentName = KernelAIToolSet.resolveRunIntentName(arguments.optString("intent_name").trim())
-        if (!ClockRequest.isClockIntent(intentName)) return json
         val given = arguments.keys().asSequence().filter { !arguments.isNull(it) }.associateWith { arguments.optString(it) }
-        if (kernelAIToolSet.clockCallStopped(intentName, given)) return null
-        return call.put("arguments", org.json.JSONObject(kernelAIToolSet.clockArguments(intentName, given))).toString()
+        return kernelAIToolSet.clockCallStopped(intentName, given)
     }
 
     private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?, memorySourceIds: List<String>): Pair<ToolCallInfo, String>? {
@@ -6910,11 +6911,8 @@ class ChatViewModel @Inject constructor(
                 fallback,
             )
         }
-        val request = clockCallToRun(extracted) ?: return Pair(
-            ToolCallInfo(skillName = "run_intent", requestJson = extracted, resultText = kernelAIToolSet.clockStopReply(), isSuccess = false),
-            kernelAIToolSet.clockStopReply(),
-        )
-        val result = skillExecutor.execute(request, framedTurnGate, memorySourceIds, conversationId)
+        if (clockTextCallStopped(extracted)) return null
+        val result = skillExecutor.execute(extracted, framedTurnGate, memorySourceIds, conversationId)
         (result as? SkillResult.CapabilityRequired)?.capabilityKey?.let {
             modelTurnCalendarRequest = ModelTurnCalendarRequest(it, pendingVoiceReply)
         }
@@ -7175,7 +7173,7 @@ class ChatViewModel @Inject constructor(
             !handoffAckMayBePlaying &&
             thermalGovernor.tier.value == ThermalTier.CRITICAL
         val slotQuestionPending = conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null ||
-            pendingPlaceDidYouMean != null
+            pendingPlaceDidYouMean != null || clockQuestionIsOpen()
         val heatCut = criticalAtStart && !slotQuestionPending
         val textToSpeak = if (heatCut) firstSpeechChunk(spokenText) else spokenText
 
@@ -7185,10 +7183,10 @@ class ChatViewModel @Inject constructor(
             (
                 conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null ||
                     pendingPlaceDidYouMean != null ||
-                    LockedActionGate.isHeldIn(conversationId)
+                    LockedActionGate.isHeldIn(conversationId) || clockQuestionIsOpen()
             )
         // #2673: a held locked action's question, spoken on a locked phone, opens the lock-screen mic once for the answer.
-        answerMicAfterSpeech = LockedActionGate.isHeldIn(conversationId)
+        answerMicAfterSpeech = LockedActionGate.isHeldIn(conversationId) || clockQuestionIsOpen()
         assistantSpeechJob?.cancel()
         assistantSpeechJob = viewModelScope.launch {
             if (handoffAckMayBePlaying) awaitHandoffAckStop()
@@ -7468,7 +7466,9 @@ class ChatViewModel @Inject constructor(
             LockedActionGate.cancelPending()
             return false
         }
-        if (hold != lockHoldDelivered) endHeldTurn(convId, streamedMsgId)
+        // A clock question is shown with the model's answer before it, so its text differs (#3141).
+        val isShown = if (kernelAIToolSet.clockStoppedInTurn()) lockHoldDelivered != null else hold == lockHoldDelivered
+        if (!isShown) endHeldTurn(convId, streamedMsgId)
         return true
     }
 

@@ -1,9 +1,6 @@
 package com.kernel.ai.core.skills
 
 import android.util.Log
-import com.kernel.ai.core.datetime.AndroidDatePatternLookup
-import com.kernel.ai.core.datetime.DatePatternLookup
-import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import dagger.Lazy
 import io.mockk.coEvery
 import io.mockk.every
@@ -30,7 +27,6 @@ class KernelAIToolSetClockRequestTest {
 
     @BeforeEach
     fun setUp() {
-        JandalDateTimeFormat.datePatterns = DatePatternLookup { _, _ -> "EEE d MMM" }
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
@@ -50,7 +46,6 @@ class KernelAIToolSetClockRequestTest {
     @AfterEach
     fun tearDown() {
         unmockkStatic(Log::class)
-        JandalDateTimeFormat.datePatterns = AndroidDatePatternLookup
     }
 
     @Test
@@ -64,7 +59,7 @@ class KernelAIToolSetClockRequestTest {
             toolSet.runIntent(intent, parameters)
 
             assertTrue(toolSet.clockStoppedInTurn(), intent)
-            assertTrue(toolSet.clockStopReply().startsWith("Want me to set a"), toolSet.clockStopReply())
+            assertTrue(toolSet.clockQuestion().startsWith("Want me to set a"), toolSet.clockQuestion())
             val held = toolSet.heldClockCall()!!
             assertEquals(intent, held.intentName)
             assertFalse("intent_name" in held.params)
@@ -79,23 +74,35 @@ class KernelAIToolSetClockRequestTest {
     }
 
     @Test
-    fun `the first of two held calls is asked about`() = runTest {
+    fun `a second held call is named, and the same call twice is not`() = runTest {
         toolSet.resetTurnState(userMessage = visit)
         toolSet.runIntent("set_alarm", """{"time":"15:00"}""")
-        toolSet.runIntent("add_reminder", """{"item":"dentist","time":"14:00"}""")
+        val first = toolSet.clockQuestion()
+        toolSet.runIntent("set_alarm", """{"time":"15:00"}""")
+        assertEquals(first, toolSet.clockQuestion())
+        toolSet.runIntent("set_timer", """{"duration_seconds":"600"}""")
 
         assertEquals("set_alarm", toolSet.heldClockCall()?.intentName)
-        assertEquals("15:00", toolSet.heldClockCall()?.params?.get("time"))
+        assertEquals("I haven't set a timer for 10 minutes. Ask me again for that one.\n\n$first", toolSet.clockQuestion())
     }
 
     @Test
-    fun `a request runs, with the day the user named`() = runTest {
+    fun `a request runs as the model made it`() = runTest {
         toolSet.resetTurnState(userMessage = "wake me at 7 tomorrow")
+        toolSet.runIntent("set_alarm", """{"time":"07:00","day":"tomorrow"}""")
+
+        assertEquals(mapOf("intent_name" to "set_alarm", "time" to "07:00", "day" to "tomorrow"), calls.single().arguments)
+        assertFalse(toolSet.clockStoppedInTurn())
+    }
+
+    @Test
+    fun `a no sets nothing and has no question`() = runTest {
+        toolSet.resetTurnState(userMessage = "no thanks")
         toolSet.runIntent("set_alarm", """{"time":"07:00"}""")
 
-        assertEquals(LocalDate.now().plusDays(1).toString(), calls.single().arguments["day"])
-        assertEquals("set_alarm", calls.single().arguments["intent_name"])
-        assertFalse(toolSet.clockStoppedInTurn())
+        assertTrue(toolSet.clockStoppedInTurn())
+        assertEquals("", toolSet.clockQuestion())
+        assertNull(toolSet.heldClockCall())
     }
 
     @Test
