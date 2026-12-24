@@ -407,6 +407,7 @@ class ChatViewModelRetryStateMachineTest {
             listOf("You're all sorted.") to question,
             emptyList<String>() to question,
             listOf(advice) to "$advice\n\n$question",
+            listOf("Set the oven to 180. I've set an alarm for 3 pm. Bake until it's golden.") to "Set the oven to 180. Bake until it's golden.\n\n$question",
         )) {
             coEvery { inferenceEngine.generate(any()) } returns alarmTurn(tokens)
             val viewModel = createViewModel()

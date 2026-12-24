@@ -12,7 +12,7 @@ internal sealed interface RequestedDay {
     /** Exactly one day or date. */
     data class One(val date: LocalDate) : RequestedDay
 
-    /** Two days, "the day before Friday", "next Friday", "next week", "in 3 days". */
+    /** Two days, "the day before Friday", "next Friday", "next week", "in 3 days", "Christmas". */
     object Unclear : RequestedDay
 
     companion object {
@@ -38,10 +38,14 @@ internal sealed interface RequestedDay {
                 "\\b(?:today|tonight|this (?:morning|arvo|afternoon|evening))\\b|" +
                 "\\b(?:next )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\\b|\\b(?:next )?(?:tues|weds|thurs|thur|fri)\\b|" +
                 "\\b(?:on|next|this) (?:mon|tue|wed|thu|sat|sun)\\b|(?<=\\d |[ap]m )(?:mon|tue|wed|thu|sat|sun)\\b|\\b(?:mon|tue|wed|thu|sat|sun)(?= (?:at )?\\d)|" +
-                "\\b(?:christmas eve|christmas day|boxing day|new year's eve|new year's day|waitangi day|anzac day|good friday|easter \\w+)\\b|" +
-                "\\bin (?:\\d{1,2}|an?|one|two|three|four|five|six|seven|eight|nine|ten) (?:days?|weeks?)\\b|\\ba (?:week|fortnight) from\\b|" +
-                "\\b(?:next week|next month|weekend|weekdays|a fortnight)\\b",
+                // Expressions that only sound like a day. Most have no date here, so the app asks.
+                "\\b(?:christmas|xmas|easter|matariki|new year(?:'?s)?|good friday)(?: (?:day|eve|morning|monday|sunday))?\\b(?! (?:part|present|gift|card|cake|dinner|lunch|tree|shopping|light|ham|egg|holiday)[a-z]*)|" +
+                "\\b(?!$NOT_A_DAY )[a-z']+ (?:day|eve)\\b|\\b(?:the )?day (?:before|after)\\b|\\bon (?:[a-z']+ )?birthday\\b|\\b(?:payday|weekend|weekdays|midweek)\\b|" +
+                "\\b(?:days?|weeks?|fortnights?|months?|years?)(?= time\\b| from\\b)|" +
+                "\\b(?:in|next|for|within|after) (?:(?:the|an?|\\d{1,3}|[a-z]+) ){0,2}?(?:of )?(?:days?|weeks?|fortnights?|months?|years?)\\b|" +
+                "\\b(?:end|start|beginning|middle|last|first|rest) of (?:the |this |next )?(?:week|month|year|$MONTH)\\b|\\b(?:in|by|until|till|next) $MONTH\\b",
         )
+        private const val NOT_A_DAY = "(?:every|all|each|per|whole|an?|the|this|that|of|to|one|big|long|good|nice|great|busy|hard|rest|same|other|my|your|his|her|our|their|first|last|working|school|bin|sick|rainy|sunny|lovely|new)"
         private val SHIFTED = Regex("\\b(?:before|after|from|week|fortnight|not|except)(?: on)? $")
         private val LATER_WEEK = Regex("^ (?:week|fortnight|after next)\\b")
 
@@ -66,7 +70,7 @@ internal sealed interface RequestedDay {
             if (plain == "day after tomorrow") return today.plusDays(2)
             if (plain.startsWith("tom") || plain.startsWith("tmr")) return today.plusDays(1)
             if (plain in TODAY) return today
-            if (plain.startsWith("in ") || "week" in plain || "fortnight" in plain || "month" in plain) return null
+            if (plain.startsWith("in ") || PERIOD.containsMatchIn(plain)) return null
             val weekday = WEEKDAY_OF_DATE.find(plain)
             val date = resolveCalendarDate(forResolver(plain.removePrefix(weekday?.value.orEmpty())), clock) ?: return null
             return date.takeIf { weekday == null || resolveCalendarDate(weekday.groupValues[1], clock)?.dayOfWeek == date.dayOfWeek }
@@ -80,6 +84,7 @@ internal sealed interface RequestedDay {
                 .let { if (it.all(Char::isDigit)) "${it}th" else it }
         }
 
+        private val PERIOD = Regex("\\b(?:days?|weeks?|fortnights?|months?|years?)$|week|\\bof\\b|^(?:by|until|till|next) $MONTH$")
         private val TODAY = setOf("today", "tonight", "morning", "arvo", "afternoon", "evening")
         private val WEEKDAY_OF_DATE = Regex("^($WEEKDAY) (?=.*\\d|.*(?:st|nd|rd|th)\\b)")
         private val ORDINAL_END = Regex("^(\\d+)(?:st|nd|rd|th)$")

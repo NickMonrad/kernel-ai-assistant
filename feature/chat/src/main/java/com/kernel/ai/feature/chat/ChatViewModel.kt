@@ -660,17 +660,18 @@ class ChatViewModel @Inject constructor(
 
     /**
      * What the app shows for a turn with a held call: the lock gate's text (#2673), or [modelReply] and then the question about an
-     * alarm, timer or reminder that was not run (#3141). A model's text that says something is set is left out.
+     * alarm, timer or reminder that was not run (#3141). A sentence of the model that says one is set is left out.
      */
     private fun turnHoldText(modelReply: String = ""): String? = LockedActionGate.turnHoldText()
         ?: kernelAIToolSet.takeIf { it.clockStoppedInTurn() }?.let { tools ->
             val done = tools.actionSuccessTextInCurrentAttempt()
             val answer = when {
                 !done.isNullOrBlank() -> done
-                rawForSpeech(modelReply, shapeOnly = false) || ClockRequest.claimsSet(modelReply) -> calendarRefusalFallback().orEmpty()
-                else -> calendarRefusalReply(modelReply) ?: modelReply.ifBlank { calendarRefusalFallback().orEmpty() }
+                rawForSpeech(modelReply, shapeOnly = false) -> calendarRefusalFallback().orEmpty()
+                else -> calendarRefusalReply(modelReply) ?: ClockRequest.withoutClaims(modelReply).ifBlank { calendarRefusalFallback().orEmpty() }
             }
-            val question = tools.clockQuestion()
+            // The lock-screen mic takes answers only for a held locked action (#2673).
+            val question = tools.clockQuestion().let { if (it.isNotEmpty() && LockedActionGate.isLockedNow()) "$it Unlock your phone to answer." else it }
             withSaveReport("", listOf(answer, question).filter { it.isNotBlank() }.joinToString("\n\n").ifEmpty { "No worries. I haven't set anything new." })
         }
 
@@ -1684,7 +1685,7 @@ class ChatViewModel @Inject constructor(
                         _voiceCaptureState.value = VoiceCaptureState.Idle
                         when {
                             // #2673: on a locked phone the chat's own mic cannot open, so the lock-screen overlay asks once.
-                            answerMicForHold && (LockedActionGate.isHeldIn(conversationId) || clockQuestionIsOpen()) && LockedActionGate.isLockedNow() -> {
+                            answerMicForHold && LockedActionGate.isHeldIn(conversationId) && LockedActionGate.isLockedNow() -> {
                                 _voiceMode.value = null
                                 if (!LockedActionGate.requestAnswerMic()) scheduleLockedAnswerLapse()
                             }
@@ -7183,10 +7184,10 @@ class ChatViewModel @Inject constructor(
             (
                 conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null ||
                     pendingPlaceDidYouMean != null ||
-                    LockedActionGate.isHeldIn(conversationId) || clockQuestionIsOpen()
+                    LockedActionGate.isHeldIn(conversationId) || (clockQuestionIsOpen() && !LockedActionGate.isLockedNow())
             )
         // #2673: a held locked action's question, spoken on a locked phone, opens the lock-screen mic once for the answer.
-        answerMicAfterSpeech = LockedActionGate.isHeldIn(conversationId) || clockQuestionIsOpen()
+        answerMicAfterSpeech = LockedActionGate.isHeldIn(conversationId)
         assistantSpeechJob?.cancel()
         assistantSpeechJob = viewModelScope.launch {
             if (handoffAckMayBePlaying) awaitHandoffAckStop()

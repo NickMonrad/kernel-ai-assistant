@@ -37,6 +37,6 @@ class ClockRequestDeviceTest {
     @Test
     fun yesAndClaims() {
         assertEquals(listOf(true, true, false, false), listOf("Yes please!", "ok great, thanks", "yes but at 4", "thanks").map(ClockRequest::isYes))
-        assertEquals(listOf(true, false), listOf("I\u2019ve set an alarm.", "I haven\u2019t set anything.").map(ClockRequest::claimsSet))
+        assertEquals("I haven\u2019t set anything.", ClockRequest.withoutClaims("I\u2019ve set an alarm for 3 p.m. on Tuesday. I haven\u2019t set anything."))
     }
 }
