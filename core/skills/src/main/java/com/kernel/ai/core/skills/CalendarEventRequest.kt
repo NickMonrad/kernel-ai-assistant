@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.calendarModelTime
 import com.kernel.ai.core.skills.natives.resolveCalendarSchedule
 import com.kernel.ai.core.skills.natives.resolveTime
@@ -129,18 +130,10 @@ object CalendarEventRequest {
             }
         }
 
-    /** Jandal's [previousReply] offered to add an event and [userText] agrees, so the user counts on one (#3178). */
-    fun agreesToOffer(userText: String?, previousReply: String?): Boolean {
-        val text = normalize(userText ?: return false).trim()
-        if (NEGATION.containsMatchIn(text) || DECLINE.containsMatchIn(text) || !(AGREES.containsMatchIn(text) || ONLY_OK.matches(text))) return false
-        val reply = previousReply ?: return false
-        return (NOT_ADDED in reply && OFFER_TO_ADD in reply) ||
-            SENTENCE.findAll(normalize(reply)).any { OFFER.containsMatchIn(it.value) && CALENDAR_WORD.containsMatchIn(it.value) && ADDS.containsMatchIn(it.value) }
-    }
+    /** [previousReply] ends with the app's own offer to add an event and [userText] is a clear yes and nothing else, so the user counts on one (#3178). */
+    fun agreesToOffer(userText: String?, previousReply: String?): Boolean =
+        previousReply != null && NOT_ADDED in previousReply && previousReply.trimEnd().endsWith(OFFER_TO_ADD) && UnaskedSecrets.isYes(userText.orEmpty())
 
-    private val AGREES = Regex("""^(?:yes|yeah|yep|yup|sure|please|go ahead|go on|do it|add it|do that|sounds good)\b""")
-    private val ONLY_OK = Regex("""^(?:ok|okay)(?:[ ,.!]+(?:please|do it|do that|add it|go on|go ahead|then|sure|yes))*[ ,.!]*$""")
-    private val ADDS = Regex("""\b(?:add|put|pop|book|schedule|save|create|make|set|block)\b""")
     private val NEW_CLAUSE = Regex("""[;,:]+|\s[-\u2013\u2014]+\s|\s(?:and|but|so)\s""")
     private val OWN_SUBJECT = Regex("""^\s*(?:(?:and|but|so|or) )?(?:you|i|i'm|i've|it|it's|your|the|that|that's|this|we|there)\b""")
 

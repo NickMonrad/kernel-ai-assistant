@@ -8,6 +8,7 @@ import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SearchMemorySkill
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+import com.kernel.ai.core.skills.natives.STATE_NOT_KEPT
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.intent.RouterIntentClassifications
@@ -301,6 +302,16 @@ class KernelAIToolSet @Inject constructor(
 
         /** Actions that keep the user's words somewhere the user can find them. */
         private val KEEPING_INTENTS = setOf("add_reminder", "create_calendar_event", "save_important_date", "create_note")
+        /** The actions that keep or send the user's words, with the arguments that hold them (#3162). */
+        private val WORD_ARGUMENTS = mapOf(
+            "create_note" to listOf("title", "content", "note"),
+            "add_to_list" to listOf("item", "items"),
+            "bulk_add_to_list" to listOf("items"),
+            "send_sms" to listOf("message"),
+            "send_email" to listOf("subject", "body"),
+            "add_reminder" to listOf("item"),
+            "create_calendar_event" to listOf("title", "description"),
+        )
         private val CLOCK_SETTING_INTENTS = setOf("set_alarm", "set_timer", "add_reminder")
         /** These keep the user's words only when the words are on the list: not "I'm vegan" in "add milk and remember I'm vegan". */
         internal val LIST_INTENTS = setOf("add_to_list", "bulk_add_to_list", "create_list")
@@ -539,8 +550,8 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var codesToldThisTurn = emptySet<String>()
     /** The codes were told in the turn before, and the yes to it can be about something else: a memory saved now is an answer to it. */
     @Volatile private var codesUntilSaveThisTurn = false
-    /** The memories stored in this turn and the requests of the actions that worked: what has a code in it is kept (#3162). */
-    private val keptThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
+    /** The ones of [codesToldThisTurn] that a memory stored in this turn holds, or a note, a list or a message (#3162). */
+    private val codesKeptThisTurn = java.util.concurrent.CopyOnWriteArraySet<String>()
     @Volatile private var clockSetThisTurn = false
     /** The confirmations of the memories the model saved in this turn. */
     private val savedThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -624,8 +635,8 @@ class KernelAIToolSet @Inject constructor(
         turnUserMessage = userMessage
         codesToldThisTurn = codesToldUnasked
         codesUntilSaveThisTurn = codesUntilSave
-        keptThisTurn.clear()
-        savedBefore?.let(keptThisTurn::add)
+        codesKeptThisTurn.clear()
+        savedBefore?.let { codesKeptThisTurn += UnaskedSecrets.keptIn(it, codesToldUnasked) }
         turnPreviousUserMessage = previousUserMessage
         turnPreviousAssistantReply = previousAssistantReply
         // #3053: a router hand-off that already asked for the event this turn. It lives for this turn only.
@@ -744,20 +755,29 @@ class KernelAIToolSet @Inject constructor(
     fun codeRefusedInTurn(): Boolean = codeToldInTurn() || (codeRefusedThisTurn && codesToldThisTurn.isEmpty())
 
     /** The message tells a code nobody asked to keep, and it is in no memory stored in this turn and in no note or text (#3162). */
-    fun codeToldInTurn(): Boolean = !(codesUntilSaveThisTurn && memorySavedInTurn()) && codesToldThisTurn.any { !isKept(it) }
-
-    private fun isKept(code: String): Boolean = keptThisTurn.any { UnaskedSecrets.isUsedIn(it, setOf(code)) }
+    fun codeToldInTurn(): Boolean = !(codesUntilSaveThisTurn && memorySavedInTurn()) && codesToldThisTurn.any { it !in codesKeptThisTurn }
 
     /** Every code the message tells is in a memory, a note or a text of this turn, so "that code isn't saved" is false. */
-    fun toldCodeKeptInTurn(): Boolean = codesToldThisTurn.isNotEmpty() && codesToldThisTurn.all(::isKept)
+    fun toldCodeKeptInTurn(): Boolean = codesToldThisTurn.isNotEmpty() && codesToldThisTurn.all { it in codesKeptThisTurn }
 
-    /** Records what [skillName] kept: the words really stored for a memory, the [request] for another action. Nothing when it failed or only read. */
-    fun noteKept(skillName: String, intentName: String?, request: String, result: SkillResult) {
-        if (intentName == "create_calendar_event" && (result is SkillResult.Success || result is SkillResult.DirectReply)) turnCalendarCreated = true
+    /** Records the told codes that [skillName] kept: in the words really stored for a memory, in what a note, a list or a message says. */
+    fun noteKept(skillName: String, args: Map<String, String>, result: SkillResult) {
+        val isDone = result is SkillResult.Success || (result is SkillResult.DirectReply && !result.content.endsWith("?"))
+        if (isDone && resolveRunIntentName(args["intent_name"] ?: skillName) == "create_calendar_event") turnCalendarCreated = true
         when {
-            skillName == "save_memory" -> (result as? SkillResult.Success)?.let { keptThisTurn += it.savedText ?: it.content }
-            skillName == "run_intent" && (result is SkillResult.Success || result is SkillResult.DirectReply) && isAction(intentName.orEmpty()) -> keptThisTurn += request
+            skillName == "save_memory" -> (result as? SkillResult.Success)?.let { codesKeptThisTurn += UnaskedSecrets.keptIn(it.savedText ?: it.content, codesToldThisTurn) }
+            // A question back ("Which list?") kept nothing.
+            skillName != "run_intent" || !isDone -> Unit
+            else -> WORD_ARGUMENTS[resolveRunIntentName(args["intent_name"].orEmpty())].orEmpty().forEach { name ->
+                args[name]?.let { codesKeptThisTurn += UnaskedSecrets.usedIn(it, codesToldThisTurn) }
+            }
         }
+    }
+
+    /** [noteKept] for a tool call that the model wrote as text, [call] in JSON. */
+    fun noteKept(call: String, result: SkillResult) {
+        val json = try { org.json.JSONObject(call) } catch (e: org.json.JSONException) { return }
+        noteKept(json.optString("name"), json.optJSONObject("arguments")?.toolArguments().orEmpty(), result)
     }
 
     /**
@@ -1417,8 +1437,11 @@ class KernelAIToolSet @Inject constructor(
     /** True when a create was refused this turn (#3053) and no event was created after all (#3178). ChatViewModel uses it for the fallback and the no-claim check. */
     fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused && !turnCalendarCreated
 
-    /** The user said yes to Jandal's offer to add an event, and this turn created none (#3178): whatever the reply says, the app says so. */
-    fun calendarAgreedNotMade(): Boolean = !turnCalendarCreated && CalendarEventRequest.agreesToOffer(turnUserMessage, turnPreviousAssistantReply)
+    /**
+     * The user said yes to the app's offer to add an event, and this turn created none (#3178): whatever the reply says, the app says so.
+     * Not when another action worked, which may be what the yes was for.
+     */
+    fun calendarAgreedNotMade(): Boolean = !turnCalendarCreated && !actionToolSucceededThisTurn && CalendarEventRequest.agreesToOffer(turnUserMessage, turnPreviousAssistantReply)
 
     /**
      * #3053: true when this turn's user message or Jandal's reply before it speaks of a calendar, an event or an appointment.
@@ -1599,7 +1622,7 @@ class KernelAIToolSet @Inject constructor(
             saveFailedThisTurn = true
             if (refusal == SECRET_NOT_SAVED) codeRefusedThisTurn = true
             // The user did not ask for an unasked code, so nothing is said about it beside a save that worked (#2981).
-            if (refusal != SECRET_NOT_SAVED || !memorySavedInTurn()) lastSaveRefusal = refusal
+            if ((refusal != SECRET_NOT_SAVED && refusal != STATE_NOT_KEPT) || !memorySavedInTurn()) lastSaveRefusal = refusal
             attemptLoadSkillCalled = false
             attemptLoadSkillOutcome = ToolExecutionOutcome.NOT_CALLED
             SkillOutcomeEvents.record(
@@ -1711,7 +1734,7 @@ class KernelAIToolSet @Inject constructor(
             if (succeeded && skillName != LOAD_SKILL_NAME) actionExecutedThisTurn = true
             recordToolOutcome(skillName, succeeded)
             if (succeeded && lastCallIsAction) actionToolSucceededThisTurn = true
-            noteKept(skillName, args["intent_name"], args.values.joinToString(" "), result)
+            noteKept(skillName, args, result)
             if (result is SkillResult.Success && args["intent_name"] in CLOCK_SETTING_INTENTS) clockSetThisTurn = true
             if (skillName == "save_memory" && !succeeded) saveFailedThisTurn = true
             lastToolWasDirectReply = result is SkillResult.DirectReply
