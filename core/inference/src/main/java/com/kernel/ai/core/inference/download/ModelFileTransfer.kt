@@ -204,9 +204,12 @@ internal object ModelFileTransfer {
         installFile(request)
     }
 
-    /** Renames the partial into place first. The address record is dropped only after the rename succeeds. */
+    /**
+     * Renames the partial into place first. The address record is dropped only after the rename succeeds.
+     * The rename replaces an older file in one step. Don't delete that file first: if the rename then failed, the
+     * user would have no model (#3100).
+     */
     private fun installFile(request: TransferRequest) {
-        if (request.outputFile.exists()) request.outputFile.delete()
         if (!request.tmpFile.renameTo(request.outputFile)) {
             throw IOException("Failed to rename temp file to ${request.outputFile.name}")
         }

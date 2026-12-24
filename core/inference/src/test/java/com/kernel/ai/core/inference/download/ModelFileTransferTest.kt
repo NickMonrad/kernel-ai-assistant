@@ -191,6 +191,34 @@ class ModelFileTransferTest {
     }
 
     @Test
+    fun `an update replaces the older file`() {
+        out().writeText("older model")
+        install(Script(Reply(200, whole)))
+        assertTrue(out().readBytes().contentEquals(whole))
+        assertFalse(tmp().exists())
+    }
+
+    @Test
+    fun `a failed rename keeps the older file and the finished download`() {
+        out().writeText("older model")
+        val request = TransferRequest(
+            url = url,
+            tmpFile = object : File(tmp().path) {
+                override fun renameTo(dest: File): Boolean = false
+            },
+            outputFile = out(),
+            totalBytes = whole.size.toLong(),
+            expectedSha256 = wholeSha,
+            displayName = "Gemma 4 E-4B",
+        )
+        assertThrows(IOException::class.java) {
+            runBlocking { ModelFileTransfer.install(request, Script(Reply(200, whole)).open) }
+        }
+        assertEquals("older model", out().readText())
+        assertTrue(tmp().readBytes().contentEquals(whole))
+    }
+
+    @Test
     fun `a second install for the same file waits for the first and a cancelled first releases the lock`() = runBlocking {
         val firstStarted = java.util.concurrent.CountDownLatch(1)
         var secondOpened = false
