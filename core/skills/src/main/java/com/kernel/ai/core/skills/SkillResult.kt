@@ -33,6 +33,8 @@ sealed class SkillResult {
         val content: String,
         val presentation: ToolPresentation? = null,
         val spokenSummary: String? = null,
+        /** The words of the memory that was stored, in full. [content] shows only the start of a long one. */
+        val savedText: String? = null,
     ) : SkillResult()
     /** Skill ran successfully and [content] should be shown to the user verbatim — the LLM is
      *  bypassed entirely. Use for skills that return structured data (e.g. weather readings,

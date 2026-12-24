@@ -475,6 +475,8 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var lastSaveRefusal: String? = null
     @Volatile private var codeRefusedThisTurn = false
     @Volatile private var codesToldThisTurn = emptySet<String>()
+    /** The memories stored in this turn and the requests of the actions that worked: what has a code in it is kept (#3162). */
+    private val keptThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile private var clockSetThisTurn = false
     /** The confirmations of the memories the model saved in this turn. */
     private val savedThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -553,9 +555,12 @@ class KernelAIToolSet @Inject constructor(
         previousAssistantReply: String? = null,
         calendarRequestConfirmed: Boolean = false,
         codesToldUnasked: Set<String> = emptySet(),
+        savedBefore: String? = null,
     ) {
         turnUserMessage = userMessage
         codesToldThisTurn = codesToldUnasked
+        keptThisTurn.clear()
+        savedBefore?.let(keptThisTurn::add)
         turnPreviousUserMessage = previousUserMessage
         turnPreviousAssistantReply = previousAssistantReply
         // #3053: a router hand-off that already asked for the event this turn. It lives for this turn only.
@@ -655,12 +660,25 @@ class KernelAIToolSet @Inject constructor(
     /** True when a save_memory call failed or was refused in this turn (#2452). The model's claims of a save are then not shown. */
     fun saveFailedInTurn(): Boolean = saveFailedThisTurn
 
-    /** The message tells a code nobody asked to keep, or save_memory refused one (#3162). No later save in the turn stores it. */
-    fun codeRefusedInTurn(): Boolean = codeRefusedThisTurn || codeToldInTurn()
+    /**
+     * The message tells a code nobody asked to keep, or save_memory refused one (#3162). When the told code is kept after all, a refusal of
+     * the model's own second try says nothing.
+     */
+    fun codeRefusedInTurn(): Boolean = codeToldInTurn() || (codeRefusedThisTurn && codesToldThisTurn.isEmpty())
 
-    /** The message tells a code nobody asked to keep, and no action that worked used it, in a note or a text (#3162). */
-    fun codeToldInTurn(): Boolean = codesToldThisTurn.isNotEmpty() && (codeRefusedThisTurn || !actionToolSucceededThisTurn ||
-        actionRequestsThisTurn.none { UnaskedSecrets.isUsedIn(it, codesToldThisTurn) })
+    /** The message tells a code nobody asked to keep, and it is in no memory stored in this turn and in no note or text (#3162). */
+    fun codeToldInTurn(): Boolean = codesToldThisTurn.any { code -> keptThisTurn.none { UnaskedSecrets.isUsedIn(it, setOf(code)) } }
+
+    /** Every code the message tells is in a memory, a note or a text of this turn, so "that code isn't saved" is false. */
+    fun toldCodeKeptInTurn(): Boolean = codesToldThisTurn.isNotEmpty() && !codeToldInTurn()
+
+    /** Records what [skillName] kept: the words really stored for a memory, the [request] for another action. Nothing when it failed or only read. */
+    fun noteKept(skillName: String, intentName: String?, request: String, result: SkillResult) {
+        when {
+            skillName == "save_memory" -> (result as? SkillResult.Success)?.let { keptThisTurn += it.savedText ?: it.content }
+            skillName == "run_intent" && (result is SkillResult.Success || result is SkillResult.DirectReply) && isAction(intentName.orEmpty()) -> keptThisTurn += request
+        }
+    }
 
     /**
      * What the user is told about this turn's saves after one was refused (#2452): the confirmations, then the refusal unless
@@ -1597,6 +1615,7 @@ class KernelAIToolSet @Inject constructor(
             recordToolOutcome(skillName, succeeded)
             val isActionSuccess = succeeded && skillName in ACTION_TOOL_NAMES
             if (isActionSuccess) actionToolSucceededThisTurn = true
+            noteKept(skillName, args["intent_name"], args.values.joinToString(" "), result)
             if (result is SkillResult.Success && args["intent_name"] in CLOCK_SETTING_INTENTS) clockSetThisTurn = true
             if (skillName == "save_memory" && !succeeded) saveFailedThisTurn = true
             lastToolWasDirectReply = result is SkillResult.DirectReply
