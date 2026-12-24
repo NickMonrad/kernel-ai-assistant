@@ -230,6 +230,10 @@ class QuickIntentRouter(
             val emergencyCall: RegexMatch?
                 get() = clauses.firstNotNullOfOrNull { clause -> (clause.result as? RegexMatch)?.takeIf { isEmergencyCall(it.intent) } }
 
+            /** #3064: what the reply to [emergencyCall] adds, because nothing else of the sentence ran. */
+            val emergencyNote: String?
+                get() = if (emergencyCall == null || skipped.isEmpty()) null else skipped.joinToString(" ") { wontLine(it) }
+
             init {
                 require(clauses.size <= MAX_CLAUSES) { "a joined request has at most $MAX_CLAUSES clauses" }
                 require(clauses.size >= 2 || skipped.isNotEmpty() || (clauses.size == 1 && handOff != null)) {
@@ -6095,7 +6099,12 @@ class QuickIntentRouter(
      * ADR 0023 step 2 (#2638, owner decision D1): a joined request routes clause by clause ([routeClauses]); anything
      * else routes as one request ([routeSingle]).
      */
-    fun route(rawInput: String): RouteResult {
+    fun route(rawInput: String): RouteResult = emergencyFirst.route(rawInput, ::routeOrdinary)
+
+    /** #3064: a call for help runs before, and instead of, everything else in the sentence. */
+    private val emergencyFirst = EmergencyFirst(plainRoute = ::routeWithoutCall)
+
+    private fun routeOrdinary(rawInput: String): RouteResult {
         // #2831: a space before the final punctuation is removed here, once, for every route below. Slot values then lose
         // their trailing punctuation at the exit (see withoutSlotPunctuation); dictated payloads keep theirs.
         val input = RouterLeads.stripSpaceBeforeFinalPunctuation(rawInput)
@@ -6268,7 +6277,9 @@ class QuickIntentRouter(
     }
 
     /** The route of a whole turn, before the #2956 step. Internal for the test that compares the two. */
-    internal fun routeTurn(original: String): RouteResult {
+    internal fun routeTurn(input: String): RouteResult = emergencyCallFirst(input, routeWithoutCall(input))
+
+    private fun routeWithoutCall(original: String): RouteResult {
         val own = routeStripped(original)
         // #2999: "half 5" in the time position of a reminder or alarm routes as "5:30". The user's own sentence routes first.
         // The rewrite is used only when the own sentence is a fall-through, or a reminder or alarm still missing its time
@@ -6297,12 +6308,12 @@ class QuickIntentRouter(
     private fun routeStripped(input: String): RouteResult {
         // #2736 round 3: a turn with a dated alarm in any clause falls through whole. Only some clauses are never run.
         if (alarmWithDateFallsThrough(input) || RouterClauses.split(input).any { alarmWithDateFallsThrough(it) }) {
-            return emergencyCallFirst(input, RouteResult.FallThrough(input = input))
+            return RouteResult.FallThrough(input = input)
         }
         // #2819: a play request joined to a command ("play music and turn on the lights") falls through whole. The media part
         // is not split off, so no part of the request runs alone.
-        if (playJoinedToCommand(input)) return emergencyCallFirst(input, RouteResult.FallThrough(input = input.trim()))
-        return emergencyCallFirst(input, besideForget(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input)))
+        if (playJoinedToCommand(input)) return RouteResult.FallThrough(input = input.trim())
+        return besideForget(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input))
     }
 
     /**
@@ -6341,7 +6352,7 @@ class QuickIntentRouter(
      * the slot that is being asked for: words dictated into a message, a note or an item are a call only when they are nothing else.
      */
     fun isEmergencyCall(text: String, answerTo: String? = null): Boolean {
-        if (!EmergencyCall.mayCall(text)) return answerTo == null && EmergencyCall.wholeRequest(text) != null
+        if (answerTo != null && !EmergencyCall.mayCall(text)) return false
         if (answerTo in RouterLeads.PAYLOAD_SLOTS || answerTo in DICTATED_NAME_SLOTS) return EmergencyCall.isOnlyCall(text)
         return when (val routed = route(text)) {
             is RouteResult.Clauses -> routed.emergencyCall != null
@@ -8201,9 +8212,15 @@ class QuickIntentRouter(
         /** The reply when every command of the turn was taken back (#3007). */
         const val NOTHING_DONE_REPLY = "OK, I haven't done anything."
         private const val NOT_DONE_START = "I haven't done the rest yet: "
+        private const val NOT_DONE_END = ". Ask me again."
 
-        /** The line for new commands said after a take-back, which did not run (#3007). [wontLine] keeps it as it is. */
-        internal fun notDoneLine(commands: List<String>): String = "$NOT_DONE_START${commands.joinToString(", ")}. Ask me again."
+        internal fun isNotDoneLine(line: String): Boolean = line.startsWith(NOT_DONE_START)
+
+        /** The commands that a [notDoneLine] names. */
+        internal fun notDoneIn(line: String): String = line.removePrefix(NOT_DONE_START).removeSuffix(NOT_DONE_END)
+
+        /** The line for commands said after a take-back (#3007) or beside a call for help (#3064), which did not run. [wontLine] keeps it as it is. */
+        internal fun notDoneLine(commands: List<String>): String = "$NOT_DONE_START${commands.joinToString(", ")}$NOT_DONE_END"
 
         /** #2543 — an optional app-name lead before a command: "Jandal, ", "Hey Jandal, ", "Hey, Jandal, ". */
         private const val WAKE_NAME_LEAD = """(?:(?:hey[,\s]++)?jandal[,\s]++)?"""

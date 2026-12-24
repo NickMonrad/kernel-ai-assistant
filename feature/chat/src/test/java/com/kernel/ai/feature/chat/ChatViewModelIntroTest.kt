@@ -241,6 +241,35 @@ class ChatViewModelIntroTest {
         advanceUntilIdle()
     }
 
+    /** #3126. The skill is a recorder, so nothing dials. */
+    @Test
+    fun `a call for help in the intro opens the phone app, saves nothing to the profile and keeps the question open`() = runTest(dispatcher) {
+        val contacts = mutableListOf<String?>()
+        val skill = mockk<com.kernel.ai.core.skills.Skill>()
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } coAnswers {
+            contacts += firstArg<com.kernel.ai.core.skills.SkillCall>().arguments["contact"]
+            com.kernel.ai.core.skills.SkillResult.DirectReply("Press call to ring 111.")
+        }
+        every { skillRegistry.get("make_call") } returns skill
+        val state = SavedStateHandle(mapOf("introChat" to true))
+        val vm = createViewModel(state)
+        advanceUntilIdle()
+
+        send(vm, "I'm hurt, call an ambulance")
+
+        assertTrue(contacts == listOf("an ambulance"), "$contacts")
+        assertTrue(vm.getConversationAsText().contains("Press call to ring 111."))
+        coVerify(exactly = 0) { userProfileRepository.saveRaw(any()) }
+        coVerify(exactly = 0) { userProfileRepository.save(any()) }
+        assertTrue(state.get<Boolean>("introPending") == true)
+
+        send(vm, "Test User. I called the police once.")
+        assertTrue(contacts.size == 1, "$contacts")
+        coVerify(exactly = 1) { userProfileRepository.save("Test User. I called the police once.") }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
     @Test
     fun `a new intro chat opens with the on-screen opening and no Gemma turn`() = runTest(dispatcher) {
         val vm = createViewModel()

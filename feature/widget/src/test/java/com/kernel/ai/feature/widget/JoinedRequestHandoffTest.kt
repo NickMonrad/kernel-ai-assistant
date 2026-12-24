@@ -88,16 +88,18 @@ class JoinedRequestHandoffTest {
             override val name = "run_intent"
             override val description = "Run intent"
             override val schema = SkillSchema()
-            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("done").also { calls += call }
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("Press call to ring 111.").also { calls += call }
         }
         val skillRegistry = mockk<SkillRegistry>()
         every { skillRegistry.get(any()) } answers { recorder.takeIf { firstArg<String>() == "run_intent" } }
         val navigator = mockk<WidgetNavigator>(relaxed = true)
+        val voiceOutput = mockk<VoiceOutputController>(relaxed = true)
+        val quickActionDao = mockk<QuickActionDao>(relaxed = true)
         val handler = VoiceCommandHandler(
             quickIntentRouter = QuickIntentRouter(),
             skillRegistry = skillRegistry,
-            voiceOutputController = mockk<VoiceOutputController>(relaxed = true),
-            quickActionDao = mockk<QuickActionDao>(relaxed = true),
+            voiceOutputController = voiceOutput,
+            quickActionDao = quickActionDao,
             navigator = navigator,
             placeQuestionOffers = PlaceQuestionOffers(),
         )
@@ -107,6 +109,9 @@ class JoinedRequestHandoffTest {
             handler.handle(input, mockk(relaxed = true))
             assertEquals(listOf(mapOf("intent_name" to "make_call", "contact" to "111")), calls.map { it.arguments }, input)
         }
+        val reply = "Press call to ring 111. I haven't done the rest yet: turn on the torch. Ask me again."
+        coVerify(exactly = 2) { voiceOutput.speak(match { it.text == reply }) }
+        coVerify(exactly = 2) { quickActionDao.insert(match { it.resultText == reply }) }
         coVerify(exactly = 0) { navigator.navigateToChat(any(), any()) }
     }
 }

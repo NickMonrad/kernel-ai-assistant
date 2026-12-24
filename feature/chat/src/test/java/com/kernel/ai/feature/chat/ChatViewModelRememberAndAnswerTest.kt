@@ -409,6 +409,14 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals(listOf<String?>("the police", "111"), called)
         for (said in listOf("Call the police. No, don't.", "Call 111. Never mind.", "Call an ambulance. Don't call them.")) send(said)
         assertEquals(2, called.size)
+
+        // #3064: beside another command only the call runs, and the reply names the other part in the same speech.
+        spoken.clear()
+        send("Turn on the torch and call 111.", voice = true)
+        assertEquals(listOf<String?>("the police", "111", "111"), called)
+        assertEquals(1, spoken.size, "$spoken")
+        assertTrue("I haven't done the rest yet" in spoken.single() && "turn on the torch" in spoken.single(), "$spoken")
+        verify(exactly = 0) { skillRegistry.get("run_intent") }
     }
 
     /** #3007 */

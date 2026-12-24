@@ -44,7 +44,7 @@ internal object EmergencyCall {
         }
         if (parts.isEmpty()) return null
         val whole = parts.joinToString("") { it.digits }
-        if (isEmergency(whole)) return whole
+        if (isEmergency(whole)) return whole.takeUnless { NAME_OR_COUNT_RE.containsMatchIn(text.substring(end)) }
         val wordsFollow = text.substring(end).any { it.isLetter() }
         var number = ""
         for (part in parts) {
@@ -102,7 +102,8 @@ internal object EmergencyCall {
         if (EMERGENCY_CALL_RE.matches(withoutClosing(withoutLeads(input)))) return "emergency services"
         for (start in sequenceOf(0) + BREAK_RE.findAll(input).map { it.range.last + 1 }) {
             val part = withoutLeads(input.substring(start))
-            val target = (NEED_RE.matchEntire(part) ?: GET_NUMBER_RE.matchEntire(part))?.let { wholeTarget(it.groupValues[1]) } ?: continue
+            val target = (NEED_RE.matchEntire(part) ?: GET_NUMBER_RE.matchEntire(part))?.let { wholeTarget(it.groupValues[1]) }
+                ?: NEED_AND_MORE_RE.matchEntire(part)?.let { serviceIn(it.groupValues[1]) } ?: continue
             if (start == 0 || leadsToCall(withoutStops(input.substring(0, start)))) return target
         }
         NEED_ANYWHERE_RE.findAll(input).lastOrNull { serviceOnly(input.substring(it.range.last + 1)) != null }?.let { need ->
@@ -150,6 +151,80 @@ internal object EmergencyCall {
     /** A cheap check: without one of these words there is no emergency call in [text]. */
     fun mayCall(text: String): Boolean = MAY_CALL_RE.containsMatchIn(text)
 
+    // ── One part of a sentence, for [EmergencyFirst] (#3064) ─────────────────────────────────────────────────────────
+
+    /** False when [text] names no emergency number or service and is no cry for help, so there is nothing to look for. */
+    fun mentions(text: String): Boolean = MENTION_RE.containsMatchIn(text)
+
+    /**
+     * True when all of [text] calls animals: "call the pigs in", "call the pigs for their dinner". One more word that is not about the
+     * farm makes it a call for the police, so the whole text has to match.
+     */
+    fun isFarmCall(text: String): Boolean = text.length <= FARM_CALL_CHARS && FARM_CALL_RE.matches(withoutStops(withoutLeads(text)))
+
+    /** "He's not breathing", ", there's a man with a knife": [text] starts by saying that someone is in danger now. */
+    fun startsWithDanger(text: String): Boolean = DANGER_START_RE.containsMatchIn(text)
+
+    /** The target that this [part] asks for, read alone. */
+    fun askedIn(part: String): String? = requestAtEnd(part) ?: commandAtStart(part) ?: "emergency services".takeIf { HELP_RE.matches(withoutStops(part)) || HELP_RE.matches(withoutStops(withoutLeads(part))) }
+
+    /**
+     * The target of a call in [part] that no word directly before it negates, reports or gives to someone else. What the words further
+     * before mean is for the caller: "how do I do CPR call 111" and "when Mum fell she hit her head call an ambulance" ask for one.
+     * No limit on the length of [part].
+     */
+    fun askedAnywhere(part: String): String? = ASK_ANYWHERE_RE.findAll(part).firstNotNullOfOrNull { ask ->
+        val said = part.substring(ask.range.last + 1, minOf(part.length, ask.range.last + 1 + TARGET_CHARS))
+        val target = if (CALL_ANYWHERE_RE.containsMatchIn(ask.value)) {
+            target(said) ?: SERVICE_THEN_CLAUSE_RE.find(said)?.value
+        } else {
+            // A need counts only with a sign of an emergency (#3126): not "I need the police to sign this form".
+            serviceOnly(said) ?: NEED_AND_MORE_RE.matchEntire(ask.value.trimStart() + said)?.let { serviceIn(it.groupValues[1]) } ?: SERVICE_THEN_TALK_RE.find(said)?.value
+        }
+        target?.takeIf { asksFor(withoutStops(part.substring(maxOf(0, ask.range.first - BEFORE_CHARS), ask.range.first))) }
+    }
+
+    /** Somebody else calls, or people in general do: "how come landlords", "what if kids". */
+    fun isOtherCaller(before: String): Boolean = withoutStops(before).let { ASKED_OTHER_RE.containsMatchIn(it) && !WHOLE_CLAUSE_END_RE.containsMatchIn(it) }
+
+    private fun asksFor(before: String): Boolean = when {
+        CLOSED_BEFORE_RE.containsMatchIn(before) -> true
+        isHeld(before) || NEGATION_END_RE.containsMatchIn(before) || DOUBT_END_RE.containsMatchIn(before) -> false
+        isOtherCaller(before) -> false
+        before.endsWith(" to", ignoreCase = true) -> NEED_TO_END_RE.containsMatchIn(before) && !UNSURE_RE.containsMatchIn(before)
+        else -> ASK_YOU_END_RE.containsMatchIn(before) || HURT_PEOPLE_END_RE.containsMatchIn(before) || !OTHER_CALLER_END_RE.containsMatchIn(before)
+    }
+
+    /** "111", "triple one now" */
+    fun isBareNumber(part: String): Boolean = part.length <= TARGET_CHARS && BARE_NUMBER_RE.matches(withoutStops(part)) && numberIn(withoutClosing(withoutStops(part))) != null
+
+    /** Where [part] names an emergency call or the need for one, asked for or not. */
+    fun namedIn(part: String): IntRange? {
+        for (match in NAMED_RE.findAll(part)) {
+            val rest = part.substring(match.range.last + 1)
+            val length = WHOLE_TARGET_START_RE.find(rest)?.takeIf { target(rest) != null || SERVICE_THEN_CLAUSE_RE.containsMatchIn(rest) }?.value?.length ?: continue
+            return match.range.first..match.range.last + length
+        }
+        return GIVE_A_CALL_RE.find(part)?.takeIf { wholeTarget(it.groupValues[1]) != null }?.range
+            ?: HELP_RE.find(withoutStops(part))?.let { part.indices }
+    }
+
+    /** True when [text] ends with an emergency number or service. */
+    fun endsInTarget(text: String): Boolean = TARGET_END_RE.containsMatchIn(text) ||
+        GIVE_A_CALL_RE.find(text)?.let { wholeTarget(it.groupValues[1]) != null && withoutClosing(it.groupValues[2]).isEmpty() } == true
+
+    /** Where "get me an ambulance" or "send the police" starts after other words in [text]. */
+    fun sendIn(text: String): Int? = SEND_RE.find(text)?.range?.first
+
+    /** "He yelled,", "the sign read:" */
+    fun endsInReport(text: String): Boolean = REPORT_END_RE.containsMatchIn(text) && !isClosedBefore(text)
+
+    /** [text] is complete, so the call after it is the user's own: "where am I", "I screamed". */
+    fun isClosedBefore(text: String): Boolean = CLOSED_BEFORE_RE.containsMatchIn(withoutStops(text))
+
+    /** True when [text] writes, translates or tells something. */
+    fun isTextWork(text: String): Boolean = TEXT_WORK_RE.containsMatchIn(text)
+
     /** [text] without its cries for help, greetings and polite words. */
     private fun withoutLeads(text: String): String = RouterLeads.strip(CRY_LEAD_RE.replaceFirst(text.trim(), "")).text
 
@@ -158,7 +233,7 @@ internal object EmergencyCall {
     /** The target when [text] is only that target and closing words. */
     private fun wholeTarget(text: String): String? = withoutClosing(text).takeIf { WHOLE_TARGET_RE.matches(it) }?.let { target(it) }
 
-    private fun serviceOnly(text: String): String? = wholeTarget(text)?.takeIf { numberIn(it) == null && !FIRE_ENGINE_RE.containsMatchIn(it) }
+    private fun serviceOnly(text: String): String? = wholeTarget(text)?.takeIf { numberIn(it) == null && !CALL_ONLY_RE.containsMatchIn(it) }
 
     private fun withoutClosing(text: String): String {
         var words = text.trim()
@@ -177,7 +252,7 @@ internal object EmergencyCall {
         return when {
             isHeld(before) || CONDITION_OR_QUESTION_RE.containsMatchIn(sentence) || NEGATION_END_RE.containsMatchIn(sentence) -> false
             sentence.endsWith(" to", ignoreCase = true) -> NEED_TO_END_RE.containsMatchIn(sentence) && !UNSURE_RE.containsMatchIn(sentence)
-            else -> ASK_YOU_END_RE.containsMatchIn(sentence) || !OTHER_CALLER_END_RE.containsMatchIn(sentence)
+            else -> ASK_YOU_END_RE.containsMatchIn(sentence) || !OTHER_CALLER_END_RE.containsMatchIn(sentence) && !GENERIC_CALLER_RE.containsMatchIn(sentence)
         }
     }
 
@@ -187,32 +262,53 @@ internal object EmergencyCall {
     private const val MAX_COUNT_DIGITS = 2
     private const val MAX_COUNTRY_DIGITS = 3
     private const val SENTENCE_STOPS = ".,!?;:"
+    private const val TARGET_CHARS = 80
+    private const val BEFORE_CHARS = 200
 
     private val REPEATS = mapOf("double" to 2, "triple" to 3)
     private val DIGIT_WORDS = mapOf(
         "zero" to "0", "oh" to "0", "o" to "0", "one" to "1", "two" to "2", "three" to "3", "four" to "4", "five" to "5",
-        "six" to "6", "seven" to "7", "eight" to "8", "nine" to "9", "eleven" to "11", "twelve" to "12",
+        "nought" to "0", "naught" to "0", "six" to "6", "seven" to "7", "eight" to "8", "nine" to "9", "eleven" to "11", "twelve" to "12",
     )
     private val CASE = setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
 
     private const val SERVICE =
-        """ambulance(?:\s+service)?|police|cops|paramedics?|fire\s+(?:brigade|service|department)|fire\s*fighters?|firemen|""" +
-            """fire\s+and\s+emergency(?:\s+(?:new\s+zealand|nz))?|emergency\s+services?"""
+        """(?:amb[uao]ll?[aei]n(?:[cs]e|ts)|ambulace|amublance|ambluance)(?:\s+service)?+|ambos?+|police|cops?+|coppers|paramedics?+|firies|fireys|""" +
+            """fire\s+(?:brigade|service|department)|fire\s*fighters?+|firemen|fire\s+and\s+emergency(?:\s+(?:new\s+zealand|nz))?+|emergency\s+services?+"""
 
-    /** Counts after "call", and not after "I need" or "get me" (a toy, a costume). */
     private const val FIRE_ENGINE = """fire\s+(?:engine|truck)"""
 
-    /** "Call emergency", "call NZ emergency": only with nothing after it, so "call emergency plumbers" is an ordinary call. */
-    private const val BARE_EMERGENCY = """(?:nz\s+)?emergency(?=\s*$|\s*[.!?]|\s+(?:now|please)\b)"""
+    /** "Call the pigs" is the police, only with "the" and in the plural. Not "the pigs vet". For farm work see [isFarmCall]. */
+    private const val PIGS = """(?<=\bthe\s)pigs(?!\s+(?:names?|vets?|farmers?|hunters?)\b)"""
+
+    private const val FARM_CALL_CHARS = 200
+    private const val FARM_PLACE =
+        """(?:gate|fence|sheds?|barn|trough|pens?|pig\s*pen|sty|pig\s*sty|paddocks?|field|yards?|feeder|mud)"""
+    private const val FARM_MEAL = """(?:dinner|tea|lunch|breakfast|feed|feeding|food|scraps|swill|(?:feeding|dinner|tea)\s+time)"""
+
+    /** Counts after "call", and not after "I need", "get" or "send": "get the pigs in" is farm work. */
+    private const val CALL_ONLY = """$FIRE_ENGINE|$PIGS"""
+
+    /** "Call emergency", "call NZ emergency": with nothing or a new sentence after it, so "call emergency plumbers" is an ordinary call. */
+    private const val BARE_EMERGENCY = """(?:nz\s+)?emergency(?=\s*$|\s*[.!?]|\s+(?:now|please|quick|im|i|hes|he|shes|she|they|it|we|theres|there|someone|somebody|my|dads?|mums?)\b)"""
     private const val ARTICLE = """(?:(?:an|a|the)\s+)?"""
-    private const val DIGIT_WORD = """zero|oh|o|one|two|three|four|five|six|seven|eight|nine"""
+    const val SERVICE_WITH_ARTICLE = """$ARTICLE(?:$SERVICE)"""
+    private const val DIGIT_WORD = """zero|nought|naught|oh|o|one|two|three|four|five|six|seven|eight|nine"""
 
     /** "the number 111", "emergency number 111", "the police on 111". */
     private val NUMBER_LEAD_RE =
-        Regex("""^(?:(?:the\s+)?(?:emergency\s+)?number\s+|(?:(?:the|an)\s+)?(?:$SERVICE)\s+(?:on|at)\s+)""", CASE)
+        Regex("""^(?:(?:the\s+)?(?:emergency\s+)?number\s+|(?:(?:the|an)\s+)?(?:$SERVICE|$PIGS)\s+(?:on|at)\s+)""", CASE)
 
-    /** The voice normaliser writes "double one one" as "double 1:01". */
-    private val DOUBLE_TIME_RE = Regex("""^(double\s+[0-9]):0([0-9])\b""", CASE)
+    /** The voice normaliser writes "double one one" as "double 1:01" and "double zero zero" as "double 00". */
+    private val DOUBLE_TIME_RE = Regex("""^(double\s+[0-9])(?::0)?([0-9])\b""", CASE)
+    /** "111 Plumbing", "111 Harbour Cafe", "111 people on my list". Not "111 people are hurt" or "111 taxi crash". */
+    private val NAME_OR_COUNT_RE = Regex(
+        """^(?:(?:(?!(?:fire|robbery|crash|accident|attack|shooting|stabbing|emergency|burning|at|in|the|my|near|outside)\b)[a-z]+\s+)?""" +
+            """(?:plumb(?:ing|ers?)|taxis?|cabs|cafe|café|pizza|electrical|electricians?|roofing|cleaning|cleaners|couriers?|catering|motors|movers|rentals|builders|""" +
+            """painters|landscaping|ltd|limited)(?:\s+(?:services?|ltd|limited|company|nz))?|""" +
+            """(?:people|guests|customers|clients|members|friends)(?:\s+(?:on\s+(?:my|the)\s+list|about\s+(?:the|my|our)\s+\S+|tomorrow|today))?)(?=\s*$|\s*[.,!?;]|\s+(?:and|then)\s)""",
+        CASE,
+    )
     private val COUNTRY_PREFIX_RE = Regex("""^(?:\+\s*|plus\s+|00\s*)(?=[1-9])""", CASE)
     private val SWEAR_RE = Regex("""^((?:an|a|the)\s+)?(?:bloody|damn|fucking)\s+""", CASE)
 
@@ -222,17 +318,94 @@ internal object EmergencyCall {
         CASE,
     )
 
-    /** The service, then the end, a sentence stop, or a word that goes on about the emergency. */
+    /**
+     * #3126: what makes "police ..." the name of another thing. "Call the police shop is being robbed" goes on about the emergency,
+     * so a noun counts only with no verb after it, and an everyday noun ([OTHER_THING]) only at the end or before a word such as "about".
+     */
+    private const val HAPPENING =
+        """(?:['’]s(?!\s+(?:number|phone|line))|\s+(?:is|isn['’]?t|was|has|have|are|got|down|on\s+fire|road|rd|street|st)\b)"""
+    private const val OTHER_PLACE_OR_TITLE =
+        """(?:stations?|vetting|museum|recruit\w*|membership|non\W?emergency|constable|sergeant|inspector|superintendent|commissioner|minister|officer)\b(?!$HAPPENING)"""
+    /** #3064: another command starts, with or without a joining word: "call an ambulance company but turn on the torch". */
+    private const val NEXT_COMMAND = """(?:but|so|also|plus|turn|switch|set|start|stop|play|open|add|text|message|call|ring|what['’]?s)"""
+    private const val OTHER_THING =
+        """(?:(?:service|front|help)\s+desk|desk|bay|department|college|academy|school|company|association|union|credit\s+union|charity|band|shop|store|cafe|café|bar|club|""" +
+            """office|records?|checks?|clearance|certificate|forms?|reports?|statement|letter|bills?|account|invoice|insurance|subscription|donations?|course|training|""" +
+            """careers?|jobs?|number|line|hotline|helpline|website|costume|uniform|toy|game|book|movie|show|song|driver|one|""" +
+            """roster|timetable|calendar|newsletter|documentary|podcast|poster|picture|photo|sticker|directions|statistics|history|exam|test|gym|trust|raffle|volunteers?|cadets?|""" +
+            """youth|complaints|media|app)""" +
+            """(?=\s*(?:$|[.,!?;:&])|\s+(?:$NEXT_COMMAND|about|for|in|on(?!\s+fire)|at|from|to|and|then|please|now|today|tomorrow|by|every|of|cafe|club|line|number|address|size|""" +
+            """team|person|office|department|forms?)\b)"""
+
+    /** "Police rugby club", "fire service training centre": one or two words and then a thing or a job at the end. */
+    private const val LONGER_NAME =
+        """(?:(?!(?:at|in|to|on|by|for|from|with|near|outside|and|or|the|my|our|an?|his|her|is|are|has|he|she|there|now|please|quick)\b)[\w'’-]{1,20}\s+){1,2}""" +
+            """(?:shop|store|club|office|officer|centre|center|team|group|department|manager|planner|supplier|maker|choir|band|host|line|trust|museum)\s*(?:$|[.!?]|(?:about|for|on|please|now)\b)"""
+
+    /** #3126: what an emergency sounds like: someone or a house, and what is happening ("dad's collapsed", "he can't breathe", "dave fell"). */
+    private const val WHO =
+        """(?:he|she|they|we|there|someone|somebody|everyone|i|it(?!['’]?s\s+for\b)|(?:(?:my|our|his|her|their|the|an?|this|some|two|three|four|[0-9]{1,3}|old|young|little|elderly)\s+(?:[\w'’-]{1,20}\s+)?)?""" +
+            """(?:dad|daddy|mum|mummy|nana?|gran|granny|grandma|grandad|grandpa|koro|kuia|baby|son|daughter|brother|sister|husband|wife|partner|mate|friend|neighbou?r|""" +
+            """kid|child|children|boy|girl|man|men|woman|women|guy|lady|people|person|ex|aunty|uncle|cousin|burglar|house|shed|kitchen|garage|roof|building|barn|car|chest|head|arm|leg|water)s?)"""
+    private const val HURT =
+        """(?:not\s+(?:breathing|moving|waking)|collapsed|fallen|fell|bleeding|choking|unconscious|hurt|injured|dying|drowning|trapped|burning|on\s+fire|stopped\s+breathing|""" +
+            """having\s+an?\s+(?:heart|stroke|seizure|fit|asthma|allergic)|been\s+(?:hit|shot|hurt|stabbed|attacked|robbed))"""
+    private const val STATEMENT =
+        """(?:$WHO(?:['’](?:s|re|ve|d|ll|m)\b|(?<=\b(?:he|she|there|it))s\b|\s+(?:is|isn['’]?t|are|aren['’]?t|was|were|has|have|had|got|can['’]?t|cannot|won['’]?t|keeps?|hit|cut|""" +
+            """hurts?|broke|passed|stopped|needs|think|just|took|swallowed|fainted|slipped|crashed|overdosed|attacked|threatened|$HURT)\b)|[\p{L}\-]{2,20}(?:['’]?s|\s+(?:is|has|was|just))?\s+$HURT\b|chest\s+pains?\b|$HURT\b|""" +
+            """(?:burglar|intruder|smoke|fire|fight|robbery|crash|accident)\s+(?:in|at|outside|next\s+door|everywhere)\b)"""
+
+    /** What may follow "I need an ambulance" or "send the police". "Report", "roster" or any other noun is not one of these. */
+    private const val PLACE_END = """(?=\s*(?:$|[.,!?;:])|\s+(?:now|please|quick|quickly)\b|.*\s$STATEMENT)"""
+    private const val SIGN =
+        """(?:(?:(?:or|mate|bro),?\s+)?$STATEMENT|really\s+bad(?:ly)?\b|(?:right\s+)?now\b|(?:right|straight)\s+away\b|quick(?:ly)?\b|please\b|asap\b|urgent(?:ly)?\b(?!\s+care)|immediately\b|hurry\b|here\b|(?:because|cos|coz|cause)\b|""" +
+            """as\s+(?:soon|fast|quick|quickly)\s+as\b|if\s+you\s+can\b|to\s+(?:hurry|come(?=\s*(?:$|[.,!?;:])|\s+(?:now|here|quick|quickly|fast|please|to\s+(?:my|our|[0-9]))\b))|""" +
+            """(?:at|to|near|outside)\s+(?:number\s+)?[0-9]{1,5}[a-z]?\s+(?!(?:[ap]\.?m|o['’]?clock|minutes?|hours?|days?|people|on|please|tonight|tomorrow)\b)\p{L}|""" +
+            """(?:(?:at|to|in|on|near|outside)|[0-9]{1,5}[a-z]?)\s+(?:[\w'’-]{1,20}\s+){1,3}(?:street|st|road|rd|avenue|ave|drive|lane|crescent|terrace|highway)\b$PLACE_END|""" +
+            """(?:at\s+home|(?:at|to|in|near|outside)\s+(?:my|our|the|his|her)\s+(?:[\w'’-]{1,20}\s+)?(?:house|home|place|flat|work|office|school|beach|park|pool|marae|farm|pub|shop|dairy|church|hall|airport))\b$PLACE_END|""" +
+            """for\s+an?\s+(?:heart\s+attack|stroke|overdose|emergency)\b|for\s+(?:me|us|him|her|them|someone|somebody|$WHO)\b$PLACE_END)"""
+
+    /** Danger to a person now, narrower than [STATEMENT]: "he's always joking" is not one. */
+    private const val DANGER =
+        """(?:(?:$WHO|[\p{L}\-]{2,20})(?:['’](?:s|re|ve|m)|(?<=\b(?:he|she|there))s|\s+(?:is|isn['’]?t|are|has|have))?\s+(?:just\s+|been\s+)*(?:$HURT|(?:not\s+)?waking\s+up|breaking\s+in|going\s+to\s+(?:die|kill)|dead)\b|""" +
+            """(?:$HURT|chest\s+pains?)\b|$WHO\s+(?:can['’]?t|cannot|won['’]?t|stopped)\s+(?:breathe|breathing|wake|move|stop\s+bleeding)\b|""" +
+            """(?:(?:$WHO)(?:['’]s|s|\s+has|\s+is|['’]ve|\s+have|['’]re)?\s+)(?:got\s+)?(?:an?\s+)?(?:\S+\s+){0,3}?(?:knife|gun|weapon|bomb|burglar|intruder)\b|(?:burglar|intruder|smoke|fire)\s+(?:in|at|outside|everywhere)\b)"""
+    private val DANGER_START_RE = Regex("""^[\s,.!;:-]*(?:(?:and|because|cos|now|please|quick)[\s,]+)*$DANGER""", CASE)
+
+    /** A later time for the call. "Call the police tonight someone broke in" is for now, so a statement after it cancels this. */
+    private const val LATER =
+        """(?:tomorrow|tonight|later|first\s+thing|sometime|at\s+the\s+end\s+of|once\s+(?:i|we)|before\s+(?:work|lunch|dinner|tea|(?:mon|tues|wednes|thurs|fri|satur|sun)day)|this\s+(?:morning|afternoon|evening|arvo|week|weekend|month)|next\s+(?:week|weekend|month|year|time)|""" +
+            """(?:on\s+)?(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:at|on|over)\s+the\s+weekend|in\s+the\s+(?:morning|afternoon|evening)|""" +
+            """after\s+(?:work|school|class|breakfast|lunch|dinner|tea)|in\s+(?:an?|half\s+an|a\s+few|a\s+couple\s+of|[0-9]{1,3}|$DIGIT_WORD|ten|fifteen|twenty|thirty)\s+""" +
+            """(?:minutes?|mins?|hours?|days?|weeks?)|at\s+[0-9][0-9:.]{0,5}\s*(?:[ap]\.?m|o['’]?clock))"""
+
+    /** Not now, not this call, or a line that is not the emergency one. "If you can" and "as soon as possible" change nothing. */
+    private const val NOT_THIS_CALL =
+        """(?:about|(?:(?:please\s+)?$LATER\b|(?:[^\s,.!?;:]{1,20}\s+){0,4}(?:tomorrow|next\s+(?:week|month))\s*[.!?]*$|$LONGER_NAME)(?!.*\s$STATEMENT)|(?:if|unless|when|whenever|as\s+soon\s+as)(?!\s+(?:(?:(?:you|u)\s+(?:can|could)|(?:i|we)\s+(?:can|could)\b(?!\s+(?:not|smell|see|hear|find|get|feel)))|possible)\b)|""" +
+            """or\s+(?:not|(?:an|a|the)\s+(?!$SERVICE|$CALL_ONLY))|on\s+(?:(?:$DIGIT_WORD)\b|[0-9+][0-9\s-]*+(?:$|[.,!?;:&]|(?:and|then|about|please|now|$NEXT_COMMAND)\b))|""" +
+            """no\s+wait\s+(?:call|ring|phone)\b|back(?=\s*(?:$|[.,!?;:])|\s+(?:please|now|about|tomorrow|later|on|when)\b))"""
+
+    /** "Ambo Dave", "Paramedic Pete": a job without "the" and one name, with at most closing words after it. "Ambo quick" is not a name. */
+    private const val PERSON =
+        """(?:ambo|cop|paramedic|fire\s*fighter)\s+(?!(?:now|please|pls|quick|quickly|fast|hurry|help|here|asap|urgent|urgently|immediately|again|mate|bro|eh|jandal|""" +
+            """emergency|bleeding|choking|dying|unconscious|collapsed)\b)[\p{L}\-]++(?:['’]s\s+(?:mobile|cell|phone|number))?""" +
+            """(?:\s+(?:now|please|again|on\s+speaker|on\s+(?:his|her|their)\s+(?:mobile|cell|phone))){0,3}\s*[.!?]*$"""
+
+    /** The service and whatever is said after it, but not the name of another thing or person. */
     private val SERVICE_RE = Regex(
-        """^(?:(?:for|me|us)\s+)?($ARTICLE(?:$SERVICE|$FIRE_ENGINE|$BARE_EMERGENCY))""" +
-            """(?=\s*$|\s*[.,!?;:]|\s+(?:now|please|quick|quickly|right|immediately|straight|urgently|asap|for|to|because|before|and|""" +
-            """i|i'm|i’m|he|she|they|it|we|you|there|theres|hes|shes|its|im|ive|my|our|his|her|a|the|someone|somebody|don't|don’t|""" +
-            """fire(?=\s*$)|or\s+$ARTICLE(?:$SERVICE|$FIRE_ENGINE))\b)""",
+        """^(?:(?:for|(?:me|us)(?=\s+(?:(?:an|a|the)\b|amb(?!o))))\s+)?(?!$PERSON)($ARTICLE(?:$SERVICE|$CALL_ONLY|$BARE_EMERGENCY))(?![\w'’-])""" +
+            """(?!\s+(?:$OTHER_PLACE_OR_TITLE|$OTHER_THING|$NOT_THIS_CALL))""",
         CASE,
     )
 
     private const val CALL =
         """(?:call|ring|dial|phone|(?:make|place|start)\s+an?\s+(?:phone\s+)?call\s+to|(?:try|start)\s+(?:calling|ringing|phoning|dialling|dialing))"""
+    private val FARM_CALL_RE = Regex(
+        """^$CALL\s+the\s+pigs(?:\s+(?:back\s+)?(?:in|over|up|back|home)|""" +
+            """\s+(?:(?:out|down|round)\s+)?(?:for|to|into|from|of)\s+(?:(?:their|the|its|some|a)\s+)?(?:(?:back|front|far|top|bottom)\s+)?(?:$FARM_MEAL|$FARM_PLACE)|""" +
+            """\s+by\s+name|[\s,]+(?:and|then|and\s+then)\s+(?:feed|weigh|wash|count|move)\s+them){1,3}(?:\s+please)?$""",
+        CASE,
+    )
     private val CALL_RE = Regex("""^(?:$CALL|contact)\s+(.+)$""", CASE)
     private val CALL_ANYWHERE_RE = Regex("""(?<![\w'’])$CALL\s+""", CASE)
     private val GIVE_A_CALL_RE = Regex("""(?<![\w'’])give\s+((?:(?!\bgive\b).)+?)\s+an?\s+(?:call|ring|bell|buzz)\b(.*)$""", CASE)
@@ -246,10 +419,10 @@ internal object EmergencyCall {
         CASE,
     )
     private val WHOLE_TARGET_RE = Regex(
-        """^(?:(?:the\s+)?(?:emergency\s+)?number\s+|$ARTICLE(?:$SERVICE)\s+(?:on|at)\s+)?(?:(?:bloody|damn|fucking)\s+)?(?:""" +
-            """(?:\+|plus\s)?(?:(?:(?:(?:double|triple)\s+)?(?:$DIGIT_WORD|eleven|twelve)|(?:double|triple)\s+[0-9]|[0-9]++)(?![\w'’])[\s().,:/-]*)+|""" +
-            """(?:for\s+)?(?:an|a|the)?\s*(?:(?:bloody|damn|fucking)\s+)?(?:$SERVICE|$FIRE_ENGINE|$BARE_EMERGENCY)""" +
-            """(?:\s+(?:and|or)\s+$ARTICLE(?:$SERVICE|$FIRE_ENGINE))*)$""",
+        """^(?:(?:the\s+)?(?:emergency\s+)?number\s+|$ARTICLE(?:$SERVICE|$PIGS)\s+(?:on|at)\s+)?(?:(?:bloody|damn|fucking)\s+)?(?:""" +
+            """(?:\+|plus\s)?(?:(?:(?:(?:double|triple)\s+)?(?:$DIGIT_WORD|eleven|twelve)|(?:double|triple)\s+[0-9]{1,2}|[0-9]++)(?![\w'’])[\s().,:/-]*)+|""" +
+            """(?:for\s+)?(?:an|a|the)?\s*(?:(?:bloody|damn|fucking)\s+)?(?:$SERVICE|$CALL_ONLY|$BARE_EMERGENCY)""" +
+            """(?:\s+(?:and|or)\s+$ARTICLE(?:$SERVICE|$CALL_ONLY))*)$""",
         CASE,
     )
 
@@ -257,13 +430,20 @@ internal object EmergencyCall {
         """^(?:(?:i\s+think\s+)?(?:i|we)\s+(?:(?:really|urgently|also|just)\s+)?need|(?:get|send)(?:\s+(?:me|us))?)\s+($ARTICLE(?:$SERVICE)(?![\w'’]).*)$""",
         CASE,
     )
+
+    /** #3126: a need that goes on with a [SIGN] of an emergency ("I need an ambulance dad's collapsed", "send the police to 5 Main Street"). */
+    private val NEED_AND_MORE_RE = Regex(
+        """^(?:(?:i\s+think\s+)?(?:i|we)\s+(?:(?:really|urgently|also|just)\s+)?need|(?:get|send)(?:\s+(?:me|us))?)\s+""" +
+            """($ARTICLE(?:$SERVICE)(?![\w'’-])(?=\s*[.!?;:]|,?\s+$SIGN).*)$""",
+        CASE,
+    )
     private val NEED_ANYWHERE_RE = Regex("""(?<![\w'’])(?:i|we)\s+(?:(?:really|urgently|also|just)\s+)?need\s+""", CASE)
-    private val FIRE_ENGINE_RE = Regex(FIRE_ENGINE, CASE)
+    private val CALL_ONLY_RE = Regex(CALL_ONLY, CASE)
     private val DOUBT_END_RE =
         Regex("""(?:\b(?:do|whether|if|when|why|thinks|that|game|movie|film|show|book|story|(?:you|they|he|she)\s+think|not\s+sure)|n['’]t\s+(?:think|sure|believe|know))$""", CASE)
-    private val HELP_RE = Regex("""^(?:help[\s,!.]+)*(?:(?:(?:it['’]?s|this\s+is)\s+an\s+)?emergency|emergency\s+call|send\s+help|call\s+for\s+help)(?:[\s,]+(?:now|please|quick|quickly))*$""", CASE)
+    private val HELP_RE = Regex("""^(?:help[\s,!.]++)*+(?:(?:(?:it['’]?s|this\s+is)\s+an\s+)?emergency|emergency\s+call|send\s+help|call\s+for\s+help)(?:[\s,]+(?:now|please|quick|quickly))*$""", CASE)
     /** Only a number, as it is said or as the voice normaliser writes it ("911", "9 1 1", "9:11", "triple zero"). "9/11" and "9-11" are not one. */
-    private val BARE_NUMBER_RE = Regex("""^(?:(?:(?:double|triple)\s+)?(?:zero|one|two|nine|eleven|twelve|[0-9]++)(?:[\s:]+|-(?=[0-9](?![0-9]))|$)|triple\s+(?:oh|o)(?:\s+|$))+(?:[\s,]*(?:now|please|quick|quickly))*$""", CASE)
+    private val BARE_NUMBER_RE = Regex("""^(?:(?:(?:double|triple)\s+)?(?:zero|nought|naught|one|two|nine|eleven|twelve|[0-9]++)(?:[\s:]+|-(?=[0-9](?![0-9]))|$)|triple\s+(?:oh|o)(?:\s+|$))+(?:[\s,]*(?:now|please|quick|quickly))*$""", CASE)
     private val HEAR_ME_RE = Regex("""^if\s+(?:you|anyone|anybody|someone)\s+can\s+hear\s+(?:me|this)[\s,]+(.+)$""", CASE)
     private val GET_NUMBER_RE = Regex("""^get(?:\s+(?:me|us))?\s+(.+\s+on\s+the\s+(?:phone|line)\b.*)$""", CASE)
     private val EMERGENCY_CALL_RE = Regex("""^make\s+an\s+emergency\s+call$""", CASE)
@@ -275,7 +455,7 @@ internal object EmergencyCall {
             """learn(?:ed|t)\s+(?:at|in|from|that)|taught\s+(?:me|us|him|her|them|the)|for\s+example|""" +
             """(?:set|make|add|create|take|write)\s+(?:me\s+)?(?:a|an)\s+(?:new\s+)?""" +
             """(?:reminder|note|memo|list|task|event|appointment|meeting))\b|""" +
-            """^(?:(?:please|jandal|hey\s+jandal|(?:can|could)\s+you)[\s,]+)*(?:google|search|look\s+up|remind|remember|note|text|message|whatsapp|sms|email)\b""",
+            """^(?:(?:please|jandal|hey\s+jandal|(?:can|could)\s+you)[\s,]++)*+(?:google|search|look\s+up|remind|remember|note|text|message|whatsapp|sms|email)\b""",
         CASE,
     )
 
@@ -304,27 +484,94 @@ internal object EmergencyCall {
         CASE,
     )
     private val UNSURE_RE = Regex("""\b(?:do|does|did|should|if|when|whether|why)\s+(?:i|we|you)\s+(?:\S+\s+)?\S+\s+to$|n['’]t\s+(?:think|need|want|have|believe)\b|\bnot\s+sure\b""", CASE)
-    private val ASK_YOU_END_RE = Regex("""\b(?:can|could|will|would)\s+you$""", CASE)
+    private val ASK_YOU_END_RE = Regex("""\b(?:can|could|will|would)\s+(?:one\s+of\s+)?you$""", CASE)
     private val OTHER_CALLER_END_RE = Regex("""(?:\b(?:$CALLER|would|might|may|could|will|always|usually|did|does|to)|['’](?:ll|d))$""", CASE)
 
     /** A take-back directly after the call ("call 111. No, don't"), or the rest of a list item ("add lock up and call 111 to my list"). */
     private val NOT_NOW_END_RE = Regex("""(?:\bno[\s,.!]+(?:don['’]?t|do\s+not)|\bto\s+(?:my|the|our)\s+(?:\S+\s+){0,3}list)$""", CASE)
 
     /** "Text Mum" with nothing to say yet: what comes after "and" is the next request. */
-    private val NO_WORDS_YET_RE = Regex("""^(?:(?:please|jandal|hey\s+jandal|(?:can|could)\s+you)[\s,]+)*(?:text|message|whatsapp|sms|email)\s+(?:(?:my|the)\s+)?\S+$""", CASE)
+    private val NO_WORDS_YET_RE = Regex("""^(?:(?:please|jandal|hey\s+jandal|(?:can|could)\s+you)[\s,]++)*+(?:text|message|whatsapp|sms|email)\s+(?:(?:my|the)\s+)?\S+$""", CASE)
 
     /** The words of a search or a "how do I" end at "and call 111". */
-    private val SEARCH_RE = Regex("""^(?:(?:please|jandal|hey\s+jandal|(?:can|could)\s+you)[\s,]+)*(?:google|search|look\s+up)\b""", CASE)
+    private val SEARCH_RE = Regex("""^(?:(?:please|jandal|hey\s+jandal|(?:can|could)\s+you)[\s,]++)*+(?:google|search|look\s+up)\b""", CASE)
     private val HOW_TO_RE = Regex("""^how\s+(?:do|can)\s+(?:i|we|you)\b""", CASE)
 
     private val JOIN_RE = Regex("""[\s,;]+(?:and\s+then|and\s+also|and|then)\s+""", CASE)
     private val BREAK_RE = Regex("""[.,!?;]+\s+""")
     private val SENTENCE_BREAK_RE = Regex("""[.!?;]+\s+""")
 
-    private const val CRY = """(?:quick|quickly|help|help\s+me|please|hurry|hurry\s+up|emergency|oh|my|god|no|now|hey)"""
-    private val CRY_LEAD_RE = Regex("""^(?:$CRY[\s,!.]+)+""", CASE)
+    /** Any word for an emergency number or service. A number can be said in digits, words or as a time ("1:11"). */
+    private val MENTION_RE = Regex(
+        """\b(?:$SERVICE|$CALL_ONLY|emergency|send\s+help|for\s+help|$DIGIT_WORD|eleven|twelve|(?:double|triple)\s+[0-9]{1,2}|[0-9]*(?:111|112|000|911|999)|[0-9]{1,2}[\s.:/,-]{1,2}[0-9]{1,2})\b""",
+        CASE,
+    )
+    private val NAMED_RE = Regex(
+        """(?<![\w'’])(?:(?:$CALL|calling|ringing|contact)|(?:i|we|you)\s+(?:(?:really|urgently|also|just)\s+)?need|(?:get|send)(?:\s+(?:me|us))?)\s+""",
+        CASE,
+    )
+    private val WHOLE_TARGET_START_RE = Regex(
+        """^(?:(?:for|me|us|the\s+number|number)\s+)?(?:$ARTICLE(?:(?:bloody|damn|fucking)\s+)?(?:$SERVICE|$CALL_ONLY|emergency)(?![\w'’])|""" +
+            """(?:(?:(?:double|triple)\s+)?(?:$DIGIT_WORD|eleven|twelve|[0-9]++)(?![\w'’])[\s.:/-]*+)++)""",
+        CASE,
+    )
+    private val ASK_ANYWHERE_RE = Regex(
+        """(?<![\w'’])(?:$CALL|(?:i|we)\s+(?:(?:really|urgently|also|just)\s+)?need|(?:get|send)(?:\s+(?:me|us))?)\s+""",
+        CASE,
+    )
+
+    /** "Call an ambulance when Mum fell she hit her head": a clause goes on after the service. */
+    private val SERVICE_THEN_CLAUSE_RE = Regex("""^$ARTICLE(?:$SERVICE|$PIGS)(?=\s+(?:if|when|once|unless|how|where|what|who|why|should|after\s+(?:he|she|they|i|we|my|the|mum|dad)|as\s+soon|am\s+i|did|do\s+i|can\s+you|is\s+(?:this|it|he|she|anyone))\b)""", CASE)
+    /** "I need the police he told me to get out", "get me an ambulance where are we": a whole clause goes on after the need. */
+    private val SERVICE_THEN_TALK_RE = Regex(
+        """^$ARTICLE(?:$SERVICE)(?=\s+(?:(?:i|he|she|they|we)(?:['’](?:s|m|re|ve|ll|d))?\s+(?!(?:need|needs|want|wants|order\w*|book\w*|ask\w*|wrote|draw|drew)\b)\S+|""" +
+            """how\s+(?:do|long|can)|where\s+(?:am|are|is)|what\s+(?:do|if|should)|what['’]?s\s+wrong|who\s+is|why\s+(?:is|won['’]?t|can['’]?t)|(?:am|do|should)\s+i|is\s+(?:he|she|anyone|this)|did\s+(?:he|she)|""" +
+            """can\s+you\s+hear|if|when|once|after\s+(?:he|she|the|my)|as\s+soon\s+as|don['’]?t\s+hang|stay\s+with|oh\s+my|we\s+need\s+help|""" +
+            """(?:(?:my|the|our)\s+)?(?:\S+\s+){1,3}?(?:said|says|told|fell|yelled|screamed))\b)""",
+        CASE,
+    )
+
+    /** Whole questions and statements that end in a word which would otherwise lead to the call: "where am I", "should I move him or not", "if you can". */
+    private val CLOSED_BEFORE_RE = Regex("""\b(?:(?:where|who|what)\s+(?:am\s+i|are\s+(?:we|you|they)|is\s+(?:he|she))|or\s+not|if\s+(?:you|anyone|anybody|someone)\s+can|i\s+(?:screamed|yelled|shouted)|don['’]?t\s+tell\s+\S+)$""", CASE)
+
+    /**
+     * Who calls is somebody else, or it is said of people in general: "do shops call", "what if kids ring", "they made me call", "nobody
+     * call". "Did Mum fall call 111" is a whole question, so the call after it is the user's own ([WHOLE_CLAUSE_END_RE]).
+     */
+    private val ASKED_OTHER_RE = Regex(
+        """(?:(?<!\b(?:i|he|she|it|they|we|there|you|to|can|cannot|and|please|just|can['’]t|won['’]t)\s)\b(?!(?:can|could|will|would)\s+(?:(?:some|any)(?:one|body)(?:\s+please)?|one\s+of\s+you)$)(?:did|does|do|has|have|should|will|would|could|can|might|if|when|whenever|because|that|why|how|how\s+come|where)\s+(?!(?:i|we|he|she|they|it|you|there|cpr|something|anything|mouth)(?:['’]|\b))""" +
+            """(?:(?:my|the|his|her|our|your|their|a|an|some|most|many)\s+)?(?:\S+\s+)?\S+|""" +
+            """\b(?:made|makes|make|had|let|lets)\s+(?:me|him|her|us|them|(?:my|the|his|her|our)\s+\S+)|""" +
+            """\b(?:nobody|no\s*one|none(?:\s+of\s+\S+)?|neither(?:\s+of\s+\S+)?|both(?:\s+of\s+\S+)?|all\s+of\s+\S+)|""" +
+            """^(?!.*\b(?:injured|hurt|trapped|sick|bleeding|dying|burnt|drowning|unconscious|missing)\b)(?:(?:the|my|our|most|some|many|all|other|old|young|grown)\s+)*(?:\S+\s+)?(?:kids|children|people|ups|shops|schools|teachers|drivers|parents|folks|farmers|students|neighbou?rs|others|guards|residents|tourists|cafes|gyms)|""" +
+            """(?<!\b(?:i|we)\s)\b(?:should|must|can|could))$""",
+        CASE,
+    )
+
+    /** "Injured people call an ambulance" says what is wrong, not who calls. */
+    private val HURT_PEOPLE_END_RE = Regex("""\b(?:injured|hurt|trapped|sick|bleeding|dying|burnt|drowning|unconscious|missing)\s+(?:people|kids|children)$""", CASE)
+
+    /** The clear cases of [ASKED_OTHER_RE], for words that are read whole: "do shops call", "kids ring", "nobody call", "they made me call". */
+    private val GENERIC_CALLER_RE = Regex(
+        """(?:\b(?:do|does|what\s+if|how\s+come)\s+(?:(?:the|my|your|some|most)\s+)?(?!(?:this|his|us)$)[a-z]{3,}s|""" +
+            """^(?:(?:the|my|our|most|some|many|old|young)\s+)*(?:kids|children|people|shops|schools|neighbou?rs|parents|students|drivers)|""" +
+            """\b(?:nobody|no\s*one|none\s+of\s+(?:them|us|you))|\b(?:made|makes|had)\s+(?:me|him|her|us|them))$""",
+        CASE,
+    )
+
+    /** The clause before the call has its own verb or state, so it is complete: "did Mum fall", "when Dad collapsed", "is the baby ok". */
+    private val WHOLE_CLAUSE_END_RE = Regex(
+        """\b(?:fall|faint|die|breathe|bleed|choke|wake|wake\s+up|move|hurt|collapse|break|eat|swallow|hit|drown|stop|start|help|happen|go|come|fell|broke|hit|cut|came|went|ran|left|choked|""" +
+            """[a-z]{2,}ed|dead|alive|ok|okay|sick|awake|asleep|unconscious|bleeding|breathing|choking|dying|drowning|trapped|outside|inside|out|off|down|up|on|back|again|here|there|now)$""",
+        CASE,
+    )
+    private val SEND_RE = Regex("""(?<=\w)\s+(?:get|send)(?:\s+(?:me|us))?\s+$ARTICLE(?:$SERVICE)(?![\w'’])|(?<=\w)\s+send\s+help(?=\s*$)""", CASE)
+    private val TARGET_END_RE = Regex("""(?<![\w'’])(?:$SERVICE|$CALL_ONLY|111|112|000|911|999|(?:$DIGIT_WORD|triple|double|[0-9])\s+(?:one|two|nine|zero|oh|nought|eleven|twelve|1)|1:1[12]|9:11)(?:[\s,]+(?:now|please|quick|quickly|urgently|here|asap))*\s*$""", CASE)
+
+    private const val CRY = """(?:quick|quickly|help\s+me|help|please|hurry\s+up|hurry|emergency|oh|my|god|no|now|hey)"""
+    private val CRY_LEAD_RE = Regex("""^(?:$CRY[\s,!.]++)++""", CASE)
     private val CRY_OR_STATEMENT_RE = Regex(
-        """^(?:(?:$CRY[\s,]+)+$|(?:i|we|he|she|it|they|there|theres|this|that|the|my|our|his|her|someone|somebody)(?:['’]\w+)?\s(?!.*\b(?:said|says|told\s+\w+),$))""",
+        """^(?:(?:$CRY[\s,]++)++$|(?:i|we|he|she|it|they|there|theres|this|that|the|my|our|his|her|someone|somebody)(?:['’]\w+)?\s(?!.*\b(?:said|says|told\s+\w+),$))""",
         CASE,
     )
 }
