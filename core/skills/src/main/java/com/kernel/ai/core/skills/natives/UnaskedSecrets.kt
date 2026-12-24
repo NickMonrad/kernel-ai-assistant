@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills.natives
 
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.usecase.SummaryFilter
+import com.kernel.ai.core.skills.RouterLeads
 import com.kernel.ai.core.skills.natives.KeepRequest.Target
 import com.kernel.ai.core.skills.natives.SecretText.Token
 import javax.inject.Inject
@@ -43,9 +44,35 @@ object UnaskedSecrets {
         if ('?' in message || !isToldIn(message, chat)) return false
         if (chat.lastOrNull { !it.byUser }?.let { asksSomething(it.text) } == true) return false
         val tokens = SecretText.tokens(message)
-        val said = SecretText.secrets(tokens).flatMap { secret -> secret.takeIf { it.name?.isOwned(tokens) == true }?.let { it.value + it.name!!.range }.orEmpty() }.toSet()
+        val said = SecretText.secrets(tokens).flatMap { secret -> secret.takeIf { it.name?.isOwned(tokens) == true && it.looksLikeCode() }?.let { it.value + it.name!!.range }.orEmpty() }.toSet()
         return said.isNotEmpty() && tokens.indices.all { it in said || tokens[it].word in AROUND }
     }
+
+    /** "My password is rubbish" and "the class code is MATH101" say no code for sure. */
+    private fun SecretText.Secret.looksLikeCode() = text.all(Char::isDigit) ||
+        (name?.kind in setOf(SecretText.Kind.PASSWORD, SecretText.Kind.LOGIN) && text.any(Char::isLetter) && !text.all(Char::isLetter))
+
+    /** The codes in [message] with what they are called ("code", "4386"), and the things they are for ("boat"). */
+    fun namesIn(message: String): Pair<Set<String>, Set<String>> {
+        val tokens = SecretText.tokens(message)
+        val secrets = SecretText.secrets(tokens)
+        val names = secrets.flatMap { secret -> secret.value.map { tokens[it].word } + listOfNotNull(secret.text, secret.name?.head) }.toSet()
+        return names to secrets.flatMap { it.name?.range?.map { at -> tokens[at].word.removeSuffix("'s") }.orEmpty() }.toSet() - names - OWNED_BY
+    }
+
+    /** What [message] says to the app's own line in [reply]: true to keep the code after all, false not to, null when it says something else (#3162). */
+    fun wantsKept(message: String, reply: String): Boolean? {
+        if (!reply.startsWith(SECRET_NOT_SAVED) || '?' in reply) return null
+        val words = message.lowercase().replace('\u2019', '\'').split(NO_LETTER).filter { it.isNotEmpty() }
+        return when {
+            words.any { it in REFUSES } && words.all { it in REFUSES || it in KEEPS || it in POLITE } -> false
+            words.any { it in KEEPS } && words.all { it in KEEPS || it in POLITE } -> true
+            else -> null
+        }
+    }
+
+    /** The user's [message] with only a code in it, without the greeting, when they want it kept after all. */
+    internal fun onlyCode(message: String): String? = RouterLeads.strip(message).text.takeIf { isAllOf(message, listOf(Said(byUser = true, message))) }
 
     /** [reply] ends with a question, and not one that asks for nothing in particular ("How can I help?"). */
     private fun asksSomething(reply: String): Boolean {
@@ -229,6 +256,7 @@ object UnaskedSecrets {
             val message = messages[next]
             val reply = messages.subList(at + 1, next).lastOrNull()
             val namesIt = reply != null && (reply.nouns.any { means(it, secret) } || SecretText.mentions(reply.tokens, setOf(secret.text)).isNotEmpty())
+            if (reply != null && wantsKept(chat[next].text, chat.subList(at + 1, next).last { !it.byUser }.text) == true) return true
             // "That" is Jandal's answer when the user also asked about something else.
             if (reply != null && !namesIt && asksOther(messages[at], secret)) return false
             val text = message.plainFor(message.tokens.indices.take(WINDOW), secret)
@@ -278,9 +306,16 @@ object UnaskedSecrets {
     private val ASKS_IF = Regex("^\\W*(?:(?:so|and|hey|jandal)\\W+)*(?:is|isn't|was|wasn't)\\b", RegexOption.IGNORE_CASE)
     private val OWNED_BY = setOf("my", "our", "the", "his", "her", "their")
     private val QUESTIONS = setOf("what's", "who's", "where's", "how's", "when's", "there's")
+    private val NO_LETTER = Regex("[^\\p{L}']+")
+    private val REFUSES = setOf("no", "nope", "nah", "not", "never", "don't", "dont", "leave")
+    private val KEEPS = setOf("yes", "yeah", "yep", "yup", "ya", "aye", "sure", "please", "do", "keep", "save", "remember", "store", "definitely", "absolutely")
+    private val POLITE = setOf(
+        "ok", "okay", "it", "that", "this", "them", "both", "thanks", "thank", "you", "cheers", "jandal", "then", "just", "can", "could", "would", "go", "ahead", "for", "me", "oh", "and", "so", "actually",
+        "need", "to", "mind", "worries", "all", "good", "fine", "it's", "that's", "of", "course", "mate",
+    )
     private val AROUND = SaveThat.GREETING + OWNED_BY + setOf(
         "and", "also", "so", "well", "um", "uh", "oh", "ok", "okay", "right", "thanks", "cheers", "btw", "fyi", "by", "way", "just", "you", "know", "letting",
-        "is", "are", "was", "now", "it's", "that's", "here's", "for", "to", "of", "as",
+        "number", "is", "are", "was", "now", "it's", "that's", "here's", "for", "to", "of", "as",
     )
     private val POINTS = Regex("\\b(?:that|this|it|these|those)\\b")
     private val OTHER_QUESTION = Regex("^(?:what|what's|whats|how|how's|when|when's|where|where's|who|who's|why|which|is|are|does|do|tell me)\\b")

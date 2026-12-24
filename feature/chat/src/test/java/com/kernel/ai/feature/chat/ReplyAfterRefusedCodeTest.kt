@@ -76,6 +76,34 @@ class ReplyAfterRefusedCodeTest {
         assertEquals(null, replyAfterRefusedCode("Your dog's name is saved.", "", otherActionRan = false, otherSaved = true))
     }
 
+    private val boat = com.kernel.ai.core.skills.natives.UnaskedSecrets.namesIn("My boat code is 4386. What do you know about my dog?")
+    private fun told(reply: String) = replyAfterRefusedCode(reply, "", otherActionRan = false) { keepsOtherThing(it, boat) }
+
+    @Test
+    fun `what a memory says of other things stays beside a told code`() {
+        val lost = listOf(
+            "I've got it noted that your dog is called Max.", "I've noted that you like jazz.", "Your dog's name is saved as Max.", "I have your dog's birthday saved as 3 May.", "I've got Max down as your dog.", "I've logged that your dog is a labrador.",
+            "I noted that you moved in 2019.", "Your dog is recorded as Max.", "I've got your address saved as Nelson.", "I've kept a note that your dog hates baths.", "The vet appointment is noted for Friday.", "I remembered that you have a dog called Max.",
+            "I've stored that the spare key is in the shed.", "Your allergy to nuts is noted.", "I've got your sister's name noted as Ana.", "Your boat is saved as Kea.", "I have it recorded that your car is blue.", "I've got it saved that you're vegan.",
+            "The bins are noted for Tuesday.", "I've saved your phone number as 021 555 0142.", "I noted your favourite colour is green.", "Your holiday is logged for July.", "I've got it noted that you work at the port.", "I've stored your shoe size as 42.", "I've got your dog's food noted as chicken.",
+        ).filter { told(it) != null }
+        assertEquals(emptyList<String>(), lost)
+        assertEquals("$SECRET_NOT_SAVED\n\nYour dog is called Max.", told("That's saved, and your dog is called Max."))
+        assertEquals("$SECRET_NOT_SAVED\n\nI've got it noted that your dog is called Max.", told("That's locked in. I've got it noted that your dog is called Max."))
+    }
+
+    @Test
+    fun `a claim about the told code goes also when a memory was read`() {
+        val shown = listOf(
+            "That's locked in.", "Got it saved.", "I'll update that in your records.", "I've got it saved for you.", "Your boat code is saved.", "I've noted 4386.", "I've saved your boat code as 4386.", "I've got that noted down.", "All saved!", "Noted.",
+            "I've updated your records.", "I've added it to your notes.", "It's stored safely.", "I've made a note of that.", "I'll remember that.", "I'll keep that in mind.", "Kia ora Kiri, that's saved.", "I've saved the code for you.", "That's been recorded.", "I've logged it for when you need it.",
+            "Your code's been recorded.", "Boat code saved.", "I've saved that number for you.", "I've stored your boat details.", "Saved for your next trip.", "It's in my memory now.", "I've put it in your notes.", "Consider it saved.", "I've committed that to memory.", "I've got it written down.",
+            "I've saved your new access code.", "I'll hang on to it.", "I've jotted it down for next time.", "Your records are updated.", "That one's saved.", "I've recorded the digits.", "Safely stored.", "I've filed it away for the boat.", "I'm saving that now.", "I won't forget it.",
+            "That's stored in your notes.", "I've saved it, Kiri.", "It's all recorded for you.", "I've got the code logged.", "Your boat code has been updated.", "I've kept that on file.", "Right, that's noted down.", "I've now stored it.", "I'll save that for later.", "I've updated the record.",
+        ).filter { told(it)?.contains(it) != false }
+        assertEquals(emptyList<String>(), shown)
+    }
+
     private val falseClock = listOf(
         "Your timer's running.", "A timer for 5 minutes has been set.", "Timer started.", "The 5 minute timer is on.", "Your alarm is all set for 7.", "Five-minute timer is ticking.", "Your timer is counting down.",
         "It's set for 5 minutes.", "That's all set.", "Starting a 5 minute timer now.", "The countdown is under way.", "Alarm created for 7am.", "I\u2019ve started your timer.", "Your **timer** is now active.",

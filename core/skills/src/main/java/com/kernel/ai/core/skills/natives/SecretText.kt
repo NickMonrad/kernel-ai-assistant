@@ -12,7 +12,7 @@ internal object SecretText {
     class Token(val raw: String, val word: String, val sentence: Int, val breaks: Boolean)
 
     /** What a secret is called, at [range] with its place: "the front gate code", "the code for the alarm". */
-    class Noun(val range: IntRange, val kind: Kind, private val head: String, private val words: Set<String>) {
+    class Noun(val range: IntRange, val kind: Kind, val head: String, private val words: Set<String>) {
         /** The same word, "PIN" and "PIN". */
         fun hasHeadOf(other: Noun) = head == other.head
 
@@ -29,7 +29,7 @@ internal object SecretText {
         val span = from..to
     }
 
-    enum class Kind { PIN, CODE, BARE_CODE, PASSWORD, NUMBER }
+    enum class Kind { PIN, LOGIN, CODE, BARE_CODE, PASSWORD, NUMBER }
 
     // Checked on the phone's ICU engine too: SavedMemoryGroundingDeviceTest.
     private val JOINED = Regex("(?<=\\p{L})[:=](?=[^\\s/])")
@@ -140,7 +140,7 @@ internal object SecretText {
     private fun word(core: String): String = INNER_HYPHEN.replace(core, "").lowercase()
 
     private val PAIRS = mapOf(
-        "wi" to setOf("fi"), "one" to setOf("time"), "two" to setOf("factor"), "log" to setOf("in"), "sign" to setOf("in"), "pass" to setOf("code", "word", "phrase"),
+        "wi" to setOf("fi"), "one" to setOf("time"), "two" to setOf("factor"), "log" to setOf("in"), "user" to setOf("name"), "sign" to setOf("in"), "pass" to setOf("code", "word", "phrase"),
     )
 
     /** "pass code" and "wi fi" are one word. */
@@ -176,7 +176,8 @@ internal object SecretText {
             "number" -> Kind.NUMBER.takeIf { owner in NUMBERED && (owner != "security" || tokens.getOrNull(at - 2)?.word == "social") }
             "account" -> Kind.NUMBER.takeIf { owner == "bank" }
             // "My work login is ana77", not "my login time is 0830".
-            "login" -> Kind.PIN.takeIf { before != null && before != "to" && owner !in NO_THING && (tokens[at].breaks || next == null || next in LINKS || next in PREPOSITIONS) }
+            "login" -> Kind.LOGIN.takeIf { (before != null || tokens[at].breaks) && before != "to" && owner !in NO_THING && (tokens[at].breaks || next == null || next in LINKS || next in PREPOSITIONS || next in LOGIN_INFO) }
+            "username", "credential" -> Kind.LOGIN
             in CODES -> when {
                 owner in HARMLESS || owner in NO_THING || isHarmlessFor(tokens, at) || isShown(tokens, at) || (next in CODE_AS_WORK && !tokens[at].breaks) -> null
                 isKnown || end > at || isPossessive(before) -> Kind.CODE
@@ -191,7 +192,7 @@ internal object SecretText {
             else -> null
         } ?: return null
         // "My camper van code": the words after "my" are the thing.
-        val isNewThing = isCode && kind == Kind.CODE && before != null && !isOfNoun(before) && before !in LINKS && before !in ASKING
+        val isNewThing = (kind == Kind.CODE && isCode || kind == Kind.LOGIN) && before != null && !isOfNoun(before) && before !in LINKS && before !in ASKING
         var start = if (isNewThing) thingStart(tokens, at) else at
         val things = (tokens.subList(start, at) + tokens.subList(at + 1, end + 1)).map { it.word }.filter { it !in OWNERS && it !in PREPOSITIONS }
         while (start > 0 && !tokens[start - 1].breaks && tokens[start - 1].sentence == tokens[at].sentence && isOfNoun(tokens[start - 1].word)) start--
@@ -308,6 +309,7 @@ internal object SecretText {
         var i = 0
         while (i < tokens.size) {
             val run = runAt(tokens, i)
+            loginPair(tokens, i)?.let { out += it }
             if (run == null) {
                 i++
                 continue
@@ -324,6 +326,17 @@ internal object SecretText {
         return out
     }
 
+    /** "kiri@example.com / blue77": what comes after an email address, without a name for it. */
+    private fun loginPair(tokens: List<Token>, at: Int): Secret? {
+        if ('@' !in tokens[at].raw) return null
+        val next = if (tokens.getOrNull(at + 1)?.word in setOf("and", "with")) at + 2 else at + 1
+        return valueAt(tokens, next, Kind.PIN, links = false)?.takeIf { it.first.any(Char::isLetter) }?.let { (text, range) -> Secret(text, range, at, range.last) }
+    }
+
+    private val LOGIN_INFO = setOf("details", "info", "name")
+    private val LOGIN_SHAPE = Regex("[@._/]")
+    private val STATE = Regex("(?:ing|ed|ly)$|^(?:slow|down|through|via|google|facebook|apple)$")
+
     private fun isCardNumber(digits: String): Boolean =
         digits.reversed().withIndex().sumOf { (i, c) -> c.digitToInt().let { if (i % 2 == 1) it * 2 / 10 + it * 2 % 10 else it } } % 10 == 0
 
@@ -335,7 +348,7 @@ internal object SecretText {
             val digits = digits(tokens, run)
             val isLength = !tokens[run.last].breaks && tokens.getOrNull(run.last + 1)?.word in UNITS
             val fits = when (kind) {
-                Kind.PIN, Kind.BARE_CODE -> digits.length in 4..CODE_DIGITS.last
+                Kind.PIN, Kind.LOGIN, Kind.BARE_CODE -> digits.length in 4..CODE_DIGITS.last
                 Kind.CODE, Kind.PASSWORD -> digits.length in CODE_DIGITS
                 Kind.NUMBER -> digits.length >= CODE_DIGITS.first
             }
@@ -344,9 +357,11 @@ internal object SecretText {
         val core = token.raw.trim { !it.isLetterOrDigit() }
         val isMixed = core.length >= 4 && core.any(Char::isDigit) && core.any(Char::isLetter) && !AMOUNT.matches(core)
         if (isMixed) return core.lowercase() to at..at
+        if (kind == Kind.LOGIN && (LOGIN_SHAPE.containsMatchIn(core) || '/' in token.raw)) return core.lowercase() to at..at
+        if (kind == Kind.LOGIN && (STATE.containsMatchIn(token.word) || !links)) return null
         if (kind == Kind.PIN || kind == Kind.BARE_CODE) return null
         if (CAPITALS.matches(core) && tokens.any { t -> t.raw.any(Char::isLowerCase) }) return core.lowercase() to at..at
-        if (kind != Kind.PASSWORD || !links || token.word.length < 3 || token.word in NO_PASSWORD || token.word.endsWith("'s")) return null
+        if ((kind != Kind.PASSWORD && kind != Kind.LOGIN) || !links || token.word.length < 3 || token.word in NO_PASSWORD || token.word.endsWith("'s")) return null
         // A plain word: "the password is bluebird", "blue bird 77", not "the password is getting old".
         val isDoing = (token.word.endsWith("ing") || token.word.endsWith("ed") || token.word.endsWith("ly") || token.word.endsWith("er")) && !token.breaks && tokens.getOrNull(at + 1)?.sentence == token.sentence
         return if (isDoing) null else token.word to at..at
@@ -404,7 +419,7 @@ internal object SecretText {
         if (isNumber(tokens[range.first])) digits(tokens, range) else tokens[range.first].raw.trim { !it.isLetterOrDigit() }.lowercase()
 
     /** False for a text without a number or the name of a secret, which needs no closer look. */
-    fun mayBeIn(text: String): Boolean = tokens(text).let { tokens -> text.any(Char::isDigit) || tokens.any(::isNumber) || nouns(tokens).isNotEmpty() }
+    fun mayBeIn(text: String): Boolean = tokens(text).let { tokens -> text.any(Char::isDigit) || tokens.any(::isNumber) || nouns(tokens).isNotEmpty() || shaped(tokens).isNotEmpty() }
 
     private val CODE_DIGITS = 3..8
     private const val PLACE_WORDS = 10

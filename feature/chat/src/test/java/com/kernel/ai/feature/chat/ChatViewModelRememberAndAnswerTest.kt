@@ -532,7 +532,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
 
     /** #3162: on the S23U the model answered these without a call of save_memory, and nothing was saved. */
     @Test
-    fun `a message with only a code is answered by the app, typed and spoken, and save that still reaches the model`() = runTest(dispatcher) {
+    fun `a message with only a code is answered by the app, typed and spoken`() = runTest(dispatcher) {
         for ((said, claim) in listOf(
             "My boat code is 4386" to "Kia ora. Got it. The boat code is now 4386.",
             "My caravan code is 6052" to "Kia ora. I'll make sure my caravan code is updated to 6052 now.",
@@ -548,13 +548,6 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             assertTrue(said in vm.getConversationAsText(), said)
         }
         assertEquals(emptyList<String>(), prompts)
-
-        val vm = send("My boat code is 4386")
-        model("Done.") { kernelAIToolSet.saveMemory("my boat code is 4386") }
-        vm.onInputChanged("save that")
-        vm.sendMessage()
-        advanceUntilIdle()
-        assertEquals(listOf("my boat code is 4386"), contents)
     }
 
     @Test

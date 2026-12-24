@@ -946,6 +946,7 @@ class ChatViewModel @Inject constructor(
 
     /** The RAG tokens the previous turn injected: the reset projection uses them, since this turn's RAG is not built yet (B3). */
     private var lastRagTokenCost = 0
+    private var promptHasProfile = false
 
     /** Starts a new live window at [messageId] (or at nothing, when the native conversation holds no history). */
     private fun startLiveWindow(messageId: String?) {
@@ -1831,6 +1832,7 @@ class ChatViewModel @Inject constructor(
         includeProfile: Boolean = LockedActionGate.personalReadsAllowed(),
     ): String {
         val profile = if (includeProfile) userProfileRepository.get() else ""
+        promptHasProfile = profile.isNotBlank()
         val personaMode = jandalPersona.currentPersonaMode
         val dateTime = if (includeCurrentDateTime) {
             LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm", Locale.ENGLISH))
@@ -2017,7 +2019,10 @@ class ChatViewModel @Inject constructor(
         if ((!saveFailed && !kernelAIToolSet.codeRefusedInTurn()) || reply.isBlank() || looksLikeUnambiguousToolCall(reply)) return reply
         val confirmations = kernelAIToolSet.saveConfirmationsInTurn()
         if (kernelAIToolSet.codeRefusedInTurn()) {
-            replyAfterRefusedCode(reply, confirmations, otherActionRan = confirmations.isNotEmpty() || kernelAIToolSet.actionRanInTurn(), otherSaved = kernelAIToolSet.memorySavedInTurn())?.let { return it }
+            // The code was only told, and the model could read memories: what it says of other things can be true.
+            val readMemory = !saveFailed && (kernelAIToolSet.searchedMemoryInTurn() || lastRagTokenCost > 0 || promptHasProfile)
+            val code = if (readMemory) UnaskedSecrets.namesIn(_messages.value.lastOrNull { it.role == ChatMessage.Role.USER }?.content.orEmpty()) else null
+            replyAfterRefusedCode(reply, confirmations, otherActionRan = confirmations.isNotEmpty() || kernelAIToolSet.actionRanInTurn(), otherSaved = kernelAIToolSet.memorySavedInTurn()) { code != null && keepsOtherThing(it, code) }?.let { return it }
         }
         if (!saveFailed) return reply
         return replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), confirmations)
@@ -2104,6 +2109,17 @@ class ChatViewModel @Inject constructor(
 
     /** #3162: a message with nothing but a code nobody asked to keep is answered here. The model claimed to have kept it, without a save. */
     private suspend fun answersUnaskedCode(convId: String, message: String): Boolean {
+        // "Yes please" and "no thanks" right after that line. The model said "Okay, saved." and nothing was.
+        val earlier = _messages.value.dropLast(1)
+        when (earlier.lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT }?.let { UnaskedSecrets.wantsKept(message, it.content) }) {
+            true -> if (!saveBefore(convId, "save that", earlier)) appendAssistantMessage(convId, SECRET_NOT_SAVED, shouldIndex = false)
+            false -> appendAssistantMessage(convId, "Okay, I won't save it.", shouldIndex = false)
+            null -> return answersOnlyCode(convId, message)
+        }
+        return true
+    }
+
+    private suspend fun answersOnlyCode(convId: String, message: String): Boolean {
         if (!UnaskedSecrets.namesOne(message) || !UnaskedSecrets.isAllOf(message, chatForSecrets())) return false
         appendAssistantMessage(convId, SECRET_NOT_SAVED, shouldIndex = false)
         // The native conversation has not seen this turn, and "save that" can come next.
@@ -2143,6 +2159,11 @@ class ChatViewModel @Inject constructor(
     private suspend fun answerSaveThat(convId: String, text: String): Boolean {
         val earlier = _messages.value.dropLast(1)
         if (!SaveRequest.isForTheApp(text, earlier.lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT }?.content)) return false
+        return saveBefore(convId, text, earlier)
+    }
+
+    /** Saves what the user said in [earlier] and shows the result. False when the model must read it. */
+    private suspend fun saveBefore(convId: String, text: String, earlier: List<ChatMessage>): Boolean {
         val skill = skillRegistry.get("save_memory") as? SaveMemorySkill ?: return false
         val statedIn = listOfNotNull(earlier.lastOrNull { it.role == ChatMessage.Role.USER }?.id)
         val result = skill.saveThat(text, convId, statedIn) ?: return false

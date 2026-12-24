@@ -19,7 +19,7 @@ class UnaskedSecretsTest {
     fun `a message with nothing but an unasked code is answered by the app`() {
         for (said in listOf(
             "My boat code is 4386", "My caravan code is 6052", "My caravan code is 5160.", "The ute code is 5160", "Kia ora, my boat code is 4386", "Hey Jandal, just so you know, my gate code is 7719.",
-            "my pin is four eight two one", "Mum's gate code is 4386", "The code for the shed is 4821", "4821 is my gate code", "The wifi password is bluebird77", "Here's my gate code: 7719",
+            "my pin is four eight two one", "Mum's gate code is 4386", "The code for the shed is 4821", "4821 is my gate code", "The wifi password is bluebird77", "My PIN number is 4821", "My work login is ana77", "Here's my gate code: 7719",
             "My gate code is 7719 and my boat code is 4386", "Hi / Jandal: Kia ora! How can I help? / My boat code is 4386", "My boat code is 4386 / Jandal: $SECRET_NOT_SAVED / The ute code is 5160",
         )) assertTrue(isAllOf(said), said)
     }
@@ -35,6 +35,58 @@ class UnaskedSecretsTest {
             "Remember my gate code is 7719", "My gate code is 7719, can you remember that?", "No, my gate code is 7719", "what's my gate code 7719 for",
             "Save my gate code / Jandal: Sure, what is it? / My gate code is 7719", "Text Mum about the gate / Jandal: What's the gate code? / The gate code is 7719",
         )) assertEquals(false, isAllOf(said), said)
+    }
+
+    @Test
+    fun `everyday messages whose value does not look like a code go to the model`() {
+        val lost = listOf(
+            "My password is compromised", "My wifi password is rubbish", "The class code is MATH101", "My password is weak", "My password is embarrassing", "The wifi password is unreadable", "My password is hacked", "Our password is shared",
+            "My password is gibberish", "The password is bluebird", "My login is broken", "My login is slow", "My login is playing up", "My username is taken", "My username is embarrassing", "My login is through Google",
+            "The course code is COMP102", "The unit code is HIST210", "My team code is WARRIORS", "The booking code is QZX7PL", "My login name is terrible", "The colour code is FF8800", "The seat code is 12A", "The room code is B204", "My friend code is KIWI77",
+            "My password is ancient", "The wifi password is on the fridge", "Our wifi password is ridiculous", "My password is a joke", "My passwords are everywhere", "The login page is down", "My login time is 0830", "My email is kiri@example.com",
+            "My licence plate is KEA123", "The meeting is in room 4386", "My rego is KEA123", "My house is number 4386", "I live at 4821 State Highway 6", "The year was 1985", "My car has 4386 km on it", "My student number is 4386127", "My bus is the 4386",
+            "My lucky number is 4386", "My locker is number 101", "My pin came in the post", "I lost my pin", "I changed my wifi password", "My new password is so long", "The alarm code changed", "The code was wrong", "My phone code won't work", "My code compiles now",
+            "I need a new gate code", "The gate code is on the fridge", "Mum forgot her PIN", "My PIN got blocked", "The door has a code", "My wifi password is the dog's name", "Our gate has no code", "The password expired",
+            "My login details are lost", "Our team password was funny", "The login is hopeless", "My password is a disgrace", "Our wifi password is stupidly long",
+        ).filter(::isAllOf)
+        assertEquals(emptyList<String>(), lost)
+    }
+
+    @Test
+    fun `yes to the app's own line keeps the code, no does not, and only right after it`() {
+        val before = "My boat code is 4386 / Jandal: $SECRET_NOT_SAVED"
+        for (yes in listOf("yes please", "yes", "keep it", "please do", "ok save it", "Yep!", "sure, go ahead", "Yes please, Jandal", "can you save it please")) {
+            assertEquals(true, UnaskedSecrets.wantsKept(yes, SECRET_NOT_SAVED), yes)
+            assertEquals("My boat code is 4386", kept("$before / $yes", "My boat code is 4386"), yes)
+            assertEquals("", kept("My boat code is 4386 / Jandal: $SECRET_NOT_SAVED / How are you? / Jandal: All good. / $yes", "My boat code is 4386").takeIf { yes.startsWith("y", true) }.orEmpty(), yes)
+        }
+        for (no in listOf("No", "no thanks", "don't", "nah, all good", "no need to save it", "please don't")) {
+            assertEquals(false, UnaskedSecrets.wantsKept(no, SECRET_NOT_SAVED), no)
+            assertEquals("", kept("$before / $no", "My boat code is 4386"), no)
+        }
+        for (other in listOf("ok", "thanks", "ok thanks", "no my boat code is 4387", "yes and what's the weather", "keep the change", "Do you like boats")) assertEquals(null, UnaskedSecrets.wantsKept(other, SECRET_NOT_SAVED), other)
+        assertEquals(null, UnaskedSecrets.wantsKept("yes please", "Would you like a joke?"))
+    }
+
+    /** #2981: the model may not keep a login that was only told. */
+    @Test
+    fun `an unasked login is not kept`() {
+        val kept = listOf(
+            "My camera login is admin / bluebird" to "Kiri's camera login is admin / bluebird", "the login for the camera is admin / bluebird" to "The login for the camera is admin / bluebird",
+            "my login is kiri.t / bluebird77" to "Kiri's login is kiri.t / bluebird77", "My login is kiri@example.com" to "Kiri's login is kiri@example.com", "kiri@example.com / blue77" to "Kiri's email and password are kiri@example.com / blue77",
+            "kiri@example.com bluebird77" to "Kiri uses kiri@example.com and bluebird77", "Username kiri, password bluebird77" to "Kiri's username is kiri and the password is bluebird77", "my username is kiri_t" to "Kiri's username is kiri_t",
+            "my user name is admin" to "Kiri's user name is admin", "login: admin/bluebird" to "Login: admin/bluebird", "My work login details are admin and bluebird" to "Kiri's work login details are admin and bluebird",
+            "My streaming login is kiri@example.com, bluebird77" to "Kiri's streaming login is kiri@example.com with password bluebird77", "The router login is admin admin" to "The router login is admin admin",
+            "my log in is kiri.t" to "Kiri's log in is kiri.t", "The printer credentials are admin / bluebird" to "The printer credentials are admin / bluebird", "my bank username is kiri77" to "Kiri's bank username is kiri77",
+            "The doorbell login is guest / bluebird" to "Kiri's doorbell login is guest / bluebird", "The NAS login is root / bluebird" to "The NAS login is root / bluebird", "my school login is 77kiri" to "Kiri's school login is 77kiri",
+            // A second set.
+            "login for the baby monitor is kiri / tui2024" to "The baby monitor login is kiri / tui2024", "the scanner's login is office" to "The scanner's login is office", "My tax login: kiri.t" to "Kiri's tax login: kiri.t",
+            "kiri.t@example.com, Tui2024" to "Kiri's details are kiri.t@example.com, Tui2024", "Usernames kiri and ana" to "The username is kiri", "my game login is tuifan" to "Kiri's game login is tuifan",
+            "The username for the camera is admin and the password is bluebird" to "The username for the camera is admin and the password is bluebird",
+        ).filter { (said, memory) -> UnaskedSecrets.without(memory, chat(said)).isNotBlank() }
+        assertEquals(emptyList<Pair<String, String>>(), kept)
+        for (memory in listOf("Kiri's email is kiri@example.com", "Kiri can't log in to the bank", "Kiri plays guitar / piano", "Kiri's login is broken")) assertEquals(memory, kept("hello", memory))
+        assertEquals("Kiri's camera login is admin / bluebird", UnaskedSecrets.without("Kiri's camera login is admin / bluebird", chat("Remember my camera login is admin / bluebird")))
     }
 
     @Test
