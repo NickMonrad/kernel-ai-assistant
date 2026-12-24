@@ -87,6 +87,24 @@ class RouterRememberAndAnswerTest {
         }
     }
 
+    /** #2981 with #2956: a code alone is no save, but beside "remember" it is asked for. The turn was refused and nothing was saved. */
+    @Test
+    fun `every fact beside a remember is saved, a second code too`() {
+        val gateCode = "my gate code is 7719"
+        for ((said, facts) in listOf(
+            "$gate My shed code is 3302. My dog is called Max." to listOf(gateCode, "My shed code is 3302", "My dog is called Max."),
+            "$gate My dog is called Max. My shed code is 3302." to listOf(gateCode, "My dog is called Max", "My shed code is 3302"),
+            "Remember my alarm PIN is 4821. My wifi password is kereru55. My car is a Mazda." to listOf("my alarm PIN is 4821", "My wifi password is kereru55", "My car is a Mazda."),
+            "$gate My shed code is 3302. Set a timer for 5 minutes." to listOf(gateCode, "My shed code is 3302"),
+            "Set a timer for 5 minutes. $gate My shed code is 3302." to listOf(gateCode, "My shed code is 3302"),
+        )) assertEquals(facts.map { it.trimEnd('.') }, saves(router.route(said)).map { it.trimEnd('.') }, said)
+        // Not asked for, or taken back.
+        for (said in listOf(
+            "My shed code is 3302. Set a timer for 5 minutes.", "$gate Don't save that. My shed code is 3302.", "$gate My shed code is 3302. Set a timer for 5 minutes. Don't save that.",
+            "Remember to feed the cat. My shed code is 3302. My dog is called Max.",
+        )) assertTrue(saves(router.route(said)).none { "3302" in it }, said)
+    }
+
     @Test
     fun `a turn this route already gave to the model whole still goes there whole`() {
         listOf("No pulse.", "No nuts.", "What's a good side dish?").forEach { said ->

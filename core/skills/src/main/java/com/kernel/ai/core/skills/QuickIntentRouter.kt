@@ -6544,7 +6544,7 @@ class QuickIntentRouter(
             return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
         // A clause with a negation anywhere ("stop, don't cancel the alarm") never runs: it is dropped, never routed.
-        val results = parts.map { part ->
+        val alone = parts.map { part ->
             if (RouterClauses.hasNegation(part)) {
                 RouteResult.FallThrough(input = part, frame = FallThroughFrame.Negation)
             } else {
@@ -6556,10 +6556,10 @@ class QuickIntentRouter(
         // before or after the save is kept in the saved text. Two saves, and any turn dev does not refuse, keep the rules below.
         if (allowStatementJoin && parts.none { RouterClauses.hasNegation(it) }) {
             val saves = parts.indices.filter {
-                RouterClauses.isExplicitSave(parts[it]) && (results[it] as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory"
+                RouterClauses.isExplicitSave(parts[it]) && (alone[it] as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory"
             }
             val statementJoin = saves.size == 1 && parts.indices.any { it !in saves } && parts.indices.all {
-                it in saves || (results[it] is RouteResult.FallThrough && RouterClauses.isStatement(parts[it]))
+                it in saves || (alone[it] is RouteResult.FallThrough && RouterClauses.isStatement(parts[it]))
             }
             if (statementJoin && devRefusesTurn(input)) {
                 val firstSave = saves.first()
@@ -6580,6 +6580,7 @@ class QuickIntentRouter(
                 }
             }
         }
+        val results = if (allowStatementJoin) withAskedCodes(parts, alone) else alone
         // #2815 (Opus round 1): a clause that falls through makes the whole turn fall through, so no part of the request is run
         // alone ("dim the lights and turn on the fan" must not run the fan). A remind-that clause is kept as before.
         // A self-correction fragment ("Actually 7") and a one-word interjection ("What? Turn on the light") are read by the
@@ -6627,6 +6628,20 @@ class QuickIntentRouter(
         // handOff stays null here: the chat hands the fall-through clauses to the model itself (ClauseTurnRunner). Only
         // answerBesideRemember sets it, for words that are in no fall-through clause (#2956).
         return RouteResult.Clauses(input = text, clauses = clauses, handOff = null, skipped = skipped)
+    }
+
+    /**
+     * "Remember my gate code is 7719. My shed code is 3302. My dog is called Max.": alone, "My shed code is 3302." is no request to save
+     * (#2981), and one such clause made the router refuse the whole turn. Beside an explicit save it is asked for, unless a save is taken back.
+     */
+    private fun withAskedCodes(parts: List<String>, results: List<RouteResult>): List<RouteResult> {
+        val isAsked = parts.indices.any { RouterClauses.isExplicitSave(parts[it]) && isMemorySave(results[it]) } &&
+            parts.none { RememberTurn.takeBack(it) != null }
+        if (!isAsked) return results
+        return parts.zip(results) { part, result ->
+            val isCode = result is RouteResult.FallThrough && RouterClauses.isStatement(part) && UnaskedSecrets.isIn(part)
+            if (isCode) routeSingle("remember $part").takeIf(::isMemorySave) ?: result else result
+        }
     }
 
     // #2581 — "forget that …", "forget what I said about …" and "delete the memory about …" name a saved memory. The
