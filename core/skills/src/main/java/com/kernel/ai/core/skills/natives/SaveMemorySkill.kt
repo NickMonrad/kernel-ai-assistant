@@ -5,6 +5,7 @@ import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
+import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
@@ -154,7 +155,7 @@ bulk_add_to_list (two or more items) for that instead.
 
     /**
      * What the user is told when an action ran and what they also asked to keep was not saved (#3135). Null when they asked for nothing
-     * else, or when the words are in [actionText]: then they are the text of the message or the alarm.
+     * else, or when the words are in [actionText]: then they are the text of the message or the alarm. A list takes single words, so one is enough.
      */
     fun notSavedBesideAction(message: String, actionText: String): String? {
         val reading = AskedFact.read(message)
@@ -169,7 +170,7 @@ bulk_add_to_list (two or more items) for that instead.
         val line = if ((reading as? AskedFact.Reading.Unclear)?.needsName == true) SAVE_NEEDS_NAME else SAVE_NOT_CLEAR
         return when {
             words.isEmpty() -> line
-            (words intersect stems(actionText)).size * 2 > words.size -> null
+            (words intersect stems(actionText)).size.let { if (KernelAIToolSet.LIST_INTENTS.any(actionText::contains)) it > 0 else it * 2 > words.size } -> null
             else -> line.replaceFirst("That", "\"$said\"")
         }
     }

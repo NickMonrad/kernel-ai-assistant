@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.natives
 
+import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.natives.KeepRequest.Target
 
 /**
@@ -76,9 +77,20 @@ internal object AskedFact {
         }
     }
 
-    /** "I'm vegan" in "set a timer, I'm vegan". */
-    private fun withoutCommand(text: String): String =
-        if (!COMMAND.containsMatchIn(text)) text else NEXT_CLAUSE.findAll(text).map { clean(text.substring(it.range.last + 1)) }.firstOrNull { isClear(it) || PRONOUN.containsMatchIn(it) } ?: text
+    /** "I'm vegan" in "set a timer, I'm vegan", and the unclear "nut allergy" in "set a timer, nut allergy". */
+    private fun withoutCommand(text: String): String {
+        if (!COMMAND.containsMatchIn(text)) return text
+        val rest = NEXT_CLAUSE.findAll(text).map { clean(text.substring(it.range.last + 1)) }.toList()
+        return rest.firstOrNull { isClear(it) || PRONOUN.containsMatchIn(it) } ?: rest.firstOrNull(::saysMore) ?: text
+    }
+
+    /** Not a second command, "the heater" or "eight thirty": those belong to the action. */
+    private fun saysMore(text: String): Boolean {
+        if (COMMAND.containsMatchIn(text)) return false
+        val words = SavedMemoryText.words(text)
+        val own = words.filter { it.norm !in SavedMemoryText.SMALL && it.norm !in SavedMemoryText.DATES && it.norm !in CLOCK && SavedMemoryText.numbers(listOf(it)).isEmpty() }
+        return own.size > 1 || (own.isNotEmpty() && words.any { it.norm in BE })
+    }
 
     /** Words that only ask for an action: "set an alarm", with no fact in them. */
     fun isCommand(text: String) = COMMAND.containsMatchIn(text)
@@ -120,6 +132,7 @@ internal object AskedFact {
     private val CONTRACTED = Regex("(?:i|we)'(?:m|re|ve|ll|d)")
     private val ADVERBS = setOf("really", "always", "never", "also", "only", "just", "usually", "often", "still", "both")
     private val TIMES = setOf("week", "weekend", "month", "year", "morning", "afternoon", "evening", "summer", "winter", "autumn", "spring") + SavedMemoryText.DATES
+    private val CLOCK = setOf("half", "past", "quarter", "o'clock", "noon", "midnight", "second", "seconds", "minute", "minutes", "hour", "hours")
     private val VERBS = setOf(
         "is", "isn't", "are", "aren't", "was", "wasn't", "were", "am", "has", "hasn't", "have", "haven't", "had", "can", "can't", "cannot", "will", "won't", "does", "doesn't", "do", "don't", "didn't", "would", "must", "might",
         "like", "love", "hate", "prefer", "enjoy", "eat", "drink", "live", "work", "play", "own", "drive", "park", "take", "use", "keep", "store", "sleep", "study", "run", "speak", "wear", "collect", "grow", "go", "need", "want",
@@ -195,11 +208,39 @@ internal object AskedFact {
             "it", "they", "them", "there", "here" -> true
             "this", "these", "those" -> words.getOrNull(i + 1) !in TIMES
             "that" -> i == words.size - 1 || words[i] != "that"
-            "her", "his", "him", "hers", "she", "he", "their" ->
+            "her", "his", "him", "hers", "she", "he", "their" -> if (isBare(words, i)) !hasPersonBefore(raw, words, i) else
                 (0 until i).none { words[it] == "my" || words[it] == "our" || (raw[it].first().isUpperCase() && words[it].substringBefore("'") != "i" && words[it] !in SavedMemoryText.SMALL) }
             else -> false
         }
     }
+
+    /** "With her", "for him", "is hers": no noun follows, as in "her car". */
+    private fun isBare(words: List<String>, i: Int): Boolean = when (words[i]) {
+        "him", "hers" -> true
+        "her", "his" -> words.getOrNull(i + 1).let { it == null || it in SavedMemoryText.SMALL || it in SavedMemoryText.DATES || it in AFTER_BARE }
+        else -> false
+    }
+
+    /**
+     * Someone that a bare "her" at [i] can be: "my sister" or a name. "My keys are with her" has nobody (#3135). "Passport is with her" has
+     * neither: the subject of a clause is not its own "her", so a name needs another clause or person after it, or an "'s".
+     */
+    private fun hasPersonBefore(raw: List<String>, words: List<String>, i: Int): Boolean = (0 until i).any { at ->
+        val word = words[at].removeSuffix("'s")
+        val isMine = (0 until at).any { words[it] == "my" || words[it] == "our" }
+        fun isName(j: Int) = raw[j].first().isUpperCase() && words[j].substringBefore("'") != "i" && words[j] !in SavedMemoryText.SMALL && words[j] !in SavedMemoryText.DATES
+        (isMine && (ContactLookupRecovery.relationshipWordOf(word) != null || word in PEOPLE)) ||
+            (isName(at) && (words[at].endsWith("'s") || (at + 1 until i).any { words[it].substringBefore("'") in NEW_CLAUSE || isName(it) }))
+    }
+
+    private val AFTER_BARE = setOf("until", "till", "tonight", "every", "again", "during", "since", "next", "back", "instead")
+    private val NEW_CLAUSE = setOf("i", "me", "we", "us", "my", "our", "when", "if", "that", "who", "because", "so", "while")
+
+    /** People and pets that are no relationship word of [ContactLookupRecovery]. */
+    private val PEOPLE = setOf(
+        "friend", "mate", "bestie", "neighbour", "neighbor", "housemate", "ex", "gran", "nanna", "stepmum", "stepdad", "kid", "child", "baby", "toddler", "girl", "boy", "grandson", "granddaughter", "teacher", "coach", "tutor",
+        "doctor", "dentist", "nurse", "therapist", "landlord", "landlady", "tenant", "babysitter", "student", "client", "dog", "puppy", "cat", "kitten", "horse", "pony", "pet",
+    )
 
     private const val MAX_LENGTH = 1_000
     private const val EDGE_LENGTH = 200

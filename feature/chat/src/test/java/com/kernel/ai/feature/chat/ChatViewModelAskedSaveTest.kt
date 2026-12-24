@@ -384,6 +384,8 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         "tomorrow is bin day, keep that in mind",
         "sounds good, remember that",
         "the ladder is next to it, remember that",
+        "my keys are with her, remember that",
+        "my passport is with him, keep that in mind",
         "too many cooks are bad, remember that",
     )
 
@@ -579,6 +581,10 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         assertEquals("${line("I'm vegan")}\n\nYour alarm is set for 7.", replyTo(alarm, "Your alarm is set for 7. I'll remember that you're vegan."))
         assertEquals("${line("The bins go out on Tuesday")}\n\nAlarm set.", replyTo("Set an alarm for seven. The bins go out on Tuesday, keep that in mind.", "Alarm set."))
         assertEquals("Alarm set.", replyTo("Set an alarm for seven", "Alarm set."))
+        // A list has the milk, not the fact.
+        every { kernelAIToolSet.actionRequestsInTurn() } returns """{"intent_name":"add_to_list","parameters":{"item":"milk"}}"""
+        assertEquals("${line("I'm vegan")}\n\nMilk is on your list.", replyTo("Add milk and remember I'm vegan", "Milk is on your list."))
+        assertEquals("Milk is on your list.", replyTo("Add milk to my list, don't forget", "Milk is on your list."))
         // The words went into the action.
         every { kernelAIToolSet.actionRequestsInTurn() } returns """{"intent_name":"create_note","parameters":{"text":"bins go out on Tuesday"}}"""
         assertEquals("Note added.", replyTo("The bins go out on Tuesday, make a note of that", "Note added."))

@@ -112,8 +112,8 @@ class SaveMemoryGroundingSkillTest {
                 toolSet.runIntent(intent, "{}")
                 toolSet.getSystemInfo()
                 assertTrue(toolSet.saveHandledInTurn() && intent in toolSet.actionRequestsInTurn(), intent)
-                // A list, a note, a reminder or an event keeps the words.
-                assertEquals(intent !in setOf("add_to_list", "create_note", "add_reminder", "create_calendar_event"), toolSet.actionWithoutSaveInTurn(), intent)
+                // A note, a reminder or an event keeps the words.
+                assertEquals(intent !in setOf("create_note", "add_reminder", "create_calendar_event"), toolSet.actionWithoutSaveInTurn(), intent)
             }
             // A lookup keeps nothing.
             for (lookup in listOf("get_time", "get_battery")) {
@@ -126,6 +126,54 @@ class SaveMemoryGroundingSkillTest {
         toolSet.resetTurnState()
         toolSet.setFramedTurnGate(com.kernel.ai.core.skills.FramedTurnGate(mockk(relaxed = true), ranIntents = setOf("send_sms"), readOnly = false))
         assertTrue(toolSet.saveHandledInTurn())
+    }
+
+    @Test
+    fun `beside a command an unclear fact gets the line and a bare command does not`() {
+        val timer = """{"intent_name":"set_timer","parameters":{"duration":"600"}}"""
+        for ((message, fact) in listOf(
+            "Set a timer for ten minutes, nut allergy, keep that in mind" to "nut allergy",
+            "Set a timer for ten minutes, the blue ones, remember that" to "the blue ones",
+            "Set a timer for ten minutes, and nuts are off limits, remember that" to "Nuts are off limits",
+            "Turn on the torch, the other one is mine, remember that" to "the other one is mine",
+        )) assertEquals(SAVE_NOT_CLEAR.replaceFirst("That", "\"$fact\""), skill.notSavedBesideAction(message, timer), message)
+        for (message in listOf(
+            "Set a timer for ten minutes, please don't forget", "Turn on the lights, and the heater, don't forget", "Set alarms for seven, and half past eight, don't forget",
+            "Set a timer for ten minutes, and turn on the torch, don't forget",
+        )) assertEquals(null, skill.notSavedBesideAction(message, timer), message)
+    }
+
+    @Test
+    fun `beside a list the line comes only when no word of the fact is on it`() {
+        fun list(item: String) = """{"intent_name":"add_to_list","parameters":{"item":"$item","list_name":"shopping"}}"""
+        fun line(fact: String, text: String = SAVE_NOT_CLEAR) = text.replaceFirst("That", "\"$fact\"")
+        assertEquals(line("I'm vegan"), skill.notSavedBesideAction("add milk and remember I'm vegan", list("milk")))
+        assertEquals(line("she's vegan", SAVE_NEEDS_NAME), skill.notSavedBesideAction("Add milk to my list, she's vegan, remember that", list("milk")))
+        for (message in listOf("We're out of milk and rice, add that to my list and don't forget", "Add milk to the shopping list, don't forget", "Add milk, oat milk and eggs, don't forget")) {
+            assertEquals(null, skill.notSavedBesideAction(message, list("milk")), message)
+        }
+        // A reminder that has a part of the words is as before: no list rule.
+        assertEquals(line("My sister Corin hates milk"), skill.notSavedBesideAction("My sister Corin hates milk, remember that", """{"intent_name":"set_alarm","parameters":{"label":"milk"}}"""))
+        // The router changed the list; its note is all that is known of it.
+        toolSet.resetTurnState()
+        toolSet.setFramedTurnGate(com.kernel.ai.core.skills.FramedTurnGate(mockk(relaxed = true), handOffText = "[System: Added milk to your shopping list.]\n\nremember I'm vegan", ranIntents = setOf("add_to_list"), readOnly = false))
+        assertTrue(toolSet.actionWithoutSaveInTurn())
+        assertEquals(line("I'm vegan"), skill.notSavedBesideAction("[System: Added milk to your shopping list.]\n\nremember I'm vegan", toolSet.actionRequestsInTurn()))
+        assertEquals(null, skill.notSavedBesideAction("remember we need milk", toolSet.actionRequestsInTurn()))
+    }
+
+    @Test
+    fun `a thing with a bare her or him is unclear, a person with one is not`() {
+        for (fact in listOf(
+            "my keys are with her", "My passport is with him", "Our spare keys are with her until Friday", "my car is hers", "The ladder is with him", "Keys are with her", "Spare keys are with her", "My Toyota is with him on Mondays",
+            "my charger is for her", "my jacket is with them", "our dinner is with him, not at home", "my blue bike belongs to him",
+        )) {
+            assertEquals(AskedFact.Reading.Unclear(fact, needsName = "hers" !in fact), AskedFact.read("$fact, remember that"), fact)
+        }
+        for (fact in listOf(
+            "My sister wants me to ring her on Sundays", "My sister needs her car", "Rosalind likes flowers when I visit her", "Rosalind's dad picks her up", "My neighbour is away and I feed the birds for him", "My dog limps when I walk her",
+            "My keys are with Rosalind", "My boss says Corin helps him", "My mum has my spare keys with her",
+        )) assertEquals(AskedFact.Reading.Fact(fact), AskedFact.read("$fact, remember that"), fact)
     }
 
     @Test
