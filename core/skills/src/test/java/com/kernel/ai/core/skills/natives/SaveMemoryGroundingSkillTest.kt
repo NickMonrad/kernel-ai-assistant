@@ -470,6 +470,25 @@ class SaveMemoryGroundingSkillTest {
         coVerify(exactly = 0) { memory.addCoreMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
+    /** #3162 beside #3167: the app ran the command and said its line about the code. Only the code is kept. */
+    @Test
+    fun `yes to the app's line saves the code of a turn in which a command ran`() = runTest {
+        for (said in listOf(
+            "My boat code is 5160", "Turn off the torch. My boat code is 5160", "My boat code is 5160. Set a timer for 5 minutes.",
+            "Turn off the torch. My boat code is 5160. Set a timer for 5 minutes. Remember my dog is called Max.",
+        )) {
+            val saved = mutableListOf<String>()
+            coEvery { memory.addCoreMemory(capture(saved), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns "id"
+            chat("user" to said, "assistant" to "The torch is off.", "assistant" to SECRET_NOT_SAVED, "user" to "yes please")
+            val rows = messages.getModelFacingByConversation("chat")
+            coEvery { messages.getByConversation("chat") } returns rows
+            val result = skill.saveThat("save that", "chat", emptyList())
+            assertInstanceOf(SkillResult.Success::class.java, result, "$said: $result")
+            assertEquals(1, saved.size, said)
+            assertTrue("boat code is 5160" in saved.single() && listOf("torch", "timer", "Max").none { it in saved.single() }, "$said: $saved")
+        }
+    }
+
     @Test
     fun `a save in run_intent, as text or as a tool call, gets every check of save_memory (#3178)`() = runTest {
         val runIntent = mockk<Skill>()

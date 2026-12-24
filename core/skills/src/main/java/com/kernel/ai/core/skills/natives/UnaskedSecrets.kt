@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills.natives
 
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.usecase.SummaryFilter
+import com.kernel.ai.core.skills.RememberTurn
 import com.kernel.ai.core.skills.RouterLeads
 import com.kernel.ai.core.skills.natives.KeepRequest.Target
 import com.kernel.ai.core.skills.natives.SecretText.Token
@@ -71,8 +72,11 @@ object UnaskedSecrets {
         }
     }
 
-    /** The user's [message] with only a code in it, without the greeting, when they want it kept after all. */
-    internal fun onlyCode(message: String): String? = RouterLeads.strip(message).text.takeIf { isAllOf(message, listOf(Said(byUser = true, message))) }
+    /** The user's [message] with only a code in it, without the greeting, when they want it kept after all. Beside a command that ran (#3167), its sentences with only a code. */
+    internal fun onlyCode(message: String): String? = codeAlone(message)
+        ?: RememberTurn.sentences(message).mapNotNull { codeAlone(it.text) }.joinToString(" ").ifEmpty { null }
+
+    private fun codeAlone(text: String): String? = RouterLeads.strip(text).text.takeIf { isAllOf(text, listOf(Said(byUser = true, text))) }
 
     /** [reply] ends with a question, and not one that asks for nothing in particular ("How can I help?"). */
     private fun asksSomething(reply: String): Boolean {

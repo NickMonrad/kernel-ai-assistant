@@ -11,15 +11,21 @@ import com.kernel.ai.core.skills.FramedTurnGate
  * "Wait until the ambulance is coming" and "Make sure 111 has been called" it follows an instruction or a condition, so it stays.
  */
 internal object RefusedCallReply {
+    private const val NO_CALL_OR_MESSAGE = "I haven't called anyone or sent anything."
+    private const val NO_CALL = "I haven't called anyone."
+    private const val NO_MESSAGE = "I haven't sent anything."
+
+    /** All that [line] can say. */
+    val LINES = setOf(NO_CALL_OR_MESSAGE, NO_CALL, NO_MESSAGE, FramedTurnGate.NOTHING_ELSE_DONE)
 
     /** The app's own line. [refused]: the intents or tools that were refused. [reply]: the model may speak of a call that it did not try. */
     fun line(refused: Set<String>, reply: String): String {
         val call = "make_call" in refused || CALL_WORD_RE.containsMatchIn(reply)
         val message = refused.any { it in MESSAGES } || MESSAGE_WORD_RE.containsMatchIn(reply)
         return when {
-            call && message -> "I haven't called anyone or sent anything."
-            call -> "I haven't called anyone."
-            message -> "I haven't sent anything."
+            call && message -> NO_CALL_OR_MESSAGE
+            call -> NO_CALL
+            message -> NO_MESSAGE
             else -> FramedTurnGate.NOTHING_ELSE_DONE
         }
     }

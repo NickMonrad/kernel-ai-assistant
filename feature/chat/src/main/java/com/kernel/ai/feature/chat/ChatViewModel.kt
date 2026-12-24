@@ -70,6 +70,7 @@ import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.LocalToolDiagnosticCapture
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.RemovalRuns
 import com.kernel.ai.core.skills.StoredValueRecall
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
@@ -929,6 +930,11 @@ class ChatViewModel @Inject constructor(
     private var activeStreamingThinking = StringBuilder()
     private var assistantSpeechJob: Job? = null
     private var suppressVoiceOutputForCurrentResponse = false
+    /** [RemovalRuns.count] when this chat was opened (#2920). */
+    private val removalsAtOpen = RemovalRuns.count()
+
+    /** Keeps a claim that the finished reply would not hold off the screen while the reply streams (#2920). */
+    private var streamedClaims = StreamedClaimGuard()
     private val voicePresynthesis = VoicePresynthesis(voiceOutputController, viewModelScope) {
         thermalGovernor.tier.value >= ThermalTier.SEVERE
     }
@@ -2033,6 +2039,86 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** What this turn's user message asked for, so which claims of a finished action in the reply are checked (#2864, #3040, #2920). */
+    private class ClaimChecks(
+        val dataChange: Boolean,
+        val forget: ForgetWording.Asked,
+        val removal: RemovalAsked,
+        val removalsBefore: Long,
+        val savedMemory: () -> String?,
+    )
+
+    private fun startClaimChecks(
+        text: String,
+        previousReply: String?,
+        dataChange: Boolean,
+        forget: ForgetWording.Asked,
+        gate: FramedTurnGate?,
+        removalsBefore: Long,
+    ): ClaimChecks {
+        val removedEarlier = removalsBefore > removalsAtOpen ||
+            removedBefore(_messages.value.asSequence().filter { it.role == ChatMessage.Role.ASSISTANT }.map { it.content })
+        val claims = ClaimChecks(dataChange, forget, removalAsked(text, previousReply, removedEarlier), removalsBefore) { gate?.savedMemory }
+        // What the router removed in this turn is told to the model, so voice may start with it.
+        val removalForVoice = if (RemovalRuns.count() > removalsBefore) RemovalAsked.NO else claims.removal
+        voicePresynthesis.startTurn(dataChange, gate?.savedMemory, forget, removalForVoice, lead = pendingLeadSpeech)
+        val isRequest = dataChange || forget != ForgetWording.Asked.NO || claims.removal > RemovalAsked.ORDINARY
+        streamedClaims = StreamedClaimGuard(holdsEverySentence = isRequest, isOff = !isRequest && claims.removal == RemovalAsked.NO) { withoutFalseClaims(it, claims) }
+        return claims
+    }
+
+    /** [reply] as the user sees it: a claim of a change that no tool made in this turn is replaced by a true line. */
+    private fun withoutFalseClaims(reply: String, claims: ClaimChecks): String {
+        val text = oneDeedPerSentence(reply)
+        return withoutFalseSentences(text, claims).let { if (it == text) reply else it }
+    }
+
+    private fun withoutFalseSentences(reply: String, claims: ClaimChecks): String = replyWithoutUnexecutedChange(
+        reply,
+        userAskedForDataChange = claims.dataChange,
+        toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+        savedMemory = claims.savedMemory(),
+        forgetAsked = claims.forget,
+        deletionMayHaveRun = kernelAIToolSet.deletionMayHaveRunInTurn(),
+        saveReported = saveReported(),
+        removalAsked = claims.removal,
+        removalRan = RemovalRuns.count() > claims.removalsBefore,
+    )
+
+    /** The finished [reply] to [message]: no false claim of a removal, a save or a clock, and one true line for what was not done. */
+    private suspend fun honestReply(reply: String, claims: ClaimChecks, message: String): String {
+        val text = oneDeedPerSentence(reply)
+        val checked = honestAboutClock(withoutFalseSentences(text, claims), message)
+        if (checked == text) return reply
+        // The removal check can drop a sentence that also claims a clock, so the clock check judges the model's own words too.
+        val lines = listOf(UnexecutedDataChange.SET, UnexecutedDataChange.NOTHING_DONE).map { it.honestReply }
+        val isClockDenied = lines.any { it in checked } || honestAboutClock(text, message) == text
+        val somethingRan = kernelAIToolSet.actionRanInTurn() || RemovalRuns.count() > claims.removalsBefore || saveReported() || claims.savedMemory() != null
+        return withoutRepeatedDenial(withOneHonestLine(if (isClockDenied) checked else "${lines[0]}\n\n$checked", somethingRan))
+    }
+
+    /** After a refused call, "I haven't done anything else." (#3167) already says that nothing was removed or set. */
+    private fun withoutRepeatedDenial(reply: String): String {
+        if (FramedTurnGate.NOTHING_ELSE_DONE !in reply) return reply
+        return listOf(UnexecutedDataChange.SET, UnexecutedDataChange.REMOVE, UnexecutedDataChange.NOTHING_DONE)
+            .fold(reply) { text, change -> text.replace(change.honestReply, "") }.trim()
+    }
+
+    /** The true line when [reply] claims a removal and another change and neither was made, else null. */
+    private suspend fun neitherDone(reply: String, claims: ClaimChecks, message: String): String? =
+        honestReply(reply, claims, message).takeIf { UnexecutedDataChange.NOTHING_DONE.honestReply in it }
+
+    /** [reply] of a turn that ends with a question about a clock (#3141), with a true line for a removal that it only claims (#2920). */
+    private fun withoutFalseRemoval(reply: String, claims: ClaimChecks): String =
+        if (RemovalRuns.count() > claims.removalsBefore || !claimsRemoval(reply, claims.removal)) reply
+        else withoutRepeatedDenial(listOf(withoutRemovalClaims(reply, claims.removal), UnexecutedDataChange.REMOVE.honestReply).filter { it.isNotBlank() }.joinToString("\n\n"))
+
+    /** The part of a reply cut off by the user that may be kept (#2920): what the screen showed, or the true line for a claim it held back. */
+    private fun withoutUncheckedClaim(streamed: String): String {
+        val shown = streamedClaims.shown(streamed)
+        return if (streamedClaims.isBlocked) streamedClaims.honest(streamed) else shown
+    }
+
     /** A tool ran, or a save was refused (#2452): the streamed text may not be the reply, so voice must not speak it early. */
     private fun toolTouchedReply(): Boolean = kernelAIToolSet.wasToolCalled() || kernelAIToolSet.saveFailedInTurn()
 
@@ -2157,9 +2243,7 @@ class ChatViewModel @Inject constructor(
     private suspend fun honestAboutClock(reply: String, message: String): String {
         if (!clockAskedAndNotSet(message)) return reply
         val earlierRuns = clockRepository?.let { it.getAllTimers().isNotEmpty() || it.observeActiveAlarms().first().isNotEmpty() } == true
-        val honest = replyWithoutFalseClock(reply, earlierRuns) ?: return reply
-        // #3167: "I haven't done anything else." already says it.
-        return if (FramedTurnGate.NOTHING_ELSE_DONE in reply) honest.removePrefix(UnexecutedDataChange.SET.honestReply).trim() else honest
+        return replyWithoutFalseClock(reply, earlierRuns) ?: reply
     }
 
     /**
@@ -4237,6 +4321,7 @@ class ChatViewModel @Inject constructor(
         var turnCalendarConfirmed = false
         // What the model is asked: the hand-off of a joined turn, not the parts that already ran (#2956).
         var modelText = text
+        val removalsBefore = RemovalRuns.count()
         var changeTakenBack = false
 
         viewModelScope.launch {
@@ -5947,7 +6032,7 @@ class ChatViewModel @Inject constructor(
                 // #3040: the model cannot forget, so a request to forget that reaches it is never answered with "forgotten".
                 val previousRequest = _messages.value.filter { it.role == ChatMessage.Role.USER }.dropLast(1).lastOrNull()?.content
                 val forgetTurn = forgetAsked(text, previousReply, previousRequest)
-                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, savedMemory = turnGate?.savedMemory, forgetAsked = forgetTurn, lead = pendingLeadSpeech)
+                val claims = startClaimChecks(text, previousReply, dataChangeTurn, forgetTurn, turnGate, removalsBefore)
                 hallucinationRetryAttempted = false
                 askedSaveReport = null
                 var rawToolCallRetryAttempted = false
@@ -6003,7 +6088,10 @@ class ChatViewModel @Inject constructor(
             var debugGenerationAttempt = 0
             var generationPasses = 0
             do {
-                if (++generationPasses > 1) voicePresynthesis.retry()
+                if (++generationPasses > 1) {
+                    voicePresynthesis.retry()
+                    streamedClaims.restart()
+                }
                 val debugGenerationId = if (BuildConfig.DEBUG) {
                     "$commandId-g${++debugGenerationAttempt}"
                 } else {
@@ -6168,7 +6256,7 @@ class ChatViewModel @Inject constructor(
                                 turnGate?.besideCommand == true -> RefusedCallReply.wholeSentences(streamed).let { shown ->
                                     replyBesideRefusal(shown, turnGate).takeIf { it != shown } ?: RefusedCallReply.withoutClaims(shown)
                                 }
-                                else -> streamed
+                                else -> streamedClaims.shown(streamed)
                             }
                             // #3162: after a refused code the reply may claim a save. What is shown already stays, and the rest comes when it is checked.
                             val holdsBack = showStreamed.isNotEmpty() && kernelAIToolSet.codeRefusedInTurn()
@@ -6236,7 +6324,7 @@ class ChatViewModel @Inject constructor(
                             kernelAIToolSet.logToolSequence()
                             // #2673: a held or refused call ends the turn with the gate's own text. Calibration, voice discard
                             // and token accounting above still run first (review L2).
-                            if (endHeldTurn(convId, assistantMsgId, fullContent)) return@collect
+                            if (endHeldTurn(convId, assistantMsgId, withoutFalseRemoval(fullContent, claims))) return@collect
                             Log.d("KernelAI", "thinking_save: thinkingLen=${thinking?.length ?: 0}, contentLen=${fullContent.length}")
                             if (!kernelAIToolSet.terminalToolCalledInCurrentAttempt() &&
                                 (kernelAIToolSet.loadSkillResultAbortedInCurrentAttempt() ||
@@ -6441,7 +6529,7 @@ class ChatViewModel @Inject constructor(
                                 tryExecuteToolCall(fullContent, turnGate, memorySourceIds)
                             } else null
                             // A legacy text-form call that the gate held or refused, run just above (review L2).
-                            if (endHeldTurn(convId, assistantMsgId, fullContent)) return@collect
+                            if (endHeldTurn(convId, assistantMsgId, withoutFalseRemoval(fullContent, claims))) return@collect
                             // #1859: a native lookup failure with recovery actions opens the same chooser as Quick Actions.
                             if (nativeToolCall != null) {
                                 showSettingsActionsFor(kernelAIToolSet.terminalToolSettingsFailure())
@@ -6508,20 +6596,12 @@ class ChatViewModel @Inject constructor(
                                         (fullContent.isBlank() || CalendarEventRequest.claimsCalendarChange(fullContent)) ->
                                         CalendarEventRequest.FALLBACK_REPLY
                                     // #2864: the model's own text is shown here, so a data-change claim with no action run is replaced.
-                                    nativeToolCall != null -> honestAboutClock(replyWithoutUnexecutedChange(
-                                        fullContent,
-                                        userAskedForDataChange = dataChangeTurn,
-                                        toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
-                                        savedMemory = turnGate?.savedMemory,
-                                        forgetAsked = forgetTurn,
-                                        deletionMayHaveRun = kernelAIToolSet.deletionMayHaveRunInTurn(),
-                                        saveReported = saveReported(),
-                                    ), text)
+                                    nativeToolCall != null -> honestReply(fullContent, claims, text)
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
                                 })
                                 // A swapped result is not indexed, and the history is rebuilt so the model sees the honest reply (#2864).
-                                val resultClaimReplaced = UnexecutedDataChange.values().any { it.honestReply == resultContent } ||
+                                val resultClaimReplaced = UnexecutedDataChange.values().any { it.honestReply in resultContent } ||
                                     withoutSaveDenials(fullContent, turnGate?.savedMemory).let { it != fullContent && it == resultContent }
                                 if (resultClaimReplaced) afterTurnReplayReason = "unexecutedClaimReplaced"
 
@@ -6709,6 +6789,7 @@ class ChatViewModel @Inject constructor(
                                     // #3053: after a refused calendar create, the honest "nothing was added" text replaces the generic failure.
                                     // A save that was refused too stays in the reply (#3133).
                                     calendarRefusalFallback()?.let { withSaveReport(fullContent, it) }
+                                        ?: (if (isHallucination) neitherDone(fullContent, claims, text) else null)
                                         ?: "I wasn't able to complete that action — please try again, or try phrasing it differently."
                                 } else {
                                     when {
@@ -6718,15 +6799,7 @@ class ChatViewModel @Inject constructor(
                                             Log.d("KernelAI", "hallucination_retry_succeeded")
                                     }
                                     // #3053: a refused calendar create whose reply claims the change is replaced by the honest reply.
-                                    calendarRefusalReply(fullContent)?.let { withSaveReport(fullContent, it) } ?: honestAboutClock(replyWithoutUnexecutedChange(
-                                        fullContent,
-                                        userAskedForDataChange = dataChangeTurn,
-                                        toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
-                                        savedMemory = turnGate?.savedMemory,
-                                        forgetAsked = forgetTurn,
-                                        deletionMayHaveRun = kernelAIToolSet.deletionMayHaveRunInTurn(),
-                                        saveReported = saveReported(),
-                                    ), text)
+                                    calendarRefusalReply(fullContent)?.let { withSaveReport(fullContent, it) } ?: honestReply(fullContent, claims, text)
                                 }
                                 _messages.update { msgs ->
                                     msgs.map { if (it.id == assistantMsgId) it.copy(content = displayContent, isStreaming = false, contextLimitNotice = cutAtWindow, interruptedNotice = cutAfterText) else it }
@@ -6908,7 +6981,7 @@ class ChatViewModel @Inject constructor(
                                 Log.w("KernelAI", "generation_closed_without_complete: turn ended visibly")
                                 // The Complete path's tool checks run here too: raw tool JSON or a false confirmation is never saved.
                                 val unsafe = looksLikeToolConfirmation(fullContent, turnGate?.savedMemory) ||
-                                    (unexecutedDataChange(fullContent, dataChangeTurn, turnGate?.savedMemory, forgetTurn) != null && !kernelAIToolSet.actionRanInTurn()) ||
+                                    withoutFalseClaims(fullContent, claims).let { it != fullContent && it != withoutSaveDenials(fullContent, turnGate?.savedMemory) } ||
                                     honestAboutClock(fullContent, text) != fullContent ||
                                     if (isToolQueryForTurn) {
                                         looksLikeRawToolCall(fullContent)
@@ -7041,7 +7114,7 @@ class ChatViewModel @Inject constructor(
 
     /** What a turn that ends early keeps of its reply. Text after a hint was never shown, and may claim what did not happen (#3178). */
     private fun unfinishedReplyToStore(): String =
-        if (kernelAIToolSet.terminalToolIsModelHint()) "" else activeStreamingContent.toString()
+        if (kernelAIToolSet.terminalToolIsModelHint()) "" else withoutUncheckedClaim(activeStreamingContent.toString())
 
     fun cancelGeneration() {
         setIntroPending(false)
@@ -7065,7 +7138,7 @@ class ChatViewModel @Inject constructor(
         // Update UI: mark streaming message as complete with whatever was streamed.
         _messages.update { msgs ->
             msgs.map { msg ->
-                if (!msg.isStreaming) msg else if (kernelAIToolSet.codeRefusedInTurn()) msg.copy(content = partialContent, isStreaming = false) else msg.copy(isStreaming = false)
+                if (!msg.isStreaming) msg else if (kernelAIToolSet.codeRefusedInTurn() || streamedClaims.isBlocked) msg.copy(content = partialContent, isStreaming = false) else msg.copy(isStreaming = false)
             }
         }
 

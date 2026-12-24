@@ -287,6 +287,20 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
         assertEquals("I haven't done anything else.\n\nEggs take six minutes.", shown.last())
     }
 
+    /** #2920: the refused call has its line, so the check of removal claims takes the claim out and adds no second line. */
+    @Test
+    fun `a refused removal is denied once`() = runTest(dispatcher) {
+        val text = "Turn off the torch. Please cancel my 7am alarm"
+        val rest = "Please cancel my 7am alarm"
+        val torch = RouteResult.Clauses.Clause("Turn off the torch.", realRouter.route("Turn off the torch."))
+        val route = RouteResult.Clauses(text, listOf(torch), handOff = RouteResult.FallThrough(rest, frame = QuickIntentRouter.FallThroughFrame.BesideCommand, handOff = rest))
+        for (claim in listOf("Your 7am alarm is gone.", "I've cancelled your 7am alarm.", "Your alarm is no longer active.")) {
+            model("Sleep well tomorrow. $claim") { kernelAIToolSet.runIntent("cancel_alarm", """{"label":"7am"}""") }
+            send(text, route = route)
+            assertEquals("I haven't done anything else.\n\nSleep well tomorrow.", shown.last(), claim)
+        }
+    }
+
     @Test
     fun `a taken-back command runs nothing`() = runTest(dispatcher) {
         model(answer)

@@ -4000,7 +4000,7 @@ class ChatViewModelRetryStateMachineTest {
                 every { inferenceEngine.cancelGeneration() } answers { stopped.complete(Unit) }
                 coEvery { inferenceEngine.generate(any()) } returns flow {
                     if (hinted) realToolSet.runIntent("set_alarm", "7am, work")
-                    emit(GenerationResult.Token("Alarm set for 7:00 AM."))
+                    emit(GenerationResult.Token("Mornings are the best. Alarm set for 7:00 AM."))
                     stopped.await()
                 }
                 val viewModel = createViewModel()
@@ -4013,7 +4013,9 @@ class ChatViewModelRetryStateMachineTest {
                 stopped.complete(Unit)
                 advanceUntilIdle()
 
-                assertEquals(!hinted, savedContents.any { it.contains("Alarm set") }, savedContents.toString())
+                assertEquals(!hinted, savedContents.any { it.contains("Mornings are the best.") }, savedContents.toString())
+                // #2920: without a hint the finished sentences stay, and the claim that was never shown goes too.
+                assertFalse(savedContents.any { it.contains("Alarm set") }, savedContents.toString())
                 if (hinted) assertFalse(viewModel.getConversationAsText().contains("Alarm set"))
                 viewModel.viewModelScope.cancel()
                 advanceUntilIdle()
