@@ -42,7 +42,7 @@ internal sealed interface RequestedDay {
                 "\\b(?:christmas|xmas|easter|matariki|new year(?:'?s)?|good friday)(?: (?:day|eve|morning|monday|sunday))?\\b(?! (?:part|present|gift|card|cake|dinner|lunch|tree|shopping|light|ham|egg|holiday)[a-z]*)|" +
                 "\\b(?!$NOT_A_DAY )[a-z']+ (?:day|eve)\\b|\\b(?:the )?day (?:before|after)\\b|\\bon (?:[a-z']+ )?birthday\\b|\\b(?:payday|weekend|weekdays|midweek)\\b|" +
                 "\\b(?:days?|weeks?|fortnights?|months?|years?)(?= time\\b| from\\b)|" +
-                "\\b(?:in|next|for|within|after) (?:(?:the|an?|\\d{1,3}|[a-z]+) ){0,2}?(?:of )?(?:days?|weeks?|fortnights?|months?|years?)\\b|" +
+                "\\b(?:in|next|within) (?:(?:\\d{1,3}|[a-z]+) ){0,2}?(?:of )?(?:days|weeks?|fortnights?|months?|years?)\\b|\\bin (?:a|one) day\\b|" +
                 "\\b(?:end|start|beginning|middle|last|first|rest) of (?:the |this |next )?(?:week|month|year|$MONTH)\\b|\\b(?:in|by|until|till|next) $MONTH\\b",
         )
         private const val NOT_A_DAY = "(?:every|all|each|per|whole|an?|the|this|that|of|to|one|big|long|good|nice|great|busy|hard|rest|same|other|my|your|his|her|our|their|first|last|working|school|bin|sick|rainy|sunny|lovely|new)"

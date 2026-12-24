@@ -154,7 +154,7 @@ class ClockRequestTest {
     fun `the one other day in the message is asked about`() {
         val expected = mapOf(
             "wake me at 3 on Tuesday" to "2026-12-29", "tomorrow, wake me at 3" to "2026-12-25", "remind me on 5 January at 3" to "2027-01-05",
-            "remind me on January 5 at 3" to "2027-01-05", "nudge me at 3 the day after tomorrow" to "2026-12-26",
+            "remind me on January 5 at 3" to "2027-01-05", "nudge me at 3 the day after tomorrow" to "2026-12-26", "set it at 3 for the day after tomorrow" to "2026-12-26",
             "set an alarm for Tuesday the 29th at 3" to "2026-12-29", "remind me on the twenty ninth at 3" to "2026-12-29", "wake me at 3 on R\u0101t\u016b" to "2026-12-29",
             "remind me \u0101p\u014dp\u014d at 3" to "2026-12-25", "wake me 3pm Wed" to "2026-12-30", "alarm Sat 3pm" to "2026-12-26", "wake me at 3 on Christmas" to "2026-12-25",
             "remind me at 3 on Matariki" to "2027-06-25",
@@ -190,7 +190,7 @@ class ClockRequestTest {
         assertEquals("run", day("remind me in 20 minutes"))
         listOf(
             "wake me at 3 every day", "big day at work, wake me at 3", "remind me to wrap the christmas presents at 3", "remind me at 3 to plan the day", "remind me at 3 to book a day off",
-            "it's been a long day, wake me at 3", "remind me at 3 it's bin day", "remind me at 3 to ring the birthday shop",
+            "it's been a long day, wake me at 3", "remind me at 3 it's bin day", "I've been tired for weeks, wake me at 3", "that's it for the day, wake me at 3", "remind me at 3 to ring the birthday shop",
         ).forEach { assertEquals("run", day(it, call = "tomorrow"), it) }
     }
 
