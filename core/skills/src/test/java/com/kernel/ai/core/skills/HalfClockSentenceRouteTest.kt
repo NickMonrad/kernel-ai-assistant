@@ -65,15 +65,15 @@ class HalfClockSentenceRouteTest {
     }
 
     /**
-     * Measured, not changed (#2993 review): the words form "half five" reads 17:30 inside a reminder sentence, and the digit
-     * form "half 5" asks for the time when "to feed the cat" follows. The digit list is closed, so that follower is not in it.
-     * Same before and after the change.
+     * Measured (#2993 review): the words form "half five" reads 17:30 inside a reminder sentence. The digit form "half 5" read
+     * the same only from #2999: before it asked for the time, because the digit list was closed. Both read 17:30 now.
      */
     @Test
-    fun `remind me at half five reads 17 30, and the digit form asks for the time, as before`() {
+    fun `remind me at half five and at half 5 both read 17 30 (#2999)`() {
         val words = route("remind me at half five to feed the cat", "14:00") as QuickIntentRouter.RouteResult.RegexMatch
         assertEquals("17:30", words.intent.params["time"])
-        val digits = route("remind me at half 5 to feed the cat", "14:00") as QuickIntentRouter.RouteResult.NeedsSlot
-        assertEquals("time", digits.missingSlot.name)
+        val digits = route("remind me at half 5 to feed the cat", "14:00") as QuickIntentRouter.RouteResult.RegexMatch
+        assertEquals("17:30", digits.intent.params["time"])
+        assertEquals("feed the cat", digits.intent.params["item"])
     }
 }
