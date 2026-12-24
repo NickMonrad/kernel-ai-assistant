@@ -893,9 +893,11 @@ internal fun nonToolTurnInstruction(): String =
  *
  * On a positive match the caller should replace the response with an honest
  * failure message rather than surfacing fabricated confirmation to the user.
+ *
+ * [savedMemory]: the words of a memory really stored this turn, so "I've saved that" is true (see [withoutMemoryClaims]).
  */
-internal fun looksLikeToolConfirmation(response: String): Boolean {
-    val lower = response.lowercase()
+internal fun looksLikeToolConfirmation(response: String, savedMemory: String? = null): Boolean {
+    val lower = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase()
     val actionPhrases = listOf(
         "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
         "memory saved", "noted that", "i'll remember", "i've noted",
@@ -921,6 +923,69 @@ internal fun looksLikeToolConfirmation(response: String): Boolean {
     )
     return actionPhrases.any { lower.contains(it) }
 }
+
+/** "I've saved that", "Got it, I've noted your gate code", "Saved to memory", "Noted.": the claim words only (#2956). */
+private val MEMORY_CLAIM = Regex(
+    """(?:\bgot it[,.!]?\s+)?\bi(?:['\u2019]ve|\s+have)\s+(?:(?:already|also|now)\s+)?(?:saved|noted)\b(?:\s+(?:that|it|this|your|to\s+(?:your\s+)?memory)\b)?""" +
+        """|\bsaved\s+(?:that|to\s+(?:your\s+)?memory)\b|\bmemory\s+saved\b|\bnoted(?:\s+that\b|(?=\s*[.!,]))""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** Things that are kept somewhere other than memory. "Contact 111" and "contact a neighbour" are advice, not a contact. */
+private const val KEPT_ELSEWHERE =
+    "(?:(?:calendar|appointment|event|reminder|alarm|timer|list|note)s?|contacts?(?!\\s+(?:\\d|(?:a|an|the|your|someone|somebody)\\b)))\\b"
+
+/** Words that end the name of the saved thing: "I've saved your gate code in case you need to contact someone". */
+private const val NOT_IN_A_NAME =
+    "(?:to|in|on|into|onto|under|as|at|for|if|so|now|then|please|you|i|we|is|are|was|has|have|can|should|must|when|while|but|or|because)\\b"
+
+/** "your reminder", "Tama's contact details", "your 5 p.m. appointment", straight after "I've saved". */
+private val SAVED_THING = Regex("^\\s*(?:(?!$NOT_IN_A_NAME)\\S+\\s+){0,5}?$KEPT_ELSEWHERE", RegexOption.IGNORE_CASE)
+
+/** "to your calendar", "in your contacts", "as a reminder". "In the event of pain" is not a place. */
+private val SAVED_PLACE = Regex(
+    "\\b(?:to|in|on|into|onto|under|as)\\s+(?!the\\s+event\\b)(?:(?!$NOT_IN_A_NAME)\\S+\\s+){0,4}?$KEPT_ELSEWHERE",
+    RegexOption.IGNORE_CASE,
+)
+private val KEPT_ELSEWHERE_WORD = Regex("\\b(calendar|appointment|event|reminder|alarm|timer|list|contact|note)s?\\b", RegexOption.IGNORE_CASE)
+
+/** Where the claim ends: what follows a comma, a dash or "and" is about something else, except a [SAVED_THING_TOO]. */
+private val CLAIM_END = Regex("[.!?](?=\\s|$)|\\n|[,;:](?=\\s)|\\s-+\\s|[\\u2013\\u2014]|\\sand\\b", RegexOption.IGNORE_CASE)
+
+/**
+ * "and a reminder for 5pm", ", your 5 p.m. appointment.": a second saved thing straight after the claim. The words after it
+ * must fit an object, so "and your list of medicines will help the paramedics" is not one. A contact is left out: it can help.
+ */
+private val SAVED_THING_TOO = Regex(
+    "^(?:,|\\s+and\\b)(?:\\s+and\\b)?\\s+(?:also\\s+)?(?:an?|the|your|that)\\s+(?:(?!$NOT_IN_A_NAME)\\S+\\s+){0,2}?" +
+        "(?:reminder|alarm|timer|event|appointment|calendar\\s+entry|list|note)s?" +
+        "(?=\\s*(?:[.!?,;]|$)|\\s+(?:for|at|to|on|in|about|and|too|as\\s+well)\\b)",
+    RegexOption.IGNORE_CASE,
+)
+private val AM_PM = Regex("\\b([ap])\\.m\\.", RegexOption.IGNORE_CASE)
+
+/**
+ * [response] without its claims of a memory save (#2956). Used only when [savedMemory] was really stored this turn. Every other
+ * claim in the reply stays, so "I've saved that and turned on the heater" is still caught. A claim that something kept
+ * elsewhere was saved stays too, in the one form the checks know: "I've also saved your contact details." It goes when the
+ * stored memory names that thing: "I've saved your emergency contact" is true after "my emergency contact is Tama".
+ */
+private fun withoutMemoryClaims(response: String, savedMemory: String): String {
+    // The stops in "5 p.m." end no sentence. The length stays the same, so the ranges match.
+    val text = AM_PM.replace(response) { "${it.groupValues[1]}_m_" }
+    val named = keptElsewhere(savedMemory)
+    return MEMORY_CLAIM.replace(text) { claim ->
+        // The claim's own "that", "it" or "your" is read again, because it may start the name of the saved thing.
+        val from = claim.range.first + maxOf(claim.value.lastIndexOf("saved", ignoreCase = true), claim.value.lastIndexOf("noted", ignoreCase = true)) + "saved".length
+        val end = CLAIM_END.find(text, from)?.range?.first ?: text.length
+        val said = text.substring(from, end)
+        val things = listOfNotNull(SAVED_THING.find(said), SAVED_THING_TOO.find(text.substring(end))) + SAVED_PLACE.findAll(said)
+        if (things.any { !named.containsAll(keptElsewhere(it.value)) }) "i've saved" else " "
+    }
+}
+
+private fun keptElsewhere(text: String): Set<String> =
+    KEPT_ELSEWHERE_WORD.findAll(text).mapTo(mutableSetOf()) { it.groupValues[1].lowercase() }
 
 /** A forget request at the start of a clause, after an optional polite lead. */
 private val FORGET_REQUEST = Regex(
@@ -1002,6 +1067,14 @@ internal fun userAskedForDataChange(userText: String, previousAssistantReply: St
     dataChangeRequested(userText) ||
         isAffirmativeToHonestOffer(userText, previousAssistantReply) ||
         bareObjectDeleteRequested(userText, previousAssistantReply)
+
+/**
+ * True when [route] took back every command of [userText] and the model only answers the rest (#3007). The hand-off has lost "Set an
+ * alarm", so the whole text says whether a claim of a change must be checked.
+ */
+internal fun takenBackDataChange(route: QuickIntentRouter.RouteResult.Clauses, userText: String): Boolean =
+    route.handOff?.frame != null && route.clauses.isEmpty() && route.takenBack == null && route.skipped.isNotEmpty() &&
+        userText.split(SENTENCE_BOUNDARY).any { dataChangeRequested(it.trim()) }
 
 /** Words in an earlier assistant reply that show a saved memory, list item, reminder or alarm was in play. */
 private val MEMORY_MENTION = Regex(
@@ -1164,16 +1237,17 @@ private val QUOTED_TEXT = Regex("[\"“”]")
 
 /**
  * The kind of data change [response] claims as done, or null (#2864). Returns null unless [userAskedForDataChange].
- * Questions, offers, negations and quoted text are skipped.
+ * Questions, offers, negations and quoted text are skipped. [savedMemory] is as in [looksLikeToolConfirmation].
  */
 internal fun unexecutedDataChange(
     response: String,
     userAskedForDataChange: Boolean,
+    savedMemory: String? = null,
     forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
 ): UnexecutedDataChange? {
     if (claimsToForget(response, forgetAsked)) return UnexecutedDataChange.FORGET_REQUEST
     if (!userAskedForDataChange) return null
-    val text = response.lowercase().replace('’', '\'')
+    val text = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase().replace('’', '\'')
     val chunks = text.split(SENTENCE_BOUNDARY).map { it.trim() }.filter { it.isNotEmpty() }
     for (chunk in chunks) {
         if (chunk.endsWith("?")) continue
@@ -1193,13 +1267,14 @@ internal fun unexecutedDataChange(
 
 /**
  * The reply to show. A turn in which an action ran keeps its reply. Otherwise a claim of a data change, made when the
- * user asked for one, gets the honest reply for that change (#2864). A claim to have forgotten needs an action that can
- * delete ([deletionMayHaveRun]), not just any tool (#3040).
+ * user asked for one, gets the honest reply for that change (#2864). A false denial of this turn's save goes too (#2956).
+ * A claim to have forgotten needs an action that can delete ([deletionMayHaveRun]), not just any tool (#3040).
  */
 internal fun replyWithoutUnexecutedChange(
     response: String,
     userAskedForDataChange: Boolean,
     toolRanThisTurn: Boolean,
+    savedMemory: String? = null,
     forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
     deletionMayHaveRun: Boolean = toolRanThisTurn,
     /** The reply already starts with what was not saved (#2452). A claim that is left must not delete the answer. */
@@ -1207,8 +1282,71 @@ internal fun replyWithoutUnexecutedChange(
 ): String {
     if (!deletionMayHaveRun && claimsToForget(response, forgetAsked)) return UnexecutedDataChange.FORGET_REQUEST.honestReply
     if (toolRanThisTurn) return response
-    val claim = unexecutedDataChange(response, userAskedForDataChange) ?: return response
-    return if (saveReported && claim == UnexecutedDataChange.SAVE) response else claim.honestReply
+    val text = if (saveReported) response else withoutSaveDenials(response, savedMemory)
+    val claim = unexecutedDataChange(text, userAskedForDataChange, savedMemory) ?: return text
+    return if (saveReported && claim == UnexecutedDataChange.SAVE) text else claim.honestReply
+}
+
+/** Shown when a reply was nothing but a denial of a save that was made in the same turn (#2956). */
+internal const val SAVE_STANDS_REPLY = "What you asked me to remember is saved."
+
+private const val DENIAL_LEAD = "^(?:(?:so|but|and|ok|okay|sure|sorry|yes|no|alright|right|got it),? )*"
+private const val THE_MEMORY = "(?:it|that|this|they|the (?:fact|note|memory|information|detail)s?)"
+private const val IN_MEMORY = "(?:to|in|from|part of) (?:(?:my|your|the) )?(?:saved )?(?:memory|memories|notes|records)"
+private const val DENIAL_END = "(?: $IN_MEMORY)?(?: (?:any ?more|any longer|now|yet|either|for you))*$"
+
+/**
+ * One part of a sentence that says a memory is not stored, or is gone. The whole part must say only that, so "It's not stored in
+ * the fridge" and "It's gone off" are not denials.
+ */
+private val SAVE_DENIALS = listOf(
+    // "It's not saved.", "It's not in the saved memory anymore.", "Nothing was saved."
+    Regex("$DENIAL_LEAD$THE_MEMORY(?:'s| is| are| was| were| has| have)?(?:n't| not| never| no longer)(?: been| being)? (?:(?:saved|stored|remembered|recorded|kept)$DENIAL_END|$IN_MEMORY$DENIAL_END)"),
+    Regex("${DENIAL_LEAD}nothing (?:is|was|has been) (?:saved|stored|remembered|recorded|kept)$DENIAL_END"),
+    // "I haven't saved that.", "I won't keep it." Not "I don't have that saved.": it may be about something else.
+    Regex("${DENIAL_LEAD}i(?:'ve| have| did| do| will|'ll)?(?:n't| not| never| won't)+ (?:save|saved|store|stored|keep|kept|remember|remembered|record|recorded) $THE_MEMORY$DENIAL_END"),
+    // "It's gone from memory.", "I've removed it from your notes." Without the memory it may be about anything ("It's gone.").
+    Regex("$DENIAL_LEAD$THE_MEMORY(?:'s| is| are| was| were| has| have)(?: now)?(?: been)? (?:gone|deleted|removed|erased|forgotten|wiped|cleared) $IN_MEMORY$DENIAL_END"),
+    Regex("${DENIAL_LEAD}i(?:'ve| have| will|'ll)? (?:deleted?|removed?|erased?|forgotten|forget|wiped|cleared) $THE_MEMORY $IN_MEMORY$DENIAL_END"),
+)
+// Possessive: a repeat inside this repeat backtracks without end on Android's ICU for a run of symbols before a letter.
+private val LEAD_ONLY = Regex("^(?:so|but|and|ok|okay|sure|sorry|yes|no|alright|right|got it|[^a-z0-9]++)*$")
+private const val DENIAL_PART_CHARS = 120
+
+/** "If it's not saved, tell me.": every part of such a sentence belongs to the condition. */
+private val CONDITION_LEAD = Regex("^[^a-z]*(?:(?:so|but|and|ok|okay),? )?(?:if|when|once|unless|until)\\b")
+
+/** [SENTENCE_BOUNDARY], with bold or italic marks kept with the sentence that they close. */
+private val MARKED_SENTENCE_BOUNDARY = Regex("(?<=[.!?\\n])(?!\\*)|(?<=[.!?]\\*{1,3})(?!\\*)")
+private val DENIAL_PART = Regex("(?<=[,;])(?= )|(?= (?:and|but|so) )")
+
+/**
+ * [response] without its claims that the memory stored in this turn ([savedMemory]) is not stored (#2956). Only those words go:
+ * "It's not saved, so call 111 now." keeps "Call 111 now." A reply that said nothing else becomes [SAVE_STANDS_REPLY].
+ */
+internal fun withoutSaveDenials(response: String, savedMemory: String?): String {
+    if (savedMemory == null) return response
+    var changed = false
+    val kept = response.split(MARKED_SENTENCE_BOUNDARY).joinToString("") { sentence ->
+        if (sentence.trimEnd('*').endsWith("?") || CONDITION_LEAD.containsMatchIn(sentence.lowercase())) return@joinToString sentence
+        val parts = sentence.split(DENIAL_PART)
+        val left = parts.filterNot(::deniesSave)
+        if (left.size == parts.size) return@joinToString sentence
+        changed = true
+        val text = left.joinToString("").trim().removePrefix("so ").removePrefix("but ").removePrefix("and ").trimEnd(',', ';')
+        if (LEAD_ONLY.containsMatchIn(text.lowercase())) return@joinToString ""
+        " " + text.replaceFirstChar { it.uppercase() } + if (text.last() in ".!?") "" else "."
+    }
+    if (!changed) return response
+    // A mark whose other half went with the denial is left out.
+    val text = if (kept.split("**").size % 2 == 0) kept.replace("**", "") else kept
+    return text.trim().ifEmpty { SAVE_STANDS_REPLY }
+}
+
+private fun deniesSave(part: String): Boolean {
+    if (part.length > DENIAL_PART_CHARS) return false
+    val text = part.lowercase().replace('\u2019', '\'').replace("*", "").trim().trim('.', '!', ',', ';', ' ')
+    return SAVE_DENIALS.any { it.containsMatchIn(text) }
 }
 
 private const val MARKS = "[*_]{0,3}"
@@ -1266,6 +1404,47 @@ internal fun replyAfterRefusedSave(reply: String, userAsked: Boolean, report: St
         !hasAnswer -> lead
         else -> "$lead\n\n$left"
     }
+}
+
+/** Words about keeping the fact, in a reply of a turn that saved nothing (#3135): "Nut-free for Rosalind is definitely noted". */
+private val KEEPS_IT = Regex(
+    """\b(?:noted|remembered|memori[sz]ed|(?:saved|stored)(?! by)|in mind|to memory|my memory)\b|\b(?:i'll|i will|i've|i have) (?:\w+ ){0,2}(?:remember|keep|note|save|store)\b|\b(?:won't|will not) forget\b""",
+)
+
+/** The model's own "that isn't saved", which [replyAfterUnsaved] says already. */
+private val SAYS_UNSAVED = Regex("""\b(?:isn't|is not|wasn't|not been|haven't|have not|couldn't|could not|can't|didn't|did not|not) (?:\w+ )?saved?\b""")
+private val CLAUSE_START = Regex("(?=,? (?:and|but|so) |, | [\u2013\u2014-] )")
+private val DONE_WORD = Regex("""\b(?:set|started|added|sent|on|off|ready|created|calling|playing|opened|running|cancelled|stopped|done)\b""")
+private val LOOSE_COMMA = Regex(",(?=[.!])")
+private val JOINING = Regex("^(?:[,\\s\u2013\u2014-]|(?:and|but|so) )+")
+
+/**
+ * [reply] with [report] first and without the sentences that say the fact is kept. Questions and offers stay. When an action ran, only
+ * the clause goes: "Timer set, and noted that you're vegan" keeps "Timer set".
+ */
+internal fun replyAfterUnsaved(reply: String, report: String, actionRan: Boolean = false): String {
+    fun keepsIt(text: String) = KEEPS_IT.containsMatchIn(text) && !text.endsWith("?") && !UNEXECUTED_CHANGE_EXCLUSIONS.containsMatchIn(text.replace("won't forget", "").replace("not forget", ""))
+    fun String.plain() = lowercase().replace('\u2019', '\'').trim()
+    val own = if (report.isEmpty()) reply else reply.replace(report, "")
+    val left = replyAfterRefusedSave(own, false, "", "").split(SENTENCE_BOUNDARY).mapNotNull { sentence ->
+        val clauses = if (actionRan) sentence.split(CLAUSE_START) else emptyList()
+        val at = clauses.indexOfFirst { keepsIt(it.plain()) }
+        when {
+            report.isNotEmpty() && SAYS_UNSAVED.containsMatchIn(sentence.plain()) -> null
+            !keepsIt(sentence.plain()) -> sentence
+            else -> clauses.filterIndexed { i, clause -> i < at || (i > at && !keepsIt(clause.plain()) && DONE_WORD.containsMatchIn(clause.plain())) }
+                .joinToString("").replace(JOINING, "").trimEnd('.', ' ').takeIf { it.isNotEmpty() }?.let { "${it.replaceFirstChar(Char::uppercase)}. " }
+        }
+    }.joinToString("").replace(LOOSE_COMMA, "").trim().removePrefix(if (reply.trim().startsWith("And ")) "" else "And ").replaceFirstChar(Char::uppercase)
+    val hasAnswer = left.any(Char::isLetterOrDigit) && !ONLY_ACKNOWLEDGES.matches(left.lowercase().replace("understood", "ok"))
+    return if (hasAnswer) listOf(report, left).filter { it.isNotEmpty() }.joinToString("\n\n") else report
+}
+
+/** [reply] after Jandal itself saved, or could not save, a fact the user asked to keep (#3135). [report] says which. */
+internal fun withSaveOutcome(reply: String, report: String, saved: Boolean): String {
+    val shown = if (saved) replyAfterRefusedSave(reply, true, report, "") else replyAfterUnsaved(reply, report)
+    // Another action that did not run ("I've set an alarm") is not repeated beside the report.
+    return if (looksLikeToolConfirmation(shown.removePrefix(report))) report else shown
 }
 
 private fun withoutSaveClaims(line: String): String {

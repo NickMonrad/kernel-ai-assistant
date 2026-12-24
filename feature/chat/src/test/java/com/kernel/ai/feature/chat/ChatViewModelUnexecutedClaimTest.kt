@@ -10,6 +10,7 @@ import com.kernel.ai.core.skills.WikipediaVisibleResult
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.skills.natives.REST_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.slot.SlotAnswers
 import com.kernel.ai.core.skills.slot.SlotFillResult
 import com.kernel.ai.feature.chat.model.toolCallInfoFromJson
@@ -322,7 +323,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
 
     @Test
     fun `the refusal wording passes the checks for false claims`() {
-        for (text in listOf(SAVE_NOT_SUPPORTED, REST_NOT_SUPPORTED)) {
+        for (text in listOf(SAVE_NOT_SUPPORTED, REST_NOT_SUPPORTED, SECRET_NOT_SAVED)) {
             assertFalse(looksLikeToolConfirmation(text), text)
             assertEquals(null, unexecutedDataChange(text, userAskedForDataChange = true), text)
         }
@@ -340,6 +341,28 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
 
         coVerify(exactly = 0) { inferenceEngine.generate(any()) }
         coVerify { conversationRepository.addMessage(any(), eq("assistant"), eq(ForgetMemoryReplies.JOINED), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a remember or a question beside a forget gets the fixed line, saves nothing, and the model is not asked`() = runTest(dispatcher) {
+        modelReplies("Got it.")
+        val viewModel = createViewModel(QuickIntentRouter())
+        advanceUntilIdle()
+        val said = listOf(
+            "Remember my gate code is 7719. Forget my shed code.", "Forget my shed code. Remember my gate code is 7719.",
+            "Remember that my gate code is 7719, then forget my shed code", "Forget my shed code, then remember that my gate code is 7719",
+            "Save that my gate code is 7719 and forget my shed code", "Forget my shed code. What's the weather?",
+            "I'm vegan, keep that in mind. Forget my shed code.", "Forget my shed code. The bins go out on Tuesday, don't forget that.",
+        )
+        for (text in said) {
+            viewModel.onInputChanged(text)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+
+        coVerify(exactly = 0) { inferenceEngine.generate(any()) }
+        coVerify(exactly = said.size) { conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any()) }
+        coVerify(exactly = said.size) { conversationRepository.addMessage(any(), eq("assistant"), eq(ForgetMemoryReplies.JOINED), any(), any(), any()) }
     }
 
     @Test

@@ -58,6 +58,7 @@ class SaveMemoryListGuardTest {
         init {
             coEvery { profile.getName() } returns name
             coEvery { check.verdict(any(), any(), any()) } returns SavedMemoryVerdict.SUPPORTED
+            coEvery { check.chat(any()) } returns emptyList()
             coEvery { embeddings.embedDocument(any()) } returns floatArrayOf(0.1f)
             coEvery { handler.handle(any(), any(), any()) } returns SkillResult.Success("✓ Added to your packing list.")
             skill = SaveMemorySkill(memory, embeddings, profile, handler, check)

@@ -157,7 +157,7 @@ class MemoryProvenanceAndroidTest {
         replaced("core_memories", older, by = current)
         replaced("episodic_memories", oldest, by = older)
 
-        memory.deleteCoreMemory(current)
+        memory.forgetMemoriesAndMessages(listOf(current), emptyList(), emptyList())
 
         assertEquals(setOf(newest, unrelated), database.coreMemoryDao().getAll().map { it.id }.toSet())
         assertEquals(emptyList<Any>(), database.episodicMemoryDao().getAll())
@@ -178,6 +178,41 @@ class MemoryProvenanceAndroidTest {
 
         assertEquals(emptyList<Any>(), database.coreMemoryDao().getAll())
         assertEquals(emptySet<Long>(), store.rowIds(CORE))
+    }
+
+    /** #3116: what the Memory screen does. The fact is gone from the next summary, the index and recall; the chat keeps it. */
+    @Test
+    fun aMemoryDeletedWithTheMessagesItNamesLeavesNothingToBringItBack() = runBlocking {
+        val said = conversations.addMessage("chat", "user", "I keep bees.")
+        val other = conversations.addMessage("chat", "user", "I live in Napier.")
+        val before = saveCore("keeps two hives", 1, listOf(said))
+        val now = saveCore("keeps bees", 2)
+        replaced("core_memories", before, by = now)
+
+        val going = memory.memoriesToForget(listOf(now), emptyList())
+        memory.forgetMemoriesAndMessages(listOf(now), emptyList(), going.flatMap { it.messageIds })
+
+        assertEquals(setOf(now, before), going.map { it.id }.toSet())
+        assertEquals(emptyList<Any>(), database.coreMemoryDao().getAll())
+        assertEquals(listOf(other), database.messageDao().getModelFacingByConversation("chat").map { it.id })
+        assertEquals(listOf(other), database.messageDao().getAllForEmbedding().map { it.id })
+        assertEquals(listOf(said, other), conversations.getMessagesOnce("chat").map { it.id })
+    }
+
+    /** #3116: a summary that fits none of its messages is deleted alone. Its run is not read again, and a run under way is dropped. */
+    @Test
+    fun aSummaryDeletedAloneIsNotWrittenAgainFromTheSameRun() = runBlocking {
+        val said = conversations.addMessage("chat", "user", "I keep bees.")
+        val stamp = conversations.getMessagesOnce("chat").single().timestamp
+        memory.storeDistillation("chat", listOf(said), memory.forgetEpoch(), listOf("The user likes insects." to vector(1)), stamp)
+        val epochOfOtherRun = memory.forgetEpoch()
+
+        memory.forgetMemoriesAndMessages(emptyList(), database.episodicMemoryDao().getAll().map { it.id }, emptyList())
+
+        val since = database.conversationDao().getById("chat")!!.lastDistilledAt!!
+        assertEquals(emptyList<Any>(), database.messageDao().getModelFacingByConversationSince("chat", since))
+        assertFalse(memory.storeDistillation("chat", listOf(said), epochOfOtherRun, listOf("The user likes insects." to vector(1)), stamp))
+        assertEquals(emptyList<Any>(), database.episodicMemoryDao().getAll())
     }
 
     /** The acceptance test of #1828: 100 closer, inactive near-duplicates take no place from the active memories. */

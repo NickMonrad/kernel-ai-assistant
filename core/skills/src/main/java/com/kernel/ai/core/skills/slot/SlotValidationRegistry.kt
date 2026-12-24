@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.RouterFrames
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.natives.resolveTime
 import java.time.LocalTime
@@ -210,6 +211,10 @@ object AlarmTimeValidator : SlotValidator {
         val trimmed = value.trim()
         if (trimmed.isBlank()) {
             return SlotValidationResult.invalid("What time should I set the alarm for?")
+        }
+        // A relative time or a length is never a clock: "in 20 minutes" must not read as 20:00 (#2982 review).
+        if (RouterFrames.refusesTimeAnswer(trimmed) || RouterFrames.relativeWhen(trimmed) is RouterFrames.RelativeWhen.Minutes) {
+            return SlotValidationResult.invalid("Sorry, I didn't understand that time. What time should the alarm be?")
         }
         val cleaned = trimmed.lowercase()
             .replace(Regex("""\s*(o'clock|oclock)\s*"""), "")

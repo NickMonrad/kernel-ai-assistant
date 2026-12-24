@@ -19,6 +19,8 @@ import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.memory.ContactAliasRepository
 import com.kernel.ai.core.memory.ImportantDateRepository
+import com.kernel.ai.core.memory.clock.AlarmDraft
+import com.kernel.ai.core.memory.clock.AlarmRepeatRule
 import com.kernel.ai.core.memory.clock.ClockAlarm
 import com.kernel.ai.core.memory.clock.ClockTimer
 import com.kernel.ai.core.memory.clock.ClockRepository
@@ -72,6 +74,7 @@ import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import com.kernel.ai.core.skills.QuickIntentRouter
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.BeforeEach
@@ -6673,6 +6676,255 @@ class NativeIntentHandlerTest {
                 ),
                 result,
             )
+        }
+
+        /** #3003 round 2: an answer through the slot filler into set_alarm, and the alarm the handler creates. */
+        @Test
+        fun `round 2 alarm answers through the filler into set_alarm pick the right day and time`() {
+            val drafts = mutableListOf<AlarmDraft>()
+            val cases = listOf(
+                // answer, clock, expected hour, minute, expected date (epoch day of 2026-11-27 or 2026-11-28)
+                Triple("1am tonight", LocalDateTime.of(2026, 11, 27, 0, 30), Triple(1, 0, 27)),
+                Triple("1am tonight", LocalDateTime.of(2026, 11, 27, 23, 30), Triple(1, 0, 28)),
+                Triple("tonight at 12:30", LocalDateTime.of(2026, 11, 27, 0, 10), Triple(0, 30, 27)),
+                Triple("tonight at 12:30", LocalDateTime.of(2026, 11, 27, 14, 0), Triple(0, 30, 28)),
+                Triple("this friday at 8pm", LocalDateTime.of(2026, 11, 27, 14, 0), Triple(20, 0, 27)),
+                Triple("12 in the morning", LocalDateTime.of(2026, 11, 27, 14, 0), Triple(0, 0, 28)),
+                Triple("7am tomorrow for the midnight run", LocalDateTime.of(2026, 11, 27, 14, 0), Triple(7, 0, 28)),
+            )
+            for ((answer, now, want) in cases) {
+                val manager = com.kernel.ai.core.skills.slot.SlotFillerManager(
+                    com.kernel.ai.core.skills.intent.IntentContractRegistry(),
+                )
+                manager.startSlotFill(
+                    "round2",
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                        "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                    ),
+                )
+                val completed = manager.onUserReply("round2", answer, now = now)
+                    as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+                drafts.clear()
+                coEvery { clockRepository.createAlarm(capture(drafts)) } returns SchedulingResult.Success(
+                    ClockAlarm(
+                        id = "a", label = "x", createdAtMillis = 0L, enabled = true, hour = 0, minute = 0,
+                        repeatRule = AlarmRepeatRule.OneOff(0L),
+                        timeZoneId = java.time.ZoneId.systemDefault().id, triggerAtMillis = 0L,
+                    ),
+                )
+                val result = runBlocking { handlerAt(now).handle("set_alarm", completed.params) }
+                assertTrue(result is SkillResult.Success, "'$answer' at $now: $result ${completed.params}")
+                val draft = drafts.single()
+                val date = java.time.LocalDate.ofEpochDay((draft.repeatRule as AlarmRepeatRule.OneOff).dateEpochDay)
+                assertEquals(
+                    listOf(want.first, want.second, want.third),
+                    listOf(draft.hour, draft.minute, date.dayOfMonth),
+                    "'$answer' at $now",
+                )
+            }
+        }
+
+        /** #3003 round 4: "12 in the morning" with a day asks midday or midnight, never noon, through the filler into set_alarm. */
+        @Test
+        fun `twelve in the morning with a day asks midday or midnight, through the filler into set_alarm (#3003 round 4)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 14, 0)
+            fun manager() = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+            fun start(m: com.kernel.ai.core.skills.slot.SlotFillerManager, conv: String) = m.startSlotFill(
+                conv,
+                com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                    "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                ),
+            )
+            // Answers that settle the question: (replies, expected hour, minute, expected day of month)
+            val settled = listOf(
+                Pair(listOf("tomorrow at 12:30 in the morning", "midnight"), Triple(0, 30, 28)),
+                Pair(listOf("tomorrow at 12:30 in the morning", "noon"), Triple(12, 30, 28)),
+                Pair(listOf("monday at 12 in the morning", "midnight"), Triple(0, 0, 30)),
+            )
+            val drafts = mutableListOf<AlarmDraft>()
+            for ((replies, want) in settled) {
+                val m = manager()
+                start(m, "r4")
+                val first = m.onUserReply("r4", replies[0], now = now)
+                assertTrue(first is com.kernel.ai.core.skills.slot.SlotFillResult.NeedsMore, "'${replies[0]}' asks: $first")
+                val completed = m.onUserReply("r4", replies[1], now = now)
+                    as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+                drafts.clear()
+                coEvery { clockRepository.createAlarm(capture(drafts)) } returns SchedulingResult.Success(
+                    ClockAlarm(
+                        id = "a", label = "x", createdAtMillis = 0L, enabled = true, hour = 0, minute = 0,
+                        repeatRule = AlarmRepeatRule.OneOff(0L),
+                        timeZoneId = java.time.ZoneId.systemDefault().id, triggerAtMillis = 0L,
+                    ),
+                )
+                val result = runBlocking { handlerAt(now).handle("set_alarm", completed.params) }
+                assertTrue(result is SkillResult.Success, "${replies}: $result ${completed.params}")
+                val draft = drafts.single()
+                val date = java.time.LocalDate.ofEpochDay((draft.repeatRule as AlarmRepeatRule.OneOff).dateEpochDay)
+                assertEquals(
+                    listOf(want.first, want.second, want.third),
+                    listOf(draft.hour, draft.minute, date.dayOfMonth),
+                    "$replies at $now",
+                )
+            }
+        }
+
+        /** #3003 round 4: the question is not settled by "morning" or "evening"; it asks again, and never sets noon or 24:30. */
+        @Test
+        fun `twelve in the morning answered with morning or evening asks again and never sets noon (#3003 round 4)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 14, 0)
+            for (again in listOf("morning", "evening", "12 this morning")) {
+                val m = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+                m.startSlotFill(
+                    "r4again",
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                        "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                    ),
+                )
+                val first = m.onUserReply("r4again", "tomorrow at 12:30 in the morning", now = now)
+                assertTrue(first is com.kernel.ai.core.skills.slot.SlotFillResult.NeedsMore, "asks midday or midnight: $first")
+                val second = m.onUserReply("r4again", again, now = now)
+                assertTrue(
+                    second !is com.kernel.ai.core.skills.slot.SlotFillResult.Completed,
+                    "'$again' must ask again, not set a time: $second",
+                )
+            }
+        }
+
+        /** #3003 round 4: a label on the 12 in the morning question is kept through the router and the filler. */
+        @Test
+        fun `twelve in the morning keeps its label through the router, the filler and set_alarm (#3003 round 4)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 14, 0)
+            for (sentence in listOf(
+                "set an alarm for 12 in the morning called pills",
+                "set an alarm for tomorrow at 12:30 in the morning called pills",
+            )) {
+                val routed = QuickIntentRouter(clock = { now }).route(sentence)
+                val need = routed as? QuickIntentRouter.RouteResult.NeedsSlot
+                assertTrue(need != null, "'$sentence' asks the time: $routed")
+                assertEquals("pills", need!!.intent.params["label"], "'$sentence': ${need.intent.params}")
+                val m = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+                m.startSlotFill(
+                    "r4label",
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(need.intent.intentName, need.intent.params, need.missingSlot),
+                )
+                val completed = m.onUserReply("r4label", "midnight", now = now)
+                    as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+                assertEquals("pills", completed.params["label"], "'$sentence': ${completed.params}")
+            }
+        }
+
+        /**
+         * #3003 round 5: after "tomorrow at 12:30" (or "... in the morning") the question is midday or midnight. A full time
+         * ("6 in the evening", "7 in the morning", "tomorrow morning at 8") is read; a reply with hour 12 and a day part, or a
+         * bare day part, asks again; "midnight" and "noon" are unchanged. Through the filler into set_alarm.
+         */
+        @Test
+        fun `midday or midnight question after tomorrow at 12 30 reads full times and asks again for twelve with a day part (#3003 round 5)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 14, 0)
+            fun answer(prefix: String, reply: String): com.kernel.ai.core.skills.slot.SlotFillResult {
+                val m = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+                m.startSlotFill(
+                    "r5",
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                        "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                    ),
+                )
+                val first = m.onUserReply("r5", prefix, now = now)
+                assertTrue(first is com.kernel.ai.core.skills.slot.SlotFillResult.NeedsMore, "'$prefix' asks midday or midnight: $first")
+                return m.onUserReply("r5", reply, now = now)
+            }
+            val drafts = mutableListOf<AlarmDraft>()
+            // Settled answers: (prefix, reply, expected hour, minute, expected day of month)
+            val settled = listOf(
+                Triple("tomorrow at 12:30", "6 in the evening", Triple(18, 0, 28)),
+                Triple("tomorrow at 12:30 in the morning", "6 in the evening", Triple(18, 0, 28)),
+                Triple("tomorrow at 12:30", "7 in the morning", Triple(7, 0, 28)),
+                Triple("tomorrow at 12:30 in the morning", "7 in the morning", Triple(7, 0, 28)),
+                Triple("tomorrow at 12:30", "tomorrow morning at 8", Triple(8, 0, 28)),
+                Triple("tomorrow at 12:30", "midnight", Triple(0, 30, 28)),
+                Triple("tomorrow at 12:30 in the morning", "midnight", Triple(0, 30, 28)),
+                Triple("tomorrow at 12:30", "noon", Triple(12, 30, 28)),
+                Triple("tomorrow at 12:30 in the morning", "noon", Triple(12, 30, 28)),
+            )
+            for ((prefix, reply, want) in settled) {
+                val completed = answer(prefix, reply) as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+                drafts.clear()
+                coEvery { clockRepository.createAlarm(capture(drafts)) } returns SchedulingResult.Success(
+                    ClockAlarm(
+                        id = "a", label = "x", createdAtMillis = 0L, enabled = true, hour = 0, minute = 0,
+                        repeatRule = AlarmRepeatRule.OneOff(0L),
+                        timeZoneId = java.time.ZoneId.systemDefault().id, triggerAtMillis = 0L,
+                    ),
+                )
+                val result = runBlocking { handlerAt(now).handle("set_alarm", completed.params) }
+                assertTrue(result is SkillResult.Success, "'$prefix' then '$reply': $result ${completed.params}")
+                val draft = drafts.single()
+                val date = java.time.LocalDate.ofEpochDay((draft.repeatRule as AlarmRepeatRule.OneOff).dateEpochDay)
+                assertEquals(
+                    listOf(want.first, want.second, want.third),
+                    listOf(draft.hour, draft.minute, date.dayOfMonth),
+                    "'$prefix' then '$reply'",
+                )
+            }
+            // Asks again, never noon (and never a time at all).
+            for (prefix in listOf("tomorrow at 12:30", "tomorrow at 12:30 in the morning")) {
+                for (reply in listOf("12 this morning", "12:30 in the morning", "twelve in the evening", "morning", "evening")) {
+                    val second = answer(prefix, reply)
+                    assertTrue(
+                        second !is com.kernel.ai.core.skills.slot.SlotFillResult.Completed,
+                        "'$prefix' then '$reply' must ask again, not set a time: $second",
+                    )
+                }
+            }
+        }
+
+        /** #3003 review: the answer, through the slot filler, into set_alarm, with the clock at 23:30. */
+        @Test
+        fun `a tonight answer at 23 30 that has passed fails in set_alarm, from the answer through to the handler (#3003)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 23, 30)
+            for (answer in listOf("20 tonight", "9pm tonight", "tonight 9pm", "7 p.m. tonight")) {
+                val manager = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+                manager.startSlotFill(
+                    "alarm",
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                        "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                    ),
+                )
+                val completed = manager.onUserReply("alarm", answer, now = now) as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+                val result = handleIntent(handlerAt(now), "set_alarm", completed.params)
+                val failure = result as SkillResult.Failure
+                assertTrue(failure.error.contains("has passed"), "'$answer' ${completed.params}: ${failure.error}")
+            }
+        }
+
+        /** 1am tonight means the coming night, so it is not refused as passed. */
+        @Test
+        fun `1am tonight at 23 30 is the coming night, not a passed time (#3003)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 23, 30)
+            val manager = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+            manager.startSlotFill(
+                "alarm",
+                com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                    "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                ),
+            )
+            val completed = manager.onUserReply("alarm", "1am tonight", now = now) as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+            val result = handleIntent(handlerAt(now), "set_alarm", completed.params)
+            assertTrue(result !is SkillResult.Failure || !result.error.contains("has passed"), "${completed.params}: $result")
+        }
+
+        @Test
+        fun `set_alarm tonight at a passed time fails visibly and sets nothing (#3003)`() {
+            // set_alarm reads the system clock, so a time that has passed today on any run is 00:01 tonight.
+            val result = handleIntent(
+                handlerAt(LocalDateTime.of(2026, 11, 27, 23, 50)),
+                "set_alarm",
+                mapOf("time" to "00:01", "day_cue" to "tonight"),
+            )
+            val failure = result as SkillResult.Failure
+            assertEquals("run_intent", failure.skillName)
+            assertTrue(failure.error.contains("has passed"), failure.error)
         }
 
         @Test
