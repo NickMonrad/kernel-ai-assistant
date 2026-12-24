@@ -1961,7 +1961,9 @@ class ChatViewModel @Inject constructor(
             askedSaveReport = report
             // A blank reply gets the action's own confirmation later, with the report.
             if (reply.isBlank()) return reply
-            val shown = replyAfterUnsaved(reply, report, actionRan = !nothingRan)
+            // "I've added it to your list" is not true here either, so it does not stay beside the report.
+            if (nothingRan) return withSaveOutcome(reply, report, saved = false)
+            val shown = replyAfterUnsaved(reply, report, actionRan = true)
             return if (shown == report) listOfNotNull(report, kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }).joinToString("\n\n") else shown
         }
         askedSaveReport?.let { return withSaveOutcome(reply, it, saved = "isn't saved" !in it) }

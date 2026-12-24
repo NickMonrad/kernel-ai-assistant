@@ -8,6 +8,9 @@ import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.RememberTurn
+import com.kernel.ai.core.skills.RouterClauses
+import com.kernel.ai.core.skills.RouterLeads
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
@@ -159,8 +162,12 @@ bulk_add_to_list (two or more items) for that instead.
     }
 
     companion object {
-        /** True when [message] asks Jandal to keep a fact (#3135). */
-        fun asksToKeep(message: String): Boolean = AskedFact.read(message) != AskedFact.Reading.NotAsked
+        /** True when [message] asks Jandal to keep a fact, or to remember something, so that a turn that ran nothing has to say so (#3135). */
+        fun asksToKeep(message: String): Boolean = AskedFact.read(message) != AskedFact.Reading.NotAsked || opensWithRemember(message)
+
+        /** "Remember to feed the cat. My shed code is 3302.", and nothing in it is taken back. */
+        private fun opensWithRemember(message: String): Boolean = message.length <= RememberTurn.MAX_CHARS &&
+            RouterClauses.isExplicitSave(RouterLeads.strip(message).text) && RememberTurn.sentences(message).none { RememberTurn.takeBack(it.text) != null }
     }
 
     /**
@@ -175,7 +182,7 @@ bulk_add_to_list (two or more items) for that instead.
             is AskedFact.Reading.Fact -> reading.text
             is AskedFact.Reading.Unclear -> reading.text
             AskedFact.Reading.Before -> return SAVE_NOT_CLEAR.takeIf { nothingRan }
-            AskedFact.Reading.NotAsked -> return null
+            AskedFact.Reading.NotAsked -> return ForgetMemoryReplies.JOINED.takeIf { nothingRan && opensWithRemember(message) }
         }
         if (reading is AskedFact.Reading.Unclear && AskedFact.isCommand(said)) return null
         fun stems(text: String) = SavedMemoryText.words(text.replace('_', ' ')).map { it.norm }.filter { it !in SavedMemoryText.SMALL }.map(SavedMemoryText::stem).toSet()

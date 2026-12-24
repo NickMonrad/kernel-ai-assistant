@@ -12,6 +12,7 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.slot.SlotFillerManager
@@ -317,6 +318,31 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         send("Call Mum. Never mind. I'm vegan.")
         assertEquals("Okay, no call.", shown.last())
         coVerify(exactly = 0) { memoryRepository.addCoreMemory(any(), any(), any(), any(), any(), any()) }
+    }
+
+    /** The router refuses this turn whole: "remember to" is a task and the code beside it is not asked for (#2981). */
+    @Test
+    fun `a remember request in a turn that runs nothing is reported as not done, whatever the model says`() = runTest(dispatcher) {
+        every { skillRegistry.get("save_memory") } returns SaveMemorySkill(memoryRepository, embeddingEngine, userProfileRepository, mockk(relaxed = true), mockk(relaxed = true))
+        val said = "Remember to feed the cat. My shed code is 3302. My dog is called Max."
+        for (claim in listOf(
+            "Got it, I'll keep that in mind.", "Okay, noted.", "Got it! I'll remember to feed the cat, your shed code and Max.", "I've added feeding the cat to your list and saved your shed code.", "I've saved that.",
+        )) {
+            shown.clear()
+            model(claim)
+            send(said)
+            assertEquals(ForgetMemoryReplies.JOINED, shown.last(), claim)
+        }
+        shown.clear()
+        model("Max is a great name!")
+        send(said)
+        assertEquals("${ForgetMemoryReplies.JOINED}\n\nMax is a great name!", shown.last())
+        assertEquals(emptyList<String>(), contents)
+        // Recall is no request.
+        shown.clear()
+        model("It sounds like a good trip.")
+        send("Remember when we went to Taupo? Turn on the torch and set a timer for 5 minutes and add milk to my list and call Mum.")
+        assertTrue(shown.none { ForgetMemoryReplies.JOINED in it }, "$shown")
     }
 
     /** #3007 */
