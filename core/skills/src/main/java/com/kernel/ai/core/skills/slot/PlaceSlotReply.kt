@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills.slot
 import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.RememberTurn
 import com.kernel.ai.core.skills.RouterLeads
 import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.natives.SavedNameCheck
@@ -106,8 +107,19 @@ fun normalizePlaceReply(text: String, slotName: String): String = when (slotName
 /** True for a weather reply that means the phone's own place. The weather then runs without a place, as "what's the weather" does. */
 fun isHerePlaceReply(text: String): Boolean = HERE_PLACE.matches(text.trim())
 
-/** True for a reply that ends a destination or place question. Other slots never take this rule. */
-fun isPlaceCancelReply(text: String): Boolean = PLACE_CANCEL.matches(text.trim())
+/**
+ * True for a reply that ends a destination or place question. Other slots never take this rule. So does a take-back that is
+ * the whole reply: "No, don't.", "Actually no." (#3007). A bare "no" asks again, and a bare "stop" has its own rule.
+ */
+fun isPlaceCancelReply(text: String): Boolean {
+    if (PLACE_CANCEL.matches(text.trim())) return true
+    val back = RememberTurn.commandTakeBack(text)?.takeIf { it.rest.isEmpty() } ?: return false
+    return when (back.kind) {
+        RememberTurn.BackKind.BARE_NO -> text.trim().contains(' ')
+        RememberTurn.BackKind.BARE_STOP -> false
+        else -> true
+    }
+}
 
 /**
  * True when a reply to a place question is a command that runs instead of filling the question (#2979, round 6).

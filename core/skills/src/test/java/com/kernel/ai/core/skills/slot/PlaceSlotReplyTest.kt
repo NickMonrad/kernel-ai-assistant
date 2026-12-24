@@ -103,6 +103,8 @@ class PlaceSlotReplyTest {
         assertTrue(isPlaceCancelReply("nowhere"))
         assertFalse(isPlaceCancelReply("navigate to Taupo"))
         assertFalse(isPlaceCancelReply("Taupo"))
+        for (back in listOf("No, don't.", "no don't", "No, don’t do that", "Don't.", "Actually no.", "Nah, don't bother", "Cancel that.")) assertTrue(isPlaceCancelReply(back), back)
+        for (place in listOf("no", "Stop", "Nowhere Else", "No Mans Land", "Dont Tell Mama", "Cancel Bay")) assertFalse(isPlaceCancelReply(place), place)
     }
 
     // ── The answer is the place ──────────────────────────────────────────────────────────────
