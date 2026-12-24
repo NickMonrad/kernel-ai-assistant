@@ -50,6 +50,10 @@ class RememberForgetTest {
             "Forget my shed code. Set a timer for 5 minutes.", "Forget my shed code, and set a timer for 5 minutes", "Forget my shed code. Forget my gate code.",
             "Forget my shed code. What's the weather?", "forget my shed code. what's the weather", "Forget my shed code. What is the capital of France?",
             "Forget that my shed code is 3302. How old is the moon?", "Forget I'm vegan. Is cheese ok for dinner?", "Forget my birthday. When is Easter?",
+            // #3135: the fact is asked for without "remember" in front of it.
+            "I'm vegan, keep that in mind. Forget my shed code.", "I'm vegan, keep that in mind and forget my shed code", "Isla is allergic to nuts, don't forget that. Forget that I like tea.",
+            "The bins go out on Tuesday. Remember that. Then forget my old address.", "My sister lives in Nelson, make a note of that. Please forget my shoe size.", "I work nights, keep that in mind. Forget Bubbles.",
+            "Keep in mind that I'm vegan. Forget my shed code.", "Forget my shed code. I'm vegan, keep that in mind.", "She's vegan, remember that. Forget my shed code.",
         ],
     )
     fun `two requests with a forget run neither and get the fixed line`(message: String) = assertEquals("line", outcome(message))
@@ -87,10 +91,14 @@ class RememberForgetTest {
             "Remember that my favourite film is Forget Paris | save_memory: my favourite film is Forget Paris",
             "Remember that my favourite band is Live, Laugh, Forget Paris | save_memory: my favourite band is Live, Laugh, Forget Paris",
             "Remember that Dr. Forget is my dentist | save_memory: Dr. Forget is my dentist",
+            "I get tired and forget my keys, keep that in mind | model",
+            "I always forget my keys. Keep that in mind. | model",
+            "I'm vegan, keep that in mind. I forget things. | model",
+            "Mum wants me to relax and forget Dave, keep that in mind | model",
             // One save, with words about that save.
             "Remember that my gate code is 7719 and don't forget it | save_memory: my gate code is 7719 and don't forget it",
-            // The same save, and since #2956 the model also answers what follows it.
-            "Remember that my gate code is 7719. Don't forget it. | save_memory",
+            "Remember that my gate code is 7719. Don't forget it. | save_memory: my gate code is 7719. Don't forget it",
+            "Remember my gate code is 7719. Don't forget it. | save_memory: my gate code is 7719",
             "Save that my gate code is 7719 and don't forget it | save_memory: my gate code is 7719 and don't forget it",
             "Save that and don't forget it | save_memory: and don't forget it",
             "Remember that my gate code is 7719, forget the old one | save_memory: my gate code is 7719, forget the old one",
@@ -134,7 +142,6 @@ class RememberForgetTest {
             "Forget that I meet people and remember names | model",
             "Forget that I cook and remember every recipe | model",
             "Forget that I travel and remember when it was cheap | model",
-            "Remember my gate code is 7719. Don't forget it. | model",
         ],
     )
     fun `ordinary sentences with remember or forget keep their route`(message: String, expected: String) = assertEquals(expected, outcome(message))

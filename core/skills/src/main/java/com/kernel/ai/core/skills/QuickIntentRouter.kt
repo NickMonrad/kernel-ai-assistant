@@ -6113,7 +6113,7 @@ class QuickIntentRouter(
         if (route !is RouteResult.Clauses || route.takenBack != null || route.clauses.none { isMemorySave(it.result) }) return route
         val onlySaves = route.clauses.all { isMemorySave(it.result) }
         val lines = route.skipped.filter { part ->
-            RememberTurn.aboutKeeping(part) == null && !(onlySaves && RememberTurn.refusesKeeping(part))
+            RememberTurn.aboutKeeping(part) == null && !RememberTurn.isAgain(part) && !(onlySaves && RememberTurn.refusesKeeping(part))
         }
         return when {
             lines.size == route.skipped.size -> route
@@ -6156,13 +6156,23 @@ class QuickIntentRouter(
                 val answer = (ownSaves + dropped).filter { RememberTurn.needsAnswer(it) }.mapNotNull(::toAnswer)
                 if (answer.isEmpty()) saved else saved.copy(handOff = modelHandOff(answer, input))
             }
+            // "Remember X. Remember that." is refused as two requests, but it is one: without the repeat it routes as "Remember X."
+            saved is RouteResult.FallThrough && rest.any { RememberTurn.isAgain(it.text) } -> {
+                val once = sentences.drop(1).filter { RememberTurn.isAgain(it.text) }
+                    .foldRight(input) { part, text -> text.removeRange(part.range) }.trim()
+                when (val again = answerBesideRemember(once, routeTurn(once))) {
+                    is RouteResult.RegexMatch -> again
+                    is RouteResult.Clauses -> again.copy(input = input.trim())
+                    else -> saved
+                }
+            }
             else -> saved
         }
     }
 
     /** [sentence] for the model, without the words about the thing in the saved fact: it could say that the save is gone. */
     private fun toAnswer(sentence: String): String? = when (val left = RememberTurn.aboutKeeping(sentence)) {
-        null -> sentence
+        null -> sentence.takeUnless(RememberTurn::isAgain)
         else -> left.takeIf { it.isNotBlank() }
     }
 
@@ -6313,6 +6323,8 @@ class QuickIntentRouter(
         }
         val isRefused = (routed as? RouteResult.FallThrough)?.frame == FallThroughFrame.UnsafeClauses
         if (!isRefused && (routed !is RouteResult.RegexMatch || routed.intent.intentName != "forget_memory")) return routed
+        // "Forget X. Y, keep that in mind." searched for all of it and dropped Y.
+        if (!isRefused && ForgetWording.isBesideKeptFact(input)) return joined
         val beside = ForgetWording.questionBeside(input) ?: return routed
         return when {
             // "Forget my shed code. Is that ok?" asks about the request itself.
