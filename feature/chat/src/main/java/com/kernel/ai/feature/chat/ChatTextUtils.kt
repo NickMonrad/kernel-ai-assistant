@@ -1265,6 +1265,37 @@ internal fun unexecutedDataChange(
     return null
 }
 
+/** A call or a message that the model says it made. No tool that was refused did that (#3167). */
+private val CONTACT_CLAIM = Regex(
+    """\bi(?:'ve| have|'m| am)? (?:(?:just|now|already) )*(?:called|calling|rang|rung|ringing|dialled|dialed|dialling|dialing|phoned|phoning|texted|texting|messaged|messaging|""" +
+        """emailed|emailing|sent|sending|contacted|contacting|alerted|alerting|notified|notifying)\b|\b(?:help|ambulance|police|paramedics|fire service|fire brigade) (?:is|are) (?:now )?(?:on (?:its|the|their) way|coming)\b""",
+)
+/** Advice, not a claim: "Make sure the gas is turned off." */
+private val ADVICE = Regex("""\b(?:make sure|ensure|check|if|should|must|until|once|when|before|after|keep)\b""")
+
+/**
+ * [response] of a turn in which a tool call was refused, without the parts that claim something was done (#3167). The other words stay,
+ * because they may be what somebody needs now. Empty when nothing but claims is left.
+ */
+internal fun withoutUnexecutedClaims(response: String, savedMemory: String? = null): String {
+    fun claims(part: String): Boolean {
+        val text = part.lowercase().replace('\u2019', '\'').trim()
+        if (text.endsWith("?") || UNEXECUTED_CHANGE_EXCLUSIONS.containsMatchIn(text)) return false
+        return CONTACT_CLAIM.containsMatchIn(text) || unexecutedDataChange(text, true, savedMemory) != null ||
+            (looksLikeToolConfirmation(text, savedMemory) && !ADVICE.containsMatchIn(text))
+    }
+    val kept = response.split(MARKED_SENTENCE_BOUNDARY).joinToString("") { sentence ->
+        if (!claims(sentence)) return@joinToString sentence
+        // "I've called 111, get him on his side."
+        val end = sentence.takeLastWhile { it.isWhitespace() }
+        sentence.trimEnd().split(CLAUSE_START).filterNot(::claims).joinToString("").replace(JOINING, "").trim()
+            .takeIf { it.any(Char::isLetterOrDigit) }?.let { sentence.takeWhile { c -> c.isWhitespace() } + it.replaceFirstChar(Char::uppercase) + end }.orEmpty()
+    }
+    if (kept == response) return response
+    val left = kept.trim()
+    return if (left.none(Char::isLetterOrDigit) || ONLY_ACKNOWLEDGES.matches(left.lowercase())) "" else left
+}
+
 /**
  * The reply to show. A turn in which an action ran keeps its reply. Otherwise a claim of a data change, made when the
  * user asked for one, gets the honest reply for that change (#2864). A false denial of this turn's save goes too (#2956).

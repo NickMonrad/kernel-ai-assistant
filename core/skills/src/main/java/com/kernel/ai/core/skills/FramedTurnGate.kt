@@ -79,6 +79,17 @@ class FramedTurnGate(
         if (content.isNotBlank()) savedMemory = listOfNotNull(savedMemory, content).joinToString("\n")
     }
 
+    /**
+     * The reply when the model wrote nothing (#3167), or null when the gate has nothing to say about it. [refused]: what the gate told
+     * the model when it refused a call.
+     */
+    fun replyWithoutText(refused: String?): String? = when {
+        refused == ALREADY_DONE -> refused
+        !besideCommand -> refused
+        ranIntents.isEmpty() -> SAY_THE_REST_AGAIN
+        else -> "I've done what you asked first. $SAY_THE_REST_AGAIN"
+    }
+
     /** The turn's own words for the search index: the hand-off without its system note (#2956). */
     val indexText: String? = handOffText?.replace(HAND_OFF_NOTE_RE, "")
 
@@ -115,8 +126,14 @@ class FramedTurnGate(
         /** The refusal beside a command that ran (#3167). True whatever the model tried, and no advice on how to ask. */
         const val NOTHING_ELSE_DONE = "I haven't done anything else."
 
+        /** The reply beside a command when the model has no words for the rest (#3167). It may matter, so the user is asked for it again. */
+        const val SAY_THE_REST_AGAIN = "Tell me the rest again and I'll help."
+
         /** Shown when a joined request's clause already ran and the model tries it again. */
         const val ALREADY_DONE = "I've already done that."
+
+        /** What the user may be told about a refused call. */
+        val REFUSALS = setOf(REFUSAL, NOTHING_ELSE_DONE, ALREADY_DONE)
 
         /** The tool result for a memory that is already stored this turn. The model reads it; the user does not (#2956). */
         const val ALREADY_SAVED = "That's already saved. Answer what the user asked next."

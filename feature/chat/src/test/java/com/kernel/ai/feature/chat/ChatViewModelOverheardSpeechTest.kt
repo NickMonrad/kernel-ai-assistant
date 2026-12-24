@@ -2,8 +2,8 @@ package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.KernelAIToolSet
-import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.QuickIntentRouter.MatchedIntent
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
@@ -12,6 +12,7 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
@@ -22,6 +23,8 @@ import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
+import com.kernel.ai.feature.chat.model.ChatMessage
+import com.kernel.ai.feature.chat.model.ChatUiState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -34,7 +37,9 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
@@ -76,7 +81,7 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
         LockedActionGate.install(locked = { false }, optIn = { false })
         // The fixture stubs the gate away for its mock. Here the real one runs.
         coEvery { kernelAIToolSet.withFramedTurnGate<Any?>(any(), any()) } coAnswers { callOriginal() }
-        coEvery { skillExecutor.execute(any(), any()) } coAnswers { realExecutor.execute(firstArg(), secondArg()) }
+        coEvery { skillExecutor.execute(any(), any(), any(), any()) } coAnswers { realExecutor.execute(firstArg(), secondArg(), thirdArg(), arg(3)) }
         every { skillRegistry.get(any()) } answers { recorder.takeIf { firstArg<String>() == "run_intent" } }
         coEvery { userProfileRepository.getName() } returns "Kiri"
         coEvery { conversationRepository.addMessage(any(), "assistant", capture(shown), any(), any(), any()) } returns "assistant-msg"
@@ -112,7 +117,7 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
         }
     }
 
-    private fun TestScope.send(text: String, voice: Boolean = false, route: RouteResult? = null): ChatViewModel {
+    private fun TestScope.send(text: String, voice: Boolean = false, route: RouteResult? = null, watch: (ChatViewModel) -> Unit = {}): ChatViewModel {
         if (voice) {
             spokenResponsesEnabled.value = true
             every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
@@ -125,6 +130,7 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
         }
         val vm = createViewModel(router)
         advanceUntilIdle()
+        watch(vm)
         if (voice) {
             vm.startVoiceInput()
             advanceUntilIdle()
@@ -155,21 +161,101 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
         assertEquals(listOf("The torch is off. $answer"), spoken)
     }
 
-    @Test
-    fun `a model that wants to act runs nothing, and the reply gives no advice on how to ask`() = runTest(dispatcher) {
-        model("I've sent it.") { kernelAIToolSet.runIntent("send_sms", """{"contact":"Mum","message":"who's there"}""") }
-        send(said)
+    private val advice = "Lie him down and keep him warm. If he stops breathing, ring 111."
+
+    /** One pass: [before], a refused text to someone, then [after]. */
+    private fun modelThatTexts(before: String, after: String, retry: String = "") {
+        every { inferenceEngine.generate(capture(prompts)) } answers {
+            val isRetry = prompts.size > 1
+            flow {
+                if (isRetry) {
+                    if (retry.isNotEmpty()) emit(GenerationResult.Token(retry))
+                } else {
+                    if (before.isNotEmpty()) emit(GenerationResult.Token(before))
+                    kernelAIToolSet.runIntent("send_sms", """{"contact":"Mum","message":"come"}""")
+                    if (after.isNotEmpty()) emit(GenerationResult.Token(after))
+                }
+                emit(GenerationResult.Complete(durationMs = 1L))
+            }
+        }
+    }
+
+    private fun assertReply(expected: String) {
+        assertEquals(expected, shown.last())
+        assertEquals(listOf("The torch is off. " + expected.replace("\n\n", " ")), spoken)
         assertEquals(listOf<String?>("toggle_flashlight_off"), ran)
-        assertEquals("I haven't done anything else.", shown.last())
+    }
+
+    @Test
+    fun `advice before a refused call stays, shown, spoken and stored`() = runTest(dispatcher) {
+        modelThatTexts(before = advice, after = "")
+        send(said, voice = true)
+        assertReply(advice)
+    }
+
+    @Test
+    fun `advice after a refused call stays`() = runTest(dispatcher) {
+        modelThatTexts(before = "", after = advice)
+        send(said, voice = true)
+        assertReply(advice)
+    }
+
+    @Test
+    fun `advice on both sides of a refused call stays, without the claim that a message was sent`() = runTest(dispatcher) {
+        modelThatTexts(before = "$advice ", after = "I've texted Mum, stay with him.")
+        send(said, voice = true)
+        assertReply("$advice Stay with him.")
+    }
+
+    @Test
+    fun `a refused call and no text asks the model once more in plain words`() = runTest(dispatcher) {
+        modelThatTexts(before = "", after = "", retry = advice)
+        send(said, voice = true)
+        assertReply(advice)
+        assertEquals(2, prompts.size)
+        assertTrue("Do not call a tool" in prompts.last(), prompts.last())
+    }
+
+    @Test
+    fun `no text twice names what was done and asks for the rest again`() = runTest(dispatcher) {
+        modelThatTexts(before = "", after = "I've sent it.")
+        send(said, voice = true)
+        assertReply("I've done what you asked first. Tell me the rest again and I'll help.")
         assertTrue(shown.none { "its own message" in it }, "$shown")
     }
 
     @Test
-    fun `when the model has nothing to say, the user is not asked to repeat anything`() = runTest(dispatcher) {
-        model("")
+    fun `the words around a refused call in text form stay`() = runTest(dispatcher) {
+        model("""$advice {"name":"run_intent","arguments":{"intent_name":"send_sms","contact":"Mum","message":"come"}}""")
         send(said, voice = true)
-        assertEquals("I haven't done anything else.", shown.last())
-        assertEquals(listOf("The torch is off. I haven't done anything else."), spoken)
+        assertReply(advice)
+    }
+
+    @Test
+    fun `the advice does not flash or change while it streams`() = runTest(dispatcher) {
+        modelThatTexts(before = "Lie him down. ", after = "Keep him warm.")
+        val seen = mutableListOf<String>()
+        send(said) { vm -> backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { state -> (state as? ChatUiState.Ready)?.messages?.lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT }?.let { seen += it.content } } } }
+        val reply = seen.filter { it.startsWith("Lie") }.distinct()
+        assertEquals("Lie him down. Keep him warm.", reply.last())
+        assertTrue(reply.zipWithNext().all { (a, b) -> b.startsWith(a) }, "$reply")
+        assertTrue(seen.none { it == FramedTurnGate.NOTHING_ELSE_DONE }, "$seen")
+    }
+
+    /** The old route: the whole turn is with the model, and the torch did not go off. */
+    @Test
+    fun `on the old route the advice stays and the refusal follows, because the torch was asked for`() = runTest(dispatcher) {
+        modelThatTexts(before = advice, after = "")
+        send("Turn off the torch. I think he had a stroke")
+        assertEquals("$advice\n\n${FramedTurnGate.REFUSAL}", shown.last())
+        assertEquals(emptyList<String?>(), ran)
+    }
+
+    @Test
+    fun `on the old route a refused call and no text still ends with the refusal`() = runTest(dispatcher) {
+        modelThatTexts(before = "", after = "")
+        send("Turn off the torch. I think he had a stroke")
+        assertEquals(FramedTurnGate.REFUSAL, shown.last())
     }
 
     @Test

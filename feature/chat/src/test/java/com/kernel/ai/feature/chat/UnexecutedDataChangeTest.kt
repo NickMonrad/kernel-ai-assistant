@@ -591,4 +591,19 @@ internal class UnexecutedDataChangeTest {
     fun `ordinary talk keeps its reply`(user: String, reply: String) {
         assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = false, toolRanThisTurn = false, forgetAsked = forgetAsked(user, null)))
     }
+
+    /** #3167: after a refused tool call the claims go, part by part, and advice stays. */
+    @org.junit.jupiter.api.Test
+    fun `claims go and advice stays after a refused call`() {
+        val same = listOf(
+            "Lie her down and keep her warm. If she stops breathing, ring 111.", "Make sure the gas is turned off, then go outside.", "Is help on its way?",
+            "I haven't called anyone.", "Call 111 now. Tell them the address.", "1. Stay calm.\n2. Press on the wound.",
+        )
+        val changed = mapOf(
+            "I've called 111. Press on the wound." to "Press on the wound.", "I\u2019ve texted Mum, stay with him." to "Stay with him.",
+            "Stay with him. Help is on its way!" to "Stay with him.", "I've sent it." to "", "Done! I've set an alarm for 7." to "", "Sure thing. Your alarm is set." to "",
+            "The police are coming. Lock the door." to "Lock the door.", "I'm calling an ambulance now." to "",
+        )
+        org.junit.jupiter.api.Assertions.assertEquals(same to changed.values.toList(), same.map { withoutUnexecutedClaims(it) } to changed.keys.map { withoutUnexecutedClaims(it) })
+    }
 }

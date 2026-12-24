@@ -105,6 +105,17 @@ internal object ToolCallExtractor {
         return SaveMemoryCall(content, start until end)
     }
 
+    /** [text] without its first tool call, in either format: the model's words to the user (#3167). */
+    fun withoutCall(text: String): String {
+        val native = extractNativeToolCall(text) != null
+        val json = if (native) null else extractToolCallJson(text) ?: return text
+        val start = if (json == null) text.indexOf("<|tool_call>") else text.indexOf(json)
+        val end = if (json == null) text.indexOf("<tool_call|>", start) + "<tool_call|>".length else start + json.length
+        return text.removeRange(start, end).replace(EMPTY_FENCE_RE, "").trim()
+    }
+
+    private val EMPTY_FENCE_RE = Regex("```(?:json)?\\s*```")
+
     /** Converts camelCase to snake_case for mapping native tool names to SkillRegistry names. */
     fun camelToSnake(name: String): String =
         name.replace(Regex("([A-Z])")) { "_${it.value.lowercase()}" }.trimStart('_')

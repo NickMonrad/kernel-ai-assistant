@@ -209,11 +209,28 @@ class KernelAIToolSet @Inject constructor(
     /**
      * Refuses a tool call without running it. The model gets [error] as the tool result, and the turn ends with no action.
      */
+    /**
+     * Refuses a call for the framed gate. The refusal is not a terminal result, as for a refused calendar create (#3053): the model's
+     * own text is the reply, for example advice for somebody who is hurt (#3167).
+     */
+    private fun denyByGate(toolName: String, request: String, arguments: Map<String, String>?, refusal: String): Map<String, String> =
+        denyTool(toolName, request, arguments, refusal, terminal = false).also { markGateRefusal(refusal) }
+
+    /** Records a refusal of the framed gate, also for a call in text form (ChatViewModel). No action ran for it. */
+    fun markGateRefusal(refusal: String) {
+        if (gateRefusal == null || refusal != FramedTurnGate.ALREADY_DONE) gateRefusal = refusal
+        terminalToolIsNoAction = true
+    }
+
+    /** What the framed gate said when it refused a call in this turn, or null (#3167). */
+    fun gateRefusalInTurn(): String? = gateRefusal
+
     private fun denyTool(
         toolName: String,
         request: String,
         arguments: Map<String, String>?,
         error: String,
+        terminal: Boolean = true,
     ): Map<String, String> {
         val diagnosticOrder = recordToolCall(toolName, request, arguments)
         val toolResult = mapOf("error" to error)
@@ -231,7 +248,7 @@ class KernelAIToolSet @Inject constructor(
             directReply = false,
             deliveredToModel = true,
         )
-        if (toolName != LOAD_SKILL_NAME) captureTerminalResult(toolName)
+        if (terminal && toolName != LOAD_SKILL_NAME) captureTerminalResult(toolName)
         Log.d(
             TAG,
             "event_seq: tool_result name=$toolName resultType=Failure " +
@@ -456,6 +473,7 @@ class KernelAIToolSet @Inject constructor(
     // #2424/#2463 — the terminal result executed nothing: an unknown-intent hint, or a refused open_app Settings.
     // Set only by those two paths; cleared by captureTerminalResult() for any other terminal call.
     @Volatile private var terminalToolIsNoAction = false
+    @Volatile private var gateRefusal: String? = null
     // #2424 — a non-load_skill skill ran successfully earlier in this turn, even if a later call was a hint.
     @Volatile private var actionExecutedThisTurn = false
     // #2452 — save_memory failed or was refused in this turn, so the model's own words about it cannot be trusted.
@@ -545,6 +563,7 @@ class KernelAIToolSet @Inject constructor(
         // #3053: a router hand-off that already asked for the event this turn. It lives for this turn only.
         turnCalendarConfirmed = calendarRequestConfirmed
         turnCalendarRefused = false
+        gateRefusal = null
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false
@@ -1048,7 +1067,7 @@ class KernelAIToolSet @Inject constructor(
         }
         framedTurnGate?.refusalForIntent(resolvedIntentName)?.let {
             recordRunIntentRejected(IntentOutcome.FAILURE)
-            return denyTool("run_intent", request, arguments, it)
+            return denyByGate("run_intent", request, arguments, it)
         }
         val hadTerminalCall = attemptTerminalToolCalled
         val diagnosticOrder = recordToolCall("run_intent", request, arguments)
@@ -1246,7 +1265,7 @@ class KernelAIToolSet @Inject constructor(
         if (isSafeModelTestActive()) {
             return denyInSafeModelTest("run_js", request, arguments)
         }
-        framedTurnGate?.refusalForSkill("run_js")?.let { return denyTool("run_js", request, arguments, it) }
+        framedTurnGate?.refusalForSkill("run_js")?.let { return denyByGate("run_js", request, arguments, it) }
         val diagnosticOrder = recordToolCall("run_js", request, arguments)
         Log.d(TAG, "ToolSet: runJs(paramsLen=${parameters.length})")
 
@@ -1401,7 +1420,7 @@ class KernelAIToolSet @Inject constructor(
             attemptLoadSkillOutcome = ToolExecutionOutcome.NOT_CALLED
             return mapOf("result" to answer)
         }
-        gate?.refusalForSkill("save_memory")?.let { return denyTool("save_memory", request, arguments, it) }
+        gate?.refusalForSkill("save_memory")?.let { return denyByGate("save_memory", request, arguments, it) }
         // #2452: a refusal is told to the model only. It records no terminal tool, so the model's answer to the user is kept.
         val checked = refusalOfSave(content)
         val refusal = checked.getOrNull()
