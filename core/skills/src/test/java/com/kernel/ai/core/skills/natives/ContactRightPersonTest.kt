@@ -47,6 +47,7 @@ class ContactRightPersonTest {
     }
 
     private var people = listOf<Person>()
+    private var contactsAccess = true
     private val aliases = Aliases()
     private var lastUri = ""
     private val started = mutableListOf<String>()
@@ -87,9 +88,14 @@ class ContactRightPersonTest {
         every { anyConstructed<Intent>().setData(any()) } returns mockk()
         every { anyConstructed<Intent>().putExtra(any(), any<String>()) } returns mockk()
         every { context.startActivity(any()) } answers { started += lastUri }
-        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
+        every { context.checkSelfPermission(any()) } answers {
+            if (firstArg<String>() == android.Manifest.permission.READ_CONTACTS && !contactsAccess) PackageManager.PERMISSION_DENIED else PackageManager.PERMISSION_GRANTED
+        }
         every { context.contentResolver } returns resolver
-        every { resolver.query(any(), any(), any(), any(), any()) } answers { rowsFor(secondArg<Array<String>>().toList(), thirdArg(), arg(3)) }
+        every { resolver.query(any(), any(), any(), any(), any()) } answers {
+            if (!contactsAccess) throw SecurityException("no access")
+            rowsFor(secondArg<Array<String>>().toList(), thirdArg(), arg(3))
+        }
     }
 
     @AfterEach
@@ -257,6 +263,44 @@ class ContactRightPersonTest {
         )
         assertEquals("Wes Tarbet has no phone number saved.", ask(call, "Wes Tarbet", mapOf(CONTACT_CHOICE_CONFIRM to "true")))
         assertEquals("That contact has no phone number saved.", ask(call, "Wes Tarbet", route = IntentRoute.LLM_TOOL))
+    }
+
+    /** Phone row K2: the contact with the spoken name and somebody else's nickname like it. */
+    @Test
+    fun `a contact with the spoken name and a nickname like it without the accent is asked about`() {
+        reset(Person("Zoë Mossop", "0261", "zm@example.com"), Person("Hettie Marsden", "0262", "hm@example.com"))
+        nickname("zoe", "Hettie Marsden")
+        check(text to "Zoë" gives "? Zoë Mossop", call to "Zoë" gives "? Zoë Mossop", email to "Zoë" gives "? Zoë Mossop", text to "zoe" gives "-> Hettie Marsden")
+    }
+
+    /** What the router makes of [said], and who gets it. A question for the message is answered with "running late". */
+    private fun say(said: String): String {
+        val router = com.kernel.ai.core.skills.QuickIntentRouter()
+        val intent = when (val route = router.route(said)) {
+            is com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.RegexMatch -> route.intent
+            is com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.NeedsSlot -> route.intent
+            else -> return route::class.simpleName!!
+        }
+        return ask(intent.intentName, intent.params.getValue("contact"), intent.params - "contact")
+    }
+
+    /**
+     * Phone row I2. A nickname needs no access to the contacts. In "text test friend running late" the router can't tell where a
+     * two-word name ends, with or without access, so it leaves the sentence to the model (#2637).
+     */
+    @Test
+    fun `without contacts access a two-word nickname gets its text once the router can see where the name ends`() {
+        reset(Person("Test Persona", "0263"))
+        nickname("test friend", "Test Persona")
+        for (access in listOf(true, false)) {
+            contactsAccess = access
+            assertEquals("-> Test Persona", say("Text Test Friend running late"))
+            assertEquals("-> Test Persona", say("Send a text to test friend"))
+            assertEquals("-> Test Persona", say("Send a text to test friend saying running late"))
+            assertEquals("FallThrough", say("Text test friend running late"))
+        }
+        // An unknown name is never guessed: the reply asks for access.
+        assertTrue("ContactLookup" in say("Send a text to other friend saying running late"))
     }
 
     private fun noEmail() {
