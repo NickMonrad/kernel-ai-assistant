@@ -43,12 +43,18 @@ class RefusedCallReplyTest {
         assertEquals("I haven't done anything else.", RefusedCallReply.line(setOf("set_alarm"), "Sit down."))
     }
 
+    /** Eight times the text may take about eight times as long. Quadratic would be 64. A fixed limit would measure the machine. */
     @Test
     fun `a long reply is read in linear time`() {
-        listOf("i ", "calling ", "is ", "a, ", "while i ", "1. ", "and i ", "x", "  ", "\"i ").forEach { part ->
+        fun millis(text: String) = (1..5).minOf {
             val start = System.nanoTime()
-            RefusedCallReply.withoutClaims(part.repeat(20_000 / part.length))
-            assertTrue((System.nanoTime() - start) / 1_000_000 < 1_000, part)
+            RefusedCallReply.withoutClaims(text)
+            (System.nanoTime() - start) / 1_000_000.0
+        }
+        listOf("i ", "calling ", "is ", "a, ", "while i ", "1. ", "and i ", "x", "  ", "\"i ").forEach { part ->
+            val short = millis(part.repeat(2_500 / part.length))
+            val long = millis(part.repeat(20_000 / part.length))
+            assertTrue(long < 24 * short + 20, "[$part] $short ms, then $long ms")
         }
     }
 
