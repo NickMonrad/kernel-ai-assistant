@@ -3424,7 +3424,7 @@ class LiteRtInferenceEngine @Inject constructor(
             modelPath = config.modelPath,
             backend = attempt.backend.toBackend(context),
             maxNumTokens = config.maxTokens,
-            cacheDir = context.cacheDir.absolutePath,
+            cacheDir = engineCacheDir(context.cacheDir, File(config.modelPath)),
             activationDataType = attempt.activation,
         )
         // MTP speculative decoding must be enabled BEFORE Engine.initialize() —
