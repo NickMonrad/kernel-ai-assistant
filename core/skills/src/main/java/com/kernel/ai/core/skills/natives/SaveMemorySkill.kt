@@ -6,9 +6,11 @@ import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.repository.MemoryOrigin
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
+import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
+import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.skills.SkillParameter
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
@@ -39,6 +41,12 @@ const val REST_NOT_SUPPORTED =
 /** Shown when the model tried to save a code, PIN or password that the user did not ask to keep (#2981), if the reply needs it. */
 const val SECRET_NOT_SAVED =
     "That code or password isn't saved. To have me keep it, say \"remember\" and then the whole thing in one message."
+
+/** Shown when the user asked to keep something and there is no clear fact (#3135). */
+const val SAVE_NOT_CLEAR = "That isn't saved. To have me keep it, say \"remember\" and then the whole thing in one message."
+
+/** The same, for a fact about "she", "he", "it" or "they". */
+const val SAVE_NEEDS_NAME = "That isn't saved. To have me keep it, say \"remember\" and then the whole thing in one message, with the name."
 
 private const val SECRET_NOT_SAVED_DETAIL = "Nothing was saved: the user did not ask to keep this code or password."
 private const val SAVE_NOT_SUPPORTED_DETAIL = "Nothing was saved: the text is not supported by the user's messages in this chat."
@@ -133,6 +141,43 @@ bulk_add_to_list (two or more items) for that instead.
         val fact = if (reading.mayUseStatement) savedMemoryCheck.statementBeforeSaveThat(conversationId)?.takeIf(reading::fits) ?: reading.text else reading.text
         if (!SecretText.mayBeIn(fact)) return fact
         return UnaskedSecrets.without(fact, savedMemoryCheck.chat(conversationId)).ifBlank { null }
+    }
+
+    /**
+     * Saves the fact in [message] when the user asked to keep it and the model did not call this tool (#3135). It has the same checks
+     * as the model's own call. Null when the message does not ask.
+     */
+    suspend fun saveAsked(message: String, conversationId: String): SkillResult? {
+        val reading = withContext(Dispatchers.IO) { savedMemoryCheck.askedFact(message, conversationId) }
+        return when (reading) {
+            AskedFact.Reading.NotAsked -> null
+            is AskedFact.Reading.Fact -> SkillOutcomeEvents.execute(
+                this, SkillCall(name, mapOf("content" to reading.text), route = IntentRoute.LLM_TOOL, conversationId = conversationId),
+            )
+            else -> SkillResult.Failure(name, if ((reading as? AskedFact.Reading.Unclear)?.needsName == true) SAVE_NEEDS_NAME else SAVE_NOT_CLEAR)
+        }
+    }
+
+    /**
+     * What the user is told when an action ran and what they also asked to keep was not saved (#3135). Null when they asked for nothing
+     * else, or when the words are in [actionText]: then they are the text of the message or the alarm. A list takes single words, so one is enough.
+     */
+    fun notSavedBesideAction(message: String, actionText: String): String? {
+        val reading = AskedFact.read(message)
+        val said = when (reading) {
+            is AskedFact.Reading.Fact -> reading.text
+            is AskedFact.Reading.Unclear -> reading.text
+            else -> return null
+        }
+        if (reading is AskedFact.Reading.Unclear && AskedFact.isCommand(said)) return null
+        fun stems(text: String) = SavedMemoryText.words(text.replace('_', ' ')).map { it.norm }.filter { it !in SavedMemoryText.SMALL }.map(SavedMemoryText::stem).toSet()
+        val words = stems(said)
+        val line = if ((reading as? AskedFact.Reading.Unclear)?.needsName == true) SAVE_NEEDS_NAME else SAVE_NOT_CLEAR
+        return when {
+            words.isEmpty() -> line
+            (words intersect stems(actionText)).size.let { if (KernelAIToolSet.LIST_INTENTS.any(actionText::contains)) it > 0 else it * 2 > words.size } -> null
+            else -> line.replaceFirst("That", "\"$said\"")
+        }
     }
 
     override suspend fun execute(call: SkillCall): SkillResult {

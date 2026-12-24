@@ -80,7 +80,10 @@ import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.SkillExecutor
+import com.kernel.ai.core.skills.natives.SAVE_NEEDS_NAME
+import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
 import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
+import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.SaveRequest
@@ -991,6 +994,9 @@ class ChatViewModel @Inject constructor(
 
     /** C2 (#487): per-turn flag — true once the hallucination retry has been attempted. */
     private var hallucinationRetryAttempted = false
+
+    /** What the user is told in this turn about a fact they asked to keep and the model did not save (#3135). */
+    private var askedSaveReport: String? = null
 
     /** True while Gemma-4 is being lazily initialised in response to a [sendMessage] call. */
     private val _isLoadingModel = MutableStateFlow(false)
@@ -1942,10 +1948,47 @@ class ChatViewModel @Inject constructor(
         return replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), kernelAIToolSet.saveConfirmationsInTurn())
     }
 
+    /**
+     * [reply] of a turn in which the user asked to keep a fact and no tool saved it or tried to (#3135): the fact is saved, or the user
+     * is told that it is not. The model's own words about a save go. The same object when there is nothing to do.
+     */
+    private suspend fun withAskedSave(reply: String, message: String, convId: String, blankRetried: Boolean): String {
+        if (LockedActionGate.turnHoldText() == null && kernelAIToolSet.actionWithoutSaveInTurn() && !looksLikeUnambiguousToolCall(reply)) {
+            val report = askedSaveReport
+                ?: (skillRegistry.get("save_memory") as? SaveMemorySkill)?.notSavedBesideAction(message, kernelAIToolSet.actionRequestsInTurn()) ?: return reply
+            askedSaveReport = report
+            // A blank reply gets the action's own confirmation later, with the report.
+            if (reply.isBlank()) return reply
+            val shown = replyAfterUnsaved(reply, report, actionRan = true)
+            return if (shown == report) listOfNotNull(report, kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }).joinToString("\n\n") else shown
+        }
+        askedSaveReport?.let { return withSaveOutcome(reply, it, saved = "isn't saved" !in it) }
+        // These passes are followed by another one, in which the model may still save.
+        val isRepeated = (reply.isBlank() && !blankRetried) || looksLikeRawToolCall(reply) || looksLikeUnambiguousToolCall(reply) ||
+            (kernelAIToolSet.loadSkillCalledInCurrentAttempt() && !kernelAIToolSet.terminalToolCalledInCurrentAttempt())
+        if (isRepeated || kernelAIToolSet.saveHandledInTurn() || LockedActionGate.turnHoldText() != null) return reply
+        val skill = skillRegistry.get("save_memory") as? SaveMemorySkill ?: return reply
+        val outcome = skill.saveAsked(message, convId) ?: return reply
+        val isUnclear = (outcome as? SkillResult.Failure)?.error.let { it == SAVE_NOT_CLEAR || it == SAVE_NEEDS_NAME }
+        if (isUnclear && looksLikeToolConfirmation(reply) && !hallucinationRetryAttempted) return reply
+        // "What would you like me to remember?" is already honest.
+        if (isUnclear && reply.trim().endsWith("?") && replyAfterUnsaved(reply, "") == reply) return reply
+        val report = when (outcome) {
+            is SkillResult.Success -> outcome.content
+            is SkillResult.DirectReply -> outcome.content
+            is SkillResult.Failure -> outcome.error
+            else -> return reply
+        }
+        Log.i("KernelAI", "asked_save: ${outcome.javaClass.simpleName}")
+        askedSaveReport = report
+        return withSaveOutcome(reply, report, saved = outcome is SkillResult.Success)
+    }
+
     /** Puts the refusal the user asked about before a tool's own result, which replaces the model's text (#2452). */
     private fun withSaveReport(modelReply: String, shown: String): String {
-        if (!kernelAIToolSet.saveFailedInTurn() || shown == modelReply || !userAskedForSave()) return shown
-        val report = kernelAIToolSet.saveReportInTurn()
+        val asked = askedSaveReport
+        if (shown == modelReply || (asked == null && (!kernelAIToolSet.saveFailedInTurn() || !userAskedForSave()))) return shown
+        val report = asked ?: kernelAIToolSet.saveReportInTurn()
         return when {
             report.isBlank() || shown.contains(report) -> shown
             report.contains(shown) -> report
@@ -1955,7 +1998,7 @@ class ChatViewModel @Inject constructor(
 
     /** [spoken] for a reply shown as [shown]: voice also says the refusal that [withSaveReport] put on the screen (#2452). */
     private fun spokenWithSaveReport(shown: String, spoken: String): String {
-        val report = kernelAIToolSet.takeIf { it.saveFailedInTurn() }?.saveReportInTurn()?.takeIf { it.isNotBlank() } ?: return spoken
+        val report = askedSaveReport ?: kernelAIToolSet.takeIf { it.saveFailedInTurn() }?.saveReportInTurn()?.takeIf { it.isNotBlank() } ?: return spoken
         val said = report.replace("✓ ", "")
         return when {
             !shown.startsWith(report) || spoken.contains(report) -> spoken
@@ -1977,7 +2020,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun saveReported(): Boolean =
-        kernelAIToolSet.saveFailedInTurn() && userAskedForSave() && kernelAIToolSet.saveReportInTurn().isNotBlank()
+        askedSaveReport != null || (kernelAIToolSet.saveFailedInTurn() && userAskedForSave() && kernelAIToolSet.saveReportInTurn().isNotBlank())
 
     private fun userAskedForSave(): Boolean {
         val messages = _messages.value
@@ -3978,7 +4021,8 @@ class ChatViewModel @Inject constructor(
             // Honest-failure persistence, shared by the pre-send window check and the generation paths (#2410).
             var gatedPromptTokens = 0
             var loadSkillAbortProbeFailurePersisted = false
-            suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE, isModelText: Boolean = false) {
+            // #3135: a fact this turn did save is reported, so that the reply agrees with what is stored.
+            suspend fun persistHonestActionFailure(thinking: String?, message: String = askedSaveReport ?: HONEST_ACTION_FAILURE, isModelText: Boolean = false) {
                 // #2673: a held or refused turn ends with the gate's text, not the generic failure (see deliverLockGateHoldIfPending).
                 if (deliverLockGateHoldIfPending(convId, assistantMsgId)) return
                 keepFailedTurnIndexable(convId, text)
@@ -3997,7 +4041,7 @@ class ChatViewModel @Inject constructor(
                         loadSkillAbortProbeFailurePersisted = true
                     }
                 }
-                finalizeVoicePlaybackForResponse(message)
+                finalizeVoicePlaybackForResponse(message.replaceFirst("✓ ", ""))
                 activeStreamingMsgId = null
                 activeStreamingPersistenceDisabled = false
                 activeStreamingContent = StringBuilder()
@@ -5551,6 +5595,7 @@ class ChatViewModel @Inject constructor(
                 val forgetTurn = forgetAsked(text, previousReply, previousRequest)
                 voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn, savedMemory = turnGate?.savedMemory, forgetAsked = forgetTurn)
                 hallucinationRetryAttempted = false
+                askedSaveReport = null
                 var rawToolCallRetryAttempted = false
                 var systemOnlyToolRetryAttempted = false
                 var blankResponseRetryAttempted = false
@@ -5804,12 +5849,17 @@ class ChatViewModel @Inject constructor(
                             if (cutAfterText) Log.w("KernelAI", "pass_idle_after_text: partial reply kept with a retry note")
                             val streamedReply = withoutRepeatedSave(accumulatedContent.toString(), turnGate)
                             // #2452: after a refused save, the reply loses the model's claims of a save and keeps its answer.
-                            val fullContent = honestAboutSaves(streamedReply)
+                            // #3135: a fact the user asked to keep is saved here when the model did not call the tool.
+                            val fullContent = if (safeRunIntentTest || isLoadSkillAbortProbeFollowUp) {
+                                honestAboutSaves(streamedReply)
+                            } else {
+                                withAskedSave(honestAboutSaves(streamedReply), turnGate?.handOffText ?: text, convId, blankResponseRetryAttempted)
+                            }
                             if (fullContent !== streamedReply) {
                                 terminalToolStartOffset = 0
                                 afterTurnReplayReason = "refusedSaveClaimReplaced"
                             }
-                            if (toolTouchedReply()) voicePresynthesis.discard()
+                            if (toolTouchedReply() || askedSaveReport != null) voicePresynthesis.discard()
                             val thinking = accumulatedThinking.toString().takeIf { it.isNotBlank() }
                                 ?: preservedThinkingText
                             conversationTokens = conversationAfterPass(result.contextTokenCount, fullContent, thinking)
@@ -6175,7 +6225,8 @@ class ChatViewModel @Inject constructor(
                                 // #3040: "Done! I've forgotten it." gets the honest forget line below; a retry could not forget it either.
                                 val claimsForgotten = !kernelAIToolSet.deletionMayHaveRunInTurn() &&
                                     unexecutedDataChange(fullContent, userAskedForDataChange = false, forgetAsked = forgetTurn) != null
-                                val isHallucination = !claimsForgotten && looksLikeToolConfirmation(fullContent, turnGate?.savedMemory)
+                                // Its text is already checked when the turn has a save report, which may quote the user (#3135).
+                                val isHallucination = askedSaveReport == null && !claimsForgotten && looksLikeToolConfirmation(fullContent, turnGate?.savedMemory)
                                 // #2609: every turn is checked; a non-tool turn only for the unambiguous call shapes.
                                 val isRawToolCall = if (isToolQueryForTurn) {
                                     looksLikeRawToolCall(fullContent)
@@ -6293,7 +6344,7 @@ class ChatViewModel @Inject constructor(
                                 }
                                 // Speak before persisting: displayContent is final here, so speech does not wait on the database write.
                                 finalizeVoicePlaybackForResponse(
-                                    withModelCalendarReply(displayContent, shapeOnly = true),
+                                    withModelCalendarReply(askedSaveReport?.let { displayContent.replaceFirst("✓ ", "") } ?: displayContent, shapeOnly = true),
                                     shapeOnly = true,
                                 )
                                 // #2864: a replaced reply is not indexed, and the model's history is rebuilt so it sees the honest reply.

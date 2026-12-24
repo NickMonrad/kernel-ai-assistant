@@ -72,6 +72,11 @@ class SavedMemoryCheck @Inject constructor(
         return SaveThat.statement(earlier[at].content)
     }
 
+    /** The fact in the user's last [message], which asks to keep it, or why there is none (#3135). */
+    internal suspend fun askedFact(message: String, conversationId: String): AskedFact.Reading = AskedFact.read(message).let { reading ->
+        if (reading != AskedFact.Reading.Before) reading else statementBeforeSaveThat(conversationId)?.let(AskedFact::own) ?: AskedFact.Reading.Unclear()
+    }
+
     /**
      * The message at [at] only fills in what Jandal asked: "I'm running late" after "What should the text say?". The chat notes
      * these ([SlotAnswers]) while the app runs. The model asks such questions too, so a reply that is only one short question
