@@ -51,7 +51,11 @@ class RefusedCallReplyTest {
             RefusedCallReply.withoutClaims(text)
             (System.nanoTime() - start) / 1_000_000.0
         }
-        listOf("i ", "calling ", "is ", "a, ", "while i ", "1. ", "and i ", "x", "  ", "\"i ").forEach { part ->
+        listOf(
+            "i ", "calling ", "is ", "a, ", "while i ", "1. ", "and i ", "x", "  ", "\"i ",
+            // What can stand before a clause.
+            "- ", "* ", "_ ", "# ", "> ", "\" ", "1) ", "\n", "- \n", "\u2013 ", "ok, ", "so ", "and ",
+        ).forEach { part ->
             val short = millis(part.repeat(2_500 / part.length))
             val long = millis(part.repeat(20_000 / part.length))
             assertTrue(long < 24 * short + 20, "[$part] $short ms, then $long ms")

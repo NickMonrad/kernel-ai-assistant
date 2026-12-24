@@ -44,10 +44,12 @@ internal object RefusedCallReply {
         // "They know the address *and are sending a crew*."
         val subject = plain(clauses.first()).substringBefore(' ').takeIf { !isConditional && !INSTRUCTION_RE.matches(it) }
         var removed = false
+        var onlyLeads = true
         for ((at, clause) in clauses.withIndex()) {
-            val kept = if (removed && goesOn(clause, clauses[at - 1])) "" else withoutClaim(clause, isFirst = left.all(::isLead), isOnly = clauses.size == 1, isConditional, subject)
+            val kept = if (removed && goesOn(clause, clauses[at - 1])) "" else withoutClaim(clause, isFirst = onlyLeads, isOnly = clauses.size == 1, isConditional, subject)
             removed = kept != clause
             left += kept
+            onlyLeads = onlyLeads && isLead(kept)
         }
         if (left == clauses) return sentence
         val end = sentence.takeLastWhile { it.isWhitespace() }
