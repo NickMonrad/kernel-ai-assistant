@@ -183,6 +183,51 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         assertEquals(SAVE_NOT_SUPPORTED, storedReplyTo("Remember that she sleeps on the sofa").first)
     }
 
+    /** The model's text of row C1c of the S21 checks (#3143). */
+    private val leakedReasoning = """
+        |The user is asking me to save the previous exchange. I need to use the `save_memory` tool for this request.
+        |
+        |1.  **Identify the intent:** The user wants me to save the previous exchange.
+        |2.  **Determine the content for saving:** The content to save is the exchange itself, or perhaps the fact that the user wants to save it. Given the instruction, I should save the context/interaction that was just processed.
+        |3.  **Call the tool:** Use `save_memory` with the content of the exchange. I need to decide how to phrase the content. I will phrase it as saving the context of the last exchange.
+        |
+        |The core memory context is:
+        |User: How old is the oldest tree?
+        |Jandal: Morena.
+        |I don't have specific, up-to-date information on the age of the oldest tree in the world. That's a bit of a tricky question, as there's no single, universally agreed-upon record.
+        |
+        |I will use `save_memory` with a summary of this.
+    """.trimMargin()
+
+    @Test
+    fun `only the refusal is the reply when the message was only a save request`() = runTest(dispatcher) {
+        for (request in listOf("Save that", "yes, remember that", "remember that", "save that recipe")) {
+            modelRepliesAfterRefusedSave(leakedReasoning)
+            assertEquals(SAVE_NOT_SUPPORTED, storedReplyTo(request).first, request)
+        }
+        // An action that ran keeps its own words.
+        modelRepliesAfterRefusedSave("I put it in a note.") { every { kernelAIToolSet.actionRanInTurn() } returns true }
+        assertEquals("$SAVE_NOT_SUPPORTED\n\nI put it in a note.", storedReplyTo("Save that").first)
+    }
+
+    @Test
+    fun `reasoning that names a tool is not stored, and a reply of nothing else gets the blank reply text`() = runTest(dispatcher) {
+        val reasoning = "The user is asking me to find a bird. I need to use the `query_wikipedia` tool."
+        modelReplies("$reasoning\n\nThe kea is a parrot.")
+        assertEquals("The kea is a parrot.", storedReplyTo("Which parrot lives in the mountains").first)
+        modelReplies(reasoning)
+        assertEquals("I lost my train of thought there \u2014 could you say that again?", storedReplyTo("Which parrot lives in the mountains").first)
+    }
+
+    @Test
+    fun `a reply cut off by leaving the chat has no reasoning`() = runTest(dispatcher) {
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("The kea is a parrot.\n\nThe user is asking me to save this. I will use `save_memory`"))
+            kotlinx.coroutines.awaitCancellation()
+        }
+        assertEquals("The kea is a parrot.", storedReplyTo("Tell me about the kea", leaveChat = true).first)
+    }
+
     private fun searchRan() {
         every { kernelAIToolSet.wasToolCalled() } returns true
         every { kernelAIToolSet.terminalToolName() } returns "search_memory"

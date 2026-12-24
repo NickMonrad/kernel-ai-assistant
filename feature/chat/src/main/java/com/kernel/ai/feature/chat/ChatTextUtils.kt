@@ -1332,6 +1332,28 @@ private fun afterSavedFact(rest: String): String? {
 private val TOOL_NAME_ALTERNATION: String =
     RawToolCallNames.all.sortedByDescending { it.length }.joinToString("|")
 
+private val ANY_TOOL_NAME = Regex("(?<![A-Za-z0-9_])(?:$TOOL_NAME_ALTERNATION)(?![A-Za-z0-9_])")
+private val PARAGRAPH_BREAK = Regex("\\n[ \\t]*\\n\\s*")
+
+/** "The user is asking me to", "the user's request". Not "when the user asks", which is about any user. */
+private val USER_ASKS = Regex(
+    "(?<!\\b(?:when|whenever|if|once) )\\bthe user(?:['\u2019]s (?:request|message|question|instruction)|" +
+        " (?:(?:is|was|has|just|also|now|only|clearly|explicitly) ){0,3}(?:ask|want|request|need|say|said|told|tell|instruct|confirm|mention|provid|wish|would like))",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * [reply] without the model's reasoning about the turn (#3143): a paragraph that talks about the user as the one who asks and
+ * names one of Jandal's tools. A tool call is left for the raw-call checks, and a reply with a code block is left as it is.
+ * Returns [reply] itself when nothing changes.
+ */
+internal fun withoutToolReasoning(reply: String): String {
+    if (!USER_ASKS.containsMatchIn(reply) || !ANY_TOOL_NAME.containsMatchIn(reply) || "```" in reply || looksLikeRawToolCall(reply)) return reply
+    val paragraphs = reply.split(PARAGRAPH_BREAK)
+    val kept = paragraphs.filterNot { USER_ASKS.containsMatchIn(it) && ANY_TOOL_NAME.containsMatchIn(it) }
+    return if (kept.size == paragraphs.size) reply else kept.joinToString("\n\n").trim()
+}
+
 /** A tool name not preceded by a name character, so `myquery_wikipedia(` does not match. ICU-safe lookbehind. */
 private val BOUNDED_TOOL_NAME ="(?<![A-Za-z0-9_])(?:$TOOL_NAME_ALTERNATION)"
 

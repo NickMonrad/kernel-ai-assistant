@@ -1932,11 +1932,25 @@ class ChatViewModel @Inject constructor(
     /** A tool ran, or a save was refused (#2452): the streamed text may not be the reply, so voice must not speak it early. */
     private fun toolTouchedReply(): Boolean = kernelAIToolSet.wasToolCalled() || kernelAIToolSet.saveFailedInTurn()
 
-    /** [reply] as the user sees it after a refused save (#2452). The same object when no save was refused or nothing changes. */
+    /** [reply] as the user sees it: without the model's reasoning (#3143), and honest after a refused save (#2452). The same object when nothing changes. */
     private fun honestAboutSaves(reply: String): String {
-        if (!kernelAIToolSet.saveFailedInTurn() || reply.isBlank() || looksLikeUnambiguousToolCall(reply)) return reply
-        return replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), kernelAIToolSet.saveConfirmationsInTurn())
+        val answer = withoutToolReasoning(reply)
+        if (!kernelAIToolSet.saveFailedInTurn() || reply.isBlank() || looksLikeUnambiguousToolCall(reply)) return answer
+        return refusalOfOnlySave() ?: replyAfterRefusedSave(answer, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), kernelAIToolSet.saveConfirmationsInTurn())
     }
+
+    /** The refusal, when the message was only "save that" and nothing was saved or done: the model's own text adds nothing to it (#3143). */
+    private fun refusalOfOnlySave(): String? {
+        if (!kernelAIToolSet.saveFailedInTurn() || kernelAIToolSet.actionRanInTurn() || !onlyAskedForSave()) return null
+        return kernelAIToolSet.saveReportInTurn().takeIf { it.isNotBlank() }
+    }
+
+    private fun onlyAskedForSave(): Boolean =
+        _messages.value.lastOrNull { it.role == ChatMessage.Role.USER }?.let { SaveRequest.isOnlyAsk(it.content) } == true
+
+    /** [streamed] as the bubble shows it before the reply is complete. */
+    private fun shownWhileStreaming(streamed: String): String =
+        if (streamed.isBlank()) streamed else refusalOfOnlySave() ?: withoutToolReasoning(streamed)
 
     /** Puts the refusal the user asked about before a tool's own result, which replaces the model's text (#2452). */
     private fun withSaveReport(modelReply: String, shown: String): String {
@@ -1968,8 +1982,8 @@ class ChatViewModel @Inject constructor(
     /** The reply after a text-form save_memory call was refused, or null for any other failure (#2452). The words around the call are the answer. */
     private fun refusedTextSaveReply(raw: String, failure: SkillResult.Failure): String? {
         if (failure.error != SAVE_NOT_SUPPORTED) return null
-        val answer = ToolCallExtractor.saveMemoryCall(raw)?.let { raw.removeRange(it.range).trim() }.orEmpty()
-        return if (answer.isBlank()) failure.error else replyAfterRefusedSave(answer, userAskedForSave(), failure.error, "")
+        val answer = ToolCallExtractor.saveMemoryCall(raw)?.let { withoutToolReasoning(raw.removeRange(it.range).trim()) }.orEmpty()
+        return if (answer.isBlank() || onlyAskedForSave()) failure.error else replyAfterRefusedSave(answer, userAskedForSave(), failure.error, "")
     }
 
     private fun saveReported(): Boolean =
@@ -5739,7 +5753,7 @@ class ChatViewModel @Inject constructor(
                             } else {
                                 looksLikeUnambiguousToolCall(streamed) || looksLikeUnfinishedCallLine(streamed)
                             }
-                            val showStreamed = if (rawStreamed) "" else streamed
+                            val showStreamed = if (rawStreamed) "" else shownWhileStreaming(streamed)
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
@@ -6577,7 +6591,7 @@ class ChatViewModel @Inject constructor(
         // Release the voice handoff before the engine stops, or its onReplyEnd would defer the stop (#2264 finding 5).
         InferenceGenerationService.endVoiceHandoff(activeTurnHandoffSeq)
         inferenceEngine.cancelGeneration()
-        val partialContent = activeStreamingContent.toString()
+        val partialContent = shownWhileStreaming(activeStreamingContent.toString())
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
 
@@ -7005,7 +7019,7 @@ class ChatViewModel @Inject constructor(
         // Room insert is fast (<10ms), main thread briefly blocked on nav back.
         // viewModelScope is already cancelled at this point so withContext(NonCancellable)
         // inside a viewModelScope.launch does not work reliably.
-        val content = activeStreamingContent.toString()
+        val content = shownWhileStreaming(activeStreamingContent.toString())
         val thinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
         if (content.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {

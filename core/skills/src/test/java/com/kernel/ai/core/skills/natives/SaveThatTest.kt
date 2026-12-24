@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.flowOf
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -199,6 +200,35 @@ class SaveThatTest {
         assertNull(saved(nothing, row(0, "user", "save that")), "empty chat")
         assertNull(saved(nothing), "no rows")
         assertEquals("What would you like me to remember?", toolSet.terminalToolResult())
+    }
+
+    /** Row C2c of the S21 checks (#3146): both calls of the model, and others like them. */
+    @Test
+    fun `yes, remember that after a recipe is not saved, and Jandal says so`() {
+        val recipe = "Mix one cup of flour, one egg and a cup of milk. Rest it for ten minutes, then fry spoonfuls in butter."
+        val contents = listOf(
+            "remember that", "remember that Nick said Yes, remember that", "Nick said: yes, remember that", "The user said yes, please remember this", "Nick wants to remember that",
+            "that", "", "the pancake recipe", "Nick wants to remember that this is important",
+        )
+        for (request in listOf("yes, remember that", "remember that", "save that")) {
+            for (content in contents) {
+                assertNull(saved(content, row(0, "user", "Give me a simple pancake recipe"), row(1, "assistant", recipe), row(2, "user", request)), "$request: $content")
+                assertTrue(toolSet.saveFailedInTurn(), "$request: $content")
+                assertEquals(SAVE_NOT_SUPPORTED, toolSet.saveReportInTurn(), "$request: $content")
+                assertNull(toolSet.terminalToolName(), "$request: $content")
+            }
+        }
+        // The user's own statement is still saved, whatever the model wrote.
+        for (request in listOf("yes, remember that", "remember that", "save that")) {
+            for (content in contents.take(7)) assertEquals("the ladder is behind the shed", after("the ladder is behind the shed", content, request), "$request: $content")
+        }
+    }
+
+    @Test
+    fun `a request with a fact in it keeps the fact`() {
+        for (fact in listOf("Nick said the ladder is behind the shed", "Nick can keep bees", "Nick told Corin about the shed", "remember that Nick likes olives")) {
+            assertEquals(fact, SaveThat.read(fact, "Nick").text)
+        }
     }
 
     @Test

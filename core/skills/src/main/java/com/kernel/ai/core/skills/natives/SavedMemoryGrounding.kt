@@ -69,6 +69,18 @@ class SavedMemoryCheck @Inject constructor(
     }
 
     /**
+     * The user only said "save that" or "yes, remember that", and "that" is Jandal's reply (#3146). It is not a statement of the
+     * user's own, so a text that names no fact is not saved, and Jandal says so.
+     */
+    suspend fun pointsAtReply(conversationId: String?): Boolean {
+        if (conversationId == null) return false
+        val messages = messageDao.getByConversation(conversationId)
+        val last = messages.indexOfLast { it.role == "user" }
+        return last > 0 && messages[last - 1].role == "assistant" && SaveRequest.isSaveThat(messages[last].content) &&
+            statementBeforeSaveThat(conversationId) == null
+    }
+
+    /**
      * The message at [at] only fills in what Jandal asked: "I'm running late" after "What should the text say?". The chat notes
      * these ([SlotAnswers]) while the app runs. The model asks such questions too, so a reply that is only one short question
      * counts as well. The question after a greeting ("Hi! How can I help?") asks for nothing.

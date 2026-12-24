@@ -112,8 +112,8 @@ bulk_add_to_list (two or more items) for that instead.
     suspend fun refuses(modelContent: String, conversationId: String?): Boolean = withContext(Dispatchers.IO) {
         val userName = userProfileRepository.getName()
         val content = factToSave(modelContent, conversationId, userName)
-        clarificationPromptForSaveMemory(content, userName) == null &&
-            dictatedListIntent(listRouter, content, userName) == null &&
+        if (clarificationPromptForSaveMemory(content, userName) != null) return@withContext savedMemoryCheck.pointsAtReply(conversationId)
+        dictatedListIntent(listRouter, content, userName) == null &&
             savedMemoryCheck.verdict(normaliseSaveContent(content, userName), conversationId, userName) != SavedMemoryVerdict.SUPPORTED
     }
 
@@ -124,6 +124,8 @@ bulk_add_to_list (two or more items) for that instead.
         return savedMemoryCheck.statementBeforeSaveThat(conversationId)?.takeIf(reading::fits) ?: reading.text
     }
 
+    private fun notSupported() = SkillResult.Failure(name, SAVE_NOT_SUPPORTED, technicalDetail = SAVE_NOT_SUPPORTED_DETAIL)
+
     override suspend fun execute(call: SkillCall): SkillResult {
         val givenContent = call.arguments["content"]
             ?: return SkillResult.Failure(name, "Missing 'content' argument")
@@ -132,6 +134,7 @@ bulk_add_to_list (two or more items) for that instead.
                 val userName = userProfileRepository.getName()
                 val rawContent = if (call.route == IntentRoute.LLM_TOOL) factToSave(givenContent, call.conversationId, userName) else givenContent
                 clarificationPromptForSaveMemory(rawContent, userName)?.let { prompt ->
+                    if (call.route == IntentRoute.LLM_TOOL && savedMemoryCheck.pointsAtReply(call.conversationId)) return@withContext notSupported()
                     return@withContext SkillResult.DirectReply(prompt)
                 }
                 // #2516 — on the LLM tool path only, a dictated list is never saved as a memory: a named list is added
@@ -155,7 +158,7 @@ bulk_add_to_list (two or more items) for that instead.
                     val verdict = savedMemoryCheck.verdict(content, call.conversationId, userName)
                     if (verdict != SavedMemoryVerdict.SUPPORTED) {
                         Log.i(TAG, "SaveMemorySkill: not saved, verdict=$verdict")
-                        return@withContext SkillResult.Failure(name, SAVE_NOT_SUPPORTED, technicalDetail = SAVE_NOT_SUPPORTED_DETAIL)
+                        return@withContext notSupported()
                     }
                 }
                 val vector = embeddingEngine.embedDocument(content).takeIf { it.isNotEmpty() }

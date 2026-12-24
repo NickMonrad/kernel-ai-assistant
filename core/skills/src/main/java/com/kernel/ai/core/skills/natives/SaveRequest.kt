@@ -66,6 +66,9 @@ object SaveRequest {
         return isBareSave(words) && words.any { it in POINTING } && words.none { it in SAVED_KIND && it !in FACT_KIND }
     }
 
+    /** [text] asks for a save and says nothing else: "save that", "yes, remember that", "save that recipe" (#3143). */
+    fun isOnlyAsk(text: String): Boolean = isBareSave(words(plain(text)))
+
     private fun isBareSave(words: List<String>): Boolean {
         if (words.none { it in SAVING } && words.none { it == "note" }) return false
         if (words.none { it in POINTING || it in SAVED_KIND }) return false

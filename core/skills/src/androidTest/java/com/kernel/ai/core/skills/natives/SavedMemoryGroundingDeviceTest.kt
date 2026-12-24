@@ -28,6 +28,7 @@ class SavedMemoryGroundingDeviceTest {
         assertEquals("The spare key is in the blue box", SaveThat.read("The user wants to save information about the spare key being in the blue box.", "Nick").text)
         assertEquals("the green tarp is in the garage", SaveThat.statement("btw the green tarp is in the garage"))
         assertEquals(true, SaveRequest.isSaveThat("righto save that"))
+        assertEquals("", SaveThat.read("remember that Nick said Yes, remember that", "Nick").text)
         assertEquals("You live in Nelson. Is that right?", SaveRequest.confirmed("yes", "Hi. You live in Nelson. Is that right?")?.text)
         assertEquals(SavedMemoryVerdict.SUPPORTED, verdict("Nick's trip is on 2026-12-24 and costs 1,500", "my trip is tomorrow"))
     }
