@@ -165,6 +165,13 @@ class RouterRememberStatementDeviceTest {
 
     @Test
     fun commandBesideRememberIsNotSavedAsWhole() {
-        assertTrue(saveContent(router.route("Please remember my code is 4417. The lounge is dark so switch the lamp on.")) == null)
+        for (request in listOf("The lounge is dark so switch the lamp on.", "What should I cook for dinner?", "Any ideas for dinner?")) {
+            val result = router.route("Please remember my code is 4417. $request") as RouteResult.Clauses
+            assertEquals("my code is 4417", saveContent(result))
+            assertEquals(request, result.handOff?.handOff)
+        }
+        for (said in listOf("It opens the blue shed.", "Aroha's locker is 12.", "Her husband drives a ute.", "No wait, 4418.")) {
+            assertEquals("my code is 4417. ${said.dropLast(1)}", saveContent(router.route("Please remember my code is 4417. $said")))
+        }
     }
 }

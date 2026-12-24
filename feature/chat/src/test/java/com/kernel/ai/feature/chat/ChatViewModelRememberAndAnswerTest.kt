@@ -173,6 +173,31 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertTrue(prompts.first().contains("I've fallen."), prompts.first())
     }
 
+    /** #2951: nothing was saved when a question or a request stood beside the fact, and the model could only read. */
+    @Test
+    fun `a fact beside a question is saved once and the question is answered`() = runTest(dispatcher) {
+        val rows = listOf(
+            "Remember my sister lives in Nelson. What should I cook for dinner?" to "What should I cook for dinner?",
+            "Any ideas for dinner? Remember my sister lives in Nelson." to "Any ideas for dinner?",
+        )
+        for ((said, asked) in rows) {
+            contents.clear()
+            shown.clear()
+            prompts.clear()
+            model("How about a roast?")
+            send(said)
+            assertEquals(listOf("my sister lives in Nelson"), contents, said)
+            assertEquals(listOf("Saved: \"my sister lives in Nelson\".", "How about a roast?"), shown, said)
+            assertTrue(prompts.single().contains(asked) && prompts.single().contains("Do not save it again"), "$prompts")
+        }
+        // Four statements in a row were refused. The code is saved, and the reply says how much of the rest is.
+        contents.clear()
+        shown.clear()
+        send("Remember my gate code is 7719. My sister lives in Nelson. The bins go out on Tuesday. I like tea.")
+        assertEquals(listOf("my gate code is 7719. My sister lives in Nelson"), contents)
+        assertEquals("Saved: \"my gate code is 7719. My sister lives in Nelson\".", shown.first())
+    }
+
     @Test
     fun `a model that saves the same fact again stores it once and its reply stays visible`() = runTest(dispatcher) {
         for (repeat in listOf(saved, "my gate code is 7719", "Kiri's gate code is 7719", "The user's gate code is 7719.")) {
@@ -314,7 +339,6 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             "Turn on the torch. Scrap that. The bins go out on Tuesday, remember that.",
             // More than one fact: none is named, since naming one would hide the others.
             "Turn on the torch. Scrap that. I'm vegan. My sister lives in Nelson. The bins go out on Tuesday, keep that in mind.",
-            "Remember my gate code is 7719. My sister lives in Nelson. The bins go out on Tuesday. I like tea.",
             "Remember my gate code is 7719. Don't save that. I'm vegan, keep that in mind.",
             "Turn on the torch and set a timer for 5 minutes and add milk to my list and call Mum and play music. We're moving in May, don't forget that.",
         )

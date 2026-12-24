@@ -111,12 +111,12 @@ class RouterRememberAndAnswerTest {
     }
 
     @Test
-    fun `a turn this route already gave to the model whole still goes there whole`() {
-        listOf("No pulse.", "No nuts.", "What's a good side dish?").forEach { said ->
-            val result = router.route("$gate $said")
-            assertInstanceOf(RouteResult.FallThrough::class.java, result, said)
-            assertEquals("$gate $said", (result as RouteResult.FallThrough).input, said)
+    fun `a turn this route gave to the model whole is saved, and answered where it needs an answer`() {
+        for ((said, content) in listOf("No pulse." to "my gate code is 7719. No pulse", "What's a good side dish?" to "my gate code is 7719")) {
+            assertEquals(listOf(content), saves(router.route("$gate $said")), said)
+            assertEquals(said, handOff("$gate $said"), said)
         }
+        assertEquals(listOf("my gate code is 7719. No nuts"), saves(router.route("$gate No nuts.")))
         assertInstanceOf(RouteResult.RegexMatch::class.java, router.route("Remember Wiremu takes warfarin; no aspirin."))
     }
 

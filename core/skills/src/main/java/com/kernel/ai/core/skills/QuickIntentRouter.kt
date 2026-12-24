@@ -6222,7 +6222,7 @@ class QuickIntentRouter(
         val first = sentences.firstOrNull()?.text.orEmpty()
         val comma = (maxOf(0, first.length - 40) until first.length).firstOrNull { first[it] == ',' && takesCodeBack(first.take(it), first.substring(it + 1).trim()) }
         if (comma != null) return input.trimStart().replaceRange(comma, comma + 1, ".").let { answerBesideRemember(it, routeTurn(it)) }
-        if (sentences.size < 2 || !RememberTurn.isRememberHead(RouterLeads.strip(sentences.first().text).text)) return route
+        if (sentences.size < 2 || !RememberTurn.isRememberHead(RouterLeads.strip(sentences.first().text).text)) return besideRefusedSave(input, sentences, route) ?: route
         takenBack(input, sentences, route)?.let { return it }
         // Thanks are left out only when the rest still saves whole. Otherwise the route stands.
         val thanked = sentences.drop(1).filter { RememberTurn.isThanks(it.text) }
@@ -6256,8 +6256,32 @@ class QuickIntentRouter(
                     else -> saved
                 }
             }
-            else -> saved
+            else -> besideRefusedSave(input, sentences, saved) ?: saved
         }
+    }
+
+    /**
+     * #2951: "Remember my sister lives in Nelson. What should I cook for dinner?" was refused whole, because the question is no command:
+     * nothing was saved, and the model could only read. The fact is saved, with the statements and corrections straight after it, and the
+     * model answers the rest as it does when that is said alone. Null when [refused] stands: with a second request that the router runs, a
+     * request to forget, a take-back or a "don't", it is not clear what to do first.
+     */
+    private fun besideRefusedSave(input: String, sentences: List<RememberTurn.Sentence>, refused: RouteResult): RouteResult? {
+        if (refused !is RouteResult.FallThrough || refused.frame.let { it != null && it != FallThroughFrame.UnsafeClauses } || input.length > RouterClauses.PASTE_CHARS) return null
+        val texts = sentences.map { it.text }
+        val save = texts.indices.singleOrNull { at -> RouterLeads.strip(texts[at]).text.let { RememberTurn.isRememberHead(it) && RouterClauses.isExplicitSave(it) } } ?: return null
+        val others = texts.indices - save
+        val isUnclear = others.any {
+            RouterClauses.hasNegation(texts[it]) || RememberTurn.takeBack(texts[it]) != null || ForgetWording.asked(texts[it]) != ForgetWording.Asked.NO ||
+                routeTurn(texts[it]) !is RouteResult.FallThrough
+        }
+        if (isUnclear) return null
+        val more = (save + 1..texts.lastIndex).takeWhile { RouterClauses.isStatementBesideSave(texts[it]) || RememberTurn.isCorrection(texts[it]) }
+        val alone = (routeTurn(texts[save]) as? RouteResult.RegexMatch)?.takeIf(::isMemorySave) ?: return null
+        val content = (listOf(alone.intent.params["content"].orEmpty()) + more.map { texts[it] }).joinToString(". ") { it.trimEnd('.', '!', ' ') }
+        val saved = alone.copy(intent = alone.intent.copy(params = alone.intent.params + ("content" to content)))
+        val answer = others.map { texts[it] }.filter { RememberTurn.needsAnswer(it) }
+        return if (answer.isEmpty()) saved else RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(texts[save], saved)), modelHandOff(answer, input))
     }
 
     /** [sentence] for the model, without the words about the thing in the saved fact: it could say that the save is gone. */
@@ -6651,14 +6675,14 @@ class QuickIntentRouter(
             }
         }
         // #2951: one direct save with a statement in the same message. Only when dev refuses the turn (devRefusesTurn): the save
-        // has an explicit "remember" or "save" head, and every other clause is a statement (RouterClauses.isStatement). A statement
+        // has an explicit "remember" or "save" head, and every other clause is a statement (RouterClauses.isStatementBesideSave). A statement
         // before or after the save is kept in the saved text. Two saves, and any turn dev does not refuse, keep the rules below.
         if (allowStatementJoin && parts.none { RouterClauses.hasNegation(it) }) {
             val saves = parts.indices.filter {
                 RouterClauses.isExplicitSave(parts[it]) && (alone[it] as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory"
             }
             val statementJoin = saves.size == 1 && parts.indices.any { it !in saves } && parts.indices.all {
-                it in saves || (alone[it] is RouteResult.FallThrough && RouterClauses.isStatement(parts[it]))
+                it in saves || (alone[it] is RouteResult.FallThrough && RouterClauses.isStatementBesideSave(parts[it]))
             }
             if (statementJoin && devRefusesTurn(input)) {
                 val firstSave = saves.first()

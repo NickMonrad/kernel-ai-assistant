@@ -247,6 +247,16 @@ internal object RememberTurn {
     fun refusesKeeping(sentence: String): Boolean =
         aboutKeeping(sentence) != null || KEEPS_ANYTHING_RE.containsMatchIn(plainText(sentence))
 
+    // ── Corrections ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /** "No wait, 4418.", "Sorry, Nelson not Napier.", "I mean 4418.": the lead word, then at most five more. */
+    private val CORRECTION_RE = Regex(
+        "^(?:(?:oh|no|nah|sorry|wait|hang on|actually|oops|i mean|i meant|correction|make that)\\b,? ?){1,3}(?:(?:it's|it is|that's) )?[a-z0-9][^ ]*(?: [^ ]+){0,4}$",
+    )
+
+    /** What may change the fact before it. Without it only the wrong value would be saved, so it is kept in the saved text. */
+    fun isCorrection(sentence: String): Boolean = CORRECTION_RE.containsMatchIn(plainText(sentence)) && !sentence.contains('?')
+
     // ── Thanks and goodbyes: matched as a whole sentence ─────────────────────────────────────────────────────────────
 
     private val THANKS_RE = Regex(
