@@ -316,6 +316,29 @@ class ChatViewModelIntroTest {
     }
 
     @Test
+    fun `a request beside the introduction stays out of the profile, and the reply says it was not done (#2922)`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "Test User. I'm a nurse. Set an alarm for 7.")
+
+        coVerify(exactly = 1) { userProfileRepository.save("Test User. I'm a nurse.") }
+        assertTrue(vm.getConversationAsText().contains(IntroChat.REQUEST_NOT_DONE))
+    }
+
+    @Test
+    fun `a first reply that is only a request is not saved and goes its usual way (#2922)`() = runTest(dispatcher) {
+        for (request in listOf("Set an alarm for 7", "Forget that my dog is called Biscuit")) {
+            val vm = createViewModel()
+            advanceUntilIdle()
+            send(vm, request)
+
+            coVerify(exactly = 0) { userProfileRepository.save(any()) }
+            coVerify(exactly = 0) { userProfileRepository.saveRaw(any()) }
+            assertFalse(vm.getConversationAsText().contains("saved that to your profile"))
+        }
+    }
+
+    @Test
     fun `the confirmation names the user from the saved profile`() = runTest(dispatcher) {
         coEvery { userProfileRepository.getName() } returns "Test User"
         val vm = createViewModel()

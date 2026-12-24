@@ -64,6 +64,9 @@ internal object IntroChat {
     const val SKIP_REPLY = "No problem. Ask me anything."
     const val SAVE_FAILED_REPLY = "Sorry, I couldn't save that. Try again, or add it in Settings › User Profile."
 
+    /** Added when the introduction also asked for something, which the intro does not run (#2922). */
+    const val REQUEST_NOT_DONE = "I haven't done the other thing you asked. Ask for it in its own message."
+
     /** Phrases that skip when a reply starts with them, after only letters and spaces are kept. */
     private val SKIP_PHRASES = listOf(
         "skip", "nah", "nope", "not now", "no thanks", "no thank you", "no sorry", "maybe later",

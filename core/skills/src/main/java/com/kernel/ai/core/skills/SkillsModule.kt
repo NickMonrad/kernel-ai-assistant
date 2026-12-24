@@ -11,6 +11,8 @@ import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.natives.SearchMemorySkill
 import com.kernel.ai.core.skills.natives.UnaskedSecretsFilter
 import com.kernel.ai.core.memory.usecase.SummaryFilter
+import com.kernel.ai.core.memory.usecase.SummarySource
+import com.kernel.ai.core.skills.natives.RequestTurns
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
@@ -45,6 +47,9 @@ abstract class SkillsModule {
 
     @Binds
     abstract fun bindSummaryFilter(filter: UnaskedSecretsFilter): SummaryFilter
+
+    @Binds
+    abstract fun bindSummarySource(source: RequestTurns): SummarySource
 
     @Binds
     @IntoSet

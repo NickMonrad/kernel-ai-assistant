@@ -52,5 +52,10 @@ class SavedMemoryGroundingDeviceTest {
         assertEquals(AskedFact.Reading.Unclear(), AskedFact.read("she's a queen \uD83D\uDE02 keep that in mind"))
         assertEquals(AskedFact.Reading.Fact("The house has a leak"), AskedFact.read("Save this: this house has a leak"))
         assertEquals(AskedFact.Reading.NotAsked, AskedFact.read("Mum says keep that in mind"))
+        // #2922
+        assertEquals("i start my new job tomorrow", RequestTurns.withoutRequests("set an alarm for 5pm i start my new job tomorrow, let Sam know"))
+        assertEquals("Play rehearsals start in May", RequestTurns.withoutRequests("Navigate to the hall. Play rehearsals start in May"))
+        assertEquals("call me Nicko", RequestTurns.withoutRequests("I'd like a timer, call me Nicko"))
+        assertEquals("", RequestTurns.withoutRequests("I need you to text Sam I'm late"))
     }
 }
