@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.CalendarEventRequest
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
@@ -1452,6 +1453,31 @@ private val SAYS_MORE = Regex(",| and | or |\\b(?:should|must|need|never|avoid|b
 
 /** What is left of "Done! Anything else?" without the claim says nothing. */
 private val ONLY_OFFERS_MORE = Regex("""(?i)^(?:is there )?(?:anything|what) else\b[^.!?\n]{0,60}[.!?]*$|^(?:just )?let me know if (?:you|there)\b[^.!?\n]{0,80}[.!]*$""")
+
+private val CHECK_CALENDAR = Regex("(?i)\\bcheck(?:ed)? (?:it in |in )?(?:your|the) (?:calendar|diary)\\b")
+
+/** [reply] without the sentences that claim a calendar event was made, and without "check your calendar to confirm" after one. */
+internal fun withoutCalendarClaims(reply: String): String {
+    if (!CalendarEventRequest.claimsCalendarChange(reply)) return reply
+    var isClaimed = false
+    return reply.split(KEEPS_BOUNDARY).filterNot { sentence ->
+        val claims = CalendarEventRequest.claimsCalendarChange(sentence)
+        isClaimed = isClaimed || claims
+        claims || (isClaimed && CHECK_CALENDAR.containsMatchIn(sentence))
+    }.joinToString("").trim()
+}
+
+/**
+ * [reply] of a turn in which the model tried to create an event that nobody asked for, and none was created (#3053, #3178). The app says so
+ * first in every such reply, because which words claim an event can't be listed. The advice stays, and the question is last, so "yes" is about the event.
+ */
+internal fun withCalendarRefusal(reply: String): String {
+    // Checked before. A report on a save can stand before it.
+    if (CalendarEventRequest.NOT_ADDED in reply && reply.endsWith(CalendarEventRequest.OFFER_TO_ADD) && !CalendarEventRequest.claimsCalendarChange(reply)) return reply
+    val advice = withoutCalendarClaims(reply).split(KEEPS_BOUNDARY).filterNot(CalendarEventRequest::repeatsFallback).joinToString("").trim()
+    if (advice.none(Char::isLetterOrDigit) || ONLY_ACKNOWLEDGES.matches(advice.lowercase())) return CalendarEventRequest.FALLBACK_REPLY
+    return "${CalendarEventRequest.NOT_ADDED}\n\n$advice\n\n${CalendarEventRequest.OFFER_TO_ADD}"
+}
 
 private val ONLY_ACKNOWLEDGES =
     Regex("""^(?:(?:sure thing|got it|okay|ok|done|all done|great|no worries|no problem|sweet as|cool|thanks|thank you|lovely|perfect)[ ,.!*_]*)*$""")

@@ -596,6 +596,24 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals("Your postcode is noted.", shown.last())
     }
 
+    /** #3178 beside #3162: each line once, the same shown and spoken. */
+    @Test
+    fun `a refused calendar event is said in voice too, after the code line`() = runTest(dispatcher) {
+        val phone = "I've tentatively set a calendar event for your dentist visit on Tuesday at 3 PM. You can check your calendar app to confirm."
+        val refused = com.kernel.ai.core.skills.CalendarEventRequest.FALLBACK_REPLY
+        for ((said, expected) in listOf(
+            "I have a dentist visit on Tuesday at 3. How do I remember it?" to refused,
+            "My boat code is 5160. I have a dentist visit on Tuesday at 3. How do I remember it?" to "$SECRET_NOT_SAVED\n\n$refused",
+        )) for (voice in listOf(false, true)) {
+            shown.clear()
+            spoken.clear()
+            model(phone) { kernelAIToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""") }
+            send(said, voice)
+            assertEquals(expected, shown.last(), said)
+            if (voice) assertEquals(expected.replace("\n\n", " "), spoken.joinToString(" ").replace("\n\n", " "), said)
+        }
+    }
+
     /** #3162: the yes can be about the answer behind the line, so nothing is saved, and the line comes again. */
     @Test
     fun `a clear yes after the line and an answer gets the line again, and saves nothing`() = runTest(dispatcher) {

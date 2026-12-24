@@ -392,7 +392,6 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
 
     private fun calendarCreateRefused() {
         every { kernelAIToolSet.calendarCreateRefusedThisTurn() } returns true
-        every { kernelAIToolSet.calendarTopicThisTurn() } returns true
     }
 
     @Test
@@ -411,9 +410,9 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         val question = "I have a dentist visit on Tuesday at 3. What should I do so I don't forget?"
         every { kernelAIToolSet.calendarCreateRefusedThisTurn() } returns true
         modelReplies(offer)
-        assertEquals(offer, storedReplyTo(question).first)
+        assertEquals("I haven't added anything to your calendar.\n\n$offer\n\nDo you want me to?", storedReplyTo(question).first)
         modelReplies("I've added it to your calendar. If you'd like me to set an alarm too, just let me know!")
-        assertTrue(storedReplyTo(question).first.startsWith("I wasn't able to complete that action"))
+        assertEquals(CalendarEventRequest.FALLBACK_REPLY, storedReplyTo(question).first)
     }
 
     private fun searchRan() {

@@ -318,7 +318,7 @@ private fun clausesOf(text: String): List<Pair<String, String>> {
         (text.substring(start) to text)
 }
 
-private val KEEPS_BOUNDARY = Regex("(?i)(?<=[.!?])$NO_ABBREVIATION(?=\\s)|(?<=\\n)")
+internal val KEEPS_BOUNDARY = Regex("(?i)(?<=[.!?])$NO_ABBREVIATION(?=\\s)|(?<=\\n)")
 
 /** The app's own lines before the model's words (#3162, #3167). They deny, but explain nothing about the removal claimed after them. */
 private val APP_LINES = RefusedCallReply.LINES + SECRET_NOT_SAVED.split(KEEPS_BOUNDARY).map { it.trim() }

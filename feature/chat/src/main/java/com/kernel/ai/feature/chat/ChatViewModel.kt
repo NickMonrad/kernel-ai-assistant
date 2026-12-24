@@ -2095,6 +2095,17 @@ class ChatViewModel @Inject constructor(
 
     /** The finished [reply] to [message]: no false claim of a removal, a save or a clock, and one true line for what was not done. */
     private fun honestReply(reply: String, claims: ClaimChecks): String {
+        if (!kernelAIToolSet.calendarCreateRefusedThisTurn()) return withoutUnmadeChanges(reply, claims)
+        val checked = withoutUnmadeChanges(withoutCalendarClaims(reply), claims)
+        // "I haven't done anything else." says it already.
+        if (FramedTurnGate.NOTHING_ELSE_DONE in checked) return checked
+        // The report on a save stays before it, and is no advice.
+        val report = listOfNotNull(askedSaveReport, kernelAIToolSet.saveReportInTurn(), SECRET_NOT_SAVED).firstOrNull { it.isNotBlank() && checked.startsWith(it) }
+            ?: return withCalendarRefusal(checked)
+        return "$report\n\n${withCalendarRefusal(checked.removePrefix(report).trim())}"
+    }
+
+    private fun withoutUnmadeChanges(reply: String, claims: ClaimChecks): String {
         val text = oneDeedPerSentence(reply)
         val checked = honestAboutClock(withoutFalseSentences(text, claims), claims)
         if (checked == text) return reply
@@ -2679,7 +2690,7 @@ class ChatViewModel @Inject constructor(
 
     /** #3053: the honest reply when a calendar create was refused and the model wrote nothing. Null otherwise. */
     private fun calendarRefusalFallback(): String? =
-        if (kernelAIToolSet.calendarCreateRefusedThisTurn() && kernelAIToolSet.calendarTopicThisTurn()) {
+        if (kernelAIToolSet.calendarCreateRefusedThisTurn()) {
             CalendarEventRequest.FALLBACK_REPLY
         } else {
             null
@@ -6648,9 +6659,8 @@ class ChatViewModel @Inject constructor(
                                     nativeToolCall != null && looksLikeToolCallShape(postToolRaw) ->
                                         toolCall.resultText.takeIf { rawToolCall.isSuccess && it.isNotBlank() }
                                             ?: HONEST_ACTION_FAILURE
-                                    // #3053: after a refused create, a blank reply or a claimed calendar change is replaced by the honest fallback.
-                                    nativeToolCall != null && kernelAIToolSet.calendarCreateRefusedThisTurn() &&
-                                        (fullContent.isBlank() || CalendarEventRequest.claimsCalendarChange(fullContent)) ->
+                                    // #3053: after a refused create, a blank reply is replaced by the honest fallback.
+                                    nativeToolCall != null && kernelAIToolSet.calendarCreateRefusedThisTurn() && fullContent.isBlank() ->
                                         CalendarEventRequest.FALLBACK_REPLY
                                     // #2864: the model's own text is shown here, so a data-change claim with no action run is replaced.
                                     nativeToolCall != null -> honestReply(fullContent, claims)
@@ -6855,8 +6865,8 @@ class ChatViewModel @Inject constructor(
                                         currentPrompt !== prompt && hallucinationRetryAttempted ->
                                             Log.d("KernelAI", "hallucination_retry_succeeded")
                                     }
-                                    // #3053: a refused calendar create whose reply claims the change is replaced by the honest reply.
-                                    calendarRefusalReply(fullContent)?.let { withSaveReport(fullContent, it) } ?: honestReply(fullContent, claims)
+                                    // #3053: after a refused calendar create the report on a refused save stays too.
+                                    honestReply(fullContent, claims).let { if (kernelAIToolSet.calendarCreateRefusedThisTurn()) withSaveReport(fullContent, it) else it }
                                 }
                                 _messages.update { msgs ->
                                     msgs.map { if (it.id == assistantMsgId) it.copy(content = finalReplyText(displayContent), isStreaming = false, contextLimitNotice = cutAtWindow, interruptedNotice = cutAfterText) else it }
