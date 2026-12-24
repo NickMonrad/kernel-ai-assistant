@@ -1326,6 +1326,27 @@ internal fun replyWithoutUnexecutedChange(
     return if (saveReported && claim == UnexecutedDataChange.SAVE) text else claim.honestReply
 }
 
+private const val CLOCK_DONE = "(?:set|started|created|scheduled|made|added)"
+private const val REMOVAL_DONE = "(?:cancell?ed|removed|deleted|stopped|cleared|dismissed|scrapped|(?:turned|switched) off)"
+private fun twoDeeds(first: String, second: String) = Regex(
+    "(?i)((?:\\bi(?:['\u2019]ve| have)? |^|(?<=[.!?\\n] ))(?:[a-z]+,? ){0,4}?$first\\b(?:[^.!?\\n]|\\b[ap]\\.m\\.|\\.(?=\\d)){1,80}?),? and (?:(?:then|also|just|now|i(?:['\u2019]ve| have)?) ){0,3}($second)\\b",
+)
+private val REMOVED_AND_SET = twoDeeds(REMOVAL_DONE, CLOCK_DONE)
+private val SET_AND_REMOVED = twoDeeds(CLOCK_DONE, REMOVAL_DONE)
+private val SET_ONE = Regex("(?i)\\b($CLOCK_DONE) (?:(?:a|another) (?:new )?)?one\\b(?! of)")
+private val CLOCK_NOUN = Regex("(?i)\\b(alarm|timer|reminder)s?\\b")
+
+/**
+ * "I've cancelled your 6am alarm and set one for 8" as two sentences that name their thing: "I've cancelled your 6am alarm. I've set
+ * a new alarm for 8." So one half can be false and the other stay (#2920). Only for a reply in which something is false.
+ */
+internal fun oneDeedPerSentence(reply: String): String {
+    val split = listOf(REMOVED_AND_SET, SET_AND_REMOVED).fold(reply) { text, deeds -> deeds.replace(text) { "${it.groupValues[1]}. I've ${it.groupValues[2]}" } }
+    return SET_ONE.replace(split) { one ->
+        CLOCK_NOUN.findAll(split.substring(0, one.range.first)).lastOrNull()?.let { "${one.groupValues[1]} a new ${it.groupValues[1].lowercase()}" } ?: one.value
+    }
+}
+
 /** [reply] with one line, not two, when neither the removal nor the clock that it claimed was done and nothing else was (#2920). */
 internal fun withOneHonestLine(reply: String, somethingRan: Boolean): String {
     val lines = listOf(UnexecutedDataChange.SET.honestReply, UnexecutedDataChange.REMOVE.honestReply)
@@ -1516,7 +1537,7 @@ private val CLOCK_IT = Regex("\\b(?:it|that|all|everything)(?:'s| is| has been)?
 private val CLOCK_DEED = Regex("\\b(?:i|i've|i have|been|just|now)(?: \\w+){0,2}? (?:set|started|created|scheduled|setting|starting)\\b")
 private val CLOCK_ORDER = Regex("^\\W*(?:please )?(?:set|start|use|check|try|ask)\\b")
 private val CLOCK_REQUEST = Regex(
-    "\\b(?:set|start|create|add|make|put|need|want|give|run|begin)\\b.*\\b(?:timer|alarm|countdown)s?\\b|\\bwake me\\b|^\\W*(?:\\S+ ){0,3}(?:timer|alarm)\\b.*\\d",
+    "\\b(?:set|start|create|add|make|put|need|want|give|run|begin)\\b.*\\b(?:timer|alarm|countdown)s?\\b|\\bwake me\\b|^\\W*(?:\\S+ ){0,3}(?:timer|alarm)\\b.*\\d|\\b(?:timer|alarm)s?\\b.*\\b(?:set|start|create|make) (?:(?:a|another) (?:new )?)?one\\b",
 )
 private val CLOCK_QUESTION = Regex("^\\W*(?:how|what|when|which|who|why|did|do|does|is|are|has|have)\\b")
 

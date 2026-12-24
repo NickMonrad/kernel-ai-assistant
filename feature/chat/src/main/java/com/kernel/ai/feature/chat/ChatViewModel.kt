@@ -2043,7 +2043,12 @@ class ChatViewModel @Inject constructor(
     }
 
     /** [reply] as the user sees it: a claim of a change that no tool made in this turn is replaced by a true line. */
-    private fun withoutFalseClaims(reply: String, claims: ClaimChecks): String = replyWithoutUnexecutedChange(
+    private fun withoutFalseClaims(reply: String, claims: ClaimChecks): String {
+        val text = oneDeedPerSentence(reply)
+        return withoutFalseSentences(text, claims).let { if (it == text) reply else it }
+    }
+
+    private fun withoutFalseSentences(reply: String, claims: ClaimChecks): String = replyWithoutUnexecutedChange(
         reply,
         userAskedForDataChange = claims.dataChange,
         toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
@@ -2056,8 +2061,20 @@ class ChatViewModel @Inject constructor(
     )
 
     /** The finished [reply] to [message]: no false claim of a removal, a save or a clock, and one true line for what was not done. */
-    private suspend fun honestReply(reply: String, claims: ClaimChecks, message: String): String =
-        withOneHonestLine(honestAboutClock(withoutFalseClaims(reply, claims), message), somethingRan = kernelAIToolSet.actionRanInTurn() || saveReported() || claims.savedMemory() != null)
+    private suspend fun honestReply(reply: String, claims: ClaimChecks, message: String): String {
+        val text = oneDeedPerSentence(reply)
+        val checked = honestAboutClock(withoutFalseSentences(text, claims), message)
+        if (checked == text) return reply
+        // The removal check can drop a sentence that also claims a clock, so the clock check judges the model's own words too.
+        val lines = listOf(UnexecutedDataChange.SET, UnexecutedDataChange.NOTHING_DONE).map { it.honestReply }
+        val isClockDenied = lines.any { it in checked } || honestAboutClock(text, message) == text
+        val somethingRan = kernelAIToolSet.actionRanInTurn() || RemovalRuns.count() > claims.removalsBefore || saveReported() || claims.savedMemory() != null
+        return withOneHonestLine(if (isClockDenied) checked else "${lines[0]}\n\n$checked", somethingRan)
+    }
+
+    /** The true line when [reply] claims a removal and another change and neither was made, else null. */
+    private suspend fun neitherDone(reply: String, claims: ClaimChecks, message: String): String? =
+        honestReply(reply, claims, message).takeIf { UnexecutedDataChange.NOTHING_DONE.honestReply in it }
 
     /** [reply] of a turn that ends with a question about a clock (#3141), with a true line for a removal that it only claims (#2920). */
     private fun withoutFalseRemoval(reply: String, claims: ClaimChecks): String =
@@ -6618,6 +6635,7 @@ class ChatViewModel @Inject constructor(
                                     // #3053: after a refused calendar create, the honest "nothing was added" text replaces the generic failure.
                                     // A save that was refused too stays in the reply (#3133).
                                     calendarRefusalFallback()?.let { withSaveReport(fullContent, it) }
+                                        ?: (if (isHallucination) neitherDone(fullContent, claims, text) else null)
                                         ?: "I wasn't able to complete that action — please try again, or try phrasing it differently."
                                 } else {
                                     when {

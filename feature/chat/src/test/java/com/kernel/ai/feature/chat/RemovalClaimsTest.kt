@@ -13,8 +13,11 @@ class RemovalClaimsTest {
     /** One turn: what the user said, what Jandal said before it, and what the model writes. */
     private data class Turn(val user: String, val reply: String, val previous: String? = null, val removedEarlier: Boolean = false)
 
-    private fun shown(turn: Turn, toolRan: Boolean = false, removalRan: Boolean = false, saveReported: Boolean = false) = replyWithoutUnexecutedChange(
-        turn.reply,
+    private fun shown(turn: Turn, toolRan: Boolean = false, removalRan: Boolean = false, saveReported: Boolean = false) = checked(turn, oneDeedPerSentence(turn.reply), toolRan, removalRan, saveReported)
+        .let { if (it == oneDeedPerSentence(turn.reply)) turn.reply else it }
+
+    private fun checked(turn: Turn, reply: String, toolRan: Boolean, removalRan: Boolean, saveReported: Boolean) = replyWithoutUnexecutedChange(
+        reply,
         userAskedForDataChange = userAskedForDataChange(turn.user, turn.previous),
         toolRanThisTurn = toolRan,
         forgetAsked = forgetAsked(turn.user, turn.previous),
