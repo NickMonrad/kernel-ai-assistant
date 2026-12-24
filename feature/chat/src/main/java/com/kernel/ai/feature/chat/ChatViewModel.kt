@@ -575,6 +575,18 @@ class ChatViewModel @Inject constructor(
                                 appendAssistantMessage(convId, skillResult.error, shouldIndex = false)
                                 return FastPath.Handled
                             }
+                            // #3149: the permission prompt, and the held call runs again after a grant.
+                            is SkillResult.CapabilityRequired -> {
+                                presentCapabilityRequired(
+                                    convId = convId,
+                                    query = text,
+                                    intentName = pendingConfirmation.intentName,
+                                    params = pendingConfirmation.params,
+                                    submitMode = if (pendingVoiceReply) SubmitMode.Voice else SubmitMode.Text,
+                                    result = skillResult,
+                                )
+                                return FastPath.Handled
+                            }
                             else -> { /* fall through to E4B */ }
                         }
                     }
@@ -672,7 +684,8 @@ class ChatViewModel @Inject constructor(
             val answer = when {
                 !done.isNullOrBlank() -> done
                 rawForSpeech(modelReply, shapeOnly = false) -> calendarRefusalFallback().orEmpty()
-                else -> calendarRefusalReply(modelReply) ?: ClockRequest.withoutClaims(modelReply).ifBlank { calendarRefusalFallback().orEmpty() }
+                else -> calendarRefusalReply(modelReply) ?: ClockRequest.withoutClaims(modelReply)
+                    .let { ClockRequest.withoutClaims(it, CalendarEventRequest::claimsCalendarChange) }.ifBlank { calendarRefusalFallback().orEmpty() }
             }
             // The lock-screen mic takes answers only for a held locked action (#2673).
             val question = tools.clockQuestion().let { if (it.isNotEmpty() && LockedActionGate.isLockedNow()) "$it Unlock your phone to answer." else it }

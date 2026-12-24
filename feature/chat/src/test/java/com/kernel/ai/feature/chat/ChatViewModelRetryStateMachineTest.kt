@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -531,6 +532,41 @@ class ChatViewModelRetryStateMachineTest {
         val arguments = org.json.JSONObject(requests.single()).getJSONObject("arguments")
         assertEquals("set_alarm", arguments.getString("intent_name"))
         assertFalse(arguments.has("day"), "the call runs as the model made it")
+    }
+
+    /** The exact call of #3149. */
+    private fun dentistCall(vararg tokens: String) = toolChainFlow(
+        tokens = tokens.toList(),
+        chain = {
+            realToolSet.runIntent(
+                "create_calendar_event",
+                """{"title": "Dentist Tuesday", "date": "tomorrow", "time": "15:00", "duration_minutes": 60}""",
+            )
+        },
+    )
+
+    @Test
+    fun `issue3149 another day is asked about, and a yes without the permission prompts for it`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        coEvery { skill.execute(any()) } returns SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, "create_calendar_event")
+        coEvery { inferenceEngine.generate(any()) } returns
+            dentistCall("Bring your card. I've added the dentist to your calendar for tomorrow. Leave early.")
+        val viewModel = createViewModel()
+        val events = mutableListOf<ChatViewModel.UiEvent>()
+        val collecting = launch { viewModel.events.collect { events += it } }
+        advanceUntilIdle()
+        val day = java.time.LocalDate.now().plusDays(5)
+        val dayText = day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM"))
+        send(viewModel, "Dentist ${dayText.substringBefore(' ')} at 3, put it in the diary")
+
+        assertEquals("Bring your card. Leave early.\n\nDid you mean $dayText, 3 pm?", savedContents.last())
+        coVerify(exactly = 0) { skill.execute(any()) }
+
+        send(viewModel, "yes")
+        coVerify(exactly = 1) { skill.execute(match { it.arguments["date"] == day.toString() && it.arguments["time"] == "15:00" }) }
+        assertTrue(savedContents.last().contains("I'll add the event"), savedContents.last())
+        assertEquals(1, events.filterIsInstance<ChatViewModel.UiEvent.RequestCalendarPermission>().size)
+        collecting.cancel()
     }
 
     // A reply from a phone (E-2B). It is false: nothing was stored.
