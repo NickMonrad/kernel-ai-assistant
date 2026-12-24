@@ -971,28 +971,6 @@ class NativeIntentHandler @Inject constructor(
 
     // ── Calendar ──────────────────────────────────────────────────────────────
 
-    private fun resolveCalendarSchedule(dateStr: String, explicitTimeStr: String?): Pair<LocalDate, String?>? {
-        // If the model passed a combined ISO datetime as the date param
-        // (e.g. "2026-06-06T09:00:00"), split it into date and time so
-        // the time component isn't silently discarded.
-        // Anchored on ISO date prefix to avoid false matches on natural
-        // language like "Sunday at 3:00 p.m."
-        val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(dateStr)
-        val cleanedDateStr = if (isoTimeMatch != null) {
-            dateStr.replace(Regex("""[T ].*$"""), "")
-        } else {
-            dateStr
-        }
-        // The date is read by the same path the date validator uses (#2414), so the two cannot drift apart.
-        val reply = readCalendarDateReply(dateStr, clock) ?: return null
-        val extractedDateTime = QuickIntentRouter.extractCalendarHints(cleanedDateStr, clock)
-        val timeStr = explicitTimeStr
-            ?: isoTimeMatch?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
-            ?: reply.time
-            ?: extractedDateTime["time"]?.takeIf { it.isNotBlank() }
-        return reply.date to timeStr
-    }
-
     private fun createCalendarEvent(params: Map<String, String>): SkillResult {
         val title = params["title"]?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("run_intent", "title is required for create_calendar_event.")
@@ -1005,6 +983,7 @@ class NativeIntentHandler @Inject constructor(
         val (date, timeStr) = resolveCalendarSchedule(
             dateStr = dateStr,
             explicitTimeStr = calendarModelTime(params["time"], params["raw_query"]),
+            clock = clock,
         ) ?: return SkillResult.Failure(
             "run_intent",
             if (isPastCalendarDateReply(dateStr, clock)) {
@@ -4909,6 +4888,29 @@ private val ITEM_FILLER_RE = Regex(
 internal fun isFillerItem(item: String): Boolean {
     val normalized = item.trim().lowercase()
     return ITEM_FILLER_RE.matches(normalized)
+}
+
+/** The date and the time of a create call. The time may be inside the date: "tomorrow at 3pm". */
+internal fun resolveCalendarSchedule(dateStr: String, explicitTimeStr: String?, clock: Clock): Pair<LocalDate, String?>? {
+    // If the model passed a combined ISO datetime as the date param
+    // (e.g. "2026-06-06T09:00:00"), split it into date and time so
+    // the time component isn't silently discarded.
+    // Anchored on ISO date prefix to avoid false matches on natural
+    // language like "Sunday at 3:00 p.m."
+    val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(dateStr)
+    val cleanedDateStr = if (isoTimeMatch != null) {
+        dateStr.replace(Regex("""[T ].*$"""), "")
+    } else {
+        dateStr
+    }
+    // The date is read by the same path the date validator uses (#2414), so the two cannot drift apart.
+    val reply = readCalendarDateReply(dateStr, clock) ?: return null
+    val extractedDateTime = QuickIntentRouter.extractCalendarHints(cleanedDateStr, clock)
+    val timeStr = explicitTimeStr
+        ?: isoTimeMatch?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
+        ?: reply.time
+        ?: extractedDateTime["time"]?.takeIf { it.isNotBlank() }
+    return reply.date to timeStr
 }
 
 /** A create_calendar_event date reply read as a date, and as a time ("HH:mm") when the reply also names one (#2470). */

@@ -1,5 +1,8 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.permissions.repairsInAppPermissions
+import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.CalendarEventRequest
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
@@ -69,6 +72,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -528,6 +532,76 @@ class ChatViewModelRetryStateMachineTest {
         val arguments = org.json.JSONObject(requests.single()).getJSONObject("arguments")
         assertEquals("set_alarm", arguments.getString("intent_name"))
         assertFalse(arguments.has("day"), "the call runs as the model made it")
+    }
+
+    /** The exact call of #3149, and an empty model answer after it. */
+    private fun dentistCall() = toolChainFlow(
+        tokens = emptyList(),
+        chain = {
+            realToolSet.runIntent(
+                "create_calendar_event",
+                """{"title": "Dentist Tuesday", "date": "tomorrow", "time": "15:00", "duration_minutes": 60}""",
+            )
+        },
+    )
+
+    @Test
+    fun `issue3149 a missing calendar permission and an empty answer show the permission message and prompt`() = runTest(dispatcher) {
+        setupRunIntent(SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, "create_calendar_event"))
+        coEvery { inferenceEngine.generate(any()) } returns dentistCall()
+        val viewModel = createViewModel()
+        val events = mutableListOf<ChatViewModel.UiEvent>()
+        val collecting = launch { viewModel.events.collect { events += it } }
+        advanceUntilIdle()
+        send(viewModel, "Dentist tomorrow at 3, put it in the diary")
+
+        assertEquals(
+            "I need Calendar read and write access to add events. Allow it when prompted, or turn on Calendar in App info if Android won't ask. Then ask again.",
+            savedContents.last(),
+        )
+        assertEquals(
+            listOf(listOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR)),
+            events.filterIsInstance<ChatViewModel.UiEvent.RequestCalendarPermission>().map { it.permissions },
+        )
+        collecting.cancel()
+    }
+
+    @Test
+    fun `issue3149 every other missing permission shows its message after an empty answer`() = runTest(dispatcher) {
+        for (key in CapabilityKey.entries.filter { it != CapabilityKey.CalendarWrite && it != CapabilityKey.CalendarLookup }) {
+            setupRunIntent(SkillResult.CapabilityRequired(key, "run_intent"))
+            coEvery { inferenceEngine.generate(any()) } returns
+                toolChainFlow(tokens = emptyList(), chain = { realToolSet.runIntent("toggle_dnd_on", "{}") })
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            send(viewModel, "turn on do not disturb")
+
+            assertEquals(key.requiredReply(), savedContents.last(), key.name)
+            assertEquals(key.repairsInAppPermissions, viewModel.settingsActionState.value != null, key.name)
+        }
+    }
+
+    @Test
+    fun `issue3149 another day is asked about, and a yes without the permission prompts for it`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        coEvery { skill.execute(any()) } returns SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, "create_calendar_event")
+        coEvery { inferenceEngine.generate(any()) } returns dentistCall()
+        val viewModel = createViewModel()
+        val events = mutableListOf<ChatViewModel.UiEvent>()
+        val collecting = launch { viewModel.events.collect { events += it } }
+        advanceUntilIdle()
+        val day = java.time.LocalDate.now().plusDays(5)
+        val dayText = day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM"))
+        send(viewModel, "Dentist ${dayText.substringBefore(' ')} at 3, put it in the diary")
+
+        assertEquals("Did you mean $dayText, 3 pm?", savedContents.last())
+        coVerify(exactly = 0) { skill.execute(any()) }
+
+        send(viewModel, "yes")
+        coVerify(exactly = 1) { skill.execute(match { it.arguments["date"] == day.toString() && it.arguments["time"] == "15:00" }) }
+        assertTrue(savedContents.last().contains("I'll add the event"), savedContents.last())
+        assertEquals(1, events.filterIsInstance<ChatViewModel.UiEvent.RequestCalendarPermission>().size)
+        collecting.cancel()
     }
 
     // A reply from a phone (E-2B). It is false: nothing was stored.
@@ -3244,6 +3318,7 @@ class ChatViewModelRetryStateMachineTest {
     @Test
     fun `blank pass after a tool ran shows the fallback without a retry`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
+        setupRunIntent(SkillResult.Failure("run_intent", "Could not turn it on."))
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
             // Turn 2: a tool runs, then the pass ends blank.

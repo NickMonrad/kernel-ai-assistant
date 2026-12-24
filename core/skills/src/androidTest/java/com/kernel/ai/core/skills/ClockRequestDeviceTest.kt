@@ -35,6 +35,14 @@ class ClockRequestDeviceTest {
     }
 
     @Test
+    fun calendarDay() {
+        val decision = CalendarEventRequest.decideDay(
+            mapOf("title" to "Dentist", "date" to "tomorrow", "time" to "15:00"), "Dentist Tuesday at 3, put it in the diary", clock,
+        )
+        assertEquals("2026-12-29", (decision as Decision.Ask).held["date"])
+    }
+
+    @Test
     fun yesAndClaims() {
         assertEquals(listOf(true, true, false, false), listOf("Yes please!", "ok great, thanks", "yes but at 4", "thanks").map(ClockRequest::isYes))
         assertEquals(listOf(true, false), listOf("I\u2019ve set an alarm.", "I haven\u2019t set anything.").map(ClockRequest::claimsSet))

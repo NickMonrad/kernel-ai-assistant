@@ -571,6 +571,18 @@ class ChatViewModel @Inject constructor(
                                 appendAssistantMessage(convId, skillResult.error, shouldIndex = false)
                                 return FastPath.Handled
                             }
+                            // #3149: the permission prompt, and the held call runs again after a grant.
+                            is SkillResult.CapabilityRequired -> {
+                                presentCapabilityRequired(
+                                    convId = convId,
+                                    query = text,
+                                    intentName = pendingConfirmation.intentName,
+                                    params = pendingConfirmation.params,
+                                    submitMode = if (pendingVoiceReply) SubmitMode.Voice else SubmitMode.Text,
+                                    result = skillResult,
+                                )
+                                return FastPath.Handled
+                            }
                             else -> { /* fall through to E4B */ }
                         }
                     }
@@ -665,10 +677,11 @@ class ChatViewModel @Inject constructor(
     private fun turnHoldText(modelReply: String = ""): String? = LockedActionGate.turnHoldText()
         ?: kernelAIToolSet.takeIf { it.clockStoppedInTurn() }?.let { tools ->
             val done = tools.actionSuccessTextInCurrentAttempt()
+            val isClaim = ClockRequest.claimsSet(modelReply) || CalendarEventRequest.claimsCalendarChange(modelReply)
             val answer = when {
                 !done.isNullOrBlank() -> done
-                rawForSpeech(modelReply, shapeOnly = false) || ClockRequest.claimsSet(modelReply) -> calendarRefusalFallback().orEmpty()
-                else -> calendarRefusalReply(modelReply) ?: modelReply.ifBlank { calendarRefusalFallback().orEmpty() }
+                rawForSpeech(modelReply, shapeOnly = false) || isClaim -> calendarRefusalFallback().orEmpty()
+                else -> modelReply.ifBlank { calendarRefusalFallback().orEmpty() }
             }
             val question = tools.clockQuestion()
             withSaveReport("", listOf(answer, question).filter { it.isNotBlank() }.joinToString("\n\n").ifEmpty { "No worries. I haven't set anything new." })
@@ -5943,12 +5956,14 @@ class ChatViewModel @Inject constructor(
                                         null
                                     }
                                     val toolConfirmation = actionConfirmation ?: readResult?.text
+                                    val missing = kernelAIToolSet.lastToolCapabilityRequired()
                                     logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
                                     // #3053: a refused calendar create with no reply gets the honest "nothing was added" text.
-                                    val fallback = withSaveReport("", toolConfirmation ?: calendarRefusalFallback() ?: blankReplyText())
+                                    val fallback = withSaveReport("", withPermissionReply(toolConfirmation, missing) ?: calendarRefusalFallback() ?: blankReplyText())
                                     // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
                                     // A read result is spoken without its source URL (#2595).
                                     val spokenFallback = when {
+                                        missing != null -> withPermissionReply(kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt(), missing).orEmpty()
                                         actionConfirmation != null -> kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty()
                                         readResult != null -> readResult.spokenText
                                         else -> fallback
@@ -5973,6 +5988,7 @@ class ChatViewModel @Inject constructor(
                                         indexForRag(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
                                     }
                                     finalizeVoicePlaybackForResponse(spokenWithSaveReport(fallback, spokenFallback))
+                                    missing?.let { promptForPermission(it) }
                                     // Clear streaming tracking — mirrors the normal Complete path.
                                     activeStreamingMsgId = null
                                     activeStreamingPersistenceDisabled = false
@@ -7282,17 +7298,7 @@ class ChatViewModel @Inject constructor(
                     shouldIndex = false,
                     spokenSummary = spokenWith(spokenPrefix, message),
                 )
-                if (result.capabilityKey.repairsInAppPermissions) {
-                    _settingsActionState.value = SettingsActionState(
-                        message = message,
-                        actions = listOf(
-                            SettingsAction(
-                                label = "Open App Permissions",
-                                deepLink = SettingsDeepLink(destination = APP_PERMISSIONS_DESTINATION),
-                            ),
-                        ),
-                    )
-                }
+                showAppPermissionsButton(result.capabilityKey)
             }
         }
     }
@@ -7309,14 +7315,7 @@ class ChatViewModel @Inject constructor(
         retryOnGrant: Boolean,
         spokenPrefix: List<String> = emptyList(),
     ) {
-        val permissions = when (capability) {
-            CapabilityKey.CalendarWrite -> listOf(
-                android.Manifest.permission.READ_CALENDAR,
-                android.Manifest.permission.WRITE_CALENDAR,
-            )
-            CapabilityKey.CalendarLookup -> listOf(android.Manifest.permission.READ_CALENDAR)
-            else -> return
-        }
+        val permissions = calendarPermissions(capability) ?: return
         val text = calendarPermissionReply(capability, retryOnGrant)
         if (retryOnGrant) {
             appendAssistantMessage(convId = convId, content = text, shouldIndex = false, spokenSummary = spokenWith(spokenPrefix, text))
@@ -7326,6 +7325,43 @@ class ChatViewModel @Inject constructor(
             appendAssistantMessage(convId = convId, content = text, shouldIndex = false, speak = false)
         }
         _events.emit(UiEvent.RequestCalendarPermission(permissions))
+    }
+
+    private fun calendarPermissions(capability: CapabilityKey): List<String>? = when (capability) {
+        CapabilityKey.CalendarWrite -> listOf(
+            android.Manifest.permission.READ_CALENDAR,
+            android.Manifest.permission.WRITE_CALENDAR,
+        )
+        CapabilityKey.CalendarLookup -> listOf(android.Manifest.permission.READ_CALENDAR)
+        else -> null
+    }
+
+    /** #3149: what an empty model answer shows after a tool that lacks the permission [missing], after the [done] of an earlier action. */
+    private fun withPermissionReply(done: String?, missing: CapabilityKey?): String? {
+        if (missing == null) return done
+        val message = if (calendarPermissions(missing) != null) calendarPermissionReply(missing, retryOnGrant = false) else missing.requiredReply()
+        return listOfNotNull(done?.ifBlank { null }, message).joinToString("\n\n")
+    }
+
+    /** The prompt that goes with [withPermissionReply]: Android's own for the calendar, else a button to App Permissions. */
+    private suspend fun promptForPermission(missing: CapabilityKey) {
+        val permissions = calendarPermissions(missing) ?: return showAppPermissionsButton(missing)
+        // As for other model turns: a request left pending must not re-run on this grant.
+        clearPendingCalendarPermission()
+        _events.emit(UiEvent.RequestCalendarPermission(permissions))
+    }
+
+    private fun showAppPermissionsButton(missing: CapabilityKey) {
+        if (!missing.repairsInAppPermissions) return
+        _settingsActionState.value = SettingsActionState(
+            message = missing.requiredReply(),
+            actions = listOf(
+                SettingsAction(
+                    label = "Open App Permissions",
+                    deepLink = SettingsDeepLink(destination = APP_PERMISSIONS_DESTINATION),
+                ),
+            ),
+        )
     }
 
     /**

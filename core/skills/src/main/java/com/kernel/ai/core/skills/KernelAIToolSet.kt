@@ -1180,12 +1180,16 @@ class KernelAIToolSet @Inject constructor(
     }
 
     /**
-     * #3141: true when this alarm, timer or reminder must not run now. The app then asks [clockQuestion] after the model's answer.
+     * #3141, #3149: true when this alarm, timer, reminder or calendar event must not run now. The app then asks [clockQuestion] after the model's answer.
      * The first held call of a turn waits for the yes, and the question says that another one isn't set.
      */
     fun clockCallStopped(intentName: String, args: Map<String, String>): Boolean {
-        if (!ClockRequest.isClockIntent(intentName)) return false
-        val decision = ClockRequest.decide(intentName, args - "intent_name", turnUserMessage, turnPreviousAssistantReply)
+        val decision = when {
+            ClockRequest.isClockIntent(intentName) -> ClockRequest.decide(intentName, args - "intent_name", turnUserMessage, turnPreviousAssistantReply)
+            // #3149: a calendar event is asked about only for its day.
+            intentName == "create_calendar_event" -> CalendarEventRequest.decideDay(args - "intent_name", turnUserMessage)
+            else -> return false
+        }
         if (decision == ClockRequest.Decision.Run) return false
         if (decision is ClockRequest.Decision.Ask) {
             val held = turnHeldClock

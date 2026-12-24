@@ -147,6 +147,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
             "stored"
         }
         every { kernelAIToolSet.terminalToolName() } returns null
+        every { kernelAIToolSet.lastToolCapabilityRequired() } returns null
         val viewModel = createViewModel(routerThatFallsThrough())
         advanceUntilIdle()
         viewModel.onInputChanged(userTurn)

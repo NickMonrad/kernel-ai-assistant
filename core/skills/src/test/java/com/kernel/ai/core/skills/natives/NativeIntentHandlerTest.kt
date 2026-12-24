@@ -387,13 +387,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `resolveCalendarSchedule extracts dotted meridiem time from date slot reply`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
-            "resolveCalendarSchedule",
-            String::class.java,
-            String::class.java,
-        ).apply { isAccessible = true }
-
-        val resolved = method.invoke(handler, "Sunday at 3:00 p.m.", null) as Pair<*, *>
+        val resolved = resolveCalendarSchedule("Sunday at 3:00 p.m.", null, java.time.Clock.systemDefaultZone())!!
 
         assertEquals(LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.SUNDAY)), resolved.first)
         assertEquals("3:00 p.m.", resolved.second)
@@ -6920,38 +6914,32 @@ class NativeIntentHandlerTest {
     @Test
     fun `resolveCalendarSchedule splits ISO datetime into date and time`() {
         // Fixed clock, so the 2027 fixtures are never in the past (the real clock would move past them).
-        val fixed = handlerAt(LocalDateTime.of(2027, 6, 1, 12, 0))
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
-            "resolveCalendarSchedule",
-            String::class.java,
-            String::class.java,
-        ).apply { isAccessible = true }
-
+        val fixed = java.time.Clock.fixed(LocalDateTime.of(2027, 6, 1, 12, 0).toInstant(java.time.ZoneOffset.UTC), java.time.ZoneOffset.UTC)
         // E4B may pass "2027-06-06T09:00:00" as date with no separate time param.
         // resolveCalendarSchedule should split it: date=2027-06-06, time="09:00". (A past date is refused, #2478;
-        // the handler runs on the fixed clock above, so the 2027 fixture stays in the future.)
-        val resolved = method.invoke(fixed, "2027-06-06T09:00:00", null) as Pair<*, *>
-        val date = resolved.first as java.time.LocalDate
+        // it runs on the fixed clock above, so the 2027 fixture stays in the future.)
+        val resolved = resolveCalendarSchedule("2027-06-06T09:00:00", null, fixed)!!
+        val date = resolved.first
         assertEquals(2027, date.year)
         assertEquals(6, date.monthValue)
         assertEquals(6, date.dayOfMonth)
         assertEquals("09:00", resolved.second)
 
         // Space-separated variant: "2027-12-25 14:30" with no separate time
-        val resolved2 = method.invoke(fixed, "2027-12-25 14:30", null) as Pair<*, *>
-        val date2 = resolved2.first as java.time.LocalDate
+        val resolved2 = resolveCalendarSchedule("2027-12-25 14:30", null, fixed)!!
+        val date2 = resolved2.first
         assertEquals(2027, date2.year)
         assertEquals(12, date2.monthValue)
         assertEquals(25, date2.dayOfMonth)
         assertEquals("14:30", resolved2.second)
 
         // Explicit time param takes priority over extracted time
-        val resolved3 = method.invoke(fixed, "2027-06-06T09:00:00", "11:00") as Pair<*, *>
+        val resolved3 = resolveCalendarSchedule("2027-06-06T09:00:00", "11:00", fixed)!!
         assertEquals("11:00", resolved3.second)
 
         // Natural language like "Sunday at 3:00 p.m." must NOT be treated as ISO datetime
-        val resolved4 = method.invoke(fixed, "Sunday at 3:00 p.m.", null) as Pair<*, *>
-        val date4 = resolved4.first as java.time.LocalDate
+        val resolved4 = resolveCalendarSchedule("Sunday at 3:00 p.m.", null, fixed)!!
+        val date4 = resolved4.first
         assertEquals(
             java.time.LocalDate.of(2027, 6, 1).with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.SUNDAY)),
             date4,

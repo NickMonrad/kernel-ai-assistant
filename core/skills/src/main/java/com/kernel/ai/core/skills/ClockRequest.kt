@@ -24,7 +24,7 @@ import java.time.format.DateTimeFormatter
 object ClockRequest {
 
     private val INTENTS = setOf("set_alarm", "set_timer", "add_reminder")
-    private const val MAX_READ = 1_000
+    internal const val MAX_READ = 1_000
 
     fun isClockIntent(intentName: String?): Boolean = intentName in INTENTS
 
