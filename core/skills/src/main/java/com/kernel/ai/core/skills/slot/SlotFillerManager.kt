@@ -114,6 +114,20 @@ class SlotFillerManager @Inject constructor(
         // A bare-hour time reply reads as set_alarm reads it: morning or evening is asked (#2229).
         // Explicit replies ("5pm") keep the existing path and their raw value.
         val alarmSchedule = bareAlarmTimeSchedule(pending.intentName, pending.missingSlot.name, message, now, pending.existingParams)
+        // #3003 review: a reply to the alarm time question that is not a whole clock phrase is never stored. A cancel-led reply
+        // cancels; anything else asks the time again through the rejected-answer route (#2972 changes that route).
+        if (refusesAlarmTimeReply(pending.intentName, pending.missingSlot.name, message, now)) {
+            if (isCancelLedAlarmReply(message)) {
+                dropPending(conversationId)
+                return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+            }
+            val retrySpec = SlotSpec(
+                name = pending.missingSlot.name,
+                promptTemplate = "$SLOT_RETRY_APOLOGY What time should I set the alarm for?",
+            )
+            val retryRequest = countMiss(conversationId, pending, retrySpec) ?: return SlotFillResult.Abandoned
+            return SlotFillResult.InvalidSlot(retryRequest)
+        }
         // H1: a cancel word ends the question only when the slot's own parsing reads nothing as an answer. "No thanks"
         // answers the tonight yes/no question; a reply that the am/pm question does not take ("stop") still cancels.
         if (reminderReply?.schedule.isNullOrEmpty() && alarmSchedule == null && isSlotCancelReply(message)) {

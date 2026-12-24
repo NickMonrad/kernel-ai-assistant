@@ -147,7 +147,7 @@ class RelativeTimeAnswerTableTest {
         Row("reminder", "remind me to feed the cat", listOf("0700 hrs"), "14:00", "T=07:00 D=today", "24-hour kept; dev reads today"),
         Row("reminder", "remind me to feed the cat", listOf("19:00 hours"), "14:00", "T=19:00 D=today", "24-hour kept"),
         Row("reminder", "remind me to feed the cat", listOf("nineteen hundred hours"), "14:00", "T=19:00 D=today", "24-hour kept"),
-        Row("alarm", "set alarm", listOf("at 1900 hours"), "14:00", "T=1900 hours D=today", "stored raw on dev too (pre-existing)"),
+        Row("alarm", "set alarm", listOf("at 1900 hours"), "14:00", "T=19:00 D=today", "24-hour alarm answer, read (#2998)"),
         Row("alarm", "set alarm", listOf("1h30"), "14:00", "INVALID", "dev asks Morning or evening"),
         Row("reminder", "remind me to feed the cat", listOf("in 24 hours"), "14:00", "T=14:00 D=tomorrow", "a full day, tomorrow"),
     )

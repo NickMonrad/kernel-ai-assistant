@@ -28,6 +28,9 @@ import com.kernel.ai.core.skills.toSpokenSummary
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.ReminderSlotReply
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
+import com.kernel.ai.core.skills.slot.SLOT_RETRY_APOLOGY
+import com.kernel.ai.core.skills.slot.isCancelLedAlarmReply
+import com.kernel.ai.core.skills.slot.refusesAlarmTimeReply
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
@@ -1999,6 +2002,36 @@ class ActionsViewModel @Inject constructor(
         if (reminderReply?.schedule.isNullOrEmpty() && isSlotCancelReply(text)) {
             val cancelMode = if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode
             endOpenQuestion(text, SLOT_CANCELLED_REPLY, cancelMode)
+            return
+        }
+        // #3003 review: a reply to the alarm time question that is not a whole clock phrase is never stored. A cancel-led reply
+        // cancels; anything else asks the time again, as SlotFillerManager does.
+        if (refusesAlarmTimeReply(pending.request.intentName, pending.request.missingSlot.name, text, java.time.LocalDateTime.now())) {
+            if (isCancelLedAlarmReply(text)) {
+                val cancelMode = if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode
+                endOpenQuestion(text, SLOT_CANCELLED_REPLY, cancelMode)
+                return
+            }
+            val reask = pending.request.withMiss(
+                SlotSpec(
+                    name = pending.request.missingSlot.name,
+                    promptTemplate = "$SLOT_RETRY_APOLOGY What time should I set the alarm for?",
+                ),
+            )
+            if (reask == null) {
+                _pendingSlot.value = null
+                executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
+                return
+            }
+            primePendingSlot(
+                intentName = pending.request.intentName,
+                existingParams = pending.request.existingParams,
+                missingSlot = reask.missingSlot,
+                originalQuery = pending.originalQuery,
+                inputMode = pending.inputMode,
+                delayVoicePrompt = pending.inputMode == InputMode.Voice,
+                misses = reask.misses,
+            )
             return
         }
         Log.d(TAG, "ADB_SLOT_STATE action=reply intent=${pending.request.intentName} slot=${pending.request.missingSlot.name} replyLen=${text.length}")

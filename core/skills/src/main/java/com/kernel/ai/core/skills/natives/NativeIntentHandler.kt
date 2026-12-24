@@ -88,6 +88,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.MonthDay
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.format.DateTimeParseException
@@ -565,13 +566,15 @@ class NativeIntentHandler @Inject constructor(
         }
 
         val zone = ZoneId.systemDefault()
-        val now = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone)
-        val targetDate = resolvedDate ?: if (
-            now.toLocalDate().atTime(resolvedTime).atZone(zone).toInstant().toEpochMilli() > System.currentTimeMillis()
+        // #3003 review: the handler clock, so a test can put the time at 23:30. Production uses the system clock.
+        val now = clock.instant().atZone(zone)
+        val targetDate = alarmDateFor(resolvedDate, resolvedTime, now)
+        // #3003 review: "20 tonight" at a time already past is refused, not stored for an hour that has gone (the same
+        // reply add_reminder gives for "tonight").
+        if (params[DAY_CUE_PARAM] == "tonight" && (resolvedDate == null || resolvedDate == now.toLocalDate()) &&
+            !now.toLocalDate().atTime(resolvedTime).atZone(zone).toInstant().isAfter(now.toInstant())
         ) {
-            now.toLocalDate()
-        } else {
-            now.toLocalDate().plusDays(1)
+            return SkillResult.Failure("run_intent", passedTonightMessage(resolvedTime))
         }
 
         val draft = AlarmDraft(
@@ -5030,4 +5033,15 @@ private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
     // are not guessed, like "tonight at midnight". Checking the converted hour means no scan for am/pm in the words.
     if (eveningCue && (hours == 0 || hours == 12)) return null
     return "%02d:%02d".format(hours, minutes)
+}
+
+/**
+ * The date of an alarm (#3003 review): an explicit day is kept as it is. With no day, the time is today if it is still ahead
+ * of [now], and tomorrow if it has passed. So "5pm" at 23:30 rings tomorrow at 17:00. Only an explicit "tonight" that has
+ * passed is refused, by the caller.
+ */
+internal fun alarmDateFor(resolvedDate: LocalDate?, time: LocalTime, now: ZonedDateTime): LocalDate {
+    resolvedDate?.let { return it }
+    val todayAtTime = now.toLocalDate().atTime(time).atZone(now.zone).toInstant()
+    return if (todayAtTime.isAfter(now.toInstant())) now.toLocalDate() else now.toLocalDate().plusDays(1)
 }
