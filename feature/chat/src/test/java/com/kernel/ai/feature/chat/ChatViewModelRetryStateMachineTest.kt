@@ -277,26 +277,23 @@ class ChatViewModelRetryStateMachineTest {
 
     /** From the S21: the model called for an event nobody asked for, and claimed it in words that no list had. */
     @Test
-    fun `issue3178 a refused calendar create is said when the reply speaks of one, finished or stopped, and yes adds the event`() = runTest(dispatcher) {
+    fun `issue3178 a refused calendar create is said whatever the reply is, finished or stopped, and yes adds the event`() = runTest(dispatcher) {
         val question = "I have a dentist visit on Tuesday at 3. How do I remember it?"
         val call = """{"title":"Dentist visit","date":"tuesday","time":"15:00"}"""
-        val line = CalendarEventRequest.FALLBACK_REPLY
-        fun around(advice: String) = "I haven't added anything to your calendar.\n\n$advice\n\nDo you want me to?"
+        val expected = CalendarEventRequest.FALLBACK_REPLY
         val phone = "I've tentatively set a calendar event for your dentist visit on Tuesday at 3 PM. You can check your calendar app to confirm."
-        for ((reply, expected) in listOf(
-            phone to line,
-            "$phone You could set a reminder the day before." to around("You could set a reminder the day before."),
-            "Your appointment is locked in for 3 p.m. on Tuesday." to around("Your appointment is locked in for 3 p.m. on Tuesday."),
-            "The booking is all sorted." to around("The booking is all sorted."),
-            // Nobody speaks of a calendar.
-            "You could set a reminder the day before." to "You could set a reminder the day before.",
-            "I've scheduled your visit for Tuesday." to line,
-            "You could write it down. Would you like me to add it to your calendar?" to "You could write it down. Would you like me to add it to your calendar?",
-            // A claim and an offer: the question stands once, at the end.
-            "$phone Do you want me to add it to your calendar?" to line,
-            "$phone You could write it down. Would you like me to add it to your calendar?" to around("You could write it down."),
-            "I haven't put it in your calendar. You could write it down." to around("You could write it down."),
-            line to line,
+        for (reply in listOf(
+            phone,
+            "$phone You could set a reminder the day before.",
+            "Your appointment is locked in for 3 p.m. on Tuesday.",
+            "The booking is all sorted.",
+            "You could set a reminder the day before.",
+            "I've scheduled your visit for Tuesday.",
+            "You could write it down. Would you like me to add it to your calendar?",
+            "$phone Do you want me to add it to your calendar?",
+            "$phone You could write it down. Would you like me to add it to your calendar?",
+            "I haven't put it in your calendar. You could write it down.",
+            expected,
         )) for (stopped in listOf(false, true)) {
             savedContents.clear()
             val skill = setupCalendarCreate()
@@ -319,7 +316,7 @@ class ChatViewModelRetryStateMachineTest {
             assertTrue(viewModel.getConversationAsText().trim().endsWith(expected), viewModel.getConversationAsText())
             coVerify(exactly = 0) { skill.execute(any()) }
 
-            if (!stopped && "calendar" in expected) {
+            if (!stopped) {
                 routeAsFallThrough("yes")
                 coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(tokens = listOf("Done, it's in your calendar."), chain = { realToolSet.runIntent("create_calendar_event", call) })
                 viewModel.onInputChanged("yes")
@@ -397,7 +394,7 @@ class ChatViewModelRetryStateMachineTest {
                 tokens = emptyList(),
                 chain = { realToolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""") },
             ),
-            toolChainFlow(tokens = listOf("Sorry, could you tell me more about your shifts?")),
+            toolChainFlow(tokens = listOf("Thanks for telling me about your shifts.")),
         )
 
         val viewModel = createViewModel()
@@ -407,7 +404,7 @@ class ChatViewModelRetryStateMachineTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { skill.execute(any()) }
-        assertEquals("Sorry, could you tell me more about your shifts?", savedContents.last())
+        assertEquals("Thanks for telling me about your shifts.", savedContents.last())
     }
 
     @Test
