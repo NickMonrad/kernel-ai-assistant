@@ -1,4 +1,5 @@
 package com.kernel.ai.core.skills
+import android.util.Log
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 
 import javax.inject.Inject
@@ -57,7 +58,8 @@ class SkillExecutor @Inject constructor(
                 if (memory != null && it is SkillResult.Success) framedTurn?.recordSave(memory)
             }
         } catch (e: Exception) {
-            SkillResult.Failure(call.skillName, e.message ?: "Unknown error")
+            Log.e("KernelAI", "SkillExecutor: ${call.skillName} failed", e)
+            SkillResult.unexpected(call.skillName)
         }
     }
 
@@ -72,7 +74,9 @@ class SkillExecutor @Inject constructor(
             val argsObj = json.optJSONObject("arguments") ?: org.json.JSONObject()
             val args = mutableMapOf<String, String>()
             argsObj.keys().forEach { key -> args[key] = argsObj.optString(key) }
-            SkillCall(skillName = name, arguments = args)
+            // #3178: a memory in run_intent is a save_memory call, so it gets the framed gate's and the skill's checks for one.
+            val memory = args.takeIf { name == "run_intent" }?.let(KernelAIToolSet::memoryInRunIntent)
+            if (memory != null) SkillCall("save_memory", mapOf("content" to memory)) else SkillCall(skillName = name, arguments = args)
         } catch (e: Exception) {
             null
         }

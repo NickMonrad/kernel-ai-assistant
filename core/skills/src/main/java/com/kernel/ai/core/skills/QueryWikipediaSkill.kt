@@ -413,7 +413,7 @@ class QueryWikipediaSkill @Inject constructor(
             // Release logs carry no user content: query text is logged only under the debug verbose gate.
             val queryLog = if (DebugVerboseLog.active()) " query=$query" else ""
             Log.e(TAG, "QueryWikipediaSkill: lookup failed reason=${e::class.simpleName} queryLength=${query.length}$queryLog", e)
-            SkillResult.Failure(name, "Wikipedia lookup failed for '$query': ${e.message}")
+            SkillResult.unexpected(name)
         }
     }
 

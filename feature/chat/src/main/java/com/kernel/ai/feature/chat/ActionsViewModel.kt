@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.memory.entity.QuickActionEntity
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.InferenceGenerationService
@@ -3440,6 +3441,6 @@ class ActionsViewModel @Inject constructor(
 internal fun failureCardText(result: SkillResult.Failure): String = when {
     // Recovery failures name the contact in `error`; history keeps a name-free line, never the diagnostic.
     result.actions.isNotEmpty() -> "Tap below to sort it."
-    result.technicalDetail != null || result.modelHint != null -> result.error
+    result.technicalDetail != null || result.error == UnknownIntentReplies.GENERIC_REPLY -> result.error
     else -> "Action failed: ${result.error}"
 }

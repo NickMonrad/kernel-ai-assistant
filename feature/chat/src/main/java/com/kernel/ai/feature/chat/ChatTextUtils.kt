@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.skills.ForgetWording
+import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.inference.JandalPersona
@@ -970,7 +971,7 @@ private val AM_PM = Regex("\\b([ap])\\.m\\.", RegexOption.IGNORE_CASE)
  * elsewhere was saved stays too, in the one form the checks know: "I've also saved your contact details." It goes when the
  * stored memory names that thing: "I've saved your emergency contact" is true after "my emergency contact is Tama".
  */
-internal fun withoutMemoryClaims(response: String, savedMemory: String): String {
+private fun withoutMemoryClaims(response: String, savedMemory: String): String {
     // The stops in "5 p.m." end no sentence. The length stays the same, so the ranges match.
     val text = AM_PM.replace(response) { "${it.groupValues[1]}_m_" }
     val named = keptElsewhere(savedMemory)
@@ -2157,18 +2158,18 @@ internal fun buildKnownNzContextReply(
 }
 
 /**
- * Tool-chip text for a failed skill: the diagnostic when present, else the user-facing error.
- * Chips and logs may show [SkillResult.Failure.technicalDetail]; bubbles and speech never do.
+ * Tool-chip text for a failed skill: the text for the user. The diagnostic
+ * ([SkillResult.Failure.technicalDetail]) is for the model and the log only (#3178).
  */
 internal fun failureChipText(result: SkillResult.Failure): String =
-    result.technicalDetail ?: result.error
+    result.error
 
 /**
  * Chat bubble for a failed skill. When [SkillResult.Failure.technicalDetail] is set, [error] is a
  * complete reply and is shown without the generic "something went wrong" prefix.
  */
 internal fun failureChatReply(result: SkillResult.Failure): String = when {
-    result.skillName == "send_email" || result.technicalDetail != null || result.modelHint != null -> result.error
+    result.skillName == "send_email" || result.technicalDetail != null || result.error == UnknownIntentReplies.GENERIC_REPLY -> result.error
     else -> "I tried to do that but something went wrong: ${result.error}"
 }
 

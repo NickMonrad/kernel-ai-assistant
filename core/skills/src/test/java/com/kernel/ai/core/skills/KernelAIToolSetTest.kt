@@ -611,7 +611,7 @@ class KernelAIToolSetTest {
     }
 
     @Test
-    fun `failure technicalDetail feeds terminal chip detail but not the bubble text`() {
+    fun `failure technicalDetail goes to the model, not to the chip or the bubble`() {
         val skill = mockk<Skill>(relaxed = true)
         every { skill.name } returns "run_intent"
         coEvery { skill.execute(any()) } returns SkillResult.Failure(
@@ -625,7 +625,7 @@ class KernelAIToolSetTest {
         val modelResult = toolSet.runIntent("create_calendar_event", "{}")
 
         assertEquals("I couldn't do that one. Try asking another way.", toolSet.terminalToolResult())
-        assertEquals("Unknown intent: create_calendar_event", toolSet.terminalToolDetail())
+        assertEquals("I couldn't do that one. Try asking another way.", toolSet.terminalToolDetail())
         // The model keeps the wrong name so it can self-correct; the bubble text never carries it.
         assertEquals(
             mapOf(

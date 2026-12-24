@@ -617,8 +617,10 @@ class NativeIntentHandler @Inject constructor(
                 SkillResult.Failure("run_intent", "Exact alarm scheduling is unavailable right now. Please grant exact alarm permission in system settings.")
             is SchedulingResult.NotificationBlocked ->
                 SkillResult.Failure("run_intent", "Notifications are disabled. Jandal needs notification access to alert you. You can enable it in Settings.")
-            is SchedulingResult.SchedulingFailed ->
-                SkillResult.Failure("run_intent", result.message ?: "Could not schedule the alarm.")
+            is SchedulingResult.SchedulingFailed -> {
+                Log.w(TAG, "alarm not scheduled: ${result.message}")
+                SkillResult.Failure("run_intent", "Could not schedule the alarm.")
+            }
         }
     }
 
@@ -662,8 +664,10 @@ class NativeIntentHandler @Inject constructor(
                 SkillResult.Failure("run_intent", "Exact alarm scheduling is unavailable right now. Please grant exact alarm permission.")
             is SchedulingResult.NotificationBlocked ->
                 SkillResult.Failure("run_intent", "Notifications are disabled. Jandal needs notification access to alert you.")
-            is SchedulingResult.SchedulingFailed ->
-                SkillResult.Failure("run_intent", result.message ?: "Could not schedule the timer.")
+            is SchedulingResult.SchedulingFailed -> {
+                Log.w(TAG, "timer not scheduled: ${result.message}")
+                SkillResult.Failure("run_intent", "Could not schedule the timer.")
+            }
         }
     }
 
@@ -4159,7 +4163,7 @@ class NativeIntentHandler @Inject constructor(
             }
         } catch (e: Exception) {
             Log.e(TAG, "save_memory failed", e)
-            SkillResult.Failure("save_memory", e.message ?: "Failed to save memory")
+            SkillResult.unexpected("save_memory")
         }
     }
 
@@ -4241,7 +4245,8 @@ class NativeIntentHandler @Inject constructor(
                 SkillResult.DirectReply("Note saved.")
             }
         } catch (e: Exception) {
-            SkillResult.Failure("create_note", e.message ?: "Failed to create note")
+            Log.e(TAG, "create_note failed", e)
+            SkillResult.unexpected("create_note")
         }
     }
 
@@ -4261,7 +4266,8 @@ class NativeIntentHandler @Inject constructor(
                 SkillResult.DirectReply("Your notes:\n$summary$footer")
             }
         } catch (e: Exception) {
-            SkillResult.Failure("list_notes", e.message ?: "Failed to list notes")
+            Log.e(TAG, "list_notes failed", e)
+            SkillResult.unexpected("list_notes")
         }
     }
 }

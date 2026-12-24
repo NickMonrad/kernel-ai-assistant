@@ -267,7 +267,7 @@ bulk_add_to_list (two or more items) for that instead.
                 SkillResult.Success("✓ Saved: \"${content.take(100)}\".")
             } catch (e: Exception) {
                 Log.e(TAG, "SaveMemorySkill failed: ${e.javaClass.simpleName}")
-                SkillResult.Failure(name, e.message ?: "Failed to save memory")
+                SkillResult.unexpected(name)
             }
         }
     }

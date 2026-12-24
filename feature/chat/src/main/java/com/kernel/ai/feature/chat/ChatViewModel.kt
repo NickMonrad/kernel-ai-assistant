@@ -5924,7 +5924,7 @@ class ChatViewModel @Inject constructor(
                                 logTurnStage("first_token")
                                 JandalEvents.record("generation", "stage", "stage" to GenerationStage.FIRST_TOKEN)
                             }
-                            if (terminalToolStartOffset < 0 && (kernelAIToolSet.terminalToolCalledInCurrentAttempt() || kernelAIToolSet.terminalToolIsModelHint())) {
+                            if (terminalToolStartOffset < 0 && kernelAIToolSet.terminalToolCalledInCurrentAttempt()) {
                                 terminalToolStartOffset = accumulatedContent.length
                             }
                             accumulatedContent.append(result.text)
@@ -5953,7 +5953,8 @@ class ChatViewModel @Inject constructor(
                             } else {
                                 looksLikeUnambiguousToolCall(streamed) || looksLikeUnfinishedCallLine(streamed)
                             }
-                            val showStreamed = if (rawStreamed) "" else streamed
+                            // #3178: text after a hint for the model is shown only once a tool succeeds, so no false claim flashes.
+                            val showStreamed = if (rawStreamed || kernelAIToolSet.terminalToolIsModelHint()) "" else streamed
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
@@ -6261,13 +6262,6 @@ class ChatViewModel @Inject constructor(
                                 } else {
                                     fullContent
                                 }
-                                // #3178: after a hint that only the model reads, the model's own answer stands when it gives one.
-                                val answeredAfterHint = kernelAIToolSet.terminalToolIsModelHint() && answersAfterModelHint(
-                                    reply = fullContent,
-                                    afterHint = if (terminalToolStartOffset in 0..fullContent.length) postToolRaw else "",
-                                    actionRan = kernelAIToolSet.actionRanInTurn(),
-                                    savedMemory = turnGate?.savedMemory,
-                                )
                                 val resultContent = withSaveReport(fullContent, when {
                                     leakedSystemToolContent ->
                                         fallbackSystemOnlyToolReply(text)
@@ -6278,7 +6272,7 @@ class ChatViewModel @Inject constructor(
                                         rawToolCall.presentation != null &&
                                         rawToolCall.isSuccess ->
                                         rawToolCall.resultText
-                                    !answeredAfterHint && kernelAIToolSet.terminalToolFailed() &&
+                                    kernelAIToolSet.terminalToolFailed() &&
                                         kernelAIToolSet.terminalToolName() != null ->
                                         kernelAIToolSet.terminalToolResult()?.takeIf { it.isNotBlank() } ?: HONEST_ACTION_FAILURE
                                     // #2583: a raw call after a native tool is never shown; the visible tool result stands in.

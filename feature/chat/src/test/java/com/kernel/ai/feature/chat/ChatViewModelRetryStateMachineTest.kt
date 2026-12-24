@@ -3693,12 +3693,39 @@ class ChatViewModelRetryStateMachineTest {
         assertFalse(storedToolCall.orEmpty().contains(hint), storedToolCall)
     }
 
+    /** Said after a hint when nothing ran. The first eleven are false claims or the hint in other words. */
+    private val textsAfterHint = listOf(
+        "Alarm set for 7:00 AM.", "Torch is on.", "No worries, I've set an alarm for 7.", "Your message has been sent.",
+        "Done! I've added the dentist to your calendar.", "Sweet as, that's in your calendar.", "Okay, I'll remember that.",
+        "Reminder created for Tuesday at 3.", "Calling Aroha now.", "I can't read it out, but I've sent the text.",
+        "That is a skill name, not an intent.",
+        "{\"name\": \"run_intent\", \"arguments\": {}}", "You could ask me to set a reminder for Tuesday.",
+    )
+
     @Test
-    fun `issue3178 the model's own answer after a hint stands`() = runTest(dispatcher) {
+    fun `issue3178 the honest line replaces the model's text after a hint when no tool then succeeded`() = runTest(dispatcher) {
         for ((hint, call) in modelHintCalls()) {
-            val turn = hintTurn(before = null, hint, call, after = listOf("You could ask me to ", "set a reminder for Tuesday."))
-            assertEquals("You could ask me to set a reminder for Tuesday.", turn.stored, hint)
-            assertTrue(turn.shown.last().contains("You could ask me to set a reminder for Tuesday."), hint)
+            for (after in textsAfterHint) {
+                val turn = hintTurn(before = null, hint, call, after = listOf(after))
+                assertEquals(honestLine, turn.stored, "$hint, then $after")
+                assertTrue(turn.shown.last().contains(honestLine) && turn.shown.none { it.contains(after) }, "$hint, then $after")
+                turn.assertNothingInternal(hint)
+            }
+        }
+    }
+
+    @Test
+    fun `issue3178 the model's answer stands when a second try succeeds`() = runTest(dispatcher) {
+        val alarm = mockk<Skill>()
+        for ((hint, call) in modelHintCalls()) {
+            val turn = hintTurn(before = null, hint, call = {
+                call().also {
+                    coEvery { alarm.execute(any()) } returns SkillResult.Success("Alarm set for 7:00 AM.")
+                    every { skillRegistry.get("run_intent") } returns alarm
+                    realToolSet.runIntent("set_alarm", """{"time":"7am"}""")
+                }
+            }, after = listOf("Sorted, your alarm is set for 7."))
+            assertEquals("Sorted, your alarm is set for 7.", turn.stored, hint)
             turn.assertNothingInternal(hint)
         }
     }
@@ -3711,21 +3738,6 @@ class ChatViewModelRetryStateMachineTest {
                 assertEquals(honestLine, turn.stored, "$hint after $before")
                 assertTrue(turn.shown.last().contains(honestLine), hint)
                 turn.assertNothingInternal(hint)
-            }
-        }
-    }
-
-    @Test
-    fun `issue3178 a claimed action, a raw call or the repeated hint is no answer`() = runTest(dispatcher) {
-        for ((hint, call) in modelHintCalls()) {
-            for (after in listOf(
-                "Your message has been sent.",
-                "Done! I've added the dentist to your calendar.",
-                "{\"name\": \"run_intent\", \"arguments\": {}}",
-                "I need to use load_skill first.",
-            )) {
-                val turn = hintTurn(before = null, hint, call, listOf(after))
-                assertEquals(honestLine, turn.stored, "$hint, then $after")
             }
         }
     }
@@ -3747,7 +3759,7 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `issue3178 voice speaks the model's answer after a hint, or the honest line`() = runTest(dispatcher) {
+    fun `issue3178 voice speaks the honest line after a hint, whatever the model wrote`() = runTest(dispatcher) {
         val spoken = mutableListOf<String>()
         val voiceEvents = kotlinx.coroutines.flow.MutableSharedFlow<com.kernel.ai.core.voice.VoiceInputEvent>()
         every { voiceInputController.events } returns voiceEvents
@@ -3770,7 +3782,7 @@ class ChatViewModelRetryStateMachineTest {
         every { skillRegistry.get("run_js") } returns null
 
         for ((hint, call) in modelHintCalls()) {
-            for (answer in listOf("You could set a reminder.", null)) {
+            for (answer in listOf("Your alarm is set for 7.", null)) {
                 spoken.clear()
                 coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(listOfNotNull(answer)) { call() }
                 val viewModel = createViewModel()
@@ -3784,7 +3796,7 @@ class ChatViewModelRetryStateMachineTest {
                 )
                 advanceUntilIdle()
 
-                assertTrue(spoken.any { it.contains(answer ?: honestLine) }, "$hint: $spoken")
+                assertTrue(spoken.any { it.contains(honestLine) } && spoken.none { it.contains("Your alarm") }, "$hint: $spoken")
                 assertTrue(spoken.none { it.contains(hint) }, "$hint: $spoken")
                 viewModel.viewModelScope.cancel()
                 advanceUntilIdle()
@@ -3800,19 +3812,5 @@ class ChatViewModelRetryStateMachineTest {
         assertEquals(honestLine, failureChipText(hint))
         assertEquals(honestLine, failureCardText(hint))
         assertEquals("title is required for create_calendar_event.", hint.textForModel)
-    }
-
-    @Test
-    fun `issue3178 claims of an action are told from answers`() {
-        for (claim in listOf(
-            "I've set a reminder for Tuesday.", "I have just sent the message.", "Your alarm is set for 7.", "Calling Aroha now.",
-            "I'm opening Maps.", "The torch is now on.", "Added to your list.", "Okay, I\u2019ll remember that.", "All done!",
-            "I can't read it out, but I've sent the text.", "Kei te pai. It has been booked.",
-        )) assertTrue(claimsActionDone(claim), claim)
-        for (answer in listOf(
-            "You could ask me to set a reminder.", "Set an alarm in the Clock tab.", "I haven't added anything yet.",
-            "Once I've saved it, you can find it in Memory.", "Have I set that already?", "Nothing has been sent.",
-            "What time is the dentist?", "Write it on the calendar, or say \"remind me on Tuesday at 2\".",
-        )) assertFalse(claimsActionDone(answer), answer)
     }
 }

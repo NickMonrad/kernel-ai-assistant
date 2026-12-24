@@ -70,7 +70,7 @@ class RunJsSkill @Inject constructor(
             SkillResult.Success(result)
         } catch (e: Exception) {
             Log.e(TAG, "RunJsSkill: skill=$skillName failed", e)
-            SkillResult.Failure(name, "JS skill '$skillName' failed: ${e.message}")
+            SkillResult.unexpected(name)
         }
     }
 }

@@ -460,4 +460,46 @@ class SaveMemoryGroundingSkillTest {
         toolSet.searchMemory("sofa")
         assertTrue(toolSet.actionRanInTurn())
     }
+
+    @Test
+    fun `a save in run_intent, as text or as a tool call, gets every check of save_memory (#3178)`() = runTest {
+        val runIntent = mockk<Skill>()
+        every { registry.get("run_intent") } returns runIntent
+        val executor = SkillExecutor(registry)
+        chat("user" to "my shed code is 4821", "assistant" to "Got it.", "user" to "my cat sleeps on the sofa")
+        suspend fun asText(content: String) = listOf(
+            """{"name":"run_intent","arguments":{"intent_name":"save_memory","content":"$content"}}""",
+            """{"name":"run_intent","arguments":{"intent_name":"Save-Memory","content":"$content"}}""",
+            """{"name":"run_intent","arguments":{"intent_name":"save_memory","parameters":{"content":"$content"}}}""",
+        ).map { executor.execute(it, conversationId = "chat") }
+
+        for (refused in listOf("Nick's shed code is 4821", "Corin sleeps on the sofa")) {
+            val direct = save(refused)
+            assertInstanceOf(SkillResult.Failure::class.java, direct, refused)
+            asText(refused).forEach { assertEquals(direct, it, refused) }
+            for (name in listOf("save_memory", "Save-Memory")) {
+                toolSet.resetTurnState()
+                toolSet.setTurnConversation("chat")
+                toolSet.runIntent(name, """{"content":"$refused"}""")
+                assertTrue(toolSet.saveFailedInTurn(), "$name: $refused")
+            }
+        }
+        coVerify(exactly = 0) { memory.addCoreMemory(any(), any(), any(), any(), any(), any()) }
+
+        asText("Nick's cat sleeps on the sofa").forEach { assertInstanceOf(SkillResult.Success::class.java, it) }
+        coVerify(exactly = 0) { runIntent.execute(any()) }
+    }
+
+    @Test
+    fun `an exception's message is in no reply (#3178)`() = runTest {
+        coEvery { profile.getName() } throws IllegalStateException("no such column: x")
+        val broken = mockk<Skill>()
+        every { broken.schema } returns SkillSchema()
+        coEvery { broken.execute(any()) } throws IllegalStateException("no such column: x")
+        every { registry.get("broken") } returns broken
+
+        assertEquals(SkillResult.unexpected("save_memory"), save("Nick's cat sleeps on the sofa"))
+        assertEquals(SkillResult.unexpected("broken"), SkillExecutor(registry).execute("""{"name":"broken","arguments":{}}"""))
+        assertEquals(UnknownIntentReplies.GENERIC_REPLY, SkillResult.unexpected("broken").error)
+    }
 }

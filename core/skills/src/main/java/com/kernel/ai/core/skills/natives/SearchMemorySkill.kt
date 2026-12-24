@@ -265,7 +265,7 @@ remember about me" queries, present the returned saved user facts as a concise l
                 SkillResult.Success(sb.toString().trimEnd())
             } catch (e: Exception) {
                 Log.e(TAG, "SearchMemorySkill failed: ${e.javaClass.simpleName}")
-                SkillResult.Failure(name, e.message ?: "Failed to search memories")
+                SkillResult.unexpected(name)
             }
         }
     }

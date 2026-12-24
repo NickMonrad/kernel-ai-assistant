@@ -61,8 +61,7 @@ sealed class SkillResult {
      *   and voice hand the original request to the model and do NOT display [error]. Use it only
      *   when the model should answer instead. Several ChatViewModel failure branches do not read
      *   this flag yet; that gap is tracked in #1876.
-     * - [technicalDetail] is the diagnostic (e.g. "Unknown intent: x"). It is shown on tool chips
-     *   and sent to the model under the `detail` key. It is never shown in bubbles, cards or speech.
+     * - [technicalDetail] is the diagnostic (e.g. "Unknown intent: x"). It is sent to the model under the `detail` key. It is never shown in bubbles, cards or speech.
      *   Setting it also stops the prefixes above, so [error] is shown as written.
      * - [actions] are optional in-app recovery buttons for failures the user can fix inside the app
      *   (e.g. "Add in People & Contacts" for an unknown contact). Every action only opens an in-app
@@ -110,5 +109,8 @@ sealed class SkillResult {
          */
         fun modelHint(skillName: String, hint: String): Failure =
             Failure(skillName, UnknownIntentReplies.GENERIC_REPLY, modelHint = hint)
+
+        /** A failure from an exception (#3178). The user gets the general line; the caller logs what went wrong. */
+        fun unexpected(skillName: String): Failure = Failure(skillName, UnknownIntentReplies.GENERIC_REPLY)
     }
 }

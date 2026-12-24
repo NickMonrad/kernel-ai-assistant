@@ -320,6 +320,17 @@ class KernelAIToolSet @Inject constructor(
             return key.removeSuffix("app").startsWith("setting")
         }
 
+        /**
+         * The memory in a run_intent call whose intent is save_memory, however the handler would read that name; null for any other
+         * call (#3178). The content is an argument, or in the JSON of "parameters".
+         */
+        internal fun memoryInRunIntent(arguments: Map<String, String>): String? {
+            val intentName = arguments["intent_name"] ?: return null
+            if (NativeIntentHandler.normalizeRegisteredIntentName(intentName) != "save_memory") return null
+            return (arguments["content"] ?: runCatching { org.json.JSONObject(arguments["parameters"].orEmpty()).optString("content") }.getOrNull())
+                ?.takeIf { it.isNotBlank() }
+        }
+
         // Handler aliases (e.g. get_list) and separator variants still dispatch, so they are not unknown.
         internal fun isUnknownRunIntentName(
             intentName: String,
@@ -432,7 +443,6 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var lastToolName: String? = null
     @Volatile private var lastToolRequest: String? = null
     @Volatile private var lastToolResult: String? = null
-    @Volatile private var lastToolDetail: String? = null
     @Volatile private var lastToolPresentation: ToolPresentation? = null
     @Volatile private var lastToolSpokenSummary: String? = null
     @Volatile private var lastToolSettingsFailure: SkillResult.Failure? = null
@@ -483,7 +493,6 @@ class KernelAIToolSet @Inject constructor(
     /** The requests of the actions the model called in this turn, whatever came of them. A lookup is none (#3135). */
     private val actionRequestsThisTurn = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile private var terminalToolName: String? = null
-    @Volatile private var terminalToolDetail: String? = null
     @Volatile private var terminalToolRequest: String? = null
     @Volatile private var terminalToolResult: String? = null
     @Volatile private var terminalToolPresentation: ToolPresentation? = null
@@ -563,7 +572,6 @@ class KernelAIToolSet @Inject constructor(
         lastToolName = null
         lastToolRequest = null
         lastToolResult = null
-        lastToolDetail = null
         lastToolPresentation = null
         lastToolSpokenSummary = null
         lastToolWasDirectReply = false
@@ -577,7 +585,6 @@ class KernelAIToolSet @Inject constructor(
         terminalToolName = null
         terminalToolRequest = null
         terminalToolResult = null
-        terminalToolDetail = null
         terminalToolPresentation = null
         terminalToolSettingsFailure = null
         terminalToolSpokenSummary = null
@@ -601,7 +608,6 @@ class KernelAIToolSet @Inject constructor(
         lastToolName = null
         lastToolRequest = null
         lastToolResult = null
-        lastToolDetail = null
         lastToolPresentation = null
         lastToolSpokenSummary = null
         lastToolWasDirectReply = false
@@ -610,7 +616,7 @@ class KernelAIToolSet @Inject constructor(
         lastToolUserFailure = null
         lastToolReplyForUser = null
         lastToolIsModelHint = false
-        // Preserve terminalToolName, terminalToolRequest, terminalToolResult, terminalToolDetail,
+        // Preserve terminalToolName, terminalToolRequest, terminalToolResult,
         // terminalToolPresentation, terminalToolSpokenSummary, terminalToolWasDirectReply,
         // terminalToolOutcome — these represent the turn's latest executable tool.
         // Cleared only in resetTurnState().
@@ -629,7 +635,7 @@ class KernelAIToolSet @Inject constructor(
 
     /**
      * True when the last terminal result was a hint for the model (#3178): a wrong name, or a missing or malformed parameter.
-     * The model's own answer after it stands. [terminalToolResult] is then the line for the user, never the hint.
+     * [terminalToolResult] is then the line for the user, never the hint. It replaces the model's text, unless a later tool succeeds.
      */
     fun terminalToolIsModelHint(): Boolean = terminalToolIsModelHint
 
@@ -775,8 +781,8 @@ class KernelAIToolSet @Inject constructor(
     /** The last terminal tool result, or null. */
     fun terminalToolResult(): String? = terminalToolResult
 
-    /** Chip text for the terminal tool: the diagnostic when present, else the bubble text. */
-    fun terminalToolDetail(): String? = terminalToolDetail ?: terminalToolResult
+    /** Chip text for the terminal tool: the same text as in the bubble. A diagnostic goes to the model only (#3178). */
+    fun terminalToolDetail(): String? = terminalToolResult
 
     /** The last terminal tool presentation, or null. */
     fun terminalToolPresentation(): ToolPresentation? = terminalToolPresentation
@@ -931,7 +937,6 @@ class KernelAIToolSet @Inject constructor(
             terminalToolName = lastToolName
             terminalToolRequest = lastToolRequest
             terminalToolResult = lastToolResult
-            terminalToolDetail = lastToolDetail
             terminalToolPresentation = lastToolPresentation
             terminalToolSpokenSummary = lastToolSpokenSummary
             terminalToolSettingsFailure = lastToolSettingsFailure
@@ -966,7 +971,6 @@ class KernelAIToolSet @Inject constructor(
         lastToolName = name
         lastToolRequest = request
         lastToolResult = null
-        lastToolDetail = null
         lastToolPresentation = null
         lastToolSpokenSummary = null
         lastToolWasDirectReply = false
@@ -1104,10 +1108,7 @@ class KernelAIToolSet @Inject constructor(
             return denyInSafeModelTest("run_intent", request, arguments)
         }
         // #3178: the model puts a memory in run_intent. It goes the way of a save_memory call, with all of its checks.
-        if (resolvedIntentName == "save_memory") {
-            val content = runCatching { org.json.JSONObject(parameters).optString("content") }.getOrNull()
-            if (!content.isNullOrBlank()) return saveMemory(content)
-        }
+        memoryInRunIntent(mapOf("intent_name" to resolvedIntentName, "parameters" to parameters))?.let { return saveMemory(it) }
         framedTurnGate?.refusalForIntent(resolvedIntentName)?.let {
             recordRunIntentRejected(IntentOutcome.FAILURE)
             return denyTool("run_intent", request, arguments, it)
@@ -1544,7 +1545,6 @@ class KernelAIToolSet @Inject constructor(
             if (isActionSuccess) actionToolSucceededThisTurn = true
             if (skillName == "save_memory" && !succeeded) saveFailedThisTurn = true
             lastToolWasDirectReply = result is SkillResult.DirectReply
-            lastToolDetail = (result as? SkillResult.Failure)?.technicalDetail
             lastToolSettingsFailure = (result as? SkillResult.Failure)?.takeIf { it.actions.isNotEmpty() }
             lastToolPresentation = when (result) {
                 is SkillResult.Success -> result.presentation
@@ -1605,7 +1605,7 @@ class KernelAIToolSet @Inject constructor(
             )
             toolResult
         } catch (e: Exception) {
-            SkillOutcomeEvents.record(call, SkillResult.Failure(skillName, e.message ?: "Unknown error executing $skillName"))
+            SkillOutcomeEvents.record(call, SkillResult.unexpected(skillName))
             recordToolOutcome(skillName, succeeded = false)
             // An exception's message is not written for the user either (#3178). It is no hint: the skill may have done something.
             lastToolReplyForUser = UnknownIntentReplies.GENERIC_REPLY

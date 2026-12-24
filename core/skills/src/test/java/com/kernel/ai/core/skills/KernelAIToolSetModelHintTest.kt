@@ -203,6 +203,15 @@ class KernelAIToolSetModelHintTest {
     }
 
     @Test
+    fun `no failure for the user is made from an exception's message`() {
+        val raw = MAIN_SOURCES.flatMap { file ->
+            file.readLines().filter { Regex("""SkillResult\.Failure\(.*\b(?:e|result)\.message""").containsMatchIn(it) }
+        }
+        // ListMutationBlockedException carries a sentence for the user.
+        assertEquals(listOf("This Nextcloud list is read-only."), raw.map { it.substringAfterLast("?: \"").substringBefore('"') })
+    }
+
+    @Test
     fun `the check for unmarked hints finds one`() {
         val texts = failureTexts("""return SkillResult.Failure("run_intent", "end_date is required (received: ${'$'}x).")""")
         assertEquals(1, texts.count(HINT_WORDING::containsMatchIn))
@@ -258,6 +267,8 @@ class KernelAIToolSetModelHintTest {
             "That doesn't look like a list name.",
             "I couldn't find those reminders.",
             "I can't control smart home devices yet.",
+            "Could not schedule the alarm.",
+            "Could not schedule the timer.",
             "No app alarms to cancel",
         )
     }
