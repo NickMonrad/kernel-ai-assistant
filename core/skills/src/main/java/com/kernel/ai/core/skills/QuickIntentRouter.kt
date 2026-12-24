@@ -7021,32 +7021,58 @@ class QuickIntentRouter(
 
     private val PLAY_WORD_RE = Regex("""\bplay\b""", RegexOption.IGNORE_CASE)
 
-    /**
-     * #2938: "play" where it asks for media. It starts the request, after small words at most ("ok now play …"), or a new part of
-     * it (", play …"), or it follows a request to Jandal ("can you …", "I'd like you to …", "let's …") or the speaker's own
-     * wish ("I want to …"). After any other words someone plays: "if you already play the guitar", "my son will play footy".
-     */
-    private val PLAY_REQUEST_RE = run {
-        val small = """(?:and|but|now|then|also|just|maybe|please|actually|instead|yes|yeah|yep|no|nah|well|ok|okay|cool|sweet|great|thanks|cheers|righto|right|alright|all\s+right|so|um|hey|mate|jandal|go|go\s+on|go\s+ahead\s+and|forget(?:\s+(?:it|that))?)"""
-        val request = """(?:(?:can|could|would|will|won't|can't|couldn't)\s+(?:you|ya|u|i|we)|why\s+don't\s+you|you\s+to|let's|lets|let\s+us""" +
-            """|(?:i|we)\s+(?:want\s+to|wanna|need\s+to|have\s+to|would\s+(?:like|love)\s+to)|(?:i|we)'d\s+(?:like|love)\s+to|please)"""
-        Regex("""(?:^|[.,;:!?\u2026\u2013\u2014]\s*|\b$request\s+)(?:$small[\s,]+)*play\b""", RegexOption.IGNORE_CASE)
+    /** #2938: an instrument, a sport or a game as the whole object of "play". "Guitar music" and "cricket highlights" are media. */
+    private val PLAY_ACTIVITY_RE = run {
+        val sport = """(?:golf|tennis|squash|cricket|footy|football|soccer|rugby|netball|basketball|volleyball|hockey|bowls|badminton|softball|baseball|darts|snooker""" +
+            """|(?:(?:board|card|video|computer)\s+)?games?|cards|chess|draughts|checkers|scrabble|monopoly|poker|hide\s+and\s+seek)"""
+        val instrument = """(?:guitar|piano|drums?|violin|viola|cello|bass|ukulele|uke|flute|recorder|clarinet|saxophone|sax|trumpet|trombone|cornet|keyboard|harmonica|accordion|banjo|bagpipes|harp|organ|instruments?)"""
+        val end = """(?=\s*(?:[.,;:!?]|$)|\s+(?:with|at|in|for|on|against|well|better|again|properly|together|outside|tomorrow|tonight|today|this|next|every|after|before|when|while|if|or|but)\b)"""
+        Regex("""^\s+(?:($sport)|(?:(?:the|an?|my|our|any)\s+)?(?:(?:electric|acoustic|bass)\s+)?$instrument)$end""", RegexOption.IGNORE_CASE)
     }
 
-    /** #2938: an instrument, a sport or a game as the whole object of "play". "Guitar music" and "cricket highlights" are media. */
-    private val PLAY_ACTIVITY_RE = Regex(
-        """\bplay\s+(?:(?:the|a|an|some|my|our|any)\s+)?(?:(?:electric|acoustic|bass|board|card|video|computer|touch|beach|indoor|social|mini|table)\s+)?""" +
-            """(?:guitar|piano|drums?|violin|viola|cello|bass|ukulele|uke|flute|recorder|clarinet|saxophone|sax|trumpet|trombone|cornet|keyboard|harmonica|accordion|banjo|bagpipes|harp|organ|instruments?""" +
-            """|golf|tennis|squash|cricket|footy|football|soccer|rugby|league|netball|basketball|volleyball|hockey|bowls|badminton|softball|baseball|darts|pool|snooker""" +
-            """|games?|cards|chess|draughts|checkers|scrabble|monopoly|poker|bingo|trivia|catch|tag|hide\s+and\s+seek)""" +
-            """(?=\s*(?:[.,;:!?]|$)|\s+(?:with|at|in|for|on|against|well|better|again|properly|together|outside|tomorrow|tonight|today|this|next|every|after|before|when|while|and|or|but|instead)\b)""",
+    /** #2938: where media plays. With one of these words "play the cricket" can be a request, so nothing is held back. */
+    private val PLAY_PLACE_RE = Regex("""\b(?:spotify|youtube|plex|netflix|tv|telly|radio|speakers?|podcast|chromecast)\b""", RegexOption.IGNORE_CASE)
+
+    private val PLAY_YOU_RE = Regex("""\b(?:you|ya|u)(?:'d|'ll)?(?:\s+(?:to|can|could|would|will|should|might|please|also|just))*\s*$""", RegexOption.IGNORE_CASE)
+
+    /** The words before "play" say that the speaker or someone else plays: "I play", "they always play", "we used to play". "Can I play" and "if we play" ask. */
+    private val PLAY_SUBJECT_RE = run {
+        val often = """(?:(?:always|usually|often|sometimes|mostly|only|also|still|both|all|never)\s+)*"""
+        Regex(
+            """(?:^|[.,;:!?]\s*|\b(?!(?:can|could|may|might|must|shall|should|will|would|if|about|don't|do|did|does|let|ok|okay|now|and|then)\b)[a-z']+\s+)(?:(?:i|we|they)\s+$often$)""" +
+                """|\bused\s+to\s+$often$""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+
+    /** With an instrument or a sport as the object these words are enough: "to play golf", "will play footy", "my mates and I play poker". */
+    private val PLAY_PLAYER_RE = Regex(
+        """\b(?:to|will|would|won't|can|can't|could|couldn't|did|didn't|don't|doesn't|should|might|may|must|ever|never|already|i|we|they|kids|boys|girls|friends|mates)\s+(?:(?:always|usually|often|sometimes|still|also|only|just|all|both)\s+)*$""",
         RegexOption.IGNORE_CASE,
     )
 
+    /** "Did the All Blacks play last night": a question about who played, with a time and no title after "play". */
+    private val PLAY_WHO_RE = Regex("""\b(?:did|does|do)\s+(?:the|my|our|your|his|her|their)\s+\S[^.,;:!?]*\s$""", RegexOption.IGNORE_CASE)
+    private val PLAY_WHEN_RE = Regex("""^\s*(?:\?|$)|^\s+(?:yesterday|tonight|tomorrow|(?:last|this|next)\s+(?:night|week|weekend|month|year|season|morning|evening))\b\W*$""", RegexOption.IGNORE_CASE)
+
     /**
-     * #2938: the patterns find "play" and "weather" anywhere in a sentence. Talk about playing something, or about the weather that
-     * was, asks for nothing, so it goes to the model. After a lead ("can you play chess", "I want to play golf tomorrow") an
-     * instrument, a sport or a game is not media either; a plain "play the drums" keeps its route.
+     * #2938: the "play" at [play] in [text] tells who plays, and asks for no media. The words directly around it decide: a subject before it,
+     * or an instrument, a sport or a game as its whole object. An imperative "play" keeps its route whatever stands before it ("I'm tired
+     * play some jazz"), and so does everything that is unclear.
+     */
+    private fun isPlayTalk(text: String, play: IntRange): Boolean {
+        val before = text.substring(0, play.first)
+        val after = text.substring(play.last + 1)
+        if (PLAY_WHO_RE.containsMatchIn(before) && PLAY_WHEN_RE.containsMatchIn(after)) return true
+        val activity = PLAY_ACTIVITY_RE.find(after)?.takeUnless { PLAY_PLACE_RE.containsMatchIn(text) }
+        // "Can you play piano for me" can want piano music. "Can you play chess" cannot.
+        if (PLAY_YOU_RE.containsMatchIn(before)) return activity?.groups?.get(1) != null
+        return PLAY_SUBJECT_RE.containsMatchIn(before) || (activity != null && PLAY_PLAYER_RE.containsMatchIn(before))
+    }
+
+    /**
+     * #2938: the patterns find "play" and "weather" anywhere in a sentence. Talk about who plays something, or about the weather that
+     * was, asks for nothing, so it goes to the model. One "play" that may ask is enough to keep the route.
      */
     private fun guardTalkedAbout(input: String, result: RouteResult): RouteResult {
         val intentName = when (result) {
@@ -7059,8 +7085,7 @@ class QuickIntentRouter(
             intentName == "get_weather" -> PastWeather.isOnlyTold(input)
             intentName.startsWith("play_") -> {
                 val text = input.replace('\u2019', '\'').trim()
-                PLAY_WORD_RE.containsMatchIn(text) && (!PLAY_REQUEST_RE.containsMatchIn(text) ||
-                    (intentName == "play_media" && !PLAY_START_RE.containsMatchIn(stripWakeLead(text)) && PLAY_ACTIVITY_RE.containsMatchIn(text)))
+                PLAY_WORD_RE.findAll(text).map { it.range }.toList().let { plays -> plays.isNotEmpty() && plays.all { isPlayTalk(text, it) } }
             }
             else -> false
         }

@@ -17,6 +17,8 @@ class PastWeatherTest {
             "the wind blew the trampoline over last night",
             "Nana's roof got wet in the storm",
             "it was a sunny day when we got married",
+            "the weather in Dunedin was freezing last week",
+            "it rained and the wind blew all night",
         ],
     )
     fun `past weather that is only told`(text: String) = assertTrue(PastWeather.isOnlyTold(text))
@@ -34,6 +36,14 @@ class PastWeatherTest {
             "weather in Dunedin",
             "check the weather in Nelson, it rained there",
             "the kids had a great time at the park",
+            "it rained yesterday weather for Sunday",
+            "it was cold last night weather in Napier",
+            "that was good weather in Nelson",
+            "the weather was awful yesterday weather for Taupo",
+            "we had rain last night temperature in Hamilton",
+            "it was windy yesterday rain on Sunday",
+            "we got home weather in Rotorua",
+            "they got wet weather in Napier",
         ],
     )
     fun `anything that may ask keeps its route`(text: String) = assertFalse(PastWeather.isOnlyTold(text))
