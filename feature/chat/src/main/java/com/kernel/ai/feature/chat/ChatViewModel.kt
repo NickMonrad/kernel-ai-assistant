@@ -2147,11 +2147,48 @@ class ChatViewModel @Inject constructor(
         return true
     }
 
+    /** Which reply a blank pass shows when the last tool needed access or failed for the user (#3120). The log names the case only. */
+    private enum class BlankToolReplyCase(val logLabel: String) {
+        ACCESS("the access reply"),
+        FAILURE("the failure message"),
+    }
+
+    /**
+     * The reply for a blank pass after a tool ran, when the terminal tool needed access or failed with a message for the user (#3120).
+     * Access uses the router path's text. Calendar uses the model-route wording, and the blank path then opens Android's prompt
+     * once (see [openCalendarPromptForBlankTurn]). Null when neither applies: the caller keeps the general line.
+     */
+    private fun blankReplyForLastTool(toolSet: KernelAIToolSet): Pair<BlankToolReplyCase, String>? {
+        toolSet.terminalToolCapabilityRequiredInCurrentAttempt()?.let { key ->
+            val text = when (key) {
+                CapabilityKey.CalendarLookup, CapabilityKey.CalendarWrite -> calendarPermissionReply(key, retryOnGrant = false)
+                else -> key.requiredReply()
+            }
+            return BlankToolReplyCase.ACCESS to text
+        }
+        return toolSet.terminalToolUserFailureInCurrentAttempt()?.let { BlankToolReplyCase.FAILURE to it }
+    }
+
+    /**
+     * Opens Android's calendar prompt for a blank turn's calendar need. It adds no message: the reply is already shown (#3120).
+     */
+    private suspend fun openCalendarPromptForBlankTurn(capability: CapabilityKey) {
+        val permissions = calendarPermissionsFor(capability) ?: return
+        clearPendingCalendarPermission()
+        _events.emit(UiEvent.RequestCalendarPermission(permissions))
+    }
+
     /** The blank-response fallback line: after a retry, or with no retry because a tool already ran (#2419). */
-    private fun logBlankFallback(afterToolWithoutRetry: Boolean, toolConfirmationShown: Boolean = false) {
+    private fun logBlankFallback(
+        afterToolWithoutRetry: Boolean,
+        toolConfirmationShown: Boolean = false,
+        lastToolCase: BlankToolReplyCase? = null,
+    ) {
         Log.w(
             "KernelAI",
             when {
+                afterToolWithoutRetry && lastToolCase != null ->
+                    "blank_response_guard: 0 tokens after a tool ran — no retry, showing ${lastToolCase.logLabel}"
                 afterToolWithoutRetry && toolConfirmationShown ->
                     "blank_response_guard: 0 tokens after a tool ran — no retry, showing the tool's confirmation"
                 afterToolWithoutRetry -> "blank_response_guard: 0 tokens after a tool ran — no retry, showing fallback"
@@ -5966,20 +6003,31 @@ class ChatViewModel @Inject constructor(
                                     // An action tool succeeded: its own confirmation is a clearer reply than the generic fallback (#2473).
                                     // Read-only tools never reach here, so their instructions are never shown.
                                     val actionConfirmation = kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
+                                    // The terminal tool's access need or failure message (#3120). Shown after any earlier success (#2473).
+                                    val lastToolReply = blankReplyForLastTool(kernelAIToolSet)
                                     // A read tool's visible result (#2595): shown instead of the fallback when the pass is cut after it ran.
-                                    val readResult = if (actionConfirmation == null) {
+                                    val readResult = if (actionConfirmation == null && lastToolReply == null) {
                                         kernelAIToolSet.readToolVisibleResultInTurn()?.takeIf { it.text.isNotBlank() }
                                     } else {
                                         null
                                     }
-                                    val toolConfirmation = actionConfirmation ?: readResult?.text
-                                    logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
+                                    val toolConfirmation = listOfNotNull(actionConfirmation, lastToolReply?.second)
+                                        .joinToString("\n").takeIf { it.isNotEmpty() } ?: readResult?.text
+                                    logBlankFallback(
+                                        afterToolWithoutRetry = !blankResponseRetryAttempted,
+                                        toolConfirmationShown = toolConfirmation != null,
+                                        lastToolCase = lastToolReply?.first,
+                                    )
                                     // #3053: a refused calendar create with no reply gets the honest "nothing was added" text.
                                     val fallback = withSaveReport("", toolConfirmation ?: calendarRefusalFallback() ?: blankReplyText())
                                     // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
                                     // A read result is spoken without its source URL (#2595).
                                     val spokenFallback = when {
-                                        actionConfirmation != null -> kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty()
+                                        actionConfirmation != null -> listOfNotNull(
+                                            kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt()?.takeIf { it.isNotBlank() },
+                                            lastToolReply?.second,
+                                        ).joinToString(" ")
+                                        lastToolReply != null -> lastToolReply.second
                                         readResult != null -> readResult.spokenText
                                         else -> fallback
                                     }
@@ -6003,6 +6051,10 @@ class ChatViewModel @Inject constructor(
                                         indexForRag(savedUserMsgId, convId, (turnGate?.indexText ?: text))
                                     }
                                     finalizeVoicePlaybackForResponse(spokenWithSaveReport(fallback, spokenFallback))
+                                    // The blank path returns before the model-turn calendar request, so open the prompt here (#3120).
+                                    if (lastToolReply?.first == BlankToolReplyCase.ACCESS) {
+                                        kernelAIToolSet.terminalToolCapabilityRequiredInCurrentAttempt()?.let { openCalendarPromptForBlankTurn(it) }
+                                    }
                                     // Clear streaming tracking — mirrors the normal Complete path.
                                     activeStreamingMsgId = null
                                     activeStreamingPersistenceDisabled = false
@@ -7339,6 +7391,15 @@ class ChatViewModel @Inject constructor(
      * which also resets the voice state. Model routes are spoken with the turn's own reply instead
      * (see [withModelCalendarReply]), so they are saved silently here.
      */
+    private fun calendarPermissionsFor(capability: CapabilityKey): List<String>? = when (capability) {
+        CapabilityKey.CalendarWrite -> listOf(
+            android.Manifest.permission.READ_CALENDAR,
+            android.Manifest.permission.WRITE_CALENDAR,
+        )
+        CapabilityKey.CalendarLookup -> listOf(android.Manifest.permission.READ_CALENDAR)
+        else -> null
+    }
+
     private suspend fun requestCalendarPermissionIfNeeded(
         convId: String,
         capability: CapabilityKey,
@@ -7346,14 +7407,7 @@ class ChatViewModel @Inject constructor(
         spokenPrefix: List<String> = emptyList(),
         speak: Boolean = true,
     ) {
-        val permissions = when (capability) {
-            CapabilityKey.CalendarWrite -> listOf(
-                android.Manifest.permission.READ_CALENDAR,
-                android.Manifest.permission.WRITE_CALENDAR,
-            )
-            CapabilityKey.CalendarLookup -> listOf(android.Manifest.permission.READ_CALENDAR)
-            else -> return
-        }
+        val permissions = calendarPermissionsFor(capability) ?: return
         val text = calendarPermissionReply(capability, retryOnGrant)
         if (retryOnGrant) {
             appendAssistantMessage(convId = convId, content = text, shouldIndex = false, spokenSummary = spokenWith(spokenPrefix, text), speak = speak)

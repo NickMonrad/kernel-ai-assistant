@@ -438,6 +438,11 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var lastToolSettingsFailure: SkillResult.Failure? = null
     @Volatile private var lastToolWasDirectReply: Boolean = false
     @Volatile private var lastToolCapability: CapabilityKey? = null
+    /** The last tool's failure message for the user, or null. An internal miss (fallThroughToModel) is never set (#3120). */
+    @Volatile private var lastToolUserFailure: String? = null
+    // The terminal tool's access need and failure message (#3120). load_skill never overwrites them.
+    @Volatile private var terminalToolCapability: CapabilityKey? = null
+    @Volatile private var terminalToolUserFailure: String? = null
     // The current turn's user message; lets queryWikipedia answer the original question (#1689).
     @Volatile private var turnUserMessage: String? = null
     // #3053: the turn before and Jandal's reply before that: the calendar gate reads them, nothing else does.
@@ -557,6 +562,8 @@ class KernelAIToolSet @Inject constructor(
         lastToolSpokenSummary = null
         lastToolWasDirectReply = false
         lastToolSettingsFailure = null
+        lastToolCapability = null
+        lastToolUserFailure = null
         turnToolNames.clear()
         actionRequestsThisTurn.clear()
         terminalToolName = null
@@ -568,6 +575,8 @@ class KernelAIToolSet @Inject constructor(
         terminalToolSpokenSummary = null
         terminalToolWasDirectReply = false
         terminalToolOutcome = ToolExecutionOutcome.NOT_CALLED
+        terminalToolCapability = null
+        terminalToolUserFailure = null
         resetAttemptState()
     }
 
@@ -589,6 +598,8 @@ class KernelAIToolSet @Inject constructor(
         lastToolSpokenSummary = null
         lastToolWasDirectReply = false
         lastToolSettingsFailure = null
+        lastToolCapability = null
+        lastToolUserFailure = null
         // Preserve terminalToolName, terminalToolRequest, terminalToolResult, terminalToolDetail,
         // terminalToolPresentation, terminalToolSpokenSummary, terminalToolWasDirectReply,
         // terminalToolOutcome — these represent the turn's latest executable tool.
@@ -863,6 +874,8 @@ class KernelAIToolSet @Inject constructor(
             terminalToolSpokenSummary = lastToolSpokenSummary
             terminalToolSettingsFailure = lastToolSettingsFailure
             terminalToolWasDirectReply = lastToolWasDirectReply
+            terminalToolCapability = lastToolCapability
+            terminalToolUserFailure = lastToolUserFailure
             terminalToolOutcome = attemptTerminalToolOutcome
             val succeededAction = name in ACTION_TOOL_NAMES &&
                 attemptTerminalToolOutcome.isSuccess() &&
@@ -896,6 +909,7 @@ class KernelAIToolSet @Inject constructor(
         lastToolSpokenSummary = null
         lastToolWasDirectReply = false
         lastToolCapability = null
+        lastToolUserFailure = null
         lastToolSettingsFailure = null
         Log.d(TAG, "event_seq: tool_call name=$name argsLen=${request.length} args=${safeIdentifierArgs(request)}")
         if (DebugVerboseLog.active()) Log.d(TAG, "verbose_tool_call: name=$name request=$request")
@@ -910,6 +924,14 @@ class KernelAIToolSet @Inject constructor(
 
     /** Capability the current tool call needed but did not have, if any (drives the in-app permission prompt). */
     fun lastToolCapabilityRequired(): CapabilityKey? = lastToolCapability
+
+    /** The terminal tool's access need, when that tool ran in the current attempt (#3120). */
+    fun terminalToolCapabilityRequiredInCurrentAttempt(): CapabilityKey? =
+        terminalToolCapability.takeIf { attemptTerminalToolCalled }
+
+    /** The terminal tool's failure message for the user, when that tool ran in the current attempt (#3120). */
+    fun terminalToolUserFailureInCurrentAttempt(): String? =
+        terminalToolUserFailure.takeIf { attemptTerminalToolCalled }
 
     // -------------------------------------------------------------------------
     // Gateway tools — each delegates to the matching Skill.execute()
@@ -1482,6 +1504,7 @@ class KernelAIToolSet @Inject constructor(
         return try {
             val result = runBlocking { SkillOutcomeEvents.execute(skill, call) }
             lastToolCapability = (result as? SkillResult.CapabilityRequired)?.capabilityKey
+            lastToolUserFailure = (result as? SkillResult.Failure)?.takeUnless { it.fallThroughToModel }?.error?.takeIf { it.isNotBlank() }
             val succeeded = result is SkillResult.Success || result is SkillResult.DirectReply
             if (succeeded && skillName != LOAD_SKILL_NAME) actionExecutedThisTurn = true
             recordToolOutcome(skillName, succeeded)
