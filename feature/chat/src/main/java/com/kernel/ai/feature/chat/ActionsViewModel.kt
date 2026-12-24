@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.memory.entity.QuickActionEntity
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.InferenceGenerationService
@@ -1080,7 +1081,7 @@ class ActionsViewModel @Inject constructor(
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "ActionsViewModel: onPhonePermissionGranted failed — ${e.message}", e)
-                _error.value = e.message ?: "Unknown error"
+                _error.value = UnknownIntentReplies.GENERIC_REPLY
             } finally {
                 _voiceCaptureState.value = VoiceCaptureState.Idle
                 _uiState.value = UiState.Idle
@@ -1257,7 +1258,7 @@ class ActionsViewModel @Inject constructor(
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "ActionsViewModel: onWeatherLocationPermissionGranted failed — ${e.message}", e)
-                _error.value = e.message ?: "Unknown error"
+                _error.value = UnknownIntentReplies.GENERIC_REPLY
             } finally {
                 _voiceCaptureState.value = VoiceCaptureState.Idle
                 _uiState.value = UiState.Idle
@@ -1370,7 +1371,7 @@ class ActionsViewModel @Inject constructor(
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "ActionsViewModel: onContactPermissionGranted failed — ${e.message}", e)
-                _error.value = e.message ?: "Unknown error"
+                _error.value = UnknownIntentReplies.GENERIC_REPLY
             } finally {
                 _voiceCaptureState.value = VoiceCaptureState.Idle
                 _uiState.value = UiState.Idle
@@ -1464,7 +1465,7 @@ class ActionsViewModel @Inject constructor(
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "ActionsViewModel: onCalendarPermissionGranted failed — ${e.message}", e)
-                _error.value = e.message ?: "Unknown error"
+                _error.value = UnknownIntentReplies.GENERIC_REPLY
             } finally {
                 _voiceCaptureState.value = VoiceCaptureState.Idle
                 _uiState.value = UiState.Idle
@@ -1724,7 +1725,7 @@ class ActionsViewModel @Inject constructor(
                     )
                 } catch (e: Exception) {
                     Log.e(TAG, "ActionsViewModel: onDndResumeCheck failed — ${e.message}", e)
-                    _error.value = e.message ?: "Unknown error"
+                    _error.value = UnknownIntentReplies.GENERIC_REPLY
                 } finally {
                     _voiceCaptureState.value = VoiceCaptureState.Idle
                     _uiState.value = UiState.Idle
@@ -1813,7 +1814,7 @@ class ActionsViewModel @Inject constructor(
                     )
                 } catch (e: Exception) {
                     Log.e(TAG, "ActionsViewModel: onWriteSettingsResumeCheck failed — ${e.message}", e)
-                    _error.value = e.message ?: "Unknown error"
+                    _error.value = UnknownIntentReplies.GENERIC_REPLY
                 } finally {
                     _voiceCaptureState.value = VoiceCaptureState.Idle
                     _uiState.value = UiState.Idle
@@ -1988,10 +1989,10 @@ class ActionsViewModel @Inject constructor(
                 // No hold is passed on after a failure, so the finally below releases it.
                 holdPassedOn = false
                 Log.e(TAG, "ActionsViewModel: executeAction failed — ${e.message}", e)
-                _error.value = e.message ?: "Unknown error"
+                _error.value = UnknownIntentReplies.GENERIC_REPLY
                 val entity = QuickActionEntity(
                     userQuery = normalizedQuery,
-                    resultText = "Error: ${e.message ?: "Unknown"}",
+                    resultText = UnknownIntentReplies.GENERIC_REPLY,
                     isSuccess = false,
                 )
                 quickActionDao.insert(entity)
@@ -2348,10 +2349,10 @@ class ActionsViewModel @Inject constructor(
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "ActionsViewModel: onSlotReply failed — ${e.message}", e)
-                _error.value = e.message ?: "Unknown error"
+                _error.value = UnknownIntentReplies.GENERIC_REPLY
                 val entity = QuickActionEntity(
                     userQuery = pending.originalQuery,
-                    resultText = "Error: ${e.message ?: "Unknown"}",
+                    resultText = UnknownIntentReplies.GENERIC_REPLY,
                     isSuccess = false,
                 )
                 quickActionDao.insert(entity)
@@ -3570,7 +3571,6 @@ class ActionsViewModel @Inject constructor(
             .joinToString(" ")
         val lowered = normalized.lowercase()
         return when {
-            lowered.startsWith("error:") -> "That didn't work. Check the action history for details."
             lowered.startsWith("action failed:") -> "That action failed. Check the action history for details."
             lowered.startsWith("unknown skill:") -> "That action isn't available yet."
             lowered.startsWith("parse error:") -> "I couldn't understand that action."
@@ -3616,6 +3616,6 @@ class ActionsViewModel @Inject constructor(
 internal fun failureCardText(result: SkillResult.Failure): String = when {
     // Recovery failures name the contact in `error`; history keeps a name-free line, never the diagnostic.
     result.actions.isNotEmpty() -> "Tap below to sort it."
-    result.technicalDetail != null -> result.error
+    result.technicalDetail != null || result.error == UnknownIntentReplies.GENERIC_REPLY -> result.error
     else -> "Action failed: ${result.error}"
 }

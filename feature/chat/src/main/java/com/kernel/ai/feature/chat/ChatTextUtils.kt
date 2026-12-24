@@ -2,6 +2,7 @@ package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.ForgetWording
+import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.inference.JandalPersona
@@ -2300,18 +2301,18 @@ internal fun buildKnownNzContextReply(
 }
 
 /**
- * Tool-chip text for a failed skill: the diagnostic when present, else the user-facing error.
- * Chips and logs may show [SkillResult.Failure.technicalDetail]; bubbles and speech never do.
+ * Tool-chip text for a failed skill: the text for the user. The diagnostic
+ * ([SkillResult.Failure.technicalDetail]) is for the model and the log only (#3178).
  */
 internal fun failureChipText(result: SkillResult.Failure): String =
-    result.technicalDetail ?: result.error
+    result.error
 
 /**
  * Chat bubble for a failed skill. When [SkillResult.Failure.technicalDetail] is set, [error] is a
  * complete reply and is shown without the generic "something went wrong" prefix.
  */
 internal fun failureChatReply(result: SkillResult.Failure): String = when {
-    result.skillName == "send_email" || result.technicalDetail != null -> result.error
+    result.skillName == "send_email" || result.technicalDetail != null || result.error == UnknownIntentReplies.GENERIC_REPLY -> result.error
     else -> "I tried to do that but something went wrong: ${result.error}"
 }
 

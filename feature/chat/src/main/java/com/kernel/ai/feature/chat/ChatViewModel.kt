@@ -680,7 +680,7 @@ class ChatViewModel @Inject constructor(
                                     )
                                     return FastPath.Handled
                                 }
-                                systemContext = "[System: ${pendingConfirmation.intentName} failed — ${skillResult.error}]"
+                                systemContext = "[System: ${pendingConfirmation.intentName} failed — ${skillResult.textForModel}]"
                             }
                             else -> { /* fall through to E4B unchanged */ }
                         }
@@ -5186,7 +5186,7 @@ class ChatViewModel @Inject constructor(
                                         return true
                                     }
                                     // Action failed — inject error context so E4B can explain naturally.
-                                    systemContext = "[System: ${matchedIntent.intentName} failed — ${skillResult.error}]"
+                                    systemContext = "[System: ${matchedIntent.intentName} failed — ${skillResult.textForModel}]"
                                 }
                             }
                             is com.kernel.ai.core.skills.SkillResult.CapabilityRequired -> {
@@ -5300,7 +5300,7 @@ class ChatViewModel @Inject constructor(
                                     appendAssistantMessage(convId, skillResult.error, shouldIndex = false, spokenSummary = skillResult.error)
                                     return true
                                 }
-                                systemContext = "[System: ${anaphoricIntent.intentName} failed — ${skillResult.error}]"
+                                systemContext = "[System: ${anaphoricIntent.intentName} failed — ${skillResult.textForModel}]"
                             }
                             else -> Unit
                         }
@@ -6091,7 +6091,8 @@ class ChatViewModel @Inject constructor(
                             } else {
                                 looksLikeUnambiguousToolCall(streamed) || looksLikeUnfinishedCallLine(streamed)
                             }
-                            val showStreamed = if (rawStreamed || kernelAIToolSet.clockStoppedInTurn()) "" else streamed
+                            // #3178: text after a hint for the model is shown only once a tool succeeds, so no false claim flashes.
+                            val showStreamed = if (rawStreamed || kernelAIToolSet.terminalToolIsModelHint() || kernelAIToolSet.clockStoppedInTurn()) "" else streamed
                             // #3162: after a refused code the reply may claim a save. What is shown already stays, and the rest comes when it is checked.
                             val holdsBack = showStreamed.isNotEmpty() && kernelAIToolSet.codeRefusedInTurn()
                             _messages.update { msgs ->
@@ -6944,6 +6945,10 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** What a turn that ends early keeps of its reply. Text after a hint was never shown, and may claim what did not happen (#3178). */
+    private fun unfinishedReplyToStore(): String =
+        if (kernelAIToolSet.terminalToolIsModelHint()) "" else activeStreamingContent.toString()
+
     fun cancelGeneration() {
         setIntroPending(false)
         pendingStopSpeech = ""
@@ -6956,7 +6961,7 @@ class ChatViewModel @Inject constructor(
         // Release the voice handoff before the engine stops, or its onReplyEnd would defer the stop (#2264 finding 5).
         InferenceGenerationService.endVoiceHandoff(activeTurnHandoffSeq)
         inferenceEngine.cancelGeneration()
-        val partialContent = honestAboutSaves(activeStreamingContent.toString())
+        val partialContent = honestAboutSaves(unfinishedReplyToStore())
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
 
@@ -7393,7 +7398,7 @@ class ChatViewModel @Inject constructor(
         // Room insert is fast (<10ms), main thread briefly blocked on nav back.
         // viewModelScope is already cancelled at this point so withContext(NonCancellable)
         // inside a viewModelScope.launch does not work reliably.
-        val content = honestAboutSaves(activeStreamingContent.toString())
+        val content = honestAboutSaves(unfinishedReplyToStore())
         val thinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
         if (content.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
