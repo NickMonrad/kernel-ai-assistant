@@ -89,7 +89,8 @@ class ContactWordStartRulesTest {
         NameCase("Mārama", listOf("Mārama Hill"), "Mārama Hill"),
         NameCase("Marama", listOf("Marama Hill"), "Marama Hill"),
         NameCase("Mārama", listOf("Marama Hill"), "Marama Hill"),
-        NameCase("Marama", listOf("Mārama Hill"), null),
+        // #3001 (later rule): an unaccented name finds an accented contact, as the reverse already does.
+        NameCase("Marama", listOf("Mārama Hill"), "Mārama Hill"),
         // Two or more matches at the same score still fail, as before.
         NameCase("Nic", listOf("Nicola", "Nicholas"), null),
         NameCase("Smith", listOf("Laurelle Smith", "Brooke Smith"), null),
@@ -187,10 +188,35 @@ class ContactWordStartRulesTest {
      * SQLite's LIKE is ASCII case-insensitive, and a macron is a different letter, so "Marama" never matches "Mārama".
      */
     private fun likeMatches(selection: String?, args: Array<String>?, name: String): Boolean {
-        val terms = args?.map { it.trim('%').lowercase() }.orEmpty()
-        if (terms.isEmpty()) return true
-        val hits = terms.map { name.lowercase().contains(it) }
+        if (selection?.contains(" LIKE ") == true) {
+            val needles = args?.map { it.trim('%').lowercase() }.orEmpty()
+            val hay = name.lowercase()
+            return if (selection.contains(" OR ")) needles.any { hay.contains(it) } else needles.all { hay.contains(it) }
+        }
+        val patterns = args?.toList().orEmpty()
+        if (patterns.isEmpty()) return true
+        val hits = patterns.map { globRegex(it).matches(name) }
         return if (selection?.contains(" OR ") == true) hits.any { it } else hits.all { it }
+    }
+
+    /** Converts the GLOB subset [ContactNameGlob] writes: `*`, `?`, and `[...]` character classes. */
+    private fun globRegex(glob: String): Regex {
+        val out = StringBuilder()
+        var i = 0
+        while (i < glob.length) {
+            when (val c = glob[i]) {
+                '*' -> { out.append(".*"); i++ }
+                '?' -> { out.append("."); i++ }
+                '[' -> {
+                    val end = glob.indexOf(']', i + 1)
+                    val members = glob.substring(i + 1, end).map { Regex.escape(it.toString()) }
+                    out.append("(?:").append(members.joinToString("|")).append(")")
+                    i = end + 1
+                }
+                else -> { out.append(Regex.escape(c.toString())); i++ }
+            }
+        }
+        return Regex(out.toString(), RegexOption.DOT_MATCHES_ALL)
     }
 
     private fun namesCursor(rows: List<Pair<Int, String>>): Cursor =
