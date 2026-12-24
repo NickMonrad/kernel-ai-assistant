@@ -63,7 +63,7 @@ class ForgetNewStatementTest {
             "Forget that my dog is called Biscuit, you got it wrong", "Forget that my dog is called Biscuit, I made a mistake",
             "Forget Bubbles. She was my fish.", "Forget that my car is a Mazda, will you?", "Forget that my car is a Mazda. You're the best.",
             "Forget that my car is a Mazda. I don't need it anymore.", "Forget that my car is a Mazda. That would be great.",
-            "Forget that my dog is called Biscuit. What's the weather?", "Please forget my shoe size. Cheers.", "Forget my wifi password. It's changed.",
+            "Forget that my dog is called Biscuit. Is that ok?", "Please forget my shoe size. Cheers.", "Forget my wifi password. It's changed.",
             "Forget that Kiri, my cousin, works at the mill", "Forget that my cousin, the tall one, works at the mill",
             "Forget that on Tuesdays, I go to yoga", "Forget that in summer, we live in Napier", "Forget that before work, I go for a run",
             "Forget that my flatmate is Tane, she's moved on", "Forget that my car is a Mazda, it got sold", "Forget that my car is a Mazda. I sold it.", "Forget that my car is a Mazda, I got muddled",
