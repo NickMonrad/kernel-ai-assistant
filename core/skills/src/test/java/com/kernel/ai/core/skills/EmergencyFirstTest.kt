@@ -60,6 +60,19 @@ class EmergencyFirstTest {
         }
     }
 
+    /** The router refuses to save a code nobody asked to keep (#3162). That must not take the call beside it along. */
+    @ParameterizedTest
+    @ValueSource(strings = ["My caravan code is 5160", "My boat code is 3302", "My gate code is 7719", "My streaming login is mango55"])
+    fun `a call beside a code nobody asked to keep opens the phone app, and the code is not saved`(code: String) {
+        for (phrase in listOf(
+            "$code. Call the police.", "$code Text him, call the police", "Give the police a call Remember my dog is called Max. $code", "Call the police. $code. Remember my dog is called Max.",
+        )) {
+            assertEquals("the police", opens(phrase)?.substringBefore(" /"), phrase)
+        }
+        assertTrue(router.route(code) is RouteResult.FallThrough, code)
+        assertEquals(null, opens("$code. If he comes back call the police"))
+    }
+
     @Test
     fun `every emergency number in every form opens the phone app`() {
         val forms = listOf(

@@ -1,5 +1,7 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+import com.kernel.ai.core.skills.natives.SaveRequest
 import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
@@ -5464,13 +5466,13 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, raw ->
-                mapOf("content" to raw.trim())
+                mapOf("content" to UnaskedSecrets.withoutAsk(raw))
             },
             requiredSlots = slotContract("save_memory"),
             // #2488 — "my (X )?list is a, b" is a list, never a memory. Falls through so it is not saved as a memory.
             // #2981 — nor is a PIN, password or card number that the user only mentions. It is an ordinary message for the model.
             reject = { match ->
-                UnaskedSecrets.isIn(match.value) ||
+                (codesAreFacts.get() != true && UnaskedSecrets.isIn(match.value).also { if (it) codeRefused.set(true) }) ||
                 match.groupValues[1].trim().endsWith("list", ignoreCase = true) || MY_LIST_IS_RE.containsMatchIn(match.value)
             },
         ),
@@ -6099,7 +6101,32 @@ class QuickIntentRouter(
      * ADR 0023 step 2 (#2638, owner decision D1): a joined request routes clause by clause ([routeClauses]); anything
      * else routes as one request ([routeSingle]).
      */
-    fun route(rawInput: String): RouteResult = emergencyFirst.route(rawInput, ::routeOrdinary)
+    fun route(rawInput: String): RouteResult {
+        // A frame routes its clause through here too, so the outer message keeps what it knew.
+        val outer = codeRefused.get()
+        codeRefused.set(false)
+        val route = emergencyFirst.route(rawInput, ::routeOrdinary)
+        val refused = codeRefused.get() == true
+        if (outer == null) codeRefused.remove() else codeRefused.set(outer || refused)
+        // A code nobody asked to keep makes the router refuse the words beside it (#2981, #3162), and the call with them. So such a
+        // sentence is read once more without that rule, and only a call for help counts then: nothing else of it runs. When the rule
+        // changed nothing, the second reading would be the same, so there is none.
+        if (!refused || hasEmergencyCall(route) || !EmergencyCall.mentions(rawInput)) return route
+        codesAreFacts.set(true)
+        return try {
+            emergencyFirst.route(rawInput, ::routeOrdinary).takeIf(::hasEmergencyCall) ?: route
+        } finally {
+            codesAreFacts.remove()
+        }
+    }
+
+    private val codesAreFacts = ThreadLocal<Boolean>()
+
+    /** The rule of [codesAreFacts] changed the reading of this message. */
+    private val codeRefused = ThreadLocal<Boolean>()
+
+    private fun hasEmergencyCall(route: RouteResult): Boolean =
+        (route as? RouteResult.Clauses)?.emergencyCall != null || (route as? RouteResult.RegexMatch)?.let { isEmergencyCall(it.intent) } == true
 
     /** #3064: a call for help runs before, and instead of, everything else in the sentence. */
     private val emergencyFirst = EmergencyFirst(plainRoute = ::routeWithoutCall)
@@ -6110,8 +6137,38 @@ class QuickIntentRouter(
         val input = RouterLeads.stripSpaceBeforeFinalPunctuation(rawInput)
         val route = routeTurn(input)
         if (input.length > RememberTurn.MAX_CHARS) return route
+        withoutCode(input, route)?.let {
+            codeRefused.set(true)
+            return it
+        }
         val routed = withoutUntrueLines(answerBesideRemember(input, route))
         return if (frameBypass()) routed else commandTakeBack.apply(input, commandTakeBack.withHelp(input, routed))
+    }
+
+    /**
+     * #3162: a code nobody asked to keep makes the router refuse the turn, and the commands beside it were lost. They run as they do
+     * without the code, and the reply says once that it isn't saved. "My gate code is 7719. Remember that." beside a command is one save.
+     */
+    private fun withoutCode(input: String, route: RouteResult): RouteResult? {
+        if (route !is RouteResult.FallThrough || frameBypass() || codesAreFacts.get() == true || !UnaskedSecrets.namesOne(input)) return null
+        val parts = RouterClauses.split(RouterLeads.strip(input).text.trim())
+        val codes = parts.filter { !RouterClauses.hasHead(it) && '?' !in it && UnaskedSecrets.namesOne(it) }
+        val unasked = codes.filter { UnaskedSecrets.isIn(it, input) }
+        val asked = parts.zipWithNext { part, next -> part.takeIf { it in codes && it !in unasked && SaveRequest.isOnlyAsk(next.substringBefore(". ")) } }
+        val rest = parts.filterIndexed { i, part -> asked.getOrNull(i - 1) == null || !SaveRequest.isOnlyAsk(part) }
+            .map { if (it in unasked) UnaskedSecrets.without(it, listOf(UnaskedSecrets.Said(byUser = true, input))) else if (it in asked) "Remember $it" else it }
+            .filter { it.any(Char::isLetterOrDigit) }
+        if (rest.isEmpty() || rest == parts || (unasked.isEmpty() && rest.size == 1)) return null
+        val note = if (unasked.isEmpty()) emptyList() else listOf(SECRET_NOT_SAVED)
+        val ran = routeOrdinary(rest.joinToString(" ") { if (it.last() in ".!?") it else "$it." })
+        return when {
+            ran is RouteResult.Clauses -> ran.copy(input = input, skipped = ran.skipped + note)
+            ran !is RouteResult.RegexMatch && ran !is RouteResult.NeedsSlot -> null
+            // A forget runs only when it is all that was said.
+            (ran as? RouteResult.RegexMatch)?.intent?.intentName == "forget_memory" -> null
+            note.isEmpty() -> ran
+            else -> RouteResult.Clauses(input, listOf(RouteResult.Clauses.Clause(rest.joinToString(" "), ran)), handOff = null, skipped = note)
+        }
     }
 
     /**
@@ -6141,6 +6198,10 @@ class QuickIntentRouter(
     private fun answerBesideRemember(input: String, route: RouteResult): RouteResult {
         if (frameBypass()) return route
         val sentences = RememberTurn.sentences(input)
+        // "Remember my gate code is 7719, actually no, don't": the comma stands for a full stop (#3162).
+        val first = sentences.firstOrNull()?.text.orEmpty()
+        val comma = (maxOf(0, first.length - 40) until first.length).firstOrNull { first[it] == ',' && takesCodeBack(first.take(it), first.substring(it + 1).trim()) }
+        if (comma != null) return input.trimStart().replaceRange(comma, comma + 1, ".").let { answerBesideRemember(it, routeTurn(it)) }
         if (sentences.size < 2 || !RememberTurn.isRememberHead(RouterLeads.strip(sentences.first().text).text)) return route
         takenBack(input, sentences, route)?.let { return it }
         // Thanks are left out only when the rest still saves whole. Otherwise the route stands.
@@ -6195,7 +6256,7 @@ class QuickIntentRouter(
     private fun takenBack(input: String, sentences: List<RememberTurn.Sentence>, route: RouteResult): RouteResult? {
         // A lead word ("Actually.") says nothing, so it is not a sentence in between.
         val firstOther = sentences.indices.drop(1).firstOrNull { !RememberTurn.isLeadWord(sentences[it].text) } ?: return null
-        val at = (firstOther..sentences.lastIndex).firstOrNull {
+        val at = if (takesCodeBack(sentences.first().text, sentences[firstOther].text)) firstOther else (firstOther..sentences.lastIndex).firstOrNull {
             // With a sentence in between, "Never mind." may be about that one. Only "don't save that" is clearly about the save.
             RememberTurn.takeBack(sentences[it].text) != null && (it == firstOther || RememberTurn.isExplicitTakeBack(sentences[it].text))
         } ?: return null
@@ -6232,6 +6293,13 @@ class QuickIntentRouter(
             takenBack = content,
         )
     }
+
+    private val WAIT_DONT_RE = Regex("(?:oh,? )?wait,? (?:don['\u2019]?t|do not)[.!]*", RegexOption.IGNORE_CASE)
+
+    /** "Actually no, don't." takes a command back (#3007), and a remembered code too (#3162). So does "Oh wait, don't." */
+    private fun takesCodeBack(save: String, said: String): Boolean = (WAIT_DONT_RE.matches(said) ||
+        RememberTurn.commandTakeBack(said)?.kind == RememberTurn.BackKind.PLAIN && RememberTurn.isClearTakeBack(said) && !RememberTurn.isBareDont(said)) &&
+        RememberTurn.isRememberHead(RouterLeads.strip(save).text) && UnaskedSecrets.namesOne(save)
 
     /** The turn without this step, when it is the save and exactly one more clause that acts. Thanks at the end do not change that. */
     private fun besideTakeBack(input: String, sentences: List<RememberTurn.Sentence>, route: RouteResult): RouteResult.Clauses? {
@@ -6586,7 +6654,10 @@ class QuickIntentRouter(
                     val content = (tail as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_memory" }
                         ?.intent?.params?.get("content")
                     if (tail is RouteResult.RegexMatch && content != null) {
-                        return RouteResult.RegexMatch(tail.intent.copy(params = tail.intent.params + ("content" to joinStatement(head, content))))
+                        // A code said before "remember" is kept only when the request points back to it (#3162).
+                        val kept = UnaskedSecrets.without(head, listOf(UnaskedSecrets.Said(byUser = true, input)))
+                        val joined = if (kept.isBlank()) content else joinStatement(kept, content)
+                        return RouteResult.RegexMatch(tail.intent.copy(params = tail.intent.params + ("content" to joined)))
                     }
                 }
             }
@@ -8184,7 +8255,7 @@ class QuickIntentRouter(
          * (owner, 18 Dec 2026, PR #2730 review.)
          */
         fun wontLine(skippedClause: String): String {
-            if (skippedClause == NOTHING_DONE_REPLY || skippedClause.startsWith(NOT_DONE_START)) return skippedClause
+            if (skippedClause == NOTHING_DONE_REPLY || skippedClause == SECRET_NOT_SAVED || skippedClause.startsWith(NOT_DONE_START)) return skippedClause
             val rest = RouterClauses.negatedRest(skippedClause)?.replaceFirst(YOU_DARE_RE, "")?.trim()
             // Only a plain verb can follow "I won't"; "the …", "it" and the like fall back to a fixed line.
             val first = rest?.split(Regex("\\s+"))?.firstOrNull()?.lowercase()

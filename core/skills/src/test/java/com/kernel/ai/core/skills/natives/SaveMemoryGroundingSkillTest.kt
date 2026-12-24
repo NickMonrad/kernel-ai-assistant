@@ -460,4 +460,13 @@ class SaveMemoryGroundingSkillTest {
         toolSet.searchMemory("sofa")
         assertTrue(toolSet.actionRanInTurn())
     }
+
+    @Test
+    fun `an unclear request for a code says that it is not saved`() = runTest {
+        listOf("i don't know why they changed it just remember the gate code is 7719", "Never mind the old one just remember my gate code is 7719").forEach { said ->
+            chat("user" to said)
+            assertEquals(SECRET_NOT_SAVED, (skill.saveAsked(said, "chat") as? SkillResult.Failure)?.error, said)
+        }
+        coVerify(exactly = 0) { memory.addCoreMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
 }

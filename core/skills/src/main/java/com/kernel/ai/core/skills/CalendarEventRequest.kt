@@ -1,5 +1,12 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.natives.calendarModelTime
+import com.kernel.ai.core.skills.natives.resolveCalendarSchedule
+import com.kernel.ai.core.skills.natives.resolveTime
+import java.time.Clock
+import java.time.LocalDate
+import java.time.LocalDateTime
+
 /**
  * Issue #3053: a model call to create a calendar event runs only when the user asked for one.
  *
@@ -42,6 +49,31 @@ object CalendarEventRequest {
         if (NEGATION.containsMatchIn(text) || DECLINE.containsMatchIn(text) || LATER_ALONE.containsMatchIn(text)) return false
         if (previousUserText != null && createRequestTurn(normalize(previousUserText))) return true
         return calendarOfferReply(previousAssistantReply)
+    }
+
+    /**
+     * #3149: the rule of [ClockRequest] for the day of an event. It runs, unless the message names exactly one day and the call has
+     * another one, or the day in the message is unclear. Then the app asks, and a yes runs the held call.
+     */
+    internal fun decideDay(args: Map<String, String>, userText: String?, previousReply: String? = null, clock: Clock = Clock.systemDefaultZone()): ClockRequest.Decision {
+        // Without a date the action itself asks for it.
+        val callText = args["date"]?.ifBlank { null } ?: return ClockRequest.Decision.Run
+        // The call's date can hold the time too: "tomorrow at 3pm".
+        val (callDate, callTime) = resolveCalendarSchedule(callText, args["time"]?.ifBlank { null }, clock) ?: (null to null)
+        val named = ClockRequest.namedDay(ClockRequest.normalize(userText.orEmpty().take(ClockRequest.MAX_READ)), previousReply, callDate, clock)
+        val time = calendarModelTime(callTime ?: args["time"], userText)?.let { resolveTime(it) }
+        val today = LocalDate.now(clock)
+        val other = (named as? RequestedDay.One)?.date?.takeIf {
+            it != callDate && !(it == today.plusWeeks(1) && callDate == today) && (time == null || it.atTime(time).isAfter(LocalDateTime.now(clock)))
+        }
+        val date = other ?: callDate?.takeIf { named == RequestedDay.Unclear } ?: return ClockRequest.Decision.Run
+        val held = args + ("date" to date.toString()) + (callTime?.let { mapOf("time" to it) } ?: emptyMap())
+        val timeText = time?.let { ClockRequest.timeText(it) }
+        return ClockRequest.Decision.Ask(
+            question = "Did you mean ${ClockRequest.dayText(date)}${timeText?.let { ", $it" }.orEmpty()}?",
+            held = held,
+            what = "a calendar event for ${timeText?.let { "$it on " }.orEmpty()}${ClockRequest.dayText(date)}",
+        )
     }
 
     /**
@@ -121,7 +153,8 @@ object CalendarEventRequest {
     )
     // A sentence that says a change was made: "I've added", "I booked", "it has been scheduled".
     private val CLAIMED_CHANGE = Regex(
-        """\b(?:i(?:'ve| have)? (?:added|booked|scheduled|saved|created|put|popped|pencilled|blocked|slotted|stuck|reserved)|""" +
+        """\b(?:i(?:'ve| have)? (?:added|booked|scheduled|saved|created|put|popped|pencilled|blocked|slotted|stuck|reserved|""" +
+            """tried to (?:add|book|schedule|save|create|put|pop|reserve))|""" +
             """(?:added|booked|scheduled|pencilled|blocked|saved|created|reserved) (?:it|that|this|your|the|a|an|for you)|""" +
             """(?:has|have) been (?:added|booked|scheduled|pencilled|blocked|saved|created))\b""",
     )

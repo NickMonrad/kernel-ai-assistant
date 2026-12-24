@@ -25,8 +25,32 @@ object UnaskedSecrets {
         return if (held.isEmpty()) text else rest(tokens, held)
     }
 
-    /** [message], on its own, says a secret without asking to keep it. */
-    fun isIn(message: String): Boolean = without(message, listOf(Said(byUser = true, message))) != message
+    /** [part] of [message], or the whole message, says a secret without asking to keep it. */
+    fun isIn(part: String, message: String = part): Boolean = without(part, listOf(Said(byUser = true, message))) != part
+
+    /** [text] says a secret, asked for or not. */
+    fun namesOne(text: String): Boolean = SecretText.secrets(SecretText.tokens(text)).isNotEmpty()
+
+    /** [text] with a code, without its "remember that" (#3162): "My gate code is 7719. Remember that." is "My gate code is 7719." */
+    fun withoutAsk(text: String): String {
+        val facts = text.trim().split(PART).filterNot(SaveRequest::isOnlyAsk)
+        return if (facts.isEmpty() || !namesOne(text)) text.trim() else facts.joinToString(" ").trimEnd(',', ';')
+    }
+
+    /** "Don't save or remember that", "don't go and save it" and "don't, um, save that" are one clause here. */
+    private fun clauses(text: String) = KeepRequest.clauses(ONE_REQUEST.replace(DONT_COMMA.replace(text, "$1 "), " "))
+
+    /**
+     * What [clause] asks to keep. For a code only a clear request counts (#3162): one with a "don't", "not", "never" or "forget" in it asks
+     * nothing. "I don't have a pen can you save it" is two clauses without a comma.
+     */
+    private fun target(clause: String): Target {
+        if (!isUnclear(clause)) return KeepRequest.of(clause)
+        val last = clause.split(NEW_REQUEST).last()
+        return if (last == clause || isUnclear(last)) Target.OTHER else KeepRequest.of(last)
+    }
+
+    private fun isUnclear(clause: String) = UNCLEAR.containsMatchIn(DONT_FORGET.replace(clause, " "))
 
     /** What is left of [tokens] without the sentences of [held]. A clause beside the secret stays when it is a statement of its own. */
     private fun rest(tokens: List<Token>, held: List<IntRange>): String {
@@ -79,6 +103,8 @@ object UnaskedSecrets {
             var wasIt = false
             for (i in at) {
                 val token = tokens[i]
+                // "7719 not 7718" refuses nothing.
+                if (token.word == "not" && tokens.getOrNull(i + 1)?.word?.first()?.isDigit() == true) continue
                 val noun = nounAt[i]
                 val secret = secretAt[i]
                 val isThat = (noun != null && isIt(noun, null)) || (secret != null && isIt(null, secret.text)) || token.word == "something"
@@ -95,7 +121,7 @@ object UnaskedSecrets {
         fun isSecret(at: Int) = at in secretAt
 
         /** False when nothing in the message asks to keep anything, so that most messages need no closer look. */
-        val mayAsk by lazy { KeepRequest.mayAsk(plain(tokens.indices)) }
+        val mayAsk by lazy { clauses(plain(tokens.indices)).any { target(it) != Target.OTHER } }
         val isUnwanted by lazy { NOT_WANTED.containsMatchIn(plain(tokens.indices)) }
     }
 
@@ -148,24 +174,24 @@ object UnaskedSecrets {
             val first = message.tokens[secret.span.first].sentence
             // "Remember my PIN is 4821", but not "remember that Mum is vegan and text her the gate code 4821".
             val lead = (first..sentence).flatMap { message.sentences[it].orEmpty() }.filter { it <= secret.value.last }.takeLast(WINDOW)
-            val clauses = KeepRequest.clauses(message.plainFor(lead, secret))
-            val ask = clauses.indexOfLast { KeepRequest.of(it) != Target.OTHER }
+            val clauses = clauses(message.plainFor(lead, secret))
+            val ask = clauses.indexOfLast { target(it) != Target.OTHER }
             if (ask >= 0 && clauses.drop(ask).none { SENDS.containsMatchIn(it) }) return true
             // "My PIN is 4821, can you remember that?", up to the next statement.
             for (s in sentence..sentence + NEXT_SENTENCES) {
                 val near = message.sentences[s].orEmpty().filter { it > secret.value.last - WINDOW && it < secret.value.last + WINDOW }
                 val text = message.plainFor(near, secret)
-                val after = KeepRequest.clauses(text)
+                val after = clauses(text)
                 val fact = if (s > sentence) after.indexOfFirst(KeepRequest::isFact) else -1
-                if ((if (fact >= 0) after.take(fact) else after).any { KeepRequest.of(it) == Target.SECRET }) return true
+                if ((if (fact >= 0) after.take(fact) else after).any { target(it) == Target.SECRET }) return true
                 if (fact >= 0) break
             }
             // "Remember this. My PIN is 4821." Not "My PIN is 7730. Remember it. My gate code is 4821."
             var intro = first - 1
             while (first - intro < MAX_LISTED && message.saysSecret(intro)) intro--
             if (message.saysSecret(intro - 1)) return false
-            val previous = KeepRequest.clauses(message.plainFor(message.sentences[intro].orEmpty().take(WINDOW), secret))
-            return previous.isNotEmpty() && KeepRequest.of(previous.first()) == Target.SECRET
+            val previous = clauses(message.plainFor(message.sentences[intro].orEmpty().take(WINDOW), secret))
+            return previous.isNotEmpty() && target(previous.first()) == Target.SECRET
         }
 
         private fun Message.saysSecret(sentence: Int) = sentences[sentence].orEmpty().take(WINDOW).any(::isSecret)
@@ -185,10 +211,10 @@ object UnaskedSecrets {
 
         private fun offers(reply: Message, secret: SecretText.Secret): Boolean = reply.sentences.values
             .filter { sentence -> reply.tokens[sentence.last()].raw.endsWith("?") }
-            .any { sentence -> KeepRequest.clauses(reply.plainFor(sentence, secret)).any { KeepRequest.ofOffer(it) == Target.SECRET } }
+            .any { sentence -> clauses(reply.plainFor(sentence, secret)).any { KeepRequest.ofOffer(it) == Target.SECRET } }
 
         private fun asksOther(message: Message, secret: SecretText.Secret): Boolean =
-            KeepRequest.clauses(message.plainFor(message.tokens.indices.take(WINDOW), secret)).any { OTHER_QUESTION.containsMatchIn(it) && !POINTS.containsMatchIn(it) }
+            clauses(message.plainFor(message.tokens.indices.take(WINDOW), secret)).any { OTHER_QUESTION.containsMatchIn(it) && !POINTS.containsMatchIn(it) }
 
         /** A later message names it: "save the gate code". */
         private fun asksLater(at: Int, message: Message, secret: SecretText.Secret): Boolean = laterAsks.any { i ->
@@ -197,7 +223,7 @@ object UnaskedSecrets {
 
         /** The message asks to keep something it only points at or names, and adds no fact first. */
         private fun pointsBack(message: Message, text: String): Boolean =
-            !message.isUnwanted && KeepRequest.clauses(text).takeWhile { !KeepRequest.isFact(it) }.any { KeepRequest.of(it) == Target.SECRET }
+            !message.isUnwanted && clauses(text).takeWhile { !KeepRequest.isFact(it) }.any { target(it) == Target.SECRET }
     }
 
     private const val SHORT_ANSWER = 6
@@ -210,6 +236,12 @@ object UnaskedSecrets {
     private val FILLERS = setOf("also", "quickly", "kindly", "maybe", "always", "number")
 
     // Checked on the phone's ICU engine too: SavedMemoryGroundingDeviceTest.
+    private val PART = Regex("(?<=[.,;!?])\\s+")
+    private val ONE_REQUEST = Regex(" (?:or|(?:go|try) and) ")
+    private val DONT_COMMA = Regex("\\b(don't|dont|do not),(?: \\p{L}+,)? ")
+    private val NEW_REQUEST = Regex("(?<!\\b(?:don't|dont|do not)) (?=(?:please|(?:can|could|would|will) (?:you|u)) )")
+    private val DONT_FORGET = Regex("\\b(?:don't|dont|do not|not|never|won't)(?: (?:you|ever|let|me|us|please|to|dare|go|and)){0,4} forget\\b")
+    private val UNCLEAR = Regex("\\b(?:don't|dont|not|never|no need|(?<!\\bi )(?<!\\balways )forget)\\b")
     private val POINTS = Regex("\\b(?:that|this|it|these|those)\\b")
     private val OTHER_QUESTION = Regex("^(?:what|what's|whats|how|how's|when|when's|where|where's|who|who's|why|which|is|are|does|do|tell me)\\b")
     private val SENDS = Regex("^(?:(?:please|can|could|will|would|you|just)\\s+)*(?:text|send|tell|message|email|call|ring|give|share|forward|let(?!')|read)\\b")

@@ -235,7 +235,9 @@ remember about me" queries, present the returned saved user facts as a concise l
                         "${messageResults.size}/${filtered.messageResults.size} message results",
                 )
 
-                if (filtered.memoryResults.isEmpty() && filtered.messageResults.isEmpty()) {
+                val fromProfile = profileEvidence(profileSentences("$query. ${call.arguments[QUESTION_ARGUMENT].orEmpty()}", userName))
+
+                if (filtered.memoryResults.isEmpty() && filtered.messageResults.isEmpty() && fromProfile.isEmpty()) {
                     // DirectReply: empty retrieval result is already the complete user-facing answer.
                     return@withContext SkillResult.DirectReply("No relevant memories found matching '$query'.")
                 }
@@ -260,6 +262,9 @@ remember about me" queries, present the returned saved user facts as a concise l
                     }
                 }
 
+                // Last, so that [toVisibleMemorySearchResult] can cut it off.
+                sb.append(fromProfile)
+
                 // Return retrieval evidence to the model so it can answer the user's question
                 // naturally instead of exposing the raw search list.
                 SkillResult.Success(sb.toString().trimEnd())
@@ -268,6 +273,18 @@ remember about me" queries, present the returned saved user facts as a concise l
                 SkillResult.Failure(name, e.message ?: "Failed to search memories")
             }
         }
+    }
+
+    private suspend fun profileSentences(question: String, userName: String?): List<String> = runCatching {
+        ProfileRecall.sentences(userProfileRepository.get(), userProfileRepository.getStructuredOrParsed(), userName, question)
+    }.getOrElse { e ->
+        Log.w(TAG, "profile sentences failed: ${e.javaClass.simpleName}")
+        emptyList()
+    }
+
+    companion object {
+        /** The user's own message, next to the model's query. Not in the schema: the app gives it, not the model. */
+        const val QUESTION_ARGUMENT = "question"
     }
 }
 

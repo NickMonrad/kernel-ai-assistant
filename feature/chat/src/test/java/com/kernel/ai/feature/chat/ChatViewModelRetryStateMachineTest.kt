@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -371,6 +372,247 @@ class ChatViewModelRetryStateMachineTest {
         coVerify(exactly = 1) { inferenceEngine.generate(any()) }
         coVerify(exactly = 1) { skill.execute(match { it.arguments["intent_name"] == "set_alarm" }) }
         coVerify(exactly = 0) { skill.execute(match { it.arguments["intent_name"] == "create_calendar_event" }) }
+    }
+
+    // -----------------------------------------------------------------------
+    // #3141 — a model-made alarm, timer or reminder runs only when the user asked for one
+    // -----------------------------------------------------------------------
+
+    private val dentistVisit = "I have a dentist visit on Tuesday at 3. What should I do so I don't forget?"
+
+    private fun send(viewModel: ChatViewModel, text: String) {
+        routeAsFallThrough(text)
+        viewModel.onInputChanged(text)
+        viewModel.sendMessage()
+        dispatcher.scheduler.advanceUntilIdle()
+    }
+
+    /** The day of the held call: on a Tuesday before 3 pm that is today. */
+    private val tuesday: java.time.LocalDate = java.time.LocalDateTime.now().let { now ->
+        if (now.dayOfWeek == java.time.DayOfWeek.TUESDAY && now.hour < 15) now.toLocalDate()
+        else now.toLocalDate().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.TUESDAY))
+    }
+
+    private val question = "Want me to set an alarm for 3 pm on ${tuesday.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM"))}?"
+
+    /** A turn in which the model calls set_alarm for 15:00 with no day, and then writes [tokens]. */
+    private fun alarmTurn(tokens: List<String>) = toolChainFlow(
+        tokens = tokens,
+        chain = { realToolSet.runIntent("set_alarm", """{"time":"15:00"}""") },
+    )
+
+    @Test
+    fun `issue3141 an alarm nobody asked for is asked about after the model's answer, without a claim`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        val advice = "Put it in your calendar, and leave ten minutes early."
+        for ((tokens, shown) in listOf(
+            listOf("I have set a reminder for 15:00, but the appointment is on Tuesday.") to question,
+            listOf("You're all sorted.") to question,
+            emptyList<String>() to question,
+            listOf(advice) to "$advice\n\n$question",
+            listOf("Set the oven to 180. I've set an alarm for 3 pm. Bake until it's golden.") to "Set the oven to 180. Bake until it's golden.\n\n$question",
+        )) {
+            coEvery { inferenceEngine.generate(any()) } returns alarmTurn(tokens)
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            send(viewModel, dentistVisit)
+            assertEquals(shown, savedContents.last())
+        }
+        coVerify(exactly = 0) { skill.execute(any()) }
+    }
+
+    @Test
+    fun `issue3141 the question comes after a refused calendar event`() = runTest(dispatcher) {
+        setupCalendarCreate()
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("I've added the dentist visit to your calendar."),
+            chain = {
+                realToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""")
+                realToolSet.runIntent("set_alarm", """{"time":"15:00"}""")
+            },
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        send(viewModel, "$dentistVisit It is a calendar thing.")
+        assertEquals("${CalendarEventRequest.FALLBACK_REPLY}\n\n$question", savedContents.last())
+    }
+
+    @Test
+    fun `issue3141 a yes runs the exact held call without the model, and only once`() = runTest(dispatcher) {
+        for (yes in listOf("yes", "ok", "great", "cool", "good idea", "Sure!")) {
+            val skill = setupCalendarCreate()
+            coEvery { inferenceEngine.generate(any()) } returns alarmTurn(listOf("Done!"))
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            send(viewModel, dentistVisit)
+            coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(tokens = listOf("Sweet as."))
+            send(viewModel, yes)
+
+            coVerify(exactly = 1) {
+                skill.execute(match { it.arguments["intent_name"] == "set_alarm" && it.arguments["time"] == "15:00" && it.arguments["day"] == tuesday.toString() })
+            }
+            assertEquals("Added to your calendar.", savedContents.last(), "the result of the action is shown")
+            send(viewModel, "yes")
+            coVerify(exactly = 1) { skill.execute(any()) }
+        }
+    }
+
+    @Test
+    fun `issue3141 any other message drops the held call`() = runTest(dispatcher) {
+        for (other in listOf("no thanks", "what's the capital of France?", "maybe later")) {
+            val skill = setupCalendarCreate()
+            coEvery { inferenceEngine.generate(any()) } returns alarmTurn(emptyList())
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            send(viewModel, dentistVisit)
+            coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(tokens = listOf("No worries."))
+            send(viewModel, other)
+            send(viewModel, "yes")
+            coVerify(exactly = 0) { skill.execute(any()) }
+        }
+    }
+
+    @Test
+    fun `a call for help drops a held alarm and runs at once`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        val phone = mockk<Skill>()
+        every { phone.name } returns "make_call"
+        coEvery { phone.execute(any()) } returns SkillResult.DirectReply("Press call to ring 111.")
+        every { skillRegistry.get("make_call") } returns phone
+        coEvery { inferenceEngine.generate(any()) } returns alarmTurn(emptyList())
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        send(viewModel, dentistVisit)
+        assertEquals(question, savedContents.last())
+
+        val help = "Yes, call 111"
+        every { quickIntentRouter.isEmergencyCall(help, any()) } returns true
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.RegexMatch(
+            QuickIntentRouter.MatchedIntent(intentName = "make_call", params = mapOf("contact" to "111"), source = "regex"),
+        )
+        viewModel.onInputChanged(help)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { phone.execute(any()) }
+
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(tokens = listOf("Yes what?"))
+        send(viewModel, "yes")
+        coVerify(exactly = 0) { skill.execute(any()) }
+    }
+
+    @Test
+    fun `issue3141 a held call does not survive a new chat`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        coEvery { inferenceEngine.generate(any()) } returns alarmTurn(emptyList())
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        send(viewModel, dentistVisit)
+        viewModel.startNewConversation()
+        advanceUntilIdle()
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(tokens = listOf("Yes what?"))
+        send(viewModel, "yes")
+        coVerify(exactly = 0) { skill.execute(any()) }
+    }
+
+    @Test
+    fun `issue3141 an action that ran in the same turn keeps its confirmation before the question`() = runTest(dispatcher) {
+        setupRunIntent(SkillResult.Success("Flashlight turned on."))
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("All done."),
+            chain = {
+                realToolSet.runIntent("toggle_flashlight_on", "{}")
+                realToolSet.runIntent("set_alarm", """{"time":"15:00"}""")
+            },
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        send(viewModel, dentistVisit)
+
+        assertTrue(savedContents.last().startsWith("Flashlight turned on.\n\nWant me to set an alarm for "), savedContents.last())
+    }
+
+    @Test
+    fun `issue3141 a thank-you sets nothing and asks nothing`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        coEvery { inferenceEngine.generate(any()) } returns alarmTurn(listOf("I've set another one."))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        send(viewModel, "thanks")
+
+        coVerify(exactly = 0) { skill.execute(any()) }
+        assertEquals("No worries. I haven't set anything new.", savedContents.last())
+    }
+
+    @Test
+    fun `issue3141 a text tool call goes through the same gate`() = runTest(dispatcher) {
+        val requests = mutableListOf<String>()
+        coEvery { skillExecutor.execute(capture(requests), any(), any(), any()) } returns SkillResult.Success("Alarm set.")
+        val call = """{"name":"run_intent","arguments":{"intent_name":"set_alarm","time":"15:00"}}"""
+        coEvery { inferenceEngine.generate(any()) } answers { toolChainFlow(tokens = listOf(call)) }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        send(viewModel, dentistVisit)
+        assertEquals(emptyList<String>(), requests)
+        assertEquals(question, savedContents.last())
+
+        send(viewModel, "wake me at 3 in the afternoon")
+        val arguments = org.json.JSONObject(requests.single()).getJSONObject("arguments")
+        assertEquals("set_alarm", arguments.getString("intent_name"))
+        assertFalse(arguments.has("day"), "the call runs as the model made it")
+    }
+
+    /** The exact call of #3149. */
+    private fun dentistCall(vararg tokens: String) = toolChainFlow(
+        tokens = tokens.toList(),
+        chain = {
+            realToolSet.runIntent(
+                "create_calendar_event",
+                """{"title": "Dentist Tuesday", "date": "tomorrow", "time": "15:00", "duration_minutes": 60}""",
+            )
+        },
+    )
+
+    @Test
+    fun `issue3149 another day is asked about, and a yes without the permission prompts for it`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        coEvery { skill.execute(any()) } returns SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, "create_calendar_event")
+        coEvery { inferenceEngine.generate(any()) } returns
+            dentistCall("Bring your card. I've added the dentist to your calendar for tomorrow. Leave early.")
+        val viewModel = createViewModel()
+        val events = mutableListOf<ChatViewModel.UiEvent>()
+        val collecting = launch { viewModel.events.collect { events += it } }
+        advanceUntilIdle()
+        val day = java.time.LocalDate.now().plusDays(5)
+        val dayText = day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM"))
+        send(viewModel, "Dentist ${dayText.substringBefore(' ')} at 3, put it in the diary")
+
+        assertEquals("Bring your card. Leave early.\n\nDid you mean $dayText, 3 pm?", savedContents.last())
+        coVerify(exactly = 0) { skill.execute(any()) }
+
+        send(viewModel, "yes")
+        coVerify(exactly = 1) { skill.execute(match { it.arguments["date"] == day.toString() && it.arguments["time"] == "15:00" }) }
+        assertTrue(savedContents.last().contains("I'll add the event"), savedContents.last())
+        assertEquals(1, events.filterIsInstance<ChatViewModel.UiEvent.RequestCalendarPermission>().size)
+        collecting.cancel()
+    }
+
+    // A reply from a phone (E-2B). It is false: nothing was stored.
+    @Test
+    fun `issue3141 a claim to have tried a refused calendar event is replaced by the offer`() = runTest(dispatcher) {
+        val skill = setupCalendarCreate()
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf(
+                "I've tried to put the dentist visit on your Tuesday at 3:00 PM on your calendar. Have you checked your calendar to make sure it's there?",
+            ),
+            chain = { realToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""") },
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        send(viewModel, dentistVisit)
+
+        coVerify(exactly = 0) { skill.execute(any()) }
+        assertEquals(CalendarEventRequest.FALLBACK_REPLY, savedContents.last())
     }
 
     private fun setupRunIntent(result: SkillResult = SkillResult.DirectReply("Alarm set")) {
@@ -3076,7 +3318,7 @@ class ChatViewModelRetryStateMachineTest {
             // Turn 2: a tool runs, then the pass ends blank.
             flow {
                 realToolSet.loadSkill("run_intent")
-                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                realToolSet.runIntent("toggle_flashlight_on", "{}")
                 emit(GenerationResult.Complete(durationMs = 0))
             },
         )
@@ -3093,13 +3335,13 @@ class ChatViewModelRetryStateMachineTest {
     fun `blank pass after a successful tool shows the tool's confirmation without a retry`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
         setupLoadSkill()
-        setupRunIntent(SkillResult.Success("Alarm set for 7 AM."))
+        setupRunIntent(SkillResult.Success("Flashlight turned on."))
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
             // Turn 2: the tool succeeds, then the continuation ends blank (#2473).
             flow {
                 realToolSet.loadSkill("run_intent")
-                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                realToolSet.runIntent("toggle_flashlight_on", "{}")
                 emit(GenerationResult.Complete(durationMs = 0))
             },
         )
@@ -3108,7 +3350,7 @@ class ChatViewModelRetryStateMachineTest {
 
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
         coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
-        assertEquals("Alarm set for 7 AM.", savedContents.last())
+        assertEquals("Flashlight turned on.", savedContents.last())
     }
 
     @Test
@@ -3158,13 +3400,13 @@ class ChatViewModelRetryStateMachineTest {
     fun `blank pass after a failed then successful action shows only the success`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
         setupLoadSkill()
-        setupRunIntent(SkillResult.Failure("run_intent", "Could not set the alarm."))
+        setupRunIntent(SkillResult.Failure("run_intent", "Could not turn it on."))
         setupSkill("save_memory", SkillResult.Success("\u2713 Saved: \"apples\"."))
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
             flow {
                 realToolSet.loadSkill("run_intent")
-                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                realToolSet.runIntent("toggle_flashlight_on", "{}")
                 realToolSet.saveMemory("apples")
                 emit(GenerationResult.Complete(durationMs = 0))
             },
@@ -3180,14 +3422,14 @@ class ChatViewModelRetryStateMachineTest {
     fun `blank pass after a successful then failed action shows the earlier success, then the failure (#3120)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
         setupLoadSkill()
-        setupRunIntent(SkillResult.Failure("run_intent", "Could not set the alarm."))
+        setupRunIntent(SkillResult.Failure("run_intent", "Could not turn it on."))
         setupSkill("save_memory", SkillResult.Success("\u2713 Saved: \"apples\"."))
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
             flow {
                 realToolSet.saveMemory("apples")
                 realToolSet.loadSkill("run_intent")
-                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                realToolSet.runIntent("toggle_flashlight_on", "{}")
                 emit(GenerationResult.Complete(durationMs = 0))
             },
         )
@@ -3195,7 +3437,7 @@ class ChatViewModelRetryStateMachineTest {
         sendBlankRetryTurns()
 
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
-        assertEquals("\u2713 Saved: \"apples\".\nCould not set the alarm.", savedContents.last())
+        assertEquals("\u2713 Saved: \"apples\".\nCould not turn it on.", savedContents.last())
     }
 
     @Test
