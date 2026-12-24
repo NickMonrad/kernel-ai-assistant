@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.provider.ContactsContract
 import com.kernel.ai.core.inference.EmbeddingEngine
+import com.kernel.ai.core.memory.AliasLookup
 import com.kernel.ai.core.memory.ContactAliasRepository
 import com.kernel.ai.core.memory.ImportantDateRepository
 import com.kernel.ai.core.memory.clock.ClockRepository
@@ -143,6 +144,7 @@ class ContactWordStartRulesTest {
         val contentResolver = mockk<ContentResolver>(relaxed = true)
         val aliasRepository = mockk<ContactAliasRepository>(relaxed = true)
         coEvery { aliasRepository.getByAlias(any()) } returns null
+        coEvery { aliasRepository.lookup(any()) } returns AliasLookup.None
         every { context.contentResolver } returns contentResolver
         every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
         every {
