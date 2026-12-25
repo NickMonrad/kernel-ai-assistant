@@ -2127,7 +2127,7 @@ class ChatViewModel @Inject constructor(
         return done.filter { it !in left } + denials
     }
 
-    /** The reply when no event was added (#3178): [linesFor], then the app's line and offer with what stays of the model's [words] between them. */
+    /** The reply when no event was added (#3178): [linesFor], then the app's line and offer. After a refused call none of the model's [words] stays. */
     private fun calendarReply(words: String, claims: ClaimChecks?): String {
         if (!kernelAIToolSet.calendarCreateRefusedThisTurn()) {
             val left = withoutCalendarClaims(words)
@@ -2136,12 +2136,11 @@ class ChatViewModel @Inject constructor(
             return ((lines + own.all).distinct() + withCalendarRefusal(own.words)).joinToString("\n\n")
         }
         val others = OtherParts.besideEvent((claims ?: turnClaims)?.message.orEmpty(), hasCodeLine = kernelAIToolSet.codeRefusedInTurn())
-        val left = answersAfterRefusal(words, others)
-        val lines = linesFor(words, left, claims, ::withoutUnmadeChanges) - UnexecutedDataChange.ADD.honestReply
+        val lines = linesFor(words, left = "", claims, ::withoutUnmadeChanges) - UnexecutedDataChange.ADD.honestReply
         val said = linesAside.filter { line -> line in kernelAIToolSet.actionConfirmationsInTurn() || UnexecutedDataChange.entries.any { it.honestReply == line } }
         val handled = (lines + said).distinct().size + kernelAIToolSet.gateRefusalsInTurn().size + (if (kernelAIToolSet.clockStoppedInTurn()) 1 else 0)
-        val again = FramedTurnGate.SAY_THE_REST_AGAIN.takeIf { left.isEmpty() && !others.open(handled).isEmpty() }
-        return (lines + withCalendarRefusal(again ?: left)).joinToString("\n\n")
+        val again = FramedTurnGate.SAY_THE_REST_AGAIN.takeIf { !others.open(handled).isEmpty() }
+        return (lines + withCalendarRefusal(again.orEmpty())).joinToString("\n\n")
     }
 
     /** [reply] without its claims about a refused code (#3162): the app's line on it and [linesFor] stand there instead. Null when it claims nothing. */
