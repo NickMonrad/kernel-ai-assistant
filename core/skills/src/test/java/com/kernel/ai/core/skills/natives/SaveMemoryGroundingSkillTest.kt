@@ -239,7 +239,7 @@ class SaveMemoryGroundingSkillTest {
         assertInstanceOf(SkillResult.Failure::class.java, save("Teague sleeps on the sofa"))
     }
 
-    /** #1828: the model is never shown an archived memory, so its names say nothing about where the model got one. */
+    /** #1828: the model is no longer shown an archived memory, so its names say nothing about where the model got one. */
     @Test
     fun `an active summary counts as an older text and an archived one does not`() = runTest {
         fun summary(status: String) = flowOf(

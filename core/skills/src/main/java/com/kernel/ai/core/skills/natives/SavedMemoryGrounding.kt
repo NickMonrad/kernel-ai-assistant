@@ -33,7 +33,7 @@ class SavedMemoryCheck @Inject constructor(
         val grounding = SavedMemoryGrounding(content, said, userName, confirmed?.picked.orEmpty())
         val older = buildList {
             memoryRepository.getAllCoreMemories().filter { it.category == "user" }.mapTo(this) { it.content }
-            // The model is never shown an archived one (#1828).
+            // The model is no longer shown an archived one (#1828).
             memoryRepository.observeEpisodicMemories().first().filter { it.status == MemoryStatus.ACTIVE }.mapTo(this) { it.content }
             add(userProfileRepository.get())
             // search_memory also reads other chats to the model. Only messages with an unexplained name matter here.

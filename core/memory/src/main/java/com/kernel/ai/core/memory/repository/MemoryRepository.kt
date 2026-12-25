@@ -16,6 +16,7 @@ interface MemoryRepository {
         embeddingVector: FloatArray,
         origin: String = MemoryOrigin.UNKNOWN,
     ): String
+    /** True when this chat has an active episodic memory with exactly this text. */
     suspend fun hasEpisodicMemory(conversationId: String, content: String): Boolean
     /**
      * Store a permanent cross-conversation memory. [origin] is a [MemoryOrigin]. [sourceMessageIds] are the messages it came

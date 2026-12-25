@@ -16,13 +16,14 @@ interface EpisodicMemoryDao {
     @Query("SELECT * FROM episodic_memories WHERE conversationId = :conversationId ORDER BY createdAt DESC")
     suspend fun getByConversation(conversationId: String): List<EpisodicMemoryEntity>
 
-    /** Also true for an archived memory, so the same text is not saved twice. */
+    /** Active memories only: an archived one is not recalled, so the same text must be saved again to be known (#1828). */
     @Query(
         """
         SELECT EXISTS(
             SELECT 1 FROM episodic_memories
             WHERE conversationId = :conversationId
               AND content = :content
+              AND status = 'active'
         )
         """,
     )
@@ -58,7 +59,8 @@ interface EpisodicMemoryDao {
     )
     suspend fun archiveAllButNewest(keep: Int): Int
 
-    @Query("UPDATE episodic_memories SET lastAccessedAt = :timestamp WHERE id = :id")
+    /** A search returned this memory. If it was archived while the search ran, it is active again (#1828). */
+    @Query("UPDATE episodic_memories SET lastAccessedAt = :timestamp, status = REPLACE(status, 'archived', 'active') WHERE id = :id")
     suspend fun updateLastAccessedAt(id: String, timestamp: Long)
 
     @Query("SELECT * FROM episodic_memories ORDER BY createdAt DESC")

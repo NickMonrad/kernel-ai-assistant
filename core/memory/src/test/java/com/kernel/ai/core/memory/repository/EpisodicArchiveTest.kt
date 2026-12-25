@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -136,13 +137,30 @@ class EpisodicArchiveTest {
     }
 
     @Test
-    fun `an archived memory is listed for the Memory screen and for a forget, and its text is not saved twice`() = runBlocking {
+    fun `an archived memory is listed for the Memory screen and for a forget, and its text can be saved again`() = runBlocking {
         store("old", savedDaysAgo = 31)
         memory.prune()
 
         assertEquals(listOf(MemoryStatus.ARCHIVED), memory.observeEpisodicMemories().first().map { it.status })
         assertEquals(listOf("old"), memory.memoriesToForget(emptyList(), listOf("old")).map { it.id })
-        assertTrue(memory.hasEpisodicMemory("chat", textOf("old")))
+        assertFalse(memory.hasEpisodicMemory("chat", textOf("old")))
+        store("again", savedDaysAgo = 0)
+        assertTrue(memory.hasEpisodicMemory("chat", textOf("again")))
+    }
+
+    @Test
+    fun `a memory archived while a search was returning it is active again, and a replaced one stays replaced`() = runBlocking {
+        store("old", savedDaysAgo = 31)
+        store("replaced", savedDaysAgo = 31, status = MemoryStatus.SUPERSEDED)
+        memory.prune()
+
+        listOf("old", "replaced").forEach { dao.updateLastAccessedAt(it, now) }
+        memory.prune()
+
+        assertEquals(
+            mapOf("old" to MemoryStatus.ACTIVE, "replaced" to MemoryStatus.SUPERSEDED),
+            dao.getAll().associate { it.id to it.status },
+        )
     }
 
     @Test
