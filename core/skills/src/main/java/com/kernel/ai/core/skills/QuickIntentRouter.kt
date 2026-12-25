@@ -356,7 +356,7 @@ class QuickIntentRouter(
     // its time is not one either: the short alarm patterns would drop the day. Regex path only.
     private val CLOCK_PAUSE = """\s*(?:[,:;\u2026\u2013\u2014-]|\.{1,3})\s*"""
     private val CLOCK_PAUSE_NAME =
-        """(?:(?:set|start|create|make)\s+)?(?:(?:an?|my|the)\s+)?(?:(?!(?:an?|the|my|our|your|his|her|their|its|this|that|i|we|you|he|she|it|they|is|was|are|were|be|no|not)\b)[a-z][a-z'-]*\s+){0,3}"""
+        """(?:(?:set|start|create|make)\s+)?(?:(?:an?|my|the)\s+)?(?:(?!(?:an?|the|my|our|your|his|her|their|its|this|that|i|we|you|he|she|it|they|is|was|are|were|be|no|not)\b)\p{L}[\p{L}'-]*\s+){0,3}"""
     private val CLOCK_PAUSE_LENGTH = """\d+(?:\s*|-)(?:hours?|hrs?|minutes?|mins?|seconds?|secs?|h|m|s)"""
     private val CLOCK_PAUSE_TIME = """\d{1,2}(?::\d{2})?\s*(?:am|pm)"""
     private val CLOCK_PAUSE_END = """(?:,?\s*(?:please|thanks|thank\s+you|cheers|ta))?[.!]*\s*$"""
@@ -6136,10 +6136,12 @@ class QuickIntentRouter(
      */
     fun route(rawInput: String): RouteResult {
         if (frameBypass()) return routeMessage(rawInput)
-        SpokenTakeBack.withStop(rawInput)?.let { withStop ->
+        val withStop = SpokenTakeBack.withStop(rawInput)
+        if (withStop != null) {
             routeMessage(withStop).let { if (it is RouteResult.Clauses && it.takenBack != null) return it.copy(input = rawInput.trim()) }
         }
         val route = routeMessage(rawInput)
+        withoutTakenBackFact(rawInput, route)?.let { return it }
         return when {
             route !is RouteResult.FallThrough || route.handOff != null -> route
             route.frame == null -> namedBirthday(rawInput) ?: route
@@ -6147,6 +6149,108 @@ class QuickIntentRouter(
             else -> route
         }
     }
+
+    /**
+     * "Remember my sister is vegan, actually don't save that. Set a timer for 6 minutes." saved the fact, or did neither. Exactly the
+     * fact that is taken back is left out, and the rest of the message does what it does alone. The take-back ends the sentence of the
+     * fact, or is the next sentence. "Don't save that" may also come after a command, because it names the save.
+     *
+     * Null when [route] stands: it saves no such fact, or nothing else of the message is a command. When it can't be told what is taken
+     * back, the message is refused, as it is without a command that runs.
+     */
+    private fun withoutTakenBackFact(input: String, route: RouteResult): RouteResult? {
+        val isSaved = when (route) {
+            is RouteResult.Clauses -> route.takenBack == null && route.emergencyCall == null && route.clauses.any { keeps(it.result) }
+            else -> keeps(route)
+        }
+        // The fact is not saved, but nothing says so, or nothing else is done either.
+        val isIdle = when (route) {
+            is RouteResult.Clauses -> route.clauses.isEmpty()
+            is RouteResult.RegexMatch -> !isSaved && !hasEmergencyCall(route)
+            is RouteResult.FallThrough -> route.handOff == null && (route.frame == null || route.frame == FallThroughFrame.UnsafeClauses)
+            else -> false
+        }
+        if ((!isSaved && !isIdle) || input.length > RouterClauses.PASTE_CHARS) return null
+        val texts = RememberTurn.sentences(input).flatMap { withStops(it.text) }
+        val refused = if (isIdle) null else RouteResult.FallThrough(input, frame = FallThroughFrame.UnsafeClauses)
+        val back = texts.indices.drop(1).filter { isFactTakenBack(texts, it) }.singleOrNull()
+            ?: return refused.takeIf { texts.size > 1 && texts.indices.any { isUnclearTakeBack(texts, it) } }
+        val save = factBefore(texts, back) ?: return null
+        // After "Scrap that." it is not clear that a later command was meant, so such a turn stays as it is.
+        if (route is RouteResult.Clauses && route.takenBack != null && !RememberTurn.isExplicitTakeBack(texts[back])) return null
+        val content = keptBy(routeTurn(texts[save])) ?: keptBy(routeTurn(withoutStop(texts[save]))) ?: return null
+        // "Delete all my alarms. Remember my sister is vegan. Never mind." may mean both (#3007).
+        val isAboutOne = RememberTurn.isExplicitTakeBack(texts[back]) || RememberTurn.commandTakeBack(texts[back])?.lastOnly == true
+        if (!isAboutOne && texts.take(save).any { isOtherCommand(routeTurn(it)) }) return refused
+        // "… Set a timer for 6 minutes. Actually.": the timer may be what is taken back.
+        if (texts.drop(back + 1).any(::isSpent)) return refused
+        // "Don't save that, set a timer for 6 minutes."
+        val said = RememberTurn.takeBack(texts[back]).orEmpty()
+        val rest = texts.mapIndexedNotNull { i, text -> if (i == save) null else if (i == back) said.takeIf { it.isNotBlank() } else text }
+        if (rest.all { RememberTurn.isThanks(it) || RememberTurn.isLeadWord(it) }) {
+            return if (isIdle) null else RouteResult.Clauses(input.trim(), emptyList(), handOff = null, skipped = listOf(TAKEN_BACK), takenBack = content)
+        }
+        val left = rest.joinToString(" ") { if (it.last() in ".!?\u2026;") it else "$it." }
+        return when (val ran = routeMessage(left)) {
+            is RouteResult.RegexMatch, is RouteResult.NeedsSlot -> if (route is RouteResult.RegexMatch && isIdle && ran != route) null else
+                RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(left, ran)), handOff = null, skipped = listOf(TAKEN_BACK), takenBack = content)
+            is RouteResult.Clauses -> if (ran.takenBack != null || (isIdle && (route is RouteResult.RegexMatch || ran.handOff != null || ran.clauses.isEmpty()))) null else ran.copy(input = input.trim(), skipped = ran.skipped + TAKEN_BACK, takenBack = content)
+            else -> if (isIdle) null else RouteResult.Clauses(
+                input = input.trim(),
+                clauses = emptyList(),
+                handOff = RouteResult.FallThrough(left, frame = FallThroughFrame.UnsafeClauses, handOff = left),
+                skipped = listOf(TAKEN_BACK),
+                takenBack = content,
+            )
+        }
+    }
+
+    /** True for a route that stores something, or asks for what is missing to store it. "Don't forget X. Set an alarm for 7am." is a reminder. */
+    private fun keeps(route: RouteResult): Boolean = keptBy(route) != null || when (route) {
+        is RouteResult.RegexMatch -> route.intent.intentName == "add_reminder"
+        is RouteResult.NeedsSlot -> route.intent.intentName == "add_reminder" || route.intent.intentName == "save_important_date"
+        else -> false
+    }
+
+    /** The parts of [sentence]: what is said before "and remember …", the fact, and the take-back that ends it. */
+    private fun withStops(sentence: String): List<String> {
+        fun split(text: String) = (SpokenTakeBack.withStop(text) ?: codeWithStop(text))?.let { RememberTurn.sentences(it).map { part -> part.text } }
+        split(sentence)?.let { return it }
+        val and = AND_REMEMBER_RE.find(sentence) ?: return listOf(sentence)
+        return split(sentence.substring(and.range.last + 1))?.let { listOf(sentence.substring(0, and.range.first)) + it } ?: listOf(sentence)
+    }
+
+    private val AND_REMEMBER_RE = Regex(",?\\s+and\\s+(?=(?:remember|note\\s+that|don['\u2019]?t\\s+forget)\\s)", RegexOption.IGNORE_CASE)
+
+    /**
+     * "Remind me to call Mum at 5pm. Don't save that. Set a timer for 6 minutes." would set the reminder and say that it isn't saved, and
+     * "Remember to tell Mum I'm late, no, don't save that." may tell Mum all of it.
+     */
+    private fun isUnclearTakeBack(texts: List<String>, at: Int): Boolean =
+        (at in 1 until texts.lastIndex && RememberTurn.isExplicitTakeBack(texts[at]) && !asksToSave(texts[at - 1]) && keeps(routeTurn(texts[at - 1]))) ||
+            (asksToSave(texts[at]) && texts[at].indices.any { texts[at][it] == ',' && RememberTurn.isExplicitTakeBack(texts[at].substring(it + 1).trim()) })
+
+    private fun isFactTakenBack(texts: List<String>, at: Int): Boolean {
+        val save = factBefore(texts, at) ?: return false
+        if (RememberTurn.isExplicitTakeBack(texts[at])) return true
+        val isNext = (save + 1 until at).all { RememberTurn.isLeadWord(texts[it]) }
+        return isNext && (takesCodeBack(texts[save], texts[at]) || (RememberTurn.takeBack(texts[at]) == "" && !SpokenTakeBack.mayQuote(texts[save])))
+    }
+
+    /** The sentence before [at] that asks for a save, with nothing but commands between them. */
+    private fun factBefore(texts: List<String>, at: Int): Int? = (0 until at).lastOrNull { asksToSave(texts[it]) }
+        ?.takeIf { save -> (save + 1 until at).all { RememberTurn.isLeadWord(texts[it]) || isOtherCommand(routeTurn(texts[it])) } }
+
+    private fun asksToSave(sentence: String): Boolean = RouterLeads.strip(sentence).text.let {
+        if (RememberTurn.isRememberHead(it)) RouterClauses.isExplicitSave(it) else RememberTurn.isOtherSaveHead(it)
+    }
+
+    private fun isOtherCommand(route: RouteResult): Boolean = (route is RouteResult.RegexMatch || route is RouteResult.NeedsSlot) && keptBy(route) == null
+
+    /** "Remember my gate code is 7719, actually no, don't" with a stop for the comma, as in [answerBesideRemember]. */
+    private fun codeWithStop(sentence: String): String? = (maxOf(0, sentence.length - 40) until sentence.length)
+        .firstOrNull { sentence[it] == ',' && takesCodeBack(sentence.take(it), sentence.substring(it + 1).trim()) }
+        ?.let { sentence.replaceRange(it, it + 1, ".") }
 
     /**
      * #3051: "Forget my old address. My new one is 5 Kea Street. Don't save that, I mean it." went to the model, which could still ask to
@@ -6381,6 +6485,8 @@ class QuickIntentRouter(
         val at = others.firstOrNull { ',' !in own(texts[it]) && !JOINING_WORD_RE.containsMatchIn(texts[it]) && !OTHER_PERSON_RE.containsMatchIn(texts[it]) && hasEmergencyCall(routeTurn(own(texts[it]))) } ?: return null
         val call = routeTurn(own(texts[at])) as? RouteResult.RegexMatch ?: return null
         val rest = texts.filterIndexed { i, text -> i != at && !RememberTurn.isThanks(text) && !RememberTurn.isAgain(text) }.map { it.trimEnd('.', '!', '?', ' ') }
+        // "Remember this. I need an ambulance.": there is nothing to name.
+        if (rest.isEmpty()) return call
         return RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(texts[at], call)), handOff = null, skipped = listOf(notDoneLine(rest)))
     }
 

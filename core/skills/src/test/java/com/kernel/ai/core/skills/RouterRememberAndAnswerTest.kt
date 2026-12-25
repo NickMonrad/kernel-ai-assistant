@@ -401,6 +401,13 @@ class RouterRememberAndAnswerTest {
         val result = router.route("Remember my gate code is 7719. I need an ambulance.") as RouteResult.Clauses
         assertTrue(result.emergencyCall != null)
         assertEquals("I haven't done the rest yet: Remember my gate code is 7719. Ask me again.", result.emergencyNote)
+        // With nothing to name, the reply has no such line.
+        for (said in listOf("Remember this. I need an ambulance.", "Remember that. I need an ambulance.", "Remember this. Call 111.")) {
+            val alone = router.route(said)
+            val call = (alone as? RouteResult.Clauses)?.emergencyCall ?: alone as? RouteResult.RegexMatch
+            assertEquals("make_call", call?.intent?.intentName, said)
+            assertTrue((alone as? RouteResult.Clauses)?.skipped.orEmpty().none { "rest yet: ." in it }, "$said: $alone")
+        }
         // Either order, and never a save beside it: the note says that the fact is still to do.
         for (fact in listOf("my gate code is 7719", "my sister lives in Nelson")) {
             val turns = listOf("Remember $fact. I need an ambulance.", "Remember $fact. Call 111.", "Remember $fact. Call an ambulance.") +

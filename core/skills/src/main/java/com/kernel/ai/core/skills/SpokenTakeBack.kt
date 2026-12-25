@@ -19,19 +19,24 @@ internal object SpokenTakeBack {
     private const val MAX_CHARS = 400
 
     private const val AP = "['\u2019]?"
-    private val HEAD_RE = Regex("^.{0,60}?\\bremember\\s+(?!to\\b)(?:that\\s+)?", RegexOption.IGNORE_CASE)
+    private val HEAD_RE = Regex(
+        "^.{0,60}?\\b(?:remember|don['\u2019]?t\\s+forget|note|save|store|memori[sz]e|make\\s+a\\s+note|keep\\s+in\\s+mind)\\s+(?:that\\s+)?",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TO_DO_RE = Regex("^to\\s+", RegexOption.IGNORE_CASE)
     private val WORD_RE = Regex("\\S+")
 
-    /** [input] with a stop before the take-back that ends it. Null when it ends in none. */
+    /** The one sentence [input] with a stop before the take-back that ends it. Null when it ends in none. */
     fun withStop(input: String): String? {
         if (input.length > MAX_CHARS) return null
         val sentence = RememberTurn.sentences(input).singleOrNull() ?: return null
         val lead = RouterLeads.strip(sentence.text).text
-        if (!RememberTurn.isRememberHead(lead) || !RouterClauses.isExplicitSave(lead) || mayQuote(input)) return null
+        val asksToSave = if (RememberTurn.isRememberHead(lead)) RouterClauses.isExplicitSave(lead) else RememberTurn.isOtherSaveHead(lead)
+        if (!asksToSave || mayQuote(input)) return null
         val from = HEAD_RE.find(input)?.let { it.range.last + 1 } ?: return null
         val at = WORD_RE.findAll(input, from).map { it.range.first }.firstOrNull { at ->
             val fact = input.substring(from, at).trim()
-            isTakeBack(input.substring(at).trim(), fact) && isWholeFact(fact)
+            isTakeBack(input.substring(at).trim(), fact) && (isWholeFact(fact) || isWholeToDo(fact))
         } ?: return null
         return input.substring(0, at).trimEnd(' ', ',', '-', '\u2013', '\u2014') + ". " + input.substring(at)
     }
@@ -76,6 +81,12 @@ internal object SpokenTakeBack {
             "|i|you|we|they|he|she|people)$",
         RegexOption.IGNORE_CASE,
     )
+
+    /** "to buy milk". Not "to actually" or "to tell mum that". */
+    private fun isWholeToDo(text: String): Boolean {
+        val words = TO_DO_RE.replaceFirst(text, "").takeIf { it != text }?.split(' ', ',', '\n')?.filter { it.isNotEmpty() } ?: return false
+        return words.size >= 2 && !OPEN_END_RE.matches(words.last())
+    }
 
     /** "my gate code is 7719", "i can't eat satay". Not "my dog is called". */
     private fun isWholeFact(text: String): Boolean {

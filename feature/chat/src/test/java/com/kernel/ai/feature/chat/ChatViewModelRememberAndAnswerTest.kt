@@ -589,6 +589,21 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertTrue(shown.any { "I won't save that." in it }, "$shown")
         verify(exactly = 0) { inferenceEngine.generate(any()) }
 
+        // Batch 15-7: these saved the fact with the take-back inside.
+        for ((i, said) in listOf(
+            "Remember my sister is vegan, actually don't save that. Egg timer, 6 minutes.", "Egg timer, 6 minutes. Remember my gate code is 7719, actually don't save that.",
+            "Note that my sister is vegan. Actually, don't save that. Set a timer for 6 minutes.",
+        ).withIndex()) {
+            shown.clear()
+            send(said)
+            assertEquals(i + 2, ran.size, said)
+            assertEquals(emptyList<String>(), contents, said)
+            assertTrue(shown.any { "I won't save that." in it }, "$said: $shown")
+        }
+        ran.clear()
+        ran += "set_timer"
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+
         send("Remember my gate code is 7719. Don't save that. Set a timer for 5 minutes. Scrap that.")
         assertEquals(listOf("set_timer"), ran)
         assertEquals(emptyList<String>(), contents)
