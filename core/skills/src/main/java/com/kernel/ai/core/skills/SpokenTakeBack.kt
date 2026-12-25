@@ -36,31 +36,6 @@ internal object SpokenTakeBack {
         return input.substring(0, at).trimEnd(' ', ',', '-', '\u2013', '\u2014') + ". " + input.substring(at)
     }
 
-    /**
-     * #2990: the call that ends "remember my gate code is 7719, never mind, call 111". Null unless a take-back and nothing else stands
-     * between it and one whole plain fact. "The message was, never mind, call 111" and the steps of a procedure stay a note.
-     */
-    fun callAfter(input: String): String? {
-        if (input.length > MAX_CHARS || !EmergencyCall.mentions(input) || mayQuote(input)) return null
-        val lead = RouterLeads.strip(RememberTurn.sentences(input).singleOrNull()?.text ?: return null).text
-        if (!RememberTurn.isRememberHead(lead) || !RouterClauses.isExplicitSave(lead)) return null
-        val from = HEAD_RE.find(input)?.let { it.range.last + 1 } ?: return null
-        val starts = WORD_RE.findAll(input, from).map { it.range.first }.toList()
-        val call = starts.firstOrNull { at -> input.substring(at).let { EmergencyCall.mayCall(it) && EmergencyCall.isWholeCall(it) } } ?: return null
-        val isTakenBack = starts.any { at ->
-            val fact = input.substring(from, maxOf(from, minOf(at, call))).trim(' ', ',')
-            at < call && RememberTurn.takeBack(input.substring(at, call)) == "" && isWholeFact(fact) && !NOT_PLAIN_RE.containsMatchIn(fact)
-        }
-        return if (isTakenBack) input.substring(call) else null
-    }
-
-    /** The fact lists steps, sets a condition or tells what someone said, so the call may be part of it. */
-    private val NOT_PLAIN_RE = Regex(
-        "[,:;\u2013\u2014]|^(?:in|on|at|for|with|during|after|before|once|you)\\b|\\b(?:if|when|whenever|unless|until|case|emergency|fire|drill|first|then|next|steps?|rules?|plan|press|push|hold|tap" +
-            "|(?:shout|yell|explain|scream|whisper|answer|warn|mention|insist|remind|text|announc|advis|repli|think)(?:s|e?d|es)?|replies|thought)\\b",
-        RegexOption.IGNORE_CASE,
-    )
-
     /** [text] holds words that are not the user's own: a quote, a title, or what someone said. "Never mind" in it may be one of them. */
     fun mayQuote(text: String): Boolean = QUOTE_RE.containsMatchIn(text)
 
