@@ -664,7 +664,10 @@ class ActionsViewModel @Inject constructor(
                             return@collect
                         }
                         cancelCaptureDeadline()
+                        val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
+                        val heard = event.heardText?.takeUnless { echoedPrompt != null && isRetryPromptEcho(it, echoedPrompt) }
+                        if (heard != null && handleHeardText(screenMode, heard)) return@collect
                         // #790: Auto-retry with reprompt on voice errors during slot-fill or idle command.
                         // #1853: a capture that already handed off to asr4all is not retried; a retry
                         // would start the failing Android native recognizer again.
@@ -3095,6 +3098,26 @@ class ActionsViewModel @Inject constructor(
                 VoiceCaptureState.Idle -> false
             }
 
+
+    /**
+     * #3127: the recogniser failed after it had recognised [heard]. A command goes into the Quick Action sheet for the user
+     * to check and send; it never runs by itself, because the words may be cut off. A call for help is the exception: it
+     * only opens the phone app. Returns false for the answer to a question, which is asked again as before.
+     */
+    private fun handleHeardText(mode: VoiceCaptureMode, heard: String): Boolean {
+        val openSlot = _pendingSlot.value?.request?.missingSlot?.name
+        if (quickIntentRouter.isEmergencyCall(heard, answerTo = openSlot)) {
+            _voiceCaptureState.value = VoiceCaptureState.Processing(mode, heard)
+            if (mode == VoiceCaptureMode.SlotReply) onSlotReply(heard, InputMode.Voice) else executeAction(heard, InputMode.Voice)
+            return true
+        }
+        if (mode != VoiceCaptureMode.Command) return false
+        Log.d(TAG, "ActionsViewModel: no match after a partial, text kept for the user (len=${heard.length})")
+        _voiceCaptureState.value = VoiceCaptureState.Idle
+        _events.tryEmit(UiEvent.EditHeardCommand(heard))
+        speakForVoice(InputMode.Voice, HEARD_TEXT_NOTICE)
+        return true
+    }
 
     /**
      * A capture that ended without a usable answer: the slot or place re-ask, the command re-prompt, or the error.

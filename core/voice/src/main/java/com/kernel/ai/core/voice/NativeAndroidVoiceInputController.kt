@@ -1235,6 +1235,8 @@ class NativeAndroidVoiceInputController @Inject constructor(
                     } else {
                         null
                     },
+                    // #3127: the words already recognised go with the error instead of being lost.
+                    heardText = noMatchPartial?.takeIf { error == SpeechRecognizer.ERROR_NO_MATCH && it.isNotBlank() },
                 ),
             )
             _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId))

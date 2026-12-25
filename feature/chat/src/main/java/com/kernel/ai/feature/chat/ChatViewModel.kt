@@ -1651,7 +1651,10 @@ class ChatViewModel @Inject constructor(
                         awaitingVoicePlaybackCompletion = false
                         pendingVoiceReply = false
                         voicePresynthesis.discard()
+                        val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
+                        val heard = event.heardText?.takeUnless { echoedPrompt != null && isRetryPromptEcho(it, echoedPrompt) }
+                        if (heard != null && handleHeardText(heard)) return@collect
                         // #790: Retry before surfacing the error to the user. #1853: not after
                         // an asr4all hand-off; a retry would start the failing native recognizer again.
                         val handedOff = chatVoiceSessionId?.let { voiceInputController.latestNoticeFor(it) } != null
@@ -3771,6 +3774,30 @@ class ChatViewModel @Inject constructor(
         pendingVoiceReply = false
         voicePresynthesis.discard()
         onSilentChatCapture(ECHO_CAPTURE_MESSAGE, handedOff = false)
+    }
+
+    /**
+     * #3127: the recogniser failed after it had recognised [heard]. The words go into the text box for the user to check and
+     * send; they never run by themselves, because they may be cut off. A call for help is the exception: it only opens the
+     * phone app. Returns false when a question is open or the box already holds a draft: the usual re-ask follows.
+     */
+    private fun handleHeardText(heard: String): Boolean {
+        val openSlot = conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot?.name
+        if (quickIntentRouter.isEmergencyCall(heard, answerTo = openSlot)) {
+            chatVoiceAwaitingFinal = false
+            submitVoiceTranscript(heard)
+            return true
+        }
+        if (openSlot != null || _inputText.value.isNotBlank()) return false
+        Log.d(TAG, "ChatViewModel: no match after a partial, text kept for the user (len=${heard.length})")
+        _voiceMode.value = null
+        _voiceCaptureState.value = VoiceCaptureState.Idle
+        replaceInputText(heard)
+        _error.value = HEARD_TEXT_NOTICE
+        if (spokenResponsesEnabled) {
+            viewModelScope.launch { voiceOutputController.speak(VoiceSpeakRequest(HEARD_TEXT_NOTICE)) }
+        }
+        return true
     }
 
     /**
