@@ -1,6 +1,6 @@
 package com.kernel.ai.feature.chat
 
-import com.kernel.ai.core.skills.EmergencyTalk
+import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.StartedContact
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -106,18 +106,14 @@ class CallClaimCheckTest {
     }
 
     @Test
-    fun `speech gets the checked sentences and one letter of the next`() {
+    fun `speech gets the checked sentences and the start of the next`() {
+        val line = "I haven't called anyone. Ring 111 yourself."
         val check = CallClaimCheck(listOf("He fell")) { emptyList() }
         // The line needs no word of the model, and first aid is spoken one sentence at a time.
-        assertEquals("I haven't called anyone. Ring 111 yourself. A", check.speakable(""))
-        assertEquals("I haven't called anyone. Ring 111 yourself.\n\nKeep him still. A", check.speakable("Keep him still. An ambulance has been cal"))
-        assertEquals("I haven't called anyone. Ring 111 yourself.\n\nKeep him still. S", check.speakable("Keep him still. An ambulance has been called. Stay"))
-        val other = CallClaimCheck(listOf("Is Sam mad at me")) { emptyList() }
-        assertEquals("He is late. ", other.speakable("He is late. "))
-        assertEquals("He is late. I", other.speakable("He is late. I've tex"))
-        assertFalse(other.isSpokenWrong(other.onScreen("He is late. I've tex")))
-        // The line comes after words that were spoken, so the reply is spoken again.
-        assertTrue(other.isSpokenWrong(other.onScreen("He is late. I've texted Sam. ")))
+        assertEquals("$line A", check.opening + check.voiceEnd)
+        assertEquals("$line\n\nKeep him still. A", check.onScreen("Keep him still. An ambulance has been cal") + check.voiceEnd)
+        assertEquals("$line\n\nKeep him still. A", check.onScreen("Keep him still. An ambulance has been called. Stay") + check.voiceEnd)
+        assertEquals("", CallClaimCheck(listOf("Is Sam mad at me")) { emptyList() }.voiceEnd)
     }
 
     private fun steps(said: String, vararg parts: String): List<String> {
@@ -175,13 +171,13 @@ class CallClaimCheckTest {
     @Test
     fun `a message about a danger has the line once, before the first word and whatever the reply says`() {
         val line = "I haven't called anyone. Ring 111 yourself."
-        val dangers = javaClass.getResource("/call-claims-3187.txt")!!.readText().trim().lines().map { it.split(" | ")[1] }.filter(EmergencyTalk::isDanger)
+        val dangers = javaClass.getResource("/call-claims-3187.txt")!!.readText().trim().lines().map { it.split(" | ")[1] }.filter(EmergencyCall::isDanger)
         assertTrue(dangers.size > 250, "${dangers.size}")
         val replies = listOf("Keep calm.", "All sorted!", "Help is on its way.", "I've called 111. Keep calm.")
         assertEquals(emptyList<String>(), dangers.filterNot { CallClaimCheck(listOf(it)) { emptyList() }.opening == line })
         assertEquals(emptyList<String>(), dangers.filterNot { said -> replies.all { check(said, it).run { startsWith(line) && lastIndexOf(line) == 0 } } })
         // A text of the app, with the line already in the middle of it.
-        assertEquals("$line\n\nSaved.", CallClaimCheck(listOf("Dad collapsed")) { emptyList() }.withOpening("Saved.\n\n$line"))
+        assertEquals("$line\n\nSaved.", CallClaimCheck(listOf("Dad collapsed")) { emptyList() }.first("Saved.\n\n$line"))
         // Not when the dialler is open or the user has called for help, and not in the messages after it.
         assertEquals("", CallClaimCheck(listOf("Dad collapsed")) { listOf(StartedContact("make_call", "111")) }.opening)
         listOf(listOf("Dad collapsed and I called an ambulance"), listOf("Dad collapsed", "What do I do now")).forEach { said ->

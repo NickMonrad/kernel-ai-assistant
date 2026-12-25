@@ -41,6 +41,7 @@ object SkillOutcomeEvents {
         val held = LockedActionGate.check(call, outsideChat, voiceHandoffQuery)
         return (held ?: skill.execute(call).also {
             OutsideContent.note(call)
+            RemovalRuns.note(call, it)
             if (!outsideChat) StartedContacts.note(call, it)
         }).also { record(call, it) }
     }

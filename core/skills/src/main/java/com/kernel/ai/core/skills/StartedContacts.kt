@@ -11,11 +11,7 @@ data class StartedContact(val intent: String, val contact: String, val atMillis:
     /** The dialler was opened for an emergency number or service. */
     val isEmergency: Boolean get() = isCall && EmergencyCall.target(contact) != null
 
-    fun isJustNow(now: Long = System.currentTimeMillis()): Boolean = now - atMillis in 0..JUST_MILLIS
-
-    private companion object {
-        const val JUST_MILLIS = 15 * 60_000L
-    }
+    fun isJustNow(now: Long = System.currentTimeMillis()): Boolean = now - atMillis in 0..15 * 60_000L
 }
 
 /**

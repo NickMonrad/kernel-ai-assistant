@@ -24,7 +24,10 @@ import javax.inject.Singleton
 
 private const val TAG = "KernelAI"
 
-/** Whose words a save_memory text is (#1828): the model writes its own, every other route passes on the user's. */
+/**
+ * Whose words a save_memory text is (#1828): the model writes its own, every other route passes on the user's. "Save that" can
+ * store the user's own statement on the model's route too; [SaveMemorySkill] knows when it does (#3133).
+ */
 internal fun savedMemoryOrigin(route: IntentRoute): String =
     if (route == IntentRoute.LLM_TOOL) MemoryOrigin.MODEL_EXTRACTED else MemoryOrigin.USER_STATED
 
@@ -52,6 +55,13 @@ const val SAVE_NOT_CLEAR = "That isn't saved. To have me keep it, say \"remember
 const val SAVE_NEEDS_NAME = "That isn't saved. To have me keep it, say \"remember\" and then the whole thing in one message, with the name."
 
 private const val SECRET_NOT_SAVED_DETAIL = "Nothing was saved: the user did not ask to keep this code or password."
+
+/**
+ * The answer when the model tried to keep how a password is ("my wifi password is terrible") and nobody asked for it (#3162). The user
+ * doesn't know of the try, so it says nothing of a save. Shown only when the model has no words of its own.
+ */
+const val STATE_NOT_KEPT = "Thanks for letting me know."
+
 private const val SAVE_NOT_SUPPORTED_DETAIL = "Nothing was saved: the text is not supported by the user's messages in this chat."
 
 /**
@@ -127,7 +137,8 @@ bulk_add_to_list (two or more items) for that instead.
      */
     suspend fun refusal(modelContent: String, conversationId: String?): String? = withContext(Dispatchers.IO) {
         val userName = userProfileRepository.getName()
-        val content = factToSave(modelContent, conversationId, userName) ?: return@withContext SECRET_NOT_SAVED
+        val content = factToSave(modelContent, conversationId, userName)?.text ?: return@withContext SECRET_NOT_SAVED
+        if (content == STATE_NOT_KEPT) return@withContext STATE_NOT_KEPT
         SAVE_NOT_SUPPORTED.takeIf {
             clarificationPromptForSaveMemory(content, userName) == null &&
                 dictatedListIntent(listRouter, content, userName) == null &&
@@ -138,12 +149,18 @@ bulk_add_to_list (two or more items) for that instead.
     /**
      * The fact in the model's text, or the user's own statement before "save that". Empty when there is neither, so Jandal asks (#3103).
      * Codes and passwords that the user did not ask to keep are taken out; null when nothing else is left (#2981).
+     * [STATE_NOT_KEPT] when it only says how a password is (#3162).
      */
-    private suspend fun factToSave(modelContent: String, conversationId: String?, userName: String?): String? {
+    private suspend fun factToSave(modelContent: String, conversationId: String?, userName: String?): Fact? {
         val reading = SaveThat.read(modelContent, userName)
-        val fact = if (reading.mayUseStatement) savedMemoryCheck.statementBeforeSaveThat(conversationId)?.takeIf(reading::fits) ?: reading.text else reading.text
-        if (!SecretText.mayBeIn(fact)) return fact
-        return UnaskedSecrets.without(fact, savedMemoryCheck.chat(conversationId)).ifBlank { null }
+        val statement = if (reading.mayUseStatement) savedMemoryCheck.statementBeforeSaveThat(conversationId)?.takeIf(reading::fits) else null
+        val fact = Fact(statement ?: reading.text, isUsersStatement = statement != null)
+        if (!SecretText.mayBeIn(fact.text)) return fact
+        val chat = savedMemoryCheck.chat(conversationId)
+        // First, because "my password is rubbish" is no code for the user either.
+        val facts = UnaskedSecrets.withoutStates(fact.text, chat).ifBlank { return Fact(STATE_NOT_KEPT, isUsersStatement = false) }
+        val rest = UnaskedSecrets.without(facts, chat).ifBlank { return null }
+        return Fact(rest, fact.isUsersStatement)
     }
 
     /**
@@ -211,18 +228,22 @@ bulk_add_to_list (two or more items) for that instead.
         )
     }
 
+    private class Fact(val text: String, val isUsersStatement: Boolean)
+
     override suspend fun execute(call: SkillCall): SkillResult {
         val givenContent = call.arguments["content"]
-            ?: return SkillResult.Failure(name, "Missing 'content' argument")
+            ?: return SkillResult.modelHint(name, "Missing 'content' argument")
         return withContext(Dispatchers.IO) {
             try {
                 val userName = userProfileRepository.getName()
-                val rawContent = if (call.route == IntentRoute.LLM_TOOL) {
+                val fact = if (call.route == IntentRoute.LLM_TOOL) {
                     factToSave(givenContent, call.conversationId, userName)
                         ?: return@withContext SkillResult.Failure(name, SECRET_NOT_SAVED, technicalDetail = SECRET_NOT_SAVED_DETAIL)
                 } else {
-                    givenContent
+                    null
                 }
+                if (fact?.text == STATE_NOT_KEPT) return@withContext SkillResult.Failure(name, STATE_NOT_KEPT)
+                val rawContent = fact?.text ?: givenContent
                 clarificationPromptForSaveMemory(rawContent, userName)?.let { prompt ->
                     return@withContext SkillResult.DirectReply(prompt)
                 }
@@ -258,16 +279,16 @@ bulk_add_to_list (two or more items) for that instead.
                     content = content,
                     source = "agent",
                     embeddingVector = vector ?: floatArrayOf(),
-                    origin = savedMemoryOrigin(call.route),
+                    origin = if (fact?.isUsersStatement == true) MemoryOrigin.USER_STATED else savedMemoryOrigin(call.route),
                     sourceMessageIds = call.sourceMessageIds,
                     statesFact = sourceCheck(call.route, content, userName),
                 )
                 Log.d(TAG, "SaveMemorySkill: stored core memory (len=${content.length})")
                 // Success: action result — LLM narration appropriate
-                SkillResult.Success("✓ Saved: \"${content.take(100)}\".")
+                SkillResult.Success("✓ Saved: \"${content.take(100)}\".", savedText = content)
             } catch (e: Exception) {
                 Log.e(TAG, "SaveMemorySkill failed: ${e.javaClass.simpleName}")
-                SkillResult.Failure(name, e.message ?: "Failed to save memory")
+                SkillResult.unexpected(name)
             }
         }
     }

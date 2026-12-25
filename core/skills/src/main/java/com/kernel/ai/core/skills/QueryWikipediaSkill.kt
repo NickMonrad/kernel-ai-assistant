@@ -401,7 +401,7 @@ class QueryWikipediaSkill @Inject constructor(
 
     override suspend fun execute(call: SkillCall): SkillResult {
         val query = call.arguments["query"]?.trim()
-            ?: return SkillResult.Failure(name, "Missing required parameter: query.")
+            ?: return SkillResult.modelHint(name, "Missing required parameter: query.")
         val question = call.arguments[QUESTION_ARGUMENT]?.let(::stripExplicitWikipediaWrapper)?.takeIf { isFactualWikipediaQuestion(it) }
         return try {
             lookup(query, question)

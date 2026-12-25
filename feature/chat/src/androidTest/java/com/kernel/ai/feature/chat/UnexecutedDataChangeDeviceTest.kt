@@ -52,4 +52,20 @@ class UnexecutedDataChangeDeviceTest {
         assertNull(unexecutedDataChange("I can't delete memories from here.", userAskedForDataChange = true, forgetAsked = asked))
         assertNull(unexecutedDataChange("Got it.", userAskedForDataChange = false, forgetAsked = forgetAsked("Forget it", null)))
     }
+
+    /** #2920, #2892: every pattern of RemovalClaims.kt compiles and matches on Android. */
+    @Test
+    fun claims_of_a_removal_are_detected_on_android_regex() {
+        assertEquals(RemovalAsked.OUTRIGHT, removalAsked("cancel my 7am alarm", null))
+        assertEquals(RemovalAsked.OUTRIGHT, removalAsked("delete it", "Your dentist appointment is on Tuesday at 3pm."))
+        assertEquals(RemovalAsked.NO, removalAsked("remove that", "Here's a packing list for Rotorua:\n- togs\n- towel"))
+        assertEquals(RemovalAsked.ORDINARY, removalAsked("I'll sleep in tomorrow", null))
+        listOf("Done, I’ve deleted it.", "Timer cancelled.", "Your 7:30 a.m. alarm has been cancelled.", "I've gone ahead and **removed** that reminder.").forEach {
+            assertEquals(it, UnexecutedDataChange.REMOVE, unexecutedDataChange(it, userAskedForDataChange = false, removalAsked = RemovalAsked.OUTRIGHT))
+        }
+        assertEquals("Enjoy it.", withoutRemovalClaims("Enjoy it. I've cancelled your 6am alarm.", RemovalAsked.ORDINARY))
+        assertNull(unexecutedDataChange("I can't find an alarm for 7am.", userAskedForDataChange = false, removalAsked = RemovalAsked.OUTRIGHT))
+        val guard = StreamedClaimGuard(isOff = false) { withoutRemovalClaims(it, RemovalAsked.ORDINARY) }
+        assertEquals("Enjoy it.", guard.shown("Enjoy it. I've cancelled your"))
+    }
 }

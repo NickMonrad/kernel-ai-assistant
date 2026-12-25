@@ -1,14 +1,19 @@
 package com.kernel.ai.feature.chat
 
+import android.util.Log
+import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.FallThrough
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.ToolPresentation
+import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+
+private const val TAG = "KernelAI"
 
 /** What one clause did when the chat ran it (ADR 0023 step 2). */
 sealed interface ClauseOutcome {
@@ -187,6 +192,8 @@ class ClauseTurnRunner {
                 is RouteResult.NeedsSlot -> result.intent.intentName
                 else -> "unknown"
             }
-            ClauseOutcome.Failed(name, e.message ?: "Sorry, that didn't work.")
+            // The message is for the log only (#3178), and it can hold the user's words, so release logs get the class.
+            Log.e(TAG, "ClauseTurnRunner: $name threw ${e::class.simpleName}", e.takeIf { DebugVerboseLog.active() })
+            ClauseOutcome.Failed(name, UnknownIntentReplies.GENERIC_REPLY)
         }
 }

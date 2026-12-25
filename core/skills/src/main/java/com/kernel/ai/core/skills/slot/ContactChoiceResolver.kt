@@ -1,0 +1,296 @@
+package com.kernel.ai.core.skills.slot
+
+import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.intent.LockedActionPolicy
+import java.text.Normalizer
+import java.time.Duration
+import java.time.LocalDateTime
+
+/** The slot for "Did you mean Mary Smith?" after a close match (#2980). */
+const val CONTACT_CHOICE_SLOT = "contact_choice"
+
+/** Pending params: the bound contact id and the name the question said. A yes dials the id, if it still has that name. */
+const val CONTACT_CHOICE_ID = "contact_choice_id"
+const val CONTACT_CHOICE_NAME = "contact_choice_name"
+
+/** When the question was asked (ISO local date-time, wall clock). Checked alongside the monotonic stamp (review r2 M1). */
+const val CONTACT_CHOICE_ASKED_AT = "contact_choice_asked_at"
+
+/** When the question was asked, on the monotonic clock (nanoseconds). */
+const val CONTACT_CHOICE_ASKED_NANOS = "contact_choice_asked_nanos"
+
+/**
+ * The number the question matched, for the bound contact (review r3 item 9). A yes dials this number, not the contact's
+ * primary one, so a nickname keeps its own saved number.
+ */
+const val CONTACT_CHOICE_NUMBER = "contact_choice_number"
+
+/**
+ * Every did-you-mean key. A model call never carries one, so the handler and the lock gate both strip this set from
+ * a model call before anything reads it (review r4 item 2).
+ */
+val CONTACT_CHOICE_KEYS: Set<String> = setOf(
+    CONTACT_CHOICE_ID,
+    CONTACT_CHOICE_NAME,
+    CONTACT_CHOICE_NUMBER,
+    CONTACT_CHOICE_CONFIRM,
+    CONTACT_CHOICE_REFUSED,
+    CONTACT_CHOICE_ASKED_AT,
+    CONTACT_CHOICE_ASKED_NANOS,
+)
+
+/** The name the user refused. It is never suggested again (review r1 M2). */
+const val CONTACT_CHOICE_REFUSED = "contact_choice_refused"
+
+/**
+ * Set on the params of a name the user gave instead of a suggestion. The contact skill then asks "Call Tom Hale?" for
+ * any match and never acts on it at once (review r2, rule 4).
+ */
+const val CONTACT_CHOICE_CONFIRM = "contact_choice_confirm"
+
+val CONTACT_CHOICE_EXPIRY: Duration = Duration.ofMinutes(2)
+
+/**
+ * Reads a reply to "Did you mean Mary Smith?" (#2980), and the one rule for every screen (review r2).
+ *
+ * In order: a clear yes (whole phrases only; accents folded) does the bound action. A clear no ends it. A command the
+ * router recognises drops the question and runs (see [isCommandRoute]). Another action's verb ("text Tom Hale" with a
+ * call open) ends the question and runs as a new command. A different name is never acted on at once: it is asked
+ * again with the name found. Words of the suggested name without a yes ask again. Anything else asks again.
+ */
+object ContactChoiceResolver {
+
+    /** The monotonic clock for the expiry. Tests set it; the expiry never trusts the wall clock alone (review r2 M1). */
+    internal var monotonicNanos: () -> Long = System::nanoTime
+
+    sealed interface Outcome {
+        /** A yes, for the bound contact by its id. */
+        data object UseSuggested : Outcome
+
+        /** A different name. It is asked again with the name found; nothing is called or sent yet. */
+        data class NewName(val name: String) : Outcome
+
+        /** A no: the question ends and nothing is called or sent. */
+        data object End : Outcome
+
+        /** Not an answer: ask again, and count a miss. */
+        data object AskAgain : Outcome
+
+        /** Another action's words: the question ends and the reply runs as a new command. */
+        data object NewCommand : Outcome
+    }
+
+    private val VERBS_BY_INTENT = mapOf(
+        "make_call" to setOf("call", "ring", "dial"),
+        "send_sms" to setOf("text", "message"),
+        "send_email" to setOf("email", "mail"),
+    )
+    private val ALL_VERBS: Set<String> = VERBS_BY_INTENT.values.flatten().toSet()
+
+    private val NO_LEADS = setOf("no", "nope", "nah")
+    private val YES_LEADS = setOf("yes", "yep", "yeah", "yup")
+    private val FILLER = setOf("ok", "okay", "sure", "um", "uh", "hmm", "right", "fine", "alright", "all right", "maybe")
+
+    /** Filler a reply may open with before its real answer: "ok yes", "oh yes", "um yes". */
+    private val LEAD_FILLER = setOf("ok", "okay", "oh", "um", "uh", "hmm", "well")
+
+    // The phrase sets hold text as [clean] leaves it: apostrophes become spaces, so "that's" is "that s".
+    private val NO_PHRASES = setOf(
+        "no", "nope", "nah", "no thanks", "no thank you", "never mind", "not her", "not him", "not them",
+        "wrong", "that's wrong", "thats wrong",
+    ).map { clean(it) }.toSet()
+    private val YES_PHRASES = setOf(
+        "that's right", "thats right", "correct", "that's her", "thats her", "that's him", "that's them",
+        // Review r3 item 6: plain go-aheads.
+        "go ahead", "do it", "yes yes", "yes thanks", "yes thank you",
+    ).map { clean(it) }.toSet()
+
+    /** Replies that are neither a name nor a command: they ask again (review r2, rule 6). */
+    private val NOT_A_NAME = setOf(
+        "not now", "wait", "wait a sec", "hang on", "go back", "no worries", "yeah right",
+    ).map { clean(it) }.toSet()
+
+    /** Words a yes or a no may carry about the person: "yes that's right", "no, her". */
+    private val PERSON_WORDS = setOf("her", "him", "them", "that", "s", "is", "right", "correct", "it", "please", "one")
+
+    private val NAME_LEAD = Regex("(?i)^(i\\s+meant|i\\s+mean|call|ring|dial|text|message|email|mail)\\s+")
+
+    /** Whether a router result is a command: it drops an open did-you-mean question and runs (review r2, rule 3). */
+    fun isCommandRoute(route: QuickIntentRouter.RouteResult?): Boolean =
+        route is QuickIntentRouter.RouteResult.RegexMatch ||
+            route is QuickIntentRouter.RouteResult.NeedsSlot ||
+            route is QuickIntentRouter.RouteResult.Clauses
+
+    /**
+     * [reply] is what the user said. [suggestedName] is the name in the question. [question] is the spoken question,
+     * so an echo of it is not an answer. [intentName] is the open action, which decides its own verbs.
+     */
+    fun resolve(
+        reply: String,
+        suggestedName: String,
+        question: String? = null,
+        intentName: String = "make_call",
+    ): Outcome {
+        val cleaned = clean(reply)
+        if (cleaned.isEmpty() || cleaned in FILLER) return Outcome.AskAgain
+        if (question != null && cleaned == clean(question)) return Outcome.AskAgain
+        val words = cleaned.split(" ").dropWhile { it in LEAD_FILLER }
+        if (words.isEmpty()) return Outcome.AskAgain
+        val core = words.joinToString(" ")
+        // Review r3 item 7: "don't" and "don't call Mary" are a no.
+        if (words.first() == "dont" || words.take(2) == listOf("don", "t")) return Outcome.End
+        if (core in NO_PHRASES) return Outcome.End
+        if (core in YES_PHRASES || (words.size == 1 && LockedActionPolicy.isYes(core))) return Outcome.UseSuggested
+        if (core in NOT_A_NAME) return Outcome.AskAgain
+
+        val own = VERBS_BY_INTENT[intentName].orEmpty()
+        // Review r3 item 7: a pronoun, or "call her" with a call open, is not a name: it asks again, never looks up.
+        if (words.all { it in own || it in PERSON_WORDS }) return Outcome.AskAgain
+        // Another action's verb never fills this contact: the question ends, and the reply runs as a new command.
+        if (words.any { it in ALL_VERBS && it !in own }) return Outcome.NewCommand
+
+        val suggestedWords = clean(suggestedName).split(" ").toSet()
+        val first = words.first()
+        val rest = words.drop(1).filter { it !in own }
+        return when {
+            first in NO_LEADS -> {
+                if (rest.all { it in suggestedWords || it in PERSON_WORDS }) {
+                    Outcome.End
+                } else {
+                    Outcome.NewName(nameOnly(remainderAfterFirstWord(reply)))
+                }
+            }
+            first in YES_LEADS -> {
+                if (rest.all { it in suggestedWords || it in PERSON_WORDS }) {
+                    Outcome.UseSuggested
+                } else {
+                    Outcome.NewName(nameOnly(remainderAfterFirstWord(reply)))
+                }
+            }
+            // Only the suggested name's words, with no yes: an echo of the question, so it asks again (rule 5).
+            words.all { it in suggestedWords } -> Outcome.AskAgain
+            else -> Outcome.NewName(nameOnly(reply.trim().trimEnd('.', '!', '?', ',')))
+        }
+    }
+
+    /** The spoken name without a lead such as "call" or "I meant": "call Tom Hale" gives "Tom Hale". */
+    private fun nameOnly(text: String): String {
+        var out = text.trim()
+        while (NAME_LEAD.containsMatchIn(out)) out = out.replaceFirst(NAME_LEAD, "")
+        return out.trim(' ', ',', '.', '!', '?')
+    }
+
+    /** The reply without its first word, its trailing "please", and the punctuation around them. */
+    private fun remainderAfterFirstWord(reply: String): String =
+        reply.trim()
+            .replaceFirst(Regex("^\\S+"), "")
+            .replace(Regex("(?i)\\bplease\\b[\\s,.!?]*$"), "")
+            .trim(' ', ',', '.', '!', '?')
+
+    /**
+     * Accents removed (review r2: "Mārama" and "Marama" are one name), lower case, letters and digits only, single
+     * spaces. Apostrophes become spaces, so "that's" is "that s".
+     */
+    private fun clean(text: String): String {
+        val folded = Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+        return folded.lowercase().replace(Regex("[^\\p{L}\\p{Nd} ]+"), " ").trim().replace(Regex("\\s+"), " ")
+    }
+
+    /**
+     * What a reply does to the open question (#2980). Chat and Quick Actions both call this, so the expiry, the
+     * contact validator and the miss count are the same in both. The caller only maps the step to its own state.
+     */
+    fun step(
+        pending: PendingSlotRequest,
+        message: String,
+        validationRegistry: SlotValidationRegistry,
+        now: LocalDateTime,
+    ): ContactChoiceStep {
+        val suggested = pending.existingParams[CONTACT_CHOICE_NAME].orEmpty()
+        val outcome = resolve(message, suggested, pending.promptMessage, pending.intentName)
+        // Review r3 item 5: an expired question takes a reply other than a yes as a new message, not as an answer.
+        if (outcome != Outcome.UseSuggested && expired(pending, now)) return ContactChoiceStep.NewCommand
+        return when (outcome) {
+            // A yes after the expiry asks the same question again, stamped now; nothing is dialled on the old yes.
+            Outcome.UseSuggested -> if (expired(pending, now)) {
+                ContactChoiceStep.Reask(restamped(pending.existingParams, now))
+            } else {
+                // The bound contact id stays in the params: the intent re-reads that contact before it dials.
+                ContactChoiceStep.Dial(pending.existingParams)
+            }
+            // A different name goes through the contact validator, then is asked for, never dialled (rule 4).
+            is Outcome.NewName -> {
+                val base = pending.existingParams - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME - CONTACT_CHOICE_NUMBER -
+                    CONTACT_CHOICE_ASKED_AT - CONTACT_CHOICE_ASKED_NANOS
+                val validation = validationRegistry.validate(
+                    intentName = pending.intentName,
+                    slotName = "contact",
+                    value = outcome.name,
+                )
+                // The name refused now is kept, so it is never suggested again (review r1 M2). The confirm flag stays
+                // on a rejected name too, so the next name, asked for after "Who would you like to call?", still asks (r3 M1).
+                val refused = if (suggested.isBlank()) emptyMap() else mapOf(CONTACT_CHOICE_REFUSED to suggested)
+                if (validation.isValid) {
+                    ContactChoiceStep.NewContact(
+                        base + ("contact" to (validation.correctedValue ?: outcome.name)) + refused +
+                            (CONTACT_CHOICE_CONFIRM to "true"),
+                    )
+                } else {
+                    ContactChoiceStep.Invalid(
+                        base + refused + (CONTACT_CHOICE_CONFIRM to "true"),
+                        validation.errorMessage ?: "Please try again.",
+                    )
+                }
+            }
+            Outcome.End -> ContactChoiceStep.End
+            Outcome.AskAgain -> ContactChoiceStep.Miss
+            Outcome.NewCommand -> ContactChoiceStep.NewCommand
+        }
+    }
+
+    private fun restamped(params: Map<String, String>, now: LocalDateTime): Map<String, String> =
+        params + (CONTACT_CHOICE_ASKED_AT to now.toString()) + (CONTACT_CHOICE_ASKED_NANOS to monotonicNanos().toString())
+
+    /**
+     * True when the question is older than [CONTACT_CHOICE_EXPIRY] on either clock, or when either age is negative
+     * (review r2 M1). The wall clock can jump, and the monotonic clock can pause in deep sleep, so either one is enough.
+     */
+    fun expired(pending: PendingSlotRequest, now: LocalDateTime): Boolean {
+        val limitNanos = CONTACT_CHOICE_EXPIRY.toNanos()
+        pending.existingParams[CONTACT_CHOICE_ASKED_NANOS]?.toLongOrNull()?.let { askedNanos ->
+            val age = monotonicNanos() - askedNanos
+            if (age < 0 || age >= limitNanos) return true
+        }
+        val askedAt = pending.existingParams[CONTACT_CHOICE_ASKED_AT]
+            ?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
+        if (askedAt != null) {
+            val age = Duration.between(askedAt, now)
+            if (age.isNegative || age >= CONTACT_CHOICE_EXPIRY) return true
+        }
+        return false
+    }
+}
+
+/** The result of one reply to the did-you-mean question, mapped by the caller to its own state (#2980). */
+sealed interface ContactChoiceStep {
+    /** Yes: dial the bound contact by id. [params] keep the id and name. */
+    data class Dial(val params: Map<String, String>) : ContactChoiceStep
+
+    /** Yes after the expiry: ask the same question again. [params] carry the new stamps. */
+    data class Reask(val params: Map<String, String>) : ContactChoiceStep
+
+    /** A different name that passed the contact validator. [params] hold it as `contact`, with the confirm flag. */
+    data class NewContact(val params: Map<String, String>) : ContactChoiceStep
+
+    /** A new name the validator rejects. [base] has no choice params; [message] is the validator's reason. */
+    data class Invalid(val base: Map<String, String>, val message: String) : ContactChoiceStep
+
+    /** A no: the question ends, and nothing is called or sent. */
+    data object End : ContactChoiceStep
+
+    /** Not an answer: it counts as a miss. */
+    data object Miss : ContactChoiceStep
+
+    /** Another action's words: the question ends, and the reply runs as a new command. */
+    data object NewCommand : ContactChoiceStep
+}

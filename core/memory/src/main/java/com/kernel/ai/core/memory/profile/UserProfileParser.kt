@@ -250,7 +250,7 @@ object UserProfileParser {
         }
 
         return UserProfileYaml(
-            name = name,
+            name = name?.takeUnless(UserProfileYaml::isNoValue),
             role = role,
             location = location,
             environment = environment.take(25),

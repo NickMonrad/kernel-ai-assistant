@@ -1,5 +1,10 @@
 package com.kernel.ai.feature.chat
 
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import com.kernel.ai.core.inference.BackendType
+import com.kernel.ai.core.inference.BackgroundStartRefusedException
+import com.kernel.ai.core.inference.ContextOverflowException
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.KernelAIToolSet
@@ -14,6 +19,7 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotSpec
@@ -22,6 +28,7 @@ import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
+import com.kernel.ai.feature.chat.model.ChatUiState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -30,10 +37,12 @@ import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -42,6 +51,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 /**
  * #2956: "remember X. <something else>" through the whole chat, with the real router, the real [KernelAIToolSet] and its gate,
@@ -141,6 +152,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             every { mock.pendingSlotFor(any(), any()) } returns null
         }
         val vm = createViewModel(router)
+        chat = vm
         advanceUntilIdle()
         if (voice) {
             vm.startVoiceInput()
@@ -327,7 +339,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     @Test
     fun `a remember request in a turn that runs nothing is reported as not done, whatever the model says`() = runTest(dispatcher) {
         every { skillRegistry.get("save_memory") } returns SaveMemorySkill(memoryRepository, embeddingEngine, userProfileRepository, mockk(relaxed = true), mockk(relaxed = true))
-        val said = "Remember to feed the cat. My shed code is 3302. My dog is called Max."
+        val said = "Remember to feed the cat. My shed code is 3302. How old is the moon? My dog is called Max."
         for (claim in listOf(
             "Got it, I'll keep that in mind.", "Okay, noted.", "Got it! I'll remember to feed the cat, your shed code and Max.", "I've added feeding the cat to your list and saved your shed code.", "I've saved that.",
         )) {
@@ -351,7 +363,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         every { skillRegistry.get("get_weather_gps") } returns weather
         shown.clear()
         model("It's 18 degrees and sunny in Nelson.") { kernelAIToolSet.getWeather("Nelson", "0") }
-        send("Remember to feed the cat. My shed code is 3302. What's the weather like in Nelson today?")
+        send("Remember to feed the cat. My shed code is 3302. How old is the moon? What's the weather like in Nelson today?")
         assertTrue(shown.none { ForgetMemoryReplies.JOINED in it } && shown.last().startsWith(SAVE_NOT_CLEAR) && "18 degrees" in shown.last(), "$shown")
         // Recall is no request.
         shown.clear()
@@ -503,6 +515,682 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         send("Remember my gate code is 7719. Don't save that. Set a timer for 5 minutes. Scrap that.")
         assertEquals(listOf("set_timer"), ran)
         assertEquals(emptyList<String>(), contents)
+    }
+
+    @Test
+    fun `a code nobody asked to keep is left out, and the timer and the dog beside it are done and named`() = runTest(dispatcher) {
+        val ran = mutableListOf<String>()
+        every { skillRegistry.get("set_timer") } returns object : Skill {
+            override val name = "set_timer"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                ran += name
+                return SkillResult.Success("Timer set.")
+            }
+        }
+        model(advice)
+        for (thing in listOf("caravan", "boat")) {
+            ran.clear()
+            contents.clear()
+            shown.clear()
+            send("My $thing code is 5160. Set a timer for 5 minutes. Remember my dog is called Max.")
+            assertEquals(listOf("set_timer"), ran)
+            assertEquals(listOf("my dog is called Max"), contents)
+            val reply = shown.joinToString("\n")
+            for (part in listOf("Timer set.", "my dog is called Max", SECRET_NOT_SAVED)) assertEquals(1, reply.split(part).size - 1, "$part in $reply")
+            assertTrue("5160" !in reply, reply)
+        }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    /** #3162: on the S23U the model answered these without a call of save_memory, and nothing was saved. */
+    @Test
+    fun `a message with only a code is answered by the app, typed and spoken`() = runTest(dispatcher) {
+        for ((said, claim) in listOf(
+            "My boat code is 4386" to "Kia ora. Got it. The boat code is now 4386.",
+            "My caravan code is 6052" to "Kia ora. I'll make sure my caravan code is updated to 6052 now.",
+            "My caravan code is 5160" to "Kia ora. Thanks for the confirmation; that's locked in.",
+            "The ute code is 5160" to "Kia ora. My record shows your ute code is actually 7719. I've got the caravan and gate codes down too.",
+        )) for (voice in listOf(false, true)) {
+            shown.clear()
+            spoken.clear()
+            model(claim)
+            val vm = send(said, voice)
+            assertEquals(listOf(SECRET_NOT_SAVED), shown, said)
+            if (voice) assertEquals(listOf(SECRET_NOT_SAVED), spoken, said)
+            assertTrue(said in vm.getConversationAsText(), said)
+        }
+        assertEquals(emptyList<String>(), prompts)
+    }
+
+    @Test
+    fun `a code that answers the app's own question is the body of the text`() = runTest(dispatcher) {
+        val sent = mutableListOf<Map<String, String>>()
+        every { skillRegistry.get("send_sms") } returns object : Skill {
+            override val name = "send_sms"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                sent += call.arguments
+                return SkillResult.Success("Message ready.")
+            }
+        }
+        val vm = send("Text Mum")
+        assertTrue(slotFillerManager.hasPendingFor("conv-existing"), "$shown")
+        vm.onInputChanged("The gate code is 4821")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertEquals(listOf("The gate code is 4821"), sent.map { it["message"] })
+        assertEquals("Message ready.", shown.last())
+        assertEquals(emptyList<String>(), prompts)
+    }
+
+    @Test
+    fun `beside a question the model answers, and a claim to have kept the code goes without a save call`() = runTest(dispatcher) {
+        model("That's locked in. Try the coast road.")
+        send("My caravan code is 5160. Any tips for a trip?")
+        assertEquals("$SECRET_NOT_SAVED\n\nTry the coast road.", shown.last())
+        model("Try the coast road.")
+        send("My caravan code is 5160. Any tips for a trip?")
+        assertEquals("$SECRET_NOT_SAVED\n\nTry the coast road.", shown.last())
+        model("Your postcode is noted.")
+        send("My postcode is 6011. Any tips for a trip?")
+        assertEquals("Your postcode is noted.", shown.last())
+    }
+
+    /** #3178 beside #3162: each line once, the same shown and spoken. */
+    @Test
+    fun `a refused calendar event is said in voice too, after the code line`() = runTest(dispatcher) {
+        val phone = "I've tentatively set a calendar event for your dentist visit on Tuesday at 3 PM. You can check your calendar app to confirm."
+        val refused = com.kernel.ai.core.skills.CalendarEventRequest.FALLBACK_REPLY
+        for ((said, expected) in listOf(
+            "I have a dentist visit on Tuesday at 3. How do I remember it?" to refused,
+            "My boat code is 5160. I have a dentist visit on Tuesday at 3. How do I remember it?" to "$SECRET_NOT_SAVED\n\n$refused",
+        )) for (voice in listOf(false, true)) {
+            shown.clear()
+            spoken.clear()
+            model(phone) { kernelAIToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""") }
+            send(said, voice)
+            assertEquals(expected, shown.last(), said)
+            if (voice) assertEquals(expected.replace("\n\n", " "), spoken.joinToString(" ").replace("\n\n", " "), said)
+        }
+    }
+
+    /** #3162: the yes can be about the answer behind the line, so nothing is saved, and the line comes again. */
+    @Test
+    fun `a clear yes after the line and an answer gets the line again, and saves nothing`() = runTest(dispatcher) {
+        for ((request, count) in listOf("yes please" to 1, "Yes" to 1, "ok save it" to 1, "yes and what's the weather" to 0, "thanks" to 0)) for (reply in listOf("Okay, saved.", "Take the coast road, it's quieter.")) {
+            shown.clear()
+            contents.clear()
+            model("Try the coast road.")
+            val vm = send("My caravan code is 5160. Any tips for a trip?")
+            assertEquals("$SECRET_NOT_SAVED\n\nTry the coast road.", shown.last())
+            model(reply)
+            vm.onInputChanged(request)
+            vm.sendMessage()
+            advanceUntilIdle()
+            val text = shown.last()
+            assertEquals(count, text.split(SECRET_NOT_SAVED).size - 1, "$request: $text")
+            assertTrue(count == 0 || (text.startsWith(SECRET_NOT_SAVED) && "Okay, saved" !in text), "$request: $text")
+            assertEquals(emptyList<String>(), contents, request)
+        }
+        // Without the line before it, a yes is an ordinary one.
+        model("Try the coast road.")
+        val vm = send("Any tips for a trip?")
+        vm.onInputChanged("yes please")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertEquals("Try the coast road.", shown.last())
+    }
+
+    /** #3162: which words claim a save can't be listed, so the line is always there, first and once, shown and spoken. */
+    @Test
+    fun `every reply beside a told code starts with the app's line`() = runTest(dispatcher) {
+        coEvery { userProfileRepository.get() } returns "I have a dog called Max."
+        for (reply in listOf(
+            "I've updated your profile with it.", "That one's in the vault.", "Your boat is all squared away.", "Consider it done, Kiri.", "Try the coast road.", "$SECRET_NOT_SAVED Try the coast road.", "Your dog is called Max.",
+            "I'll have it ready when you ask.", "It's on the books now.", "Your profile has the new number.",
+        )) for (said in listOf("My boat code is 4386. What do you know about my dog?", "I got locked out again, the gate code is 7719", "My pin is 4821, is that a good one?", "My caravan code is 5160. Any tips for a trip?")) for (voice in listOf(false, true)) {
+            shown.clear()
+            spoken.clear()
+            model(reply)
+            send(said, voice)
+            for (text in listOf(shown.last()) + if (voice) listOf(spoken.joinToString(" ")) else emptyList()) {
+                assertTrue(text.startsWith(SECRET_NOT_SAVED), "$said: $text")
+                assertEquals(2, text.split("isn't saved").size, "$said: $text")
+            }
+        }
+        // An action that used the code: the text has it. An action beside it: the line stays.
+        model("Okay.")
+        every { skillRegistry.get("run_intent") } returns object : Skill {
+            override val name = "run_intent"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("Done.")
+        }
+        for ((params, hasLine) in listOf(
+            """{"title":"boat 4386"}""" to false, """{"title":"boat four three eight six"}""" to false, """{"title":"boat 4-3-8-6"}""" to false, """{"title":"milk"}""" to true, """{"title":"boat four three eight seven"}""" to true,
+        )) {
+            shown.clear()
+            model("Okay.") { kernelAIToolSet.runIntent("create_note", params) }
+            send("My boat code is 4386, what should I do with it?")
+            assertEquals(hasLine, shown.last().startsWith(SECRET_NOT_SAVED), "$params: $shown")
+        }
+    }
+
+    /** #3162: a code counts as kept only where the user finds it again as that code. */
+    @Test
+    fun `a code is kept by the words of a note, a list or a message, and not by a part of something else`() = runTest(dispatcher) {
+        var result: SkillResult = SkillResult.Success("Done.")
+        every { skillRegistry.get("run_intent") } returns object : Skill {
+            override val name = "run_intent"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = result
+        }
+        coEvery { skillExecutor.execute(any(), any(), any(), any()) } coAnswers { realExecutor.execute(firstArg(), secondArg()) }
+        val boat = "My boat code is 6052, what should I do with it?"
+        class Row(val said: String, val intent: String, val params: String, val hasLine: Boolean)
+        for (row in listOf(
+            Row(boat, "create_note", """{"content":"boat six oh five two"}""", false),
+            Row(boat, "add_to_list", """{"item":"boat code 6052","list_name":"boat"}""", false),
+            Row(boat, "bulk_add_to_list", """{"items":["milk","boat 6052"],"list_name":"boat"}""", false),
+            Row(boat, "send_sms", """{"contact":"Mum","message":"The boat code is 6052"}""", false),
+            Row("My boat code is 6052, can you remind me at 9 am to try it?", "add_reminder", """{"item":"try 6052 on the boat","time":"09:00"}""", false),
+            Row(boat, "send_sms", """{"phone":"021 6052 118","message":"On my way"}""", true),
+            Row(boat, "create_note", """{"content":"plumber 0216052118"}""", true),
+            Row("My wifi password is dragon, what should I do with it?", "add_to_list", """{"item":"dragonfruit","list_name":"shopping"}""", true),
+            Row("My boat code is 630, what should I do with it?", "set_alarm", """{"hours":"6","minutes":"30","label":"boat 630"}""", true),
+            Row(boat, "navigate_to", """{"destination":"6052 Harbour Road"}""", true),
+        )) {
+            shown.clear()
+            model("Okay.") { kernelAIToolSet.runIntent(row.intent, row.params) }
+            send(row.said, route = RouteResult.FallThrough(input = row.said))
+            assertEquals(row.hasLine, shown.last().startsWith(SECRET_NOT_SAVED), "${row.intent} ${row.params}: $shown")
+        }
+        // The same call written as text, and a question back, which keeps nothing.
+        shown.clear()
+        model("""{"name":"run_intent","arguments":{"intent_name":"create_note","content":"boat 6052"}}""")
+        send(boat)
+        assertTrue(shown.none { SECRET_NOT_SAVED in it }, "$shown")
+        shown.clear()
+        result = SkillResult.DirectReply("Which list should I add that item to?")
+        model("Okay.") { kernelAIToolSet.runIntent("add_to_list", """{"item":"boat 6052"}""") }
+        send(boat)
+        assertTrue(shown.last().startsWith(SECRET_NOT_SAVED), "$shown")
+        // A memory beside it that has the same word or year.
+        for ((said, memory) in listOf("My wifi password is biscuit. Any tips for a trip?" to "Kiri's dog is called Biscuit", "My boat code is 1987. Any tips for a trip?" to "Kiri was born in 1987")) {
+            shown.clear()
+            model("I've saved that.") { kernelAIToolSet.saveMemory(memory) }
+            send(said)
+            assertTrue(shown.last().startsWith(SECRET_NOT_SAVED), "$said: $shown")
+        }
+    }
+
+    /** The reviewer's sentences on #3192, each as a finished reply and as one that the user stopped or left. Nothing runs in these turns. */
+    @Test
+    fun `no false claim stays beside the app's own lines, finished, stopped or left`() = runTest(dispatcher) {
+        val notAdded = com.kernel.ai.core.skills.CalendarEventRequest.NOT_ADDED
+        val offered = com.kernel.ai.core.skills.CalendarEventRequest.FALLBACK_REPLY
+        val question = "I have a dentist visit on Tuesday at 3. How do I remember it?"
+        val refusedCall: suspend () -> Unit = { kernelAIToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""") }
+        val timer: suspend () -> Unit = { kernelAIToolSet.runIntent("set_timer", """{"duration_seconds":"300"}""") }
+        val visit = "I have a dentist visit on Tuesday at 3."
+        val again = com.kernel.ai.core.skills.FramedTurnGate.SAY_THE_REST_AGAIN
+        val withAlarm = "I have a dentist visit on Tuesday at 3. Set an alarm for 2 pm on Tuesday. How do I remember it?"
+        val alarm2: suspend () -> Unit = { kernelAIToolSet.runIntent("set_alarm", """{"time":"14:00","day":"tuesday"}""") }
+        val alarm: suspend () -> Unit = { kernelAIToolSet.runIntent("set_alarm", """{"time":"15:00","day":"tuesday"}""") }
+        class Case(val said: String, val reply: String, val expected: String, val before: Pair<String, String>? = null, val tools: suspend () -> Unit = {})
+        for (case in listOf(
+            // A told code is no text to edit.
+            Case("My shed code is 4471. How long do eggs take?", "I've deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes.\n\n${UnexecutedDataChange.REMOVE.honestReply}"),
+            // The user agreed to the event and none was made.
+            Case("yes please", "Done, it's in your calendar for Tuesday at 3.", offered, question to "$notAdded\n\nYou could write it down.\n\nDo you want me to?"),
+            // From the S21 (E-2B), word for word: the call was refused and the model believed in the event.
+            *listOf(
+                "$notAdded\n\nI've tentatively put it in there for you. It's a dentist visit on Tuesday at 3 PM. You can check your calendar to confirm.\n\nDo you want me to?",
+                "$notAdded\n\nI've looked at the request, but I don't have enough specific details to create a calendar event yet. Could you please tell me the full date for Tuesday?\n\nDo you want me to?",
+                "I have set a reminder for your dentist visit on Tuesday at 3.",
+                "All locked in for Tuesday, see you there.",
+            ).flatMap { reply ->
+                listOf(
+                    Case(question, reply, offered, tools = refusedCall),
+                    Case(withAlarm, reply, "Alarm set for 2 pm.\n\n$offered", tools = { refusedCall(); alarm2() }),
+                    Case(withAlarm, reply, "Alarm set for 2 pm.\n\n$offered", tools = { alarm2(); refusedCall() }),
+                )
+            }.toTypedArray(),
+            Case(question, "I've put it in for you. You could write it on the fridge. Try telling a friend too.", offered, tools = refusedCall),
+            Case(question, "You should get a reminder an hour before.", offered, tools = refusedCall),
+            Case("I start a late shift on Mondays.", "Thanks, it's all in there for Monday.", offered, tools = refusedCall),
+            Case("I start a late shift on Mondays.", "Good luck. You'll get a nudge.", offered, tools = refusedCall),
+            Case("Put my dentist visit on Tuesday at 3 in my calendar.", "I've added your visit to your calendar. You can check it there.", "I've added your visit to your calendar. You can check it there.", tools = refusedCall),
+            Case("I start a late shift on Mondays.", "Thanks for telling me about your shifts.", "Thanks for telling me about your shifts.", tools = refusedCall),
+            // Nothing of the model stays after a refused call, so the user is asked for anything else in the message again.
+            *listOf("$visit What's the capital of Peru?", "I have a dentist visit on Tuesday at 3 and what's the capital of Peru").flatMap { said ->
+                listOf(
+                    Case(said, "The capital of Peru is Lima.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+                    Case(said, "All locked in for Tuesday, see you there. The capital of Peru is Lima.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+                    Case(said, "I've put it in, and the capital of Peru is Lima.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+                )
+            }.toTypedArray(),
+            Case("$visit How long do eggs take?", "About ten minutes.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            Case("$visit How long do eggs take?", "About ten minutes. You could write it down.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            *listOf("$visit What should I bring?", "I have a dentist visit on Tuesday at 3 what should I bring", "$visit Should I set an alarm?", "$visit How do I prepare for the dentist?")
+                .flatMap { said -> listOf("Your ID and insurance card.", "All locked in for Tuesday, see you there.").map { Case(said, it, "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall) } }
+                .toTypedArray(),
+            Case("$visit What should I do so I don't forget?", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            // Without a clear yes, a statement about a calendar gets the line, also when an alarm was set.
+            *listOf("ok", "yes please", "yep add it", "yeah, that'd be great").flatMap { said ->
+                listOf(
+                    Case(said, "Done, it's in your calendar.", offered, question to offered),
+                    Case(said, "Your alarm is set. It's in your calendar too.", "Alarm set for 2 pm.\n\n$notAdded\n\nYour alarm is set.\n\nDo you want me to?", question to offered, tools = alarm),
+                    Case(said, "It's in your calendar and I've set an alarm.", "Alarm set for 2 pm.\n\n$offered", question to offered, tools = alarm),
+                    Case(said, "Your alarm is set.", "Your alarm is set.", question to offered, tools = alarm),
+                )
+            }.toTypedArray(),
+            Case("no thanks", "No worries, I'll leave your calendar as it is.", "No worries, I'll leave your calendar as it is.", question to offered),
+            Case("yes please", "Here is a joke.", "Here is a joke.", question to "Should I set an alarm for the appointment?"),
+            Case("Please tell me a joke", "Here is a joke.", "Here is a joke.", question to offered),
+            Case("yes please", "I've turned the torch on.", "I've turned the torch on.", question to offered, tools = { kernelAIToolSet.runIntent("toggle_flashlight_on", "{}") }),
+            // No advice of the model stays after a refused call.
+            Case(question, "I've scheduled it for Tuesday at 3. Put a note on the fridge.", offered, tools = refusedCall),
+            Case("yes please", "All sorted for Tuesday at 3.", "$notAdded\n\nAll sorted for Tuesday at 3.\n\nDo you want me to?", question to offered),
+            Case("no thanks", "No worries, enjoy your day.", "No worries, enjoy your day.", question to offered),
+            // Advice beside a claim excuses only itself.
+            Case(question, "Your appointment is set for Tuesday at 3, and you can add a note to it.", offered, tools = refusedCall),
+            Case(question, "You could add it to your calendar, or set a reminder.", offered, tools = refusedCall),
+            // Another request without a question.
+            Case("$visit I need a good dinner idea.", "All locked in for Tuesday, see you there.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            Case("I have a dentist visit on Tuesday at 3 and I need a good dinner idea", "All locked in. A mushroom risotto is an easy dinner.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            Case("$visit I need a dinner idea and it has to be vegan.", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            Case("$visit It's at the new clinic.", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            Case("$visit Thanks!", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            Case("Kia ora! $visit", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
+            // The alarm ran, or was denied, so nothing is left to say again. A question beside it is.
+            Case("$visit Set an alarm for 2 pm on Tuesday.", "All locked in.", "Alarm set for 2 pm.\n\n$offered", tools = { refusedCall(); alarm2() }),
+            Case("$visit Set an alarm for 2 pm on Tuesday.", "Your alarm is set.", "${UnexecutedDataChange.SET.honestReply}\n\n$offered", tools = refusedCall),
+            Case("$visit Set an alarm for 2 pm on Tuesday. How long do eggs take?", "All locked in.", "Alarm set for 2 pm.\n\n$notAdded\n\n$again\n\nDo you want me to?", tools = { refusedCall(); alarm2() }),
+            // A question that points back to the event is a question too.
+            *listOf("Will my phone buzz before it?", "What should I do after that?", "Will you nudge me before then?", "Can I eat before the dentist?", "Will it hurt?", "Can you ping me that morning?").map { Case("$visit $it", "You'll get a ping that morning.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall) }.toTypedArray(),
+            // Without a stop before it, as in speech. One line too many does no harm: the place after the time brings it too.
+            *listOf(
+                " should I eat first", ", any tips for staying calm?", " and need a dinner idea", " can I eat at 2", " thanks what should I bring", ". How do I remember what to bring?", " at the clinic in town",
+            ).map { Case("I have a dentist visit on Tuesday at 3$it", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall) }.toTypedArray(),
+            Case("My exam is coming up, any tips for staying calm?", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            *listOf(", thanks", " thanks Jandal", ". Thank you so much!", " how do I remember it", ". How can I make sure I don't forget it?").map { Case("I have a dentist visit on Tuesday at 3$it", "All locked in.", offered, tools = refusedCall) }.toTypedArray(),
+            *listOf("I start a late shift on Mondays", "I have a dentist visit on Tuesday the 5th at 3:30 pm", "I have a dentist visit on Tuesday, at half past two", "I have a dentist visit at 3 pm next Tuesday.")
+                .map { Case(it, "All locked in.", offered, tools = refusedCall) }.toTypedArray(),
+            Case("$visit Is it going to rain?", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            // Two claims in one sentence.
+            Case("My shed code is 4471. How long do eggs take?", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.SET.honestReply}\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. How long do eggs take?", "I've set your timer and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've set your timer and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.SET.honestReply}\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've set your timer and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\nEggs take ten minutes.", tools = timer),
+            Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "Timer set for 5 minutes. I've set your timer and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\nEggs take ten minutes.", tools = timer),
+            Case("My shed code is 4471. How long do eggs take?", "I've deleted your lunch reminder and saved the code. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\n${UnexecutedDataChange.REMOVE.honestReply}\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. How long do eggs take?", "I've saved the code and deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes."),
+            Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\nEggs take ten minutes.", tools = timer),
+            Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code, set your timer and deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\n${UnexecutedDataChange.REMOVE.honestReply}\n\nEggs take ten minutes.", tools = timer),
+        )) for (end in listOf("finished", "stopped", "left")) {
+            tearDown()
+            setUp()
+            shown.clear()
+            actionsWork()
+            case.before?.let { (said, reply) ->
+                coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
+                model(reply)
+                send(said, route = RouteResult.FallThrough(input = said))
+            }
+            val again = case.before != null
+            every { inferenceEngine.generate(any()) } answers {
+                flow {
+                    case.tools()
+                    emit(GenerationResult.Token(case.reply + " "))
+                    when (end) {
+                        "finished" -> emit(GenerationResult.Complete(durationMs = 1L))
+                        "stopped" -> { chat.cancelGeneration(); throw CancellationException("stopped") }
+                        else -> { ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(chat); throw CancellationException("left") }
+                    }
+                }
+            }
+            if (again) {
+                chat.onInputChanged(case.said)
+                chat.sendMessage()
+                advanceUntilIdle()
+            } else {
+                send(case.said, route = RouteResult.FallThrough(input = case.said))
+            }
+            assertEquals(case.expected, (if (end == "left" && !again) shown.first() else shown.last()).trim(), "$end: ${case.said} / ${case.reply}")
+        }
+    }
+
+    /** #3178, S21: "I've tried to put a reminder in your calendar" was on the screen until the app's text took its place. */
+    @Test
+    fun `no words of the model reach the screen after a refused event or a missing permission`() = runTest(dispatcher) {
+        val said = "I have a dentist visit on Tuesday at 3. How do I remember it?"
+        val asked = "Put my dentist visit on Tuesday at 3 in my calendar."
+        for ((message, needsPermission, isHidden) in listOf(Triple(said, false, true), Triple(asked, true, true), Triple(asked, false, false))) {
+            tearDown()
+            setUp()
+            actionsWork()
+            if (needsPermission) every { skillRegistry.get("run_intent") } returns object : Skill {
+                override val name = "run_intent"
+                override val description = name
+                override val schema = SkillSchema()
+                override suspend fun execute(call: SkillCall): SkillResult = calendarNeedsPermission.execute(call)
+            }
+            val screens = mutableListOf<String>()
+            every { inferenceEngine.generate(any()) } answers {
+                flow {
+                    kernelAIToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""")
+                    for (word in listOf("Alright, ", "I've put ", "a reminder ", "in your calendar. ")) {
+                        emit(GenerationResult.Token(word))
+                        kotlinx.coroutines.delay(500)
+                        screens += chat.getConversationAsText()
+                    }
+                    emit(GenerationResult.Complete(durationMs = 1L))
+                }
+            }
+            send(message, route = RouteResult.FallThrough(input = message))
+            assertEquals(4, screens.size)
+            assertEquals(isHidden, screens.none { "Alright" in it || "I've put" in it }, "$message $needsPermission: $screens")
+        }
+    }
+
+    /** #3162: a sentence that also claims the refused code goes whole. What was really done comes from the app's records, and what was not is denied. */
+    @Test
+    fun `beside a refused code no real action loses its confirmation and no other claim stays undenied`() = runTest(dispatcher) {
+        val shed = "My shed code is 4471 and"
+        val pin = "My locker PIN is 8820 and can you set a timer for the rice, twelve minutes"
+        val eggs = "$shed can you set a timer for the eggs, six minutes"
+        val both = "My shed code is 4471, can you set a timer for the eggs, six minutes, and get rid of the lunch reminder"
+        val delete = "$shed please delete my old lunch reminder"
+        val torch = "$shed could you get the torch going"
+        val sms = "$shed could you let Sam know I'm late"
+        val milk = "$shed we need milk, could you sort the list"
+        val visit = "$shed I have a dentist appointment on Tuesday at 3"
+        val pop = "Could you pop my dentist visit in the diary for Tuesday at 3, my shed code is 4471 by the way"
+        val timer = "set_timer" to """{"duration_seconds":"360"}"""
+        val cancel = "cancel_alarm" to """{"label":"lunch"}"""
+        val event = "create_calendar_event" to """{"title":"Dentist appointment","date":"tuesday","time":"15:00"}"""
+        val text = "send_sms" to """{"contact":"Sam","message":"I'm late"}"""
+        val list = "add_to_list" to """{"item":"milk","list_name":"shopping"}"""
+        val light = "toggle_flashlight_on" to "{}"
+        val timerSet = "Timer set for 5 minutes."
+        val cancelled = "Cancelled your lunch alarm."
+        val noSet = UnexecutedDataChange.SET.honestReply
+        val noRemove = UnexecutedDataChange.REMOVE.honestReply
+        val nothingElse = com.kernel.ai.core.skills.FramedTurnGate.NOTHING_ELSE_DONE + " " + com.kernel.ai.core.skills.FramedTurnGate.SAY_THE_REST_AGAIN
+        val offered = com.kernel.ai.core.skills.CalendarEventRequest.FALLBACK_REPLY
+        class Turn(val said: String, val reply: String, vararg val expected: String, val calls: List<Pair<String, String>> = emptyList())
+        val wrong = mutableListOf<String>()
+        for (turn in listOf(
+            Turn(eggs, "I've saved the code and set your timer. Salt the water.", timerSet, "Salt the water.", calls = listOf(timer)),
+            Turn(eggs, "I've set your timer and saved the code.", timerSet, calls = listOf(timer)),
+            Turn(eggs, "I've saved the code and set your timer. Salt the water.", noSet, "Salt the water."),
+            Turn(delete, "I've noted your code and deleted your lunch reminder. Enjoy lunch!", cancelled, "Enjoy lunch!", calls = listOf(cancel)),
+            Turn(delete, "I've noted your code and deleted your lunch reminder. Enjoy lunch!", noRemove, "Enjoy lunch!"),
+            Turn(both, "I've saved the code, set your timer and deleted your lunch reminder.", timerSet, noRemove, calls = listOf(timer)),
+            Turn(both, "I've saved the code, set your timer and deleted your lunch reminder.", timerSet, cancelled, calls = listOf(timer, cancel)),
+            Turn(torch, "I've saved the code and turned on the torch.", nothingElse),
+            Turn(torch, "I've saved the code and turned on the torch.", "Torch on.", calls = listOf(light)),
+            Turn(torch, "The torch is on and I've saved the code.", nothingElse),
+            Turn(torch, "The torch is on and I've saved the code.", "Torch on.", calls = listOf(light)),
+            Turn(sms, "I've saved the code and opened a text to Sam. Tap send when you're ready.", "Opened a text to Sam.", "Tap send when you're ready.", calls = listOf(text)),
+            Turn(sms, "I've saved the code and sent Sam a text.", nothingElse),
+            Turn(pin, "Your timer is set for twelve minutes and I've noted your PIN.", timerSet, calls = listOf(timer)),
+            Turn(pin, "Your timer is set and I've noted your PIN.", noSet),
+            Turn(pin, "I've noted your PIN and your timer is running. Rinse the rice.", timerSet, "Rinse the rice.", calls = listOf(timer)),
+            Turn(pin, "I've noted your PIN and your timer is running. Rinse the rice.", noSet, "Rinse the rice."),
+            Turn(eggs, "I've set your timer for six minutes, and I've saved the code.", timerSet, calls = listOf(timer)),
+            Turn(eggs, "Timer's on. I've saved the code and set your timer.", timerSet, "Timer's on.", calls = listOf(timer)),
+            Turn(milk, "I've saved the code and added milk to your shopping list.", "Added milk to your shopping list.", calls = listOf(list)),
+            Turn(milk, "I've saved the code and added milk to your shopping list.", nothingElse),
+            Turn(visit, "I've saved the code and added your appointment to the calendar. Bring your card.", offered, calls = listOf(event)),
+            Turn(pop, "I've added it to your calendar and noted the code. Bring your card.", "Done.", "Bring your card.", calls = listOf(event)),
+            // The answer went with the claim.
+            Turn("My shed code is 4471. What's the capital of Peru?", "I've saved the code, and the capital of Peru is Lima.", nothingElse),
+            Turn("My shed code is 4471. What's the capital of Peru?", "I've saved the code. The capital of Peru is Lima.", "The capital of Peru is Lima."),
+        )) for (stopped in listOf(false, true)) {
+            tearDown()
+            setUp()
+            shown.clear()
+            actionsWork()
+            every { inferenceEngine.generate(any()) } answers {
+                flow {
+                    turn.calls.forEach { (intent, params) -> kernelAIToolSet.runIntent(intent, params) }
+                    emit(GenerationResult.Token(turn.reply + " "))
+                    if (stopped) { chat.cancelGeneration(); throw CancellationException("stopped") }
+                    emit(GenerationResult.Complete(durationMs = 1L))
+                }
+            }
+            send(turn.said, route = RouteResult.FallThrough(input = turn.said))
+            val expected = (listOf(SECRET_NOT_SAVED) + turn.expected).joinToString("\n\n")
+            if (shown.last().trim() != expected) wrong += "stopped=$stopped ${turn.said} / ${turn.reply} ${turn.calls.map { it.first }}\n  want ${expected.replace("\n", "/")}\n  got  ${shown.last().trim().replace("\n", "/")}"
+        }
+        assertEquals(emptyList<String>(), wrong, wrong.joinToString("\n", "\n"))
+    }
+
+    private fun actionsWork() {
+        every { skillRegistry.get("run_intent") } returns object : Skill {
+            override val name = "run_intent"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success(
+                when (call.arguments["intent_name"]) {
+                    "set_timer" -> "Timer set for 5 minutes."
+                    "set_alarm" -> "Alarm set for 2 pm."
+                    "send_sms" -> "Opened a text to Sam."
+                    "cancel_alarm" -> "Cancelled your lunch alarm."
+                    "toggle_flashlight_on" -> "Torch on."
+                    "cancel_timer" -> "Cancelled your timer."
+                    "add_to_list" -> "Added milk to your shopping list."
+                    else -> "Done."
+                },
+            )
+        }
+    }
+
+    /** #3192: everything worked, so the reply is the model's own, without a denial and without another line of the app. */
+    @Test
+    fun `a true reply stays as it is`() = runTest(dispatcher) {
+        val offered = com.kernel.ai.core.skills.CalendarEventRequest.FALLBACK_REPLY
+        val question = "I have a dentist visit on Tuesday at 3. How do I remember it?"
+        val code = "My shed code is 4471. "
+        class Turn(val said: String, val reply: String, val before: String? = null, val intent: String? = null, val params: String = "{}")
+        for (turn in listOf(
+            Turn("Set a timer for 5 minutes and tell me how long eggs take.", "I've set your timer. Eggs take ten minutes.", intent = "set_timer", params = """{"duration_seconds":"300"}"""),
+            Turn("Set a timer for 5 minutes and tell me how long eggs take.", "Your timer is running. Eggs take ten minutes.", intent = "set_timer", params = """{"duration_seconds":"300"}"""),
+            Turn("Cancel my timer and tell me how long eggs take.", "I've cancelled your timer. Eggs take ten minutes.", intent = "cancel_timer"),
+            Turn("Cancel my timer and tell me how long eggs take.", "Your timer is cancelled. Eggs take ten minutes.", intent = "cancel_timer"),
+            Turn("Add milk to my shopping list and suggest a dinner.", "I've added milk to your shopping list. Try a curry.", intent = "add_to_list", params = """{"item":"milk","list_name":"shopping"}"""),
+            Turn("Turn on the torch and tell me a joke.", "The torch is on. Here is a joke.", intent = "toggle_flashlight_on"),
+            Turn("Put my dentist visit on Tuesday at 3 in my calendar.", "I've added it to your calendar for Tuesday at 3.", intent = "create_calendar_event", params = """{"title":"Dentist visit","date":"tuesday","time":"15:00"}"""),
+            Turn("yes please", "Done, it's in your calendar for Tuesday at 3.", before = offered, intent = "create_calendar_event", params = """{"title":"Dentist visit","date":"tuesday","time":"15:00"}"""),
+            Turn("yes please", "I've turned the torch on.", before = offered, intent = "toggle_flashlight_on"),
+            Turn("yes please", "I've turned the torch on.", before = "Should I turn the torch on for the appointment?", intent = "toggle_flashlight_on"),
+            Turn("Please tell me a joke", "Here is a joke.", before = offered),
+            Turn(code + "Set a timer for 5 minutes and tell me how long eggs take.", "I've set your timer. Eggs take ten minutes.", intent = "set_timer", params = """{"duration_seconds":"300"}"""),
+            Turn(code + "Cancel my timer and tell me how long eggs take.", "I've cancelled your timer. Eggs take ten minutes.", intent = "cancel_timer"),
+            Turn(code + "Turn on the torch and tell me a joke.", "I've turned the torch on. Here is a joke.", intent = "toggle_flashlight_on"),
+            Turn(code + "How long do eggs take?", "Eggs take ten minutes, so set a timer."),
+        )) for (stopped in listOf(false, true)) {
+            tearDown()
+            setUp()
+            shown.clear()
+            actionsWork()
+            turn.before?.let {
+                model(it)
+                send(question, route = RouteResult.FallThrough(input = question))
+            }
+            every { inferenceEngine.generate(any()) } answers {
+                flow {
+                    turn.intent?.let { kernelAIToolSet.runIntent(it, turn.params) }
+                    emit(GenerationResult.Token(turn.reply + " "))
+                    if (stopped) { chat.cancelGeneration(); throw CancellationException("stopped") } else emit(GenerationResult.Complete(durationMs = 1L))
+                }
+            }
+            if (turn.before == null) send(turn.said, route = RouteResult.FallThrough(input = turn.said)) else {
+                chat.onInputChanged(turn.said)
+                chat.sendMessage()
+                advanceUntilIdle()
+            }
+            val expected = (if (turn.said.startsWith(code)) "$SECRET_NOT_SAVED\n\n" else "") + turn.reply
+            assertEquals(expected, shown.last().trim(), "stopped=$stopped ${turn.said}")
+        }
+    }
+
+    /** The code's own line is not cut up by the check of a reply beside a command (#3167). */
+    @Test
+    fun `lines of the app are never read by a check`() {
+        val reply = "$SECRET_NOT_SAVED\n\nTry the coast road.\n\n${UnexecutedDataChange.REMOVE.honestReply}"
+        assertEquals(reply, OwnLines.around(reply, OwnLines.FIXED) { it.also { words -> assertEquals("Try the coast road.", words) } })
+        assertEquals(
+            "$SECRET_NOT_SAVED\n\nI haven't sent anything.\n\nTake the coast road.\n\n${UnexecutedDataChange.REMOVE.honestReply}",
+            OwnLines.around(reply, OwnLines.FIXED) { "I haven't sent anything.\n\nTake the coast road." },
+        )
+    }
+
+    private class End(val isStored: Boolean = true, val isSpoken: Boolean = true, val window: Int? = null, val model: suspend FlowCollector<GenerationResult>.() -> Unit)
+
+    private fun says(text: String): suspend FlowCollector<GenerationResult>.() -> Unit = { emit(GenerationResult.Token(text)); emit(GenerationResult.Complete(durationMs = 1L)) }
+
+    /** The chat of the last [send]. A stop comes from the model's flow, before the wait for the next word runs out. */
+    private lateinit var chat: ChatViewModel
+
+    private val ends = mapOf(
+        "answer" to End(model = says("Try the coast road.")),
+        "false claim twice" to End(model = says("I've turned on the heater.")),
+        "raw tool call twice" to End(model = says("""{"name":"run_intent","arguments":{"intent_name":"toggle_flashlight_on"}}""")),
+        "nothing twice" to End(model = says("")),
+        "tool that failed" to End(model = { kernelAIToolSet.runIntent("create_note", """{"title":"milk"}"""); says("Okay.")() }),
+        "closed with text" to End(model = { emit(GenerationResult.Token("Try the coast road.")) }),
+        "closed without text" to End(model = {}),
+        "engine error" to End(isStored = false, isSpoken = false, model = { emit(GenerationResult.Error("engine failed")) }),
+        "too hot" to End(isStored = false, model = { emit(GenerationResult.Error(THERMAL_CRITICAL_NOTICE)) }),
+        // These two leave voice mode, so nothing is spoken.
+        "exception" to End(isSpoken = false, model = { throw IllegalStateException("broken") }),
+        "chat too long" to End(model = { throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries") }),
+        "background start refused" to End(model = { throw BackgroundStartRefusedException() }),
+        "window too small" to End(isSpoken = false, window = 2000, model = says("never")),
+        "stopped" to End(isSpoken = false, model = { emit(GenerationResult.Token("Try the coast road.")); chat.cancelGeneration() }),
+        "stopped with an exception" to End(isSpoken = false, model = { emit(GenerationResult.Token("Try the coast road.")); chat.cancelGeneration(); throw CancellationException("stopped") }),
+        "stopped before a word" to End(isStored = false, isSpoken = false, model = { chat.cancelGeneration(); throw CancellationException("stopped") }),
+        "left" to End(isSpoken = false, model = { emit(GenerationResult.Token("Try the coast road.")); ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(chat); throw CancellationException("left") }),
+    )
+
+    /** #3162: however a turn ends, its last text on screen, in the chat history and spoken says that the code isn't saved, once. */
+    @ParameterizedTest
+    @CsvSource(
+        "answer", "false claim twice", "raw tool call twice", "nothing twice", "tool that failed", "closed with text", "closed without text", "engine error", "too hot", "exception", "chat too long", "background start refused",
+        "window too small", "stopped", "stopped with an exception", "stopped before a word", "left",
+    )
+    fun `the app's line is on every way a turn can end`(name: String) {
+        val end = ends.getValue(name)
+        // #3187: in a danger the line about help is on all of them too, and it is first.
+        val help = "I haven't called anyone. Ring 111 yourself."
+        val turns = listOf(
+            "My caravan code is 5160. Any tips for a trip?" to listOf(SECRET_NOT_SAVED), "Any tips for a trip?" to emptyList(),
+            "Dad collapsed" to listOf(help), "Dad collapsed. My caravan code is 5160. What now?" to listOf(help, SECRET_NOT_SAVED),
+        )
+        for (voice in listOf(false, true)) for ((said, lines) in turns) {
+            tearDown()
+            setUp()
+            endsWithLine("$name voice=$voice $said", end, voice, said, lines)
+        }
+    }
+
+    private fun endsWithLine(name: String, end: End, voice: Boolean, said: String, lines: List<String>) = runTest(dispatcher) {
+        shown.clear()
+        spoken.clear()
+        every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
+        every { skillRegistry.get("run_intent") } returns object : Skill {
+            override val name = "run_intent"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Failure("run_intent", "I couldn't add that note.")
+        }
+        end.window?.let {
+            every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(it)
+            every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(BackendType.GPU)
+            every { skillRegistry.buildNativeDeclarations() } returns (1..10).joinToString("\n") { n -> "  - skill_$n: " + "x".repeat(70) }
+        }
+        every { inferenceEngine.generate(any()) } answers { flow { end.model(this) } }
+        val vm = send(said, voice)
+        val screen = vm.uiState.launchIn(this)
+        advanceUntilIdle()
+        screen.cancel()
+        val texts = listOfNotNull(
+            "screen" to (vm.uiState.value as ChatUiState.Ready).messages.last().content.takeUnless { name.startsWith("left") }, ("stored" to (if (name.startsWith("left")) shown.firstOrNull() else shown.lastOrNull()).orEmpty()).takeIf { end.isStored },
+            ("spoken" to spoken.joinToString(" ")).takeIf { voice && end.isSpoken },
+        )
+        for ((where, text) in texts) if (text != null) {
+            assertTrue(text.isNotBlank(), "$name $where")
+            assertTrue(text.replace("\n\n", " ").startsWith(lines.joinToString(" ")), "$name $where: $text")
+            for (line in listOf("code or password isn't saved", "I haven't called anyone")) {
+                assertEquals(lines.count { line in it }, text.split(line).size - 1, "$name $where: $text")
+            }
+        }
+        if (end.window != null) verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    /** #3162, S23U: the memory had the code, and the same reply said that the code isn't saved. */
+    @Test
+    fun `a code that a memory of this turn holds is not called unsaved, whoever stored it`() = runTest(dispatcher) {
+        val first = "Remember my dog is called Max. My ute code is 7719."
+        val all = "My dog is called Max. My ute code is 7719"
+        fun lines() = (shown.joinToString("\n").split("code or password isn't saved").size - 1) to (spoken.joinToString("\n").split("code or password isn't saved").size - 1)
+        fun reset() { contents.clear(); shown.clear(); spoken.clear() }
+        coEvery { skillExecutor.execute(any(), any(), any(), any()) } coAnswers { realExecutor.execute(firstArg(), secondArg()) }
+        for (voice in listOf(false, true)) {
+            // The router's clause, then the model. It may save the code again, or repeat the line from the chat.
+            for ((reply, again) in listOf("Cheers." to null, "$SECRET_NOT_SAVED Cheers." to null, "Cheers." to "Kiri's ute code is 7719")) {
+                reset()
+                model(reply) { again?.let { kernelAIToolSet.saveMemory(it) } }
+                send(first, voice)
+                assertTrue(contents.any { "7719" in it }, "$contents")
+                assertEquals(0 to 0, lines(), "$shown $spoken")
+                assertTrue("Cheers." in shown.last(), "$shown")
+            }
+            // Stopped after the clause saved it.
+            reset()
+            every { inferenceEngine.generate(any()) } answers { flow { emit(GenerationResult.Token("Cheers.")); chat.cancelGeneration() } }
+            send(first, voice)
+            assertTrue(contents.any { "7719" in it }, "$contents")
+            assertEquals(0 to 0, lines(), "$shown $spoken")
+            // The model's own save, as a tool call and as text, in digits and in words. The text the tool stored counts, not the text it was given.
+            for ((stored, count) in listOf(all to 0, "Kiri's ute code is seven seven one nine" to 0, "Kiri's dog is called Max" to 1)) for (asText in listOf(false, true)) {
+                reset()
+                saveResult = { SkillResult.Success("Saved.", savedText = stored) }
+                if (asText) model("""{"name":"save_memory","arguments":{"content":"$all"}}""") else model("Cheers.") { kernelAIToolSet.saveMemory(all) }
+                send(first, voice, route = RouteResult.FallThrough(input = first))
+                assertEquals(count to if (voice) count else 0, lines(), "$stored asText=$asText: $shown $spoken")
+            }
+            saveResult = { SkillResult.Success("Saved: \"$it\".") }
+            // The app's own save, when the model called nothing.
+            for ((stored, count) in listOf(all to 0, "Kiri's dog is called Max" to 1)) {
+                reset()
+                every { skillRegistry.get("save_memory") } returns mockk<SaveMemorySkill>(relaxed = true) { coEvery { saveAsked(any(), any()) } returns SkillResult.Success("\u2713 Saved: \"$stored\".", savedText = stored) }
+                model("Cheers.")
+                send(first, voice, route = RouteResult.FallThrough(input = first))
+                assertEquals(count to if (voice) count else 0, lines(), "$stored: $shown $spoken")
+                assertTrue("\u2713 Saved: \"$stored\"." in shown.last(), "$shown")
+            }
+            every { skillRegistry.get("save_memory") } returns saveSkill
+            // Two codes and one of them stored.
+            reset()
+            model("Cheers.") { kernelAIToolSet.saveMemory("Kiri's ute code is 7719") }
+            send("My ute code is 7719. My boat code is 4386. Any tips for a trip?", voice)
+            assertEquals(1 to if (voice) 1 else 0, lines(), "$shown $spoken")
+            // The code first: the router saves the dog alone, and the reply names that and nothing else.
+            reset()
+            model("Cheers.")
+            send("My ute code is 7719. Remember my dog is called Max.", voice)
+            assertEquals(listOf("my dog is called Max"), contents)
+            assertEquals(listOf("Saved: \"my dog is called Max\"."), shown)
+        }
     }
 
     @Test

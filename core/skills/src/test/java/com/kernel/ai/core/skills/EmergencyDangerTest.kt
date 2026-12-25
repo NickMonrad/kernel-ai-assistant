@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-class EmergencyTalkTest {
+class EmergencyDangerTest {
 
     @Test
     fun `a danger, and everyday words that are none`() {
@@ -14,6 +14,6 @@ class EmergencyTalkTest {
             "How do I treat a burn?", "My phone died", "This heat is killing me", "I fell asleep on the couch", "The game keeps crashing", "What are the signs of a stroke", "I need help with my homework",
             "I cut my finger chopping onions", "My laptop is on fire today", "I had a seizure ten years ago", "The curry was so hot, my mouth's on fire", "The smoke alarm needs a new battery", "Dropped my keys in the pool and I'm late",
         )
-        assertEquals(dangers, (dangers + everyday).filter(EmergencyTalk::isDanger))
+        assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
     }
 }

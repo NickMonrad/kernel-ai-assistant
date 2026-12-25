@@ -1,6 +1,8 @@
 package com.kernel.ai.core.skills.natives
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kernel.ai.core.memory.entity.MessageEntity
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,10 +49,30 @@ class SavedMemoryGroundingDeviceTest {
         assertEquals("The gate code is 4821", kept("The gate code is 4821", "the old code doesn't work please remember the gate code is 4821"))
         assertEquals("", kept("The gate code is 4821", "you don't need to remember the gate code 4821"))
         assertEquals("", kept("Nick's PIN is 0001", "my PIN is triple zero one"))
+        assertEquals("", kept("Nick's caravan code is 5160", "my caravan code is 5160"))
+        assertEquals("", kept("The gate code is 7719", "the gate code is 7719, don't go and save it"))
+        assertEquals("The gate code is 7719", kept("The gate code is 7719", "I don't have a pen can you remember the gate code is 7719"))
+        assertEquals("My gate code is 7719.", UnaskedSecrets.withoutAsk("My gate code is 7719. Remember that."))
         assertEquals(AskedFact.Reading.Unclear("she's allergic to nuts", needsName = true), AskedFact.read("btw she's allergic to nuts, so please keep that in mind"))
         assertEquals(AskedFact.Reading.Fact("I have got a cat"), AskedFact.read("Keep in mind that I've got a cat, thanks!"))
         assertEquals(AskedFact.Reading.Unclear(), AskedFact.read("she's a queen \uD83D\uDE02 keep that in mind"))
         assertEquals(AskedFact.Reading.Fact("The house has a leak"), AskedFact.read("Save this: this house has a leak"))
         assertEquals(AskedFact.Reading.NotAsked, AskedFact.read("Mum says keep that in mind"))
+    }
+
+    /** #2922: the patterns of [StoredRequestTurns]. */
+    @Test
+    fun everyRequestTurnPatternRuns() {
+        fun isLeftOut(text: String, request: String): Boolean {
+            val call = JSONObject(mapOf("skillName" to "run_intent", "requestJson" to request, "resultText" to "", "isSuccess" to true)).toString()
+            val turn = listOf(MessageEntity("u", "c", "user", text, null, 1L), MessageEntity("a", "c", "assistant", "Done.", null, 2L, toolCallJson = call))
+            return StoredRequestTurns().find(turn).isNotEmpty()
+        }
+        assertEquals(true, isLeftOut("Hey Jandal, I'd like a timer for the pasta, 11 minutes", "{intent_name=set_timer}"))
+        assertEquals(true, isLeftOut("Add milk, bread and eggs to my shopping list", "{intent_name=add_to_list, item=milk, bread and eggs}"))
+        assertEquals(true, isLeftOut("Text Sam I’m late", "{\"intent_name\":\"send_sms\",\"message\":\"I'm late\"}"))
+        assertEquals(false, isLeftOut("set an alarm for 7 my shift starts early", "{intent_name=set_alarm}"))
+        assertEquals(false, isLeftOut("Set an alarm – torn hamstring", "{intent_name=set_alarm}"))
+        assertEquals(false, isLeftOut("call centres make me anxious", "{intent_name=make_call}"))
     }
 }

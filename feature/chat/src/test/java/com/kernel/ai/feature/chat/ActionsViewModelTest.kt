@@ -97,6 +97,7 @@ class ActionsViewModelTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
     }
 
@@ -1403,6 +1404,18 @@ class ActionsViewModelTest {
         }
 
     @Test
+    fun `issue3178 a quick action that throws shows the plain line, not the exception`() = runTest(dispatcher) {
+        val failingSkill = CapturingRunIntentSkill { throw IllegalStateException("camera service down") }
+        every { skillRegistry.get(any()) } answers { failingSkill.takeIf { firstArg<String>() == "run_intent" } }
+
+        viewModel.executeAction("turn on the torch")
+        advanceUntilIdle()
+
+        assertEquals("I couldn't do that one. Try asking another way.", viewModel.error.value)
+        assertEquals("I couldn't do that one. Try asking another way.", insertedActions.single().resultText)
+    }
+
+    @Test
     fun `slot reply execution failure records truthful error state`() = runTest(dispatcher) {
         val failingSkill = CapturingRunIntentSkill { throw IllegalStateException("Dialer exploded") }
         every { skillRegistry.get(any()) } answers {
@@ -1420,9 +1433,9 @@ class ActionsViewModelTest {
         advanceUntilIdle()
 
         assertNull(viewModel.pendingSlot.value)
-        assertEquals("Dialer exploded", viewModel.error.value)
+        assertEquals("I couldn't do that one. Try asking another way.", viewModel.error.value)
         assertEquals(1, insertedActions.size)
-        assertEquals("Error: Dialer exploded", insertedActions.single().resultText)
+        assertEquals("I couldn't do that one. Try asking another way.", insertedActions.single().resultText)
         assertEquals(false, insertedActions.single().isSuccess)
     }
 

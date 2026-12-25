@@ -255,13 +255,13 @@ class CallClaimChatTest : ChatViewModelTestFixture() {
     @Test
     fun `a plain reply is written word by word`() = runTest(dispatcher) {
         val parts = arrayOf("Kiwi ", "are ", "birds. ", "They ", "can", "not ", "fly. ", "They ", "sleep ", "by day.")
-        assertEquals(parts.indices.map { parts.take(it + 1).joinToString("") }, screen("What are kiwi like", *parts))
+        assertEquals(parts.indices.map { parts.take(it + 1).joinToString("").trimEnd() }, screen("What are kiwi like", *parts))
     }
 
     @Test
     fun `a sentence about a text is held halfway, and the claim is never seen`() = runTest(dispatcher) {
         assertEquals(
-            listOf("He ", "He is late. ", "He is late. I've ", "I haven't sent anything.\n\nHe is late.", "I haven't sent anything.\n\nHe is late. Ask him."),
+            listOf("He", "He is late.", "He is late. I've ", "I haven't sent anything.\n\nHe is late. Ask him."),
             screen("Is Sam mad at me", "He ", "is late. ", "I've ", "texted ", "Sam. ", "Ask him."),
         )
     }

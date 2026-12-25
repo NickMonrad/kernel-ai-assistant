@@ -81,16 +81,17 @@ class ChatViewModelSaveThatTest : ChatViewModelTestFixture() {
     }
 
     /** The reply to [request] after [first] and Jandal's [answer], and how often the model ran for it. */
-    private fun TestScope.replyAfter(first: String, answer: String, request: String): Pair<String, Int> {
+    private fun TestScope.replyAfter(first: String, answer: String, request: String, router: QuickIntentRouter? = null): Pair<String, Int> {
         rows.clear()
         saved.clear()
         sources.clear()
-        val viewModel = createViewModel(mockk<QuickIntentRouter>(relaxed = true) { every { route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) } })
+        val viewModel = createViewModel(router ?: mockk<QuickIntentRouter>(relaxed = true) { every { route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) } })
         advanceUntilIdle()
         modelReply = answer
         send(viewModel, first)
         modelReply = leak
         generations = 0
+        val before = rows.count { it.role == "assistant" }
         val reply = send(viewModel, request)
         // Nothing streams, so stopping leaves no empty bubble.
         if (generations == 0) {
@@ -98,7 +99,7 @@ class ChatViewModelSaveThatTest : ChatViewModelTestFixture() {
             advanceUntilIdle()
             val shown = viewModel.getConversationAsText().orEmpty()
             assertTrue(shown.trim().endsWith(reply), shown)
-            assertEquals(2, rows.count { it.role == "assistant" })
+            assertEquals(before + 1, rows.count { it.role == "assistant" })
         }
         return reply to generations
     }
@@ -119,6 +120,40 @@ class ChatViewModelSaveThatTest : ChatViewModelTestFixture() {
             assertEquals("\u2713 Saved: \"the ladder is behind the shed\"." to 0, replyAfter("the ladder is behind the shed", "Good to know.", request), request)
             assertEquals(listOf("the ladder is behind the shed"), saved.toList(), request)
             assertEquals(listOf(rows.first { it.role == "user" }.id), sources.single(), request)
+        }
+    }
+
+    /** #3162: the model said "Okay, saved." and nothing was. */
+    @Test
+    fun `yes to the app's own line about a code saves the code, and no does not`() = runTest(dispatcher) {
+        for (request in listOf("yes please", "Yes", "keep it", "please do", "ok save it", "save that", "remember that")) {
+            assertEquals("\u2713 Saved: \"Nick's boat code is 4386\"." to 0, replyAfter("My boat code is 4386", "unused", request, realRouter), request)
+            assertEquals(listOf("Nick's boat code is 4386"), saved.toList(), request)
+        }
+        for (said in listOf("Kia ora, my boat code is 4386", "The boat code is 4386.", "4386 is my boat code", "Hey Jandal, just so you know, my boat code is 4386", "Here's my gate code: 4386", "My camera login is kiri.t")) {
+            assertEquals(0, replyAfter(said, "unused", "yes please", realRouter).second, said)
+            assertTrue(saved.single().let { "4386" in it || "kiri.t" in it } && "ora" !in saved.single(), "$said: $saved")
+        }
+        for (request in listOf("No", "no thanks", "don't")) {
+            assertEquals("Okay, I won't save it." to 0, replyAfter("My boat code is 4386", "unused", request, realRouter), request)
+            assertEquals(emptyList<String>(), saved.toList(), request)
+        }
+    }
+
+    /** #3162 beside #3167: the app says its line about the code in a message of its own, after the command. */
+    @Test
+    fun `yes after a command and the line about a code saves only the code`() = runTest(dispatcher) {
+        every { skillRegistry.get("set_timer") } returns object : com.kernel.ai.core.skills.Skill {
+            override val name = "set_timer"
+            override val description = name
+            override val schema = com.kernel.ai.core.skills.SkillSchema()
+            override suspend fun execute(call: com.kernel.ai.core.skills.SkillCall) = com.kernel.ai.core.skills.SkillResult.Success("Timer set.")
+        }
+        for (said in listOf("Set a timer for 5 minutes. My boat code is 5160", "My boat code is 5160. Set a timer for 5 minutes.")) {
+            val (reply, runs) = replyAfter(said, "unused", "yes please", realRouter)
+            assertEquals(0, runs, "$said: $rows")
+            assertTrue(reply.startsWith("\u2713 Saved: \"Nick's boat code is 5160"), "$said: $reply")
+            assertEquals(listOf("Nick's boat code is 5160"), saved.map { it.trimEnd('.') }, said)
         }
     }
 

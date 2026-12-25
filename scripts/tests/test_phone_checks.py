@@ -23,13 +23,14 @@ import phone_checks as pc  # noqa: E402
 SHIPPED = sorted((HERE.parent / "device" / "checks").glob("*.json"))
 SCHEMA = """
 create table conversations (id text, pendingReplyUserMsgId text);
-create table messages (id text, conversationId text, role text, content text, timestamp integer, forget_state text);
+create table messages (id text, conversationId text, role text, content text, timestamp integer, forget_state text, toolCallJson text);
 create table core_memories (content text, createdAt integer, origin text, status text);
 create table important_dates (label text, month integer, day integer, created_at integer);
 create table scheduled_alarms (id text, entry_type text, label text, createdAt integer, triggerAtMillis integer, enabled integer,
-  duration_ms integer, alarm_hour integer, alarm_minute integer);
+  duration_ms integer, alarm_hour integer, alarm_minute integer, one_off_date_epoch_day integer);
 create table list_items (text text, createdAt integer, notificationTime integer);
 create table episodic_memories (content text, createdAt integer);
+create table user_profile (profileText text);
 create table quick_actions (userQuery text, skillName text, resultText text, timestamp integer);
 """
 EVIDENCE = {"replies.txt", "log.txt", "database.json", "kernel_db"}
@@ -90,7 +91,7 @@ class FakePhone:
             conv = self.conv = f"c{self.count}"
             self.db.execute("insert into conversations values (?, null)", (conv,))
         self.db.execute("update conversations set pendingReplyUserMsgId = ? where id = ?", (mid, conv))
-        self.db.execute("insert into messages values (?,?,?,?,?,null)", (mid, conv, "user", text, self.ms()))
+        self.db.execute("insert into messages values (?,?,?,?,?,null,null)", (mid, conv, "user", text, self.ms()))
         self.write(f"ADB_INTENT_TRACE commandId=x-{self.count} input=redacted submitMode=Text")
         answer = self.replies.get(text, "Righto.")
         if isinstance(answer, list):
@@ -112,7 +113,7 @@ class FakePhone:
             for line in options.get("log", []):
                 self.write(line)
             if reply is not None:
-                self.db.execute("insert into messages values (?,?,?,?,?,null)", (mid + "r", conv, "assistant", reply, self.ms()))
+                self.db.execute("insert into messages values (?,?,?,?,?,null,null)", (mid + "r", conv, "assistant", reply, self.ms()))
             for sql in options.get("sql", []):
                 self.db.execute(sql, {"now": self.ms()})
             self.db.execute("update conversations set pendingReplyUserMsgId = null where id = ?", (conv,))

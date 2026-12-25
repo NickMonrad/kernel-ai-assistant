@@ -64,8 +64,8 @@ class KernelAIToolSetCalendarRequestTest {
     @Test
     @DisplayName("a request for an event still runs the create")
     fun requestRuns() = runTest {
-        toolSet.resetTurnState(userMessage = "add dentist on Tuesday at 3 to my calendar")
-        val result = toolSet.runIntent("create_calendar_event", """{"title":"Dentist","date":"tuesday","time":"15:00"}""")
+        toolSet.resetTurnState(userMessage = "add dentist tomorrow at 3 to my calendar")
+        val result = toolSet.runIntent("create_calendar_event", """{"title":"Dentist","date":"tomorrow","time":"15:00"}""")
 
         coVerify(exactly = 1) { runIntentSkill.execute(any()) }
         assertFalse(result.containsKey("error"), "result: $result")
@@ -87,8 +87,8 @@ class KernelAIToolSetCalendarRequestTest {
     @DisplayName("a router hand-off flag lives for its own turn only: the next turn in any chat is gated again")
     fun handOffFlagIsTurnLocal() = runTest {
         // The hand-off turn: confirmed, so the create runs even though the words alone would not ask.
-        toolSet.resetTurnState(userMessage = "I start a late shift on Mondays at the warehouse.", calendarRequestConfirmed = true)
-        toolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"monday","time":"22:00"}""")
+        toolSet.resetTurnState(userMessage = "I start a late shift tomorrow at the warehouse.", calendarRequestConfirmed = true)
+        toolSet.runIntent("create_calendar_event", """{"title":"Late shift","date":"tomorrow","time":"22:00"}""")
         coVerify(exactly = 1) { runIntentSkill.execute(any()) }
 
         // That turn ends early (no generation reset of the flag): the next turn, from any chat, is gated.
@@ -107,5 +107,20 @@ class KernelAIToolSetCalendarRequestTest {
 
         coVerify(exactly = 0) { runIntentSkill.execute(any()) }
         assertTrue(result["error"] == CalendarEventRequest.REFUSAL)
+    }
+
+    @Test
+    @DisplayName("#3149: another day in the call is held, with the user's day and the other parameters")
+    fun otherDayIsHeld() = runTest {
+        val day = java.time.LocalDate.now().plusDays(5)
+        val name = day.dayOfWeek.name.lowercase().replaceFirstChar(Char::uppercase)
+        toolSet.resetTurnState(userMessage = "Dentist $name at 3, put it in the diary")
+        toolSet.runIntent("create_calendar_event", """{"title": "Dentist $name", "date": "tomorrow", "time": "15:00", "duration_minutes": 60}""")
+
+        coVerify(exactly = 0) { runIntentSkill.execute(any()) }
+        val held = toolSet.heldClockCall()!!
+        assertEquals("create_calendar_event", held.intentName)
+        assertEquals(mapOf("title" to "Dentist $name", "date" to day.toString(), "time" to "15:00", "duration_minutes" to "60"), held.params)
+        assertTrue(toolSet.clockQuestion().startsWith("Did you mean $name "), toolSet.clockQuestion())
     }
 }

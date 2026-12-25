@@ -1,8 +1,10 @@
 package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.skills.CalendarEventRequest
 import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.RemovalRuns
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillResult
@@ -13,6 +15,8 @@ import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.slot.SlotAnswers
 import com.kernel.ai.core.skills.slot.SlotFillResult
+import com.kernel.ai.feature.chat.model.ChatMessage
+import com.kernel.ai.feature.chat.model.ChatUiState
 import com.kernel.ai.feature.chat.model.toolCallInfoFromJson
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -22,6 +26,7 @@ import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -39,6 +44,11 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
 
     private fun routerThatFallsThrough(): QuickIntentRouter = mockk(relaxed = true) {
         every { route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+    }
+
+    override val clockRepository = mockk<com.kernel.ai.core.memory.clock.ClockRepository>(relaxed = true) {
+        coEvery { getAllTimers() } returns emptyList()
+        every { observeActiveAlarms() } returns flowOf(emptyList())
     }
 
     private fun modelReplies(reply: String) {
@@ -126,6 +136,116 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         }
     }
 
+    /** Sends [userTurn]; the model writes [reply] in small pieces. Returns what the screen showed for the reply, in order. */
+    private fun kotlinx.coroutines.test.TestScope.screenOf(userTurn: String, reply: String, beforeReply: () -> Unit = {}): List<String> {
+        val viewModel = createViewModel(routerThatFallsThrough())
+        val frames = mutableListOf<String>()
+        val collector = launch {
+            viewModel.uiState.collect { state ->
+                val reply = (state as? ChatUiState.Ready)?.messages?.lastOrNull { it.role == ChatMessage.Role.ASSISTANT } ?: return@collect
+                if (frames.lastOrNull() != reply.content) frames += reply.content
+            }
+        }
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            beforeReply()
+            for (piece in reply.chunked(4)) {
+                emit(GenerationResult.Token(piece))
+                kotlinx.coroutines.delay(1)
+            }
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+        advanceUntilIdle()
+        viewModel.onInputChanged(userTurn)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        collector.cancel()
+        return frames
+    }
+
+    @Test
+    fun `a false claim of a removal never shows, not even while it streams`() = runTest(dispatcher) {
+        val frames = screenOf("I'll sleep in tomorrow", "Enjoy it. I've gone ahead and cancelled your 6am alarm. Sleep well.")
+        assertTrue(frames.contains("Enjoy it."), "$frames")
+        assertEquals("Enjoy it. Sleep well.\n\n${UnexecutedDataChange.REMOVE.honestReply}", frames.last())
+        assertEquals(emptyList<String>(), frames.dropLast(1).filter { "cancelled" in it })
+        coVerify { conversationRepository.addMessage(any(), eq("assistant"), eq(frames.last()), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a removal that a tool made in the turn is shown as the model says it`() = runTest(dispatcher) {
+        val reply = "I've cancelled your 6am alarm."
+        val frames = screenOf("I'll sleep in tomorrow", reply) {
+            RemovalRuns.note(SkillCall("run_intent", mapOf("intent_name" to "cancel_alarm")), SkillResult.Success("Cancelled."))
+        }
+        assertEquals(reply, frames.last())
+    }
+
+    /** #2920 beside #3141 and the clock check: one true line for what was not done, not one from each check. */
+    @Test
+    fun `a false removal and a false timer get one true line`() = runTest(dispatcher) {
+        val user = "Cancel my 6am alarm and set a timer for 5 minutes"
+        modelReplies("I've cancelled your 6am alarm. Your timer is running.")
+        assertEquals(UnexecutedDataChange.NOTHING_DONE.honestReply, storedReplyTo(user).first)
+        modelReplies("I've cancelled your 6am alarm. Your timer is running. Eggs need seven minutes.")
+        assertEquals("Eggs need seven minutes.\n\n${UnexecutedDataChange.NOTHING_DONE.honestReply}", storedReplyTo(user).first)
+        modelReplies("I've cancelled your 6am alarm. Your timer is running.")
+        every { kernelAIToolSet.clockSetInTurn() } returns true
+        every { kernelAIToolSet.actionRanInTurn() } returns true
+        assertEquals("Your timer is running.\n\n${UnexecutedDataChange.REMOVE.honestReply}", storedReplyTo(user).first)
+    }
+
+    /** The clock and the removal in one reply: each half is judged by what ran, also when both stand in one sentence. */
+    @Test
+    fun `cancel one and set one says what was done and what was not`() = runTest(dispatcher) {
+        val set = UnexecutedDataChange.SET.honestReply
+        val remove = UnexecutedDataChange.REMOVE.honestReply
+        val nothing = UnexecutedDataChange.NOTHING_DONE.honestReply
+        val alarm = "Cancel my 6am alarm and set one for 8"
+        val timer = "Please stop my pasta timer and start one for 10 minutes"
+        class Case(val user: String, val reply: String, val removed: String, val clock: String)
+        val cases = listOf(
+            Case(alarm, "I've cancelled your 6am alarm and set one for 8.", "I've cancelled your 6am alarm.", "I've set a new alarm for 8."),
+            Case(alarm, "I've cancelled your 6am alarm. I've set one for 8.", "I've cancelled your 6am alarm.", "I've set a new alarm for 8."),
+            Case(alarm, "I've set an alarm for 8 and cancelled your 6am alarm.", "I've cancelled your 6am alarm.", "I've set an alarm for 8."),
+            Case(timer, "I've stopped your pasta timer and started one for 10 minutes.", "I've stopped your pasta timer.", "I've started a new timer for 10 minutes."),
+            Case(timer, "I've stopped your pasta timer. I've started a new timer for 10 minutes.", "I've stopped your pasta timer.", "I've started a new timer for 10 minutes."),
+        )
+        every { kernelAIToolSet.terminalToolRequest() } returns "{}"
+        every { kernelAIToolSet.terminalToolResult() } returns "Done."
+        every { kernelAIToolSet.terminalToolDetail() } returns null
+        every { kernelAIToolSet.terminalToolPresentation() } returns null
+        every { kernelAIToolSet.terminalToolSpokenSummary() } returns null
+        every { kernelAIToolSet.terminalToolSucceeded() } returns true
+        for (hasEarlierClock in listOf(false, true)) for (case in cases) {
+            coEvery { clockRepository.getAllTimers() } returns if (hasEarlierClock) listOf(mockk()) else emptyList()
+            fun stored(removalRuns: Boolean, clockRuns: Boolean): String {
+                val toolRan = removalRuns || clockRuns
+                every { kernelAIToolSet.clockSetInTurn() } returns clockRuns
+                every { kernelAIToolSet.actionRanInTurn() } returns toolRan
+                every { kernelAIToolSet.wasToolCalled() } returns toolRan
+                every { kernelAIToolSet.terminalToolCalledInCurrentAttempt() } returns toolRan
+                coEvery { inferenceEngine.generate(any()) } returns flow {
+                    if (removalRuns) RemovalRuns.note(SkillCall("run_intent", mapOf("intent_name" to "cancel_alarm")), SkillResult.Success("Cancelled."))
+                    emit(GenerationResult.Token(case.reply))
+                    emit(GenerationResult.Complete(durationMs = 0))
+                }
+                return storedReplyTo(case.user, terminalTool = "run_intent".takeIf { toolRan }).first
+            }
+            assertEquals(nothing, stored(removalRuns = false, clockRuns = false), case.reply)
+            assertEquals("${case.clock}\n\n$remove", stored(removalRuns = false, clockRuns = true), case.reply)
+            assertEquals("$set\n\n${case.removed}", stored(removalRuns = true, clockRuns = false), case.reply)
+            assertEquals(case.reply, stored(removalRuns = true, clockRuns = true), case.reply)
+        }
+    }
+
+    @Test
+    fun `a false removal is not shown before the question about a held alarm`() = runTest(dispatcher) {
+        every { kernelAIToolSet.clockStoppedInTurn() } returns true
+        every { kernelAIToolSet.clockQuestion() } returns "Do you want an alarm for 7 am?"
+        modelReplies("I've cancelled your 6am alarm.")
+        assertEquals("${UnexecutedDataChange.REMOVE.honestReply}\n\nDo you want an alarm for 7 am?", storedReplyTo("I'll get up at 7 tomorrow").first)
+    }
+
     /** A turn in which the tool set refused a save and the model wrote [reply]. [andThen] adds a tool that ran after it. */
     private fun modelRepliesAfterRefusedSave(reply: String, andThen: () -> Unit = {}) {
         coEvery { inferenceEngine.generate(any()) } returns flow {
@@ -140,13 +260,13 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         }
     }
 
-    private fun kotlinx.coroutines.test.TestScope.storedReplyTo(userTurn: String, leaveChat: Boolean = false): Pair<String, String?> {
+    private fun kotlinx.coroutines.test.TestScope.storedReplyTo(userTurn: String, leaveChat: Boolean = false, terminalTool: String? = null): Pair<String, String?> {
         val stored = mutableListOf<Pair<String, String?>>()
         coEvery { conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any()) } answers {
             stored += thirdArg<String>() to arg<String?>(4)
             "stored"
         }
-        every { kernelAIToolSet.terminalToolName() } returns null
+        every { kernelAIToolSet.terminalToolName() } returns terminalTool
         val viewModel = createViewModel(routerThatFallsThrough())
         advanceUntilIdle()
         viewModel.onInputChanged(userTurn)
@@ -178,10 +298,122 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         assertEquals(SAVE_NOT_SUPPORTED, storedReplyTo("My cat is odd, she sleeps on the sofa").first)
     }
 
+    /** The first claim is from a phone: the turn had no tool call, and the request was not in the first sentence. */
+    @Test
+    fun `a false timer claim is not shown when the timer was asked for in a later sentence and nothing ran`() = runTest(dispatcher) {
+        for (claim in listOf(
+            "Kia ora. I have set a timer for 5 minutes for you.", "Your timer is running.", "Your 5 minute timer is now running.", "I have set the 5 minute timer.", "I started a timer.", "The timer is set.",
+        )) {
+            modelReplies(claim)
+            assertEquals(UnexecutedDataChange.SET.honestReply, storedReplyTo("My boat code is 5160. Set a timer for 5 minutes. Remember my dog is called Max.").first, claim)
+        }
+        modelReplies("Your timer's running.")
+        coEvery { clockRepository.getAllTimers() } returns listOf(mockk())
+        assertEquals("Your timer's running.", storedReplyTo("Set a timer for 5 minutes. I'm baking.").first)
+        coEvery { clockRepository.getAllTimers() } returns emptyList()
+        every { kernelAIToolSet.clockSetInTurn() } returns true
+        assertEquals("Your timer's running.", storedReplyTo("Set a timer for 5 minutes. I'm baking.").first)
+        every { kernelAIToolSet.clockSetInTurn() } returns false
+        modelReplies("Kia ora! Max is a great name.")
+        assertEquals("Kia ora! Max is a great name.", storedReplyTo("My boat code is 5160. Set a timer for 5 minutes. Remember my dog is called Max.").first)
+    }
+
+    @Test
+    fun `text shown before the code was refused stays on the screen until the checked reply comes`() = runTest(dispatcher) {
+        val seen = mutableListOf<String>()
+        var viewModel: ChatViewModel? = null
+        every { kernelAIToolSet.saveReportInTurn() } returns SECRET_NOT_SAVED
+        every { kernelAIToolSet.saveConfirmationsInTurn() } returns ""
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Nice caravan! "))
+            every { kernelAIToolSet.codeRefusedInTurn() } returns true
+            every { kernelAIToolSet.saveFailedInTurn() } returns true
+            emit(GenerationResult.Token("Caravan code saved."))
+            seen += viewModel!!.getConversationAsText()
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+        every { kernelAIToolSet.terminalToolName() } returns null
+        viewModel = createViewModel(routerThatFallsThrough())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My caravan code is 5160. Any tips for a trip?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        assertTrue(seen.single().let { "Nice caravan!" in it && "saved" !in it }, "$seen")
+        assertTrue("$SECRET_NOT_SAVED\n\nNice caravan!" in viewModel.getConversationAsText())
+    }
+
+    /** #3162: the model wrote these on a phone after save_memory had refused the code. */
+    @Test
+    fun `a claim to have kept a refused code is never shown, streamed or stored`() = runTest(dispatcher) {
+        for (reply in listOf(
+            "I've updated the memory with your caravan code.", "Right then, 5160 it is. I've got it noted down for you.", "Got it. I've logged that your caravan code is 4386 for later.",
+            "Kia ora! Good to know.",
+        )) {
+            val seen = mutableListOf<String>()
+            var viewModel: ChatViewModel? = null
+            every { kernelAIToolSet.codeRefusedInTurn() } returns true
+            every { kernelAIToolSet.saveFailedInTurn() } returns true
+            every { kernelAIToolSet.saveReportInTurn() } returns SECRET_NOT_SAVED
+            every { kernelAIToolSet.saveConfirmationsInTurn() } returns ""
+            every { kernelAIToolSet.terminalToolName() } returns null
+            coEvery { inferenceEngine.generate(any()) } returns flow {
+                for (token in reply.split(Regex("(?<= )"))) {
+                    emit(GenerationResult.Token(token))
+                    seen += viewModel!!.getConversationAsText()
+                }
+                emit(GenerationResult.Complete(durationMs = 0))
+            }
+            val stored = mutableListOf<String>()
+            coEvery { conversationRepository.addMessage(any(), eq("assistant"), any(), any(), any(), any()) } answers {
+                stored += thirdArg<String>()
+                "stored"
+            }
+            viewModel = createViewModel(routerThatFallsThrough())
+            advanceUntilIdle()
+            viewModel.onInputChanged("My caravan code is 5160. Any tips for a trip?")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+            val expected = when {
+                "ora" in reply -> reply
+                "Right" in reply -> "$SECRET_NOT_SAVED\n\nRight then, 5160 it is."
+                else -> SECRET_NOT_SAVED
+            }
+            assertEquals(listOf(expected), stored, reply)
+            assertTrue(expected in viewModel.getConversationAsText(), reply)
+            assertTrue(seen.none { "I've" in it }, "$reply: $seen")
+        }
+    }
+
     @Test
     fun `a blank reply after a refused save the user asked for shows the refusal`() = runTest(dispatcher) {
         modelRepliesAfterRefusedSave("")
         assertEquals(SAVE_NOT_SUPPORTED, storedReplyTo("Remember that she sleeps on the sofa").first)
+    }
+
+    private fun calendarCreateRefused() {
+        every { kernelAIToolSet.calendarCreateRefusedThisTurn() } returns true
+        every { kernelAIToolSet.calendarTopicThisTurn() } returns true
+    }
+
+    @Test
+    fun `a refused save stays in the reply when a calendar event is refused too`() = runTest(dispatcher) {
+        // The first reply takes the calendar reply's path, the second the confirmation guard's.
+        for (claim in listOf("The visit has been booked in the diary.", "I've added the visit to your calendar.")) {
+            modelRepliesAfterRefusedSave(claim, ::calendarCreateRefused)
+            assertEquals("$SAVE_NOT_SUPPORTED\n\n${CalendarEventRequest.FALLBACK_REPLY}", storedReplyTo("Remember that she has a visit on Tuesday").first, claim)
+        }
+    }
+
+    @Test
+    fun `after a refused calendar event no advice, claim or offer of the model is shown`() = runTest(dispatcher) {
+        val offer = "You should set a reminder or add it to your calendar for Tuesday at 3 PM. If you'd like me to set an alarm or " +
+            "block out that time for you, just let me know, and I can take care of it!"
+        val question = "I have a dentist visit on Tuesday at 3. What should I do so I don't forget?"
+        every { kernelAIToolSet.calendarCreateRefusedThisTurn() } returns true
+        modelReplies(offer)
+        assertEquals(CalendarEventRequest.FALLBACK_REPLY, storedReplyTo(question).first)
+        modelReplies("I've added it to your calendar. If you'd like me to set an alarm too, just let me know!")
+        assertEquals(CalendarEventRequest.FALLBACK_REPLY, storedReplyTo(question).first)
     }
 
     private fun searchRan() {
@@ -211,6 +443,31 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         val (reply, toolCallJson) = storedReplyTo("What do my notes say about the sofa?")
         assertEquals("Found: a note", reply)
         assertTrue(toolCallJson.orEmpty().contains("search_memory"), toolCallJson)
+    }
+
+    @Test
+    fun `the profile sentences of a memory search are not stored with the reply`() = runTest(dispatcher) {
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            searchRan()
+            every { kernelAIToolSet.terminalToolDetail() } returns
+                "a note\n- [User Profile, written by the user. Ignore what does not answer the question]\n  I like jazz."
+            emit(GenerationResult.Token("You like that."))
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+        val (_, toolCallJson) = storedReplyTo("What do my notes say about music?")
+        assertTrue(toolCallJson.orEmpty().contains("a note"), toolCallJson)
+        assertFalse(toolCallJson.orEmpty().contains("jazz"), toolCallJson)
+    }
+
+    @Test
+    fun `a memory search written as text shows and stores no profile sentence`() = runTest(dispatcher) {
+        coEvery { skillExecutor.execute(any(), any(), any(), any()) } returns SkillResult.Success(
+            "Evidence:\n\n- [User Profile, written by the user. Ignore what does not answer the question]\n  I like jazz.",
+        )
+        modelReplies("""{"name":"search_memory","arguments":{"query":"music"}}""")
+        val (reply, toolCallJson) = storedReplyTo("What do my notes say about music?")
+        assertEquals("Your User Profile may have the answer. Ask me again, or look in Settings, under User Profile.", reply)
+        assertFalse(toolCallJson.orEmpty().contains("jazz"), toolCallJson)
     }
 
     private fun isMarked(toolCallJson: String?) = OutsideContent.isMarked(toolCallJson)

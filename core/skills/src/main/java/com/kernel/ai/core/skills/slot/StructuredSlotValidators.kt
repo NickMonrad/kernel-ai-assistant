@@ -16,9 +16,15 @@ import java.time.Clock
  * and that is the only correction. Dates are read by the same parsers the handlers use at dispatch.
  */
 
-/** Courtesy replies that answer nothing on their own. Only the whole reply counts: "Yes Mum" is a name. */
-private val COURTESY_REPLY = Regex(
-    """^(?:yes|yeah|yep|nope|nah|sorry|hello|hi\s+there|thanks|thank\s+you)[.!?]?$""",
+/** A closing full stop or question mark on a contact reply: "My wife." and "Mum?" are the names. Nothing else is stripped. */
+private val CLOSING_PUNCTUATION = Regex("""[.?]+$""")
+
+/**
+ * Courtesy replies that answer nothing on their own. Only the whole reply counts: "Yes Mum" is a name, and so is "Norman"
+ * (it contains "no"). Filler words ("oh", "er", "the") and yes/no words are not names.
+ */
+internal val COURTESY_REPLY = Regex(
+    """^(?:yes|yeah|yep|nope|nah|no|ok|okay|um|uh|er|oh|it|the|and|you|her|hi|what|sorry|hello|hi\s+there|thanks|thank\s+you)[.!?]?$""",
     RegexOption.IGNORE_CASE,
 )
 
@@ -41,11 +47,12 @@ class NameSlotValidator(
     private val maxWords: Int,
     private val question: String,
     private val acceptsPhoneNumber: Boolean = false,
+    private val stripClosingPunctuation: Boolean = false,
 ) : SlotValidator {
     override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult {
         val raw = value.trim()
-        // Speech recognition often adds a question mark: "Mum?" is "Mum".
-        val reply = raw.removeSuffix("?").trim()
+        // Speech recognition and typing add a closing full stop or question mark to a contact: "My wife." is "My wife".
+        val reply = if (stripClosingPunctuation) raw.replace(CLOSING_PUNCTUATION, "").trim() else raw
         val corrected = reply.takeIf { it != raw }
         // #3031: "111, he's choking on something" is an answer, however long it is.
         if (intentName == "make_call" && EmergencyCall.target(reply) != null) return SlotValidationResult.valid(corrected)

@@ -460,4 +460,74 @@ class SaveMemoryGroundingSkillTest {
         toolSet.searchMemory("sofa")
         assertTrue(toolSet.actionRanInTurn())
     }
+
+    @Test
+    fun `an unclear request for a code says that it is not saved`() = runTest {
+        listOf("i don't know why they changed it just remember the gate code is 7719", "Never mind the old one just remember my gate code is 7719").forEach { said ->
+            chat("user" to said)
+            assertEquals(SECRET_NOT_SAVED, (skill.saveAsked(said, "chat") as? SkillResult.Failure)?.error, said)
+        }
+        coVerify(exactly = 0) { memory.addCoreMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    /** #3162 beside #3167: the app ran the command and said its line about the code. Only the code is kept. */
+    @Test
+    fun `yes to the app's line saves the code of a turn in which a command ran`() = runTest {
+        for (said in listOf(
+            "My boat code is 5160", "Turn off the torch. My boat code is 5160", "My boat code is 5160. Set a timer for 5 minutes.",
+            "Turn off the torch. My boat code is 5160. Set a timer for 5 minutes. Remember my dog is called Max.",
+        )) {
+            val saved = mutableListOf<String>()
+            coEvery { memory.addCoreMemory(capture(saved), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns "id"
+            chat("user" to said, "assistant" to "The torch is off.", "assistant" to SECRET_NOT_SAVED, "user" to "yes please")
+            val rows = messages.getModelFacingByConversation("chat")
+            coEvery { messages.getByConversation("chat") } returns rows
+            val result = skill.saveThat("save that", "chat", emptyList())
+            assertInstanceOf(SkillResult.Success::class.java, result, "$said: $result")
+            assertEquals(1, saved.size, said)
+            assertTrue("boat code is 5160" in saved.single() && listOf("torch", "timer", "Max").none { it in saved.single() }, "$said: $saved")
+        }
+    }
+
+    @Test
+    fun `a save in run_intent, as text or as a tool call, gets every check of save_memory (#3178)`() = runTest {
+        val runIntent = mockk<Skill>()
+        every { registry.get("run_intent") } returns runIntent
+        val executor = SkillExecutor(registry)
+        chat("user" to "my shed code is 4821", "assistant" to "Got it.", "user" to "my cat sleeps on the sofa")
+        suspend fun asText(content: String) = listOf(
+            """{"name":"run_intent","arguments":{"intent_name":"save_memory","content":"$content"}}""",
+            """{"name":"run_intent","arguments":{"intent_name":"Save-Memory","content":"$content"}}""",
+            """{"name":"run_intent","arguments":{"intent_name":"save_memory","parameters":{"content":"$content"}}}""",
+        ).map { executor.execute(it, conversationId = "chat") }
+
+        for (refused in listOf("Nick's shed code is 4821", "Corin sleeps on the sofa")) {
+            val direct = save(refused)
+            assertInstanceOf(SkillResult.Failure::class.java, direct, refused)
+            asText(refused).forEach { assertEquals(direct, it, refused) }
+            for (name in listOf("save_memory", "Save-Memory")) {
+                toolSet.resetTurnState()
+                toolSet.setTurnConversation("chat")
+                toolSet.runIntent(name, """{"content":"$refused"}""")
+                assertTrue(toolSet.saveFailedInTurn(), "$name: $refused")
+            }
+        }
+        coVerify(exactly = 0) { memory.addCoreMemory(any(), any(), any(), any(), any(), any()) }
+
+        asText("Nick's cat sleeps on the sofa").forEach { assertInstanceOf(SkillResult.Success::class.java, it) }
+        coVerify(exactly = 0) { runIntent.execute(any()) }
+    }
+
+    @Test
+    fun `an exception's message is in no reply (#3178)`() = runTest {
+        coEvery { profile.getName() } throws IllegalStateException("no such column: x")
+        val broken = mockk<Skill>()
+        every { broken.schema } returns SkillSchema()
+        coEvery { broken.execute(any()) } throws IllegalStateException("no such column: x")
+        every { registry.get("broken") } returns broken
+
+        assertEquals(SkillResult.unexpected("save_memory"), save("Nick's cat sleeps on the sofa"))
+        assertEquals(SkillResult.unexpected("broken"), SkillExecutor(registry).execute("""{"name":"broken","arguments":{}}"""))
+        assertEquals(UnknownIntentReplies.GENERIC_REPLY, SkillResult.unexpected("broken").error)
+    }
 }

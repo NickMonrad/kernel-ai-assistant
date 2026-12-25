@@ -1,14 +1,17 @@
 package com.kernel.ai.core.skills
 
+import android.content.Context
+import com.kernel.ai.core.skills.natives.EmergencyDialler
+
 /**
- * #3031: finds the emergency number or service in who a person asked to call. Pure Kotlin, used by [QuickIntentRouter] (which
+ * #3031: finds the emergency number or service in who a person asked to call. Used by [QuickIntentRouter] (which
  * keeps only the target, so the words after it cannot stop the call) and by `NativeIntentHandler.makeCall` (which opens the
  * dialler for it, also when the model made the call request).
  *
  * A number must be the first thing in the text, and words or a sentence stop must follow it: "111 2345" and "09 111 2222" are
  * ordinary numbers.
  */
-internal object EmergencyCall {
+object EmergencyCall {
 
     /** Counted as emergency numbers everywhere, also with no SIM. Android may know more for the country the phone is in. */
     val NUMBERS: Set<String> = setOf("111", "112", "000", "911", "999")
@@ -21,6 +24,15 @@ internal object EmergencyCall {
         "gb" -> "999"
         else -> "112"
     }
+
+    @Volatile private var dialler: EmergencyDialler? = null
+
+    /** #3187: at the start of the app, so that the chat names the number of the place where the phone is from its first reply. */
+    fun install(context: Context) {
+        dialler = EmergencyDialler(context.applicationContext)
+    }
+
+    fun localNumber(): String = dialler?.localNumber() ?: localNumber("")
 
     /** What to keep of the contact in "call <contact>": the emergency number as digits, or the service as it was said. */
     fun target(contact: String): String? = numberIn(contact) ?: serviceIn(contact)
@@ -399,7 +411,7 @@ internal object EmergencyCall {
     /** What takes the danger out of a word. It is dropped before the text is read. */
     private val HARMLESS_RE = Regex(
         """\b(?:(?:phone|laptop|computer|battery|tablet|pc|app|game|website|site|wi-?fi|internet|server|tv|telly|plants?|fern|show|market|shares?|team|economy|soufflé|cake|sauce|toast|candle|hair|tyre|browser|console|excel|spreadsheet|printer)(?:'s|\s+is|\s+has|\s+have|\s+just|\s+keeps?|\s+been){0,3}\s+(?:\w+\s+)?(?:died|dying|dead|crash\w*|collapsed|""" +
-            """burning|burnt|frozen|smok\w+|on\s+fire|unresponsive|not\s+(?:responding|waking\s+up)|(?:won't|doesn't)\s+(?:wake|respond))|(?:is\s+|are\s+)?killing\s+(?:me|us|it)|(?:died|dying|dead)\s+(?:laughing|to|for|of\s+(?:laughter|boredom|embarrassment|hunger|thirst)|inside|tired)|(?:fell|fallen|falling|fall)\s+(?:asleep|in\s+love|behind|through|for|apart|out\s+with|flat|short)|""" +
+            """burning|burnt|frozen|smok\w+|on\s+fire|unresponsive|not\s+(?:responding|waking\s+up)|(?:won't|doesn't)\s+(?:wake|respond))|(?:is\s+|are\s+)?killing\s+(?:me|us|it)|(?:will|would|does)\s+it\s+hurt|(?:died|dying|dead)\s+(?:laughing|to|for|of\s+(?:laughter|boredom|embarrassment|hunger|thirst)|inside|tired)|(?:fell|fallen|falling|fall)\s+(?:asleep|in\s+love|behind|through|for|apart|out\s+with|flat|short)|""" +
             """burning\s+(?:question|calories|incense|a\s+cd)|(?:mouth|tongue|lips|lungs|legs|abs|thighs)(?:'s|\s+is|\s+are)\s+on\s+fire|dropped\s+(?:my|the|his|her|our)\s+(?:phone|keys?|glasses|watch|wallet|camera|laptop|tablet)\s+in\s+the\s+(?:pool|water)|on\s+fire\s+(?:today|tonight|lately|this)|chok\w+\s+up|collapsed\s+(?:on|onto|into)\s+(?:the|my)\s+(?:couch|sofa|bed)|trapped\s+in\s+(?:a|this|the)\s+(?:\w+\s+)?(?:meeting|job|call)|hurt\s+(?:my|his|her|their)\s+feelings|smoke\s*(?:d\b|\s+(?:alarm|detector)(?:\s+\w+){0,4}?\s+(?:batter\w*|test)|\s+break)|heart\s*broken|gate\s*crash\w*|crash\s+(?:course|diet|pad)|crashed\s+(?:out|at)|stroke\s+(?:order|of)|""" +
             """(?:game|movie|film|show|book|novel|song|dream)\s+(?:called|named|about|where)\b.*)""", CASE,
     )

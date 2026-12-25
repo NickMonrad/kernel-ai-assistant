@@ -2,6 +2,7 @@ package com.kernel.ai.feature.chat
 
 import android.util.Log
 import com.kernel.ai.core.skills.ForgetWording
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
@@ -49,6 +50,7 @@ internal class VoicePresynthesis(
     /** Set per turn: the user asked for a data change, so a claim of one in the streamed text ends holding (#2864). */
     private var userAskedForDataChange = false
     private var forgetAsked = ForgetWording.Asked.NO
+    private var removalAsked = RemovalAsked.NO
 
     /** Set per turn: the words of a memory really stored before the model's reply, so a claim of that save is true (#2956). */
     private var savedMemory: String? = null
@@ -73,6 +75,7 @@ internal class VoicePresynthesis(
         userAskedForDataChange: Boolean = false,
         savedMemory: String? = null,
         forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
+        removalAsked: RemovalAsked = RemovalAsked.NO,
         lead: String = "",
     ) {
         discard()
@@ -82,6 +85,7 @@ internal class VoicePresynthesis(
         this.userAskedForDataChange = userAskedForDataChange
         this.savedMemory = savedMemory
         this.forgetAsked = forgetAsked
+        this.removalAsked = removalAsked
         this.lead = lead
     }
 
@@ -105,7 +109,8 @@ internal class VoicePresynthesis(
         // so a match in this prefix also matches the whole reply. The data-change claim is matched per sentence, so a
         // later sentence can still reject the turn: the reply is then spoken unstreamed, with the honest reply.
         if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text, savedMemory) ||
-            unexecutedDataChange(text, userAskedForDataChange, savedMemory, forgetAsked) != null || withoutSaveDenials(text, savedMemory) != text
+            unexecutedDataChange(text, userAskedForDataChange, savedMemory, forgetAsked, removalAsked) != null || withoutSaveDenials(text, savedMemory) != text ||
+                SECRET_NOT_SAVED.substringBefore('.') in text
         ) {
             disableForTurn()
             return
@@ -118,6 +123,8 @@ internal class VoicePresynthesis(
         if (current.sent.isEmpty() && BuildConfig.DEBUG) {
             Log.d(TAG, "firstStreamedChunk epochMs=${System.currentTimeMillis()} chars=${chunks.first().length}")
         }
+        // #3187: a line that came late stands before words that were spoken, so the reply is spoken from its start.
+        if (chunks.take(current.sent.size) != current.sent) return disableForTurn()
         for (chunk in chunks.drop(current.sent.size)) {
             current.sent += chunk
             current.chunks.trySend(chunk)

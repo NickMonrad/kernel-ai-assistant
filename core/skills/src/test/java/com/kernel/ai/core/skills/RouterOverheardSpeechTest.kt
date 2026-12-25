@@ -47,6 +47,15 @@ class RouterOverheardSpeechTest {
         assertTrue(route.skipped.isEmpty())
     }
 
+    /** #3162: the code is left out of the turn, and the words after it go to the model as they do without it. */
+    @Test
+    fun `an unasked code beside the command and the overheard words is refused once and never reaches the model`() {
+        val route = checkNotNull(beside(router.route("Turn off the torch. My boat code is 5160. Wonder who's there for")))
+        assertEquals(listOf("toggle_flashlight_off"), runs(route))
+        assertEquals("Wonder who's there for", route.handOff?.handOff?.trimEnd('.'))
+        assertEquals(listOf(com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED), route.skipped)
+    }
+
     @Test
     fun `60 commands with overheard speech all run`() {
         assertEquals(60, OVERHEARD.size)

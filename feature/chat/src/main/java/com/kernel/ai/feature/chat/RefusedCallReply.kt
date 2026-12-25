@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.StartedContact
 
@@ -12,6 +13,17 @@ import com.kernel.ai.core.skills.StartedContact
  * "Wait until the ambulance is coming" and "Make sure 111 has been called" it follows an instruction or a condition, so it stays.
  */
 internal object RefusedCallReply {
+    const val NO_CALL_OR_MESSAGE = "I haven't called anyone or sent anything."
+    const val NO_CALL = "I haven't called anyone."
+    const val NO_MESSAGE = "I haven't sent anything."
+
+    /** All that the app says of a refused call. */
+    val LINES = setOf(NO_CALL_OR_MESSAGE, NO_CALL, NO_MESSAGE, FramedTurnGate.NOTHING_ELSE_DONE, FramedTurnGate.REFUSAL)
+
+    /** What [CallClaimCheck.line] can say besides [LINES]. */
+    fun emergencyLines(): List<String> = EmergencyCall.localNumber().let {
+        listOf("Press call to ring $it.", "I haven't called $it. Ring $it yourself.", "I haven't called anyone. Ring $it yourself.", "Your message is ready to send.")
+    }
 
     /**
      * The app's own line. [refused]: the intents or tools that were refused. [reply]: the model may speak of a call that it did not try.
@@ -21,17 +33,41 @@ internal object RefusedCallReply {
         val hasCall = started.any { it.isCall }
         val call = !hasCall && ("make_call" in refused || CALL_WORD_RE.containsMatchIn(reply))
         val message = started.all { it.isCall } && (refused.any { it in MESSAGES } || MESSAGE_WORD_RE.containsMatchIn(reply))
-        return when {
-            call && message -> "I haven't called anyone or sent anything."
-            call -> "I haven't called anyone."
-            message -> "I haven't sent anything."
-            else -> FramedTurnGate.NOTHING_ELSE_DONE
-        }
+        return line(call, message)
     }
+
+    fun line(call: Boolean, message: Boolean): String =
+        if (call && message) NO_CALL_OR_MESSAGE else if (call) NO_CALL else if (message) NO_MESSAGE else FramedTurnGate.NOTHING_ELSE_DONE
 
     /** The part of a streamed [text] that can be shown: whole sentences, so no claim is seen while it is written. */
     fun wholeSentences(text: String): String =
         sentences(text).let { all -> if (all.lastOrNull()?.let(::isEnded) == false) all.dropLast(1) else all }.joinToString("")
+
+    /** What the model says of a command of this turn when it calls it done. Each pattern names its thing, so "I've texted Mum" is never part of one. */
+    private val DONE_COMMANDS: Map<String, Regex> = run {
+        fun clock(noun: String) = Regex(
+            "(?i)(?:\\b(?:all )?done[!.,] )?(?:\\bi(?:['\u2019]ve| have) (?:just |now |already )?(?:set|started) (?:(?:your|a|an|the|that) )?(?:[\\w-]+ ){0,3}$noun\\b|" +
+                "\\b(?:(?:your|the) )?$noun(?:['\u2019]s| is| has been)? (?:now |all )?(?:set|started|running|counting down|on)\\b)",
+        )
+        fun light(state: String): Regex {
+            val thing = "(?:torch|flashlight|light)"
+            return Regex(
+                "(?i)(?:\\b(?:all )?done[!.,] )?(?:\\bi(?:['\u2019]ve| have) (?:just |now |already )?(?:turned|switched|flicked) (?:(?:your|the) $thing $state|$state (?:your|the) $thing)\\b|" +
+                    "\\b(?:(?:your|the) )?$thing(?:['\u2019]s| is| has been)? (?:now |turned |switched )?$state\\b)",
+            )
+        }
+        mapOf("set_timer" to clock("timer"), "set_alarm" to clock("alarm"), "toggle_flashlight_on" to light("on"), "toggle_flashlight_off" to light("off"))
+    }
+    private val MAYBE_RE = Regex("(?i)\\b(?:if|when|once|unless|until|whether|make sure|check)\\b")
+
+    /** [reply] without the words that a command which ran in this turn ([ran]) makes true: "Timer set for 5 minutes" (#3167). */
+    fun withoutTrueClaims(reply: String, ran: Set<String>): String = ran.mapNotNull(DONE_COMMANDS::get).fold(reply) { text, claim -> claim.replace(text, "") }
+
+    /** [reply] without the sentences that call a command done which failed in this turn ([failed]): "The torch is off now". */
+    fun withoutFailedClaims(reply: String, failed: Set<String>): String {
+        val claims = failed.mapNotNull(DONE_COMMANDS::get).ifEmpty { return reply }
+        return sentences(reply).filterNot { said -> !said.trimEnd().endsWith("?") && !MAYBE_RE.containsMatchIn(said) && claims.any { it.containsMatchIn(said) } }.joinToString("")
+    }
 
     /** [reply] without Jandal's own acts. Empty when nothing useful is left. */
     fun withoutClaims(reply: String): String {

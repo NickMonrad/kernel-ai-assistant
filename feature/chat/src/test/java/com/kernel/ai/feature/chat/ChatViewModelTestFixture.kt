@@ -126,6 +126,7 @@ abstract class ChatViewModelTestFixture {
     protected val skillExecutor: SkillExecutor = mockk(relaxed = true)
     protected open val slotFillerManager: SlotFillerManager = mockk(relaxed = true)
     protected val slotValidationRegistry: SlotValidationRegistry = mockk(relaxed = true)
+    protected open val clockRepository: com.kernel.ai.core.memory.clock.ClockRepository? = null
     protected open val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
     protected val toolProvider: ToolProvider = mockk(relaxed = true)
     protected val embeddingEngine: EmbeddingEngine = mockk(relaxed = true)
@@ -253,7 +254,10 @@ abstract class ChatViewModelTestFixture {
         unmockkStatic(Log::class)
     }
 
-    protected fun createViewModel(router: QuickIntentRouter = realRouter): ChatViewModel = ChatViewModel(
+    protected fun createViewModel(
+        router: QuickIntentRouter = realRouter,
+        savedNames: com.kernel.ai.core.skills.natives.SavedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
+    ): ChatViewModel = ChatViewModel(
         savedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-existing")),
         speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
         chatPreferences = chatPreferences,
@@ -272,6 +276,7 @@ abstract class ChatViewModelTestFixture {
         quickIntentRouter = router,
         intentRecoveryOrchestrator = intentRecoveryOrchestrator,
         intentContractRegistry = IntentContractRegistry(),
+        savedNameCheck = savedNames,
         slotFillerManager = slotFillerManager,
         slotValidationRegistry = slotValidationRegistry,
         kernelAIToolSet = kernelAIToolSet,
@@ -287,5 +292,6 @@ abstract class ChatViewModelTestFixture {
         startListeningCuePlayer = startListeningCuePlayer,
         mealPlanSessionRepository = mealPlanSessionRepository,
         mealPlannerCoordinator = mealPlannerCoordinator,
+        clockRepository = clockRepository,
     )
 }

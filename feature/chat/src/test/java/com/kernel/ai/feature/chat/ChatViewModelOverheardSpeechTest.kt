@@ -44,6 +44,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -236,7 +237,7 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
         modelThatTexts(before = "Lie him down. Calling 111 now. ", after = "Keep him warm. I've told Mum.")
         val seen = mutableListOf<String>()
         send(said) { vm -> backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { state -> (state as? ChatUiState.Ready)?.messages?.lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT }?.let { seen += it.content } } } }
-        assertEquals("I haven't called anyone. Ring 111 yourself.\n\nLie him down. Keep him warm.", seen.last())
+        assertEquals("I haven't called anyone. Ring 111 yourself.\n\nI haven't sent anything.\n\nLie him down. Keep him warm.", seen.last())
         assertTrue(seen.none { "Calling" in it || "told" in it }, "$seen")
         assertTrue(seen.all { it.isEmpty() || "Lie him down." in it || it == "The torch is off." }, "$seen")
     }
@@ -273,6 +274,150 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
         assertEquals(emptyList<String?>(), ran)
         assertEquals(1, spoken.size, "$spoken")
         assertTrue(spoken.single().startsWith(answer) && spoken.single().endsWith("?"), "$spoken")
+    }
+
+    /** The refused call has its line, so the check of clock claims (#3162) takes the claim out and adds no second line. */
+    @Test
+    fun `a refused timer is denied once`() = runTest(dispatcher) {
+        val text = "Turn off the torch. We need a timer for the eggs"
+        val rest = "We need a timer for the eggs"
+        val torch = RouteResult.Clauses.Clause("Turn off the torch.", realRouter.route("Turn off the torch."))
+        model("Eggs take six minutes. Your timer's counting down.") { kernelAIToolSet.runIntent("set_timer", """{"duration_seconds":"360"}""") }
+        send(text, route = RouteResult.Clauses(text, listOf(torch), handOff = RouteResult.FallThrough(rest, frame = QuickIntentRouter.FallThroughFrame.BesideCommand, handOff = rest)))
+        assertEquals(listOf<String?>("toggle_flashlight_off"), ran)
+        assertEquals("I haven't done anything else.\n\nEggs take six minutes.", shown.last())
+    }
+
+    /** #2920: the refused call has its line, so the check of removal claims takes the claim out and adds no second line. */
+    @Test
+    fun `a refused removal is denied once`() = runTest(dispatcher) {
+        val text = "Turn off the torch. Please cancel my 7am alarm"
+        val rest = "Please cancel my 7am alarm"
+        val torch = RouteResult.Clauses.Clause("Turn off the torch.", realRouter.route("Turn off the torch."))
+        val route = RouteResult.Clauses(text, listOf(torch), handOff = RouteResult.FallThrough(rest, frame = QuickIntentRouter.FallThroughFrame.BesideCommand, handOff = rest))
+        for (claim in listOf("Your 7am alarm is gone.", "I've cancelled your 7am alarm.", "Your alarm is no longer active.")) {
+            model("Sleep well tomorrow. $claim") { kernelAIToolSet.runIntent("cancel_alarm", """{"label":"7am"}""") }
+            send(text, route = route)
+            assertEquals("I haven't done anything else.\n\nSleep well tomorrow.", shown.last(), claim)
+        }
+    }
+
+    /** #3162, #2920: the code line, the app's other line and the checks of claims meet in one reply. */
+    @Test
+    fun `the code line comes first and once, and the checks behind it still work`() = runTest(dispatcher) {
+        val code = com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+        val removal = UnexecutedDataChange.REMOVE.honestReply
+        val set = UnexecutedDataChange.SET.honestReply
+        fun once(text: String, line: String) = assertEquals(2, text.split(line).size, "$line in $text")
+        for ((said, reply, line) in listOf(
+            Triple("My boat code is 5160, and please cancel my 7am alarm", "I've cancelled your 7am alarm.", removal),
+            Triple("My boat code is 5160, and please cancel my 7am alarm", "Sleep well tomorrow. Your 7am alarm is gone.", removal),
+            Triple("My boat code is 5160, can you set a timer for the eggs", "Your timer is set. Eggs take six minutes.", set),
+        )) {
+            model(reply)
+            send(said, route = RouteResult.FallThrough(said))
+            val text = shown.last()
+            assertTrue(text.startsWith(code), "$said: $text")
+            once(text, code)
+            once(text, line)
+            for (claim in listOf("cancelled your", "is gone", "timer is set")) assertFalse(claim in text, text)
+        }
+        model("Sleep well tomorrow. Your 7am alarm is gone.") { kernelAIToolSet.runIntent("cancel_alarm", """{"label":"7am"}""") }
+        val text = "Turn off the torch. My boat code is 5160, and please cancel my 7am alarm"
+        val rest = "My boat code is 5160, and please cancel my 7am alarm"
+        val torch = RouteResult.Clauses.Clause("Turn off the torch.", realRouter.route("Turn off the torch."))
+        send(text, route = RouteResult.Clauses(text, listOf(torch), handOff = RouteResult.FallThrough(rest, frame = QuickIntentRouter.FallThroughFrame.BesideCommand, handOff = rest)))
+        assertEquals("$code\n\nI haven't done anything else.\n\nSleep well tomorrow.", shown.last())
+    }
+
+    /** #3162 beside #3167: the router says the line itself and takes the code out of the hand-off. The model can still claim to have kept it. */
+    @Test
+    fun `a claim to have kept the code goes when the app said its line beside a command`() = runTest(dispatcher) {
+        val line = com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+        val again = "I haven't done anything else. Tell me the rest again and I'll help."
+        for ((reply, left) in listOf(
+            "Your shed code is saved." to again, "Your shed code is saved. No idea who that is." to "No idea who that is.",
+            "No idea who that is." to "No idea who that is.", "That's locked in. Might be the courier." to "Might be the courier.",
+        )) for (voice in listOf(false, true)) {
+            shown.clear()
+            spoken.clear()
+            model(reply)
+            send("Turn off the torch. My shed code is 4471. Wonder who's at the door", voice)
+            assertEquals(listOf("The torch is off.", line, left), shown, reply)
+            if (voice) {
+                val heard = spoken.joinToString(" ")
+                assertEquals(2, heard.split("isn't saved").size, heard)
+                assertTrue(left in heard && listOf("is saved", "locked in").none { it in heard }, heard)
+            }
+        }
+    }
+
+    @Test
+    fun `what the model says of a command that ran stays`() = runTest(dispatcher) {
+        result = { SkillResult.Success("Done.") }
+        for ((command, replies) in listOf(
+            "Set a timer for 5 minutes." to listOf("Timer set for 5 minutes. No idea about the cat.", "I've set your timer for 5 minutes. No idea about the cat.", "Done! Your timer is set. No idea about the cat."),
+            "Turn off the torch." to listOf("The torch is off. No idea about the cat.", "I've turned off the torch. No idea about the cat."),
+        )) for (reply in replies) {
+            model(reply)
+            send("$command Who fed the cat?")
+            assertEquals(reply, shown.last(), reply)
+        }
+        // What did not run is still no claim to keep.
+        for (reply in listOf("Alarm set for 7. No idea about the cat.", "Timer set, and I've added milk to your list.", "The torch is on. No idea about the cat.")) {
+            model(reply)
+            send("Set a timer for 5 minutes. Who fed the cat?")
+            assertTrue("wasn't able" in shown.last() || "haven't" in shown.last(), "$reply: ${shown.last()}")
+        }
+    }
+
+    @Test
+    fun `a command that failed is not called done after its retry was refused`() = runTest(dispatcher) {
+        result = { SkillResult.Failure("run_intent", "I couldn't turn that off.") }
+        for (reply in listOf("The torch is off now. No idea who that is.", "I've switched off the torch. No idea who that is.", "Done! The torch's off. No idea who that is.")) {
+            model(reply) { kernelAIToolSet.runIntent("toggle_flashlight_off", "{}") }
+            send(said)
+            assertEquals("I haven't done anything else.\n\nNo idea who that is.", shown.last(), reply)
+        }
+        model("Check that the torch is off. No idea who that is.") { kernelAIToolSet.runIntent("toggle_flashlight_off", "{}") }
+        send(said)
+        assertTrue("Check that the torch is off." in shown.last(), shown.last())
+    }
+
+    /** #3167, #2920: a reply that the user stops, or leaves, has the same checks as a finished one. */
+    @Test
+    fun `a stopped reply keeps no claim, on screen and in the history`() = runTest(dispatcher) {
+        val onCleared = ChatViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }
+        class Stop(val command: String, val rest: String, val intent: String, val args: String, val reply: String, val kept: String)
+        val none = "I haven't done anything else."
+        for (case in listOf(
+            Stop("Turn off the torch.", "Wonder who's there for", "make_call", """{"contact":"Mum"}""", "Lock the door. I've called Mum and she's on her way. ", "I haven't called anyone. Ring 111 yourself.\n\nLock the door."),
+            Stop("Turn off the torch.", "Wonder who's there for", "send_sms", """{"contact":"Mum","message":"hi"}""", "No idea. I've texted Mum. ", "I haven't sent anything.\n\nNo idea."),
+            Stop("Turn off the torch.", "Wonder who's there for", "send_sms", """{"contact":"Mum","message":"hi"}""", "No idea. I've cancelled your lunch reminder. I've texted Mum. ", "I haven't sent anything.\n\nNo idea."),
+            Stop("Set a timer for 5 minutes.", "Wonder who's there for", "set_timer", """{"duration_seconds":"300"}""", "No idea. I've texted Mum. I've cancelled your lunch reminder. ", "I haven't sent anything.\n\nNo idea."),
+            Stop("Turn off the torch.", "Please cancel my 7am alarm", "cancel_alarm", """{"label":"7am"}""", "Sleep well. I've cancelled your 7am alarm. ", "$none\n\nSleep well."),
+            Stop("Turn off the torch.", "We need a timer for the eggs", "set_timer", """{"duration_seconds":"360"}""", "Eggs take six minutes. Your timer's counting down. ", "$none\n\nEggs take six minutes."),
+            Stop("Turn off the torch.", "Wonder who's there for", "send_sms", """{"contact":"Mum","message":"hi"}""", "I've texted Mum. ", "I haven't sent anything. Tell me the rest again and I'll help."),
+        )) for ((end, stop) in listOf<Pair<String, (ChatViewModel) -> Unit>>("stop" to { it.cancelGeneration() }, "leave" to { onCleared.invoke(it) })) {
+            shown.clear()
+            val hang = kotlinx.coroutines.CompletableDeferred<Unit>()
+            every { inferenceEngine.cancelGeneration() } answers { hang.complete(Unit) }
+            every { inferenceEngine.generate(any()) } returns flow {
+                kernelAIToolSet.runIntent(case.intent, case.args)
+                emit(GenerationResult.Token(case.reply))
+                hang.await()
+            }
+            val text = "${case.command} ${case.rest}"
+            val command = RouteResult.Clauses.Clause(case.command, realRouter.route(case.command))
+            val vm = send(text, route = RouteResult.Clauses(text, listOf(command), handOff = RouteResult.FallThrough(case.rest, frame = QuickIntentRouter.FallThroughFrame.BesideCommand, handOff = case.rest)))
+            stop(vm)
+            // The real scope is cancelled when the chat is left, so nothing after this counts for "leave".
+            if (end == "leave") assertEquals(case.kept, shown.last(), "$end: ${case.reply}")
+            hang.complete(Unit)
+            advanceUntilIdle()
+            if (end == "stop") assertEquals(case.kept, shown.last(), "$end: ${case.reply}")
+            if (end == "stop") assertTrue(vm.getConversationAsText().orEmpty().trim().endsWith(case.kept), "$end: ${vm.getConversationAsText()}")
+        }
     }
 
     @Test

@@ -28,7 +28,6 @@ internal val POLICY_CONTRACTS: List<IntentContract> = listOf(
     policy("reset_stopwatch", "Reset Stopwatch", IntentRiskLevel.LOW, mutates = true, IntentKind.CLOCK),
 
     // ── DEVICE ───────────────────────────────────────────────────────────────
-    policy("navigate_to", "Navigate To", IntentRiskLevel.LOW, mutates = true, IntentKind.DEVICE),
     // Connectivity: reads back. Airplane mode cuts every network, hotspot shares this phone's connection.
     policy("toggle_airplane_mode", "Toggle Airplane Mode", IntentRiskLevel.LOW, mutates = true, IntentKind.DEVICE),
     policy("toggle_hotspot", "Toggle Hotspot", IntentRiskLevel.LOW, mutates = true, IntentKind.DEVICE),
@@ -65,7 +64,6 @@ internal val POLICY_CONTRACTS: List<IntentContract> = listOf(
     // ── PEOPLE (make_call, send_sms, send_email have slot contracts) ─────────
     // ── INFO ─────────────────────────────────────────────────────────────────
     policy("find_nearby", "Find Nearby", IntentRiskLevel.LOW, mutates = true, IntentKind.INFO),
-    policy("get_weather", "Get Weather", IntentRiskLevel.LOW, mutates = true, IntentKind.INFO),
     policy("get_weather_gps", "Get Weather at Location", IntentRiskLevel.LOW, mutates = false, IntentKind.INFO),
     policy("get_battery", "Get Battery", IntentRiskLevel.LOW, mutates = false, IntentKind.INFO),
     policy("get_system_info", "Get System Info", IntentRiskLevel.LOW, mutates = false, IntentKind.INFO),

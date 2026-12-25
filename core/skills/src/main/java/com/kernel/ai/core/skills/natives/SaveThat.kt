@@ -127,7 +127,7 @@ internal object SaveThat {
     private val THERES = Regex("^there's\\b", RegexOption.IGNORE_CASE)
     private val ASKS_JANDAL = Regex("\\b(?:you|please|should|could)\\b", RegexOption.IGNORE_CASE)
 
-    private val GREETING = setOf("hi", "hey", "hello", "yo", "howdy", "gidday", "g'day", "kia", "ora", "good", "morning", "afternoon", "evening", "jandal", "there", "mate")
+    internal val GREETING = setOf("hi", "hey", "hello", "yo", "howdy", "gidday", "g'day", "kia", "ora", "good", "morning", "afternoon", "evening", "jandal", "there", "mate")
 
     fun isGreeting(message: String): Boolean =
         message.lowercase().replace('’', '\'').split(Regex("[^\\p{L}']+")).filter { it.isNotEmpty() }.all { it in GREETING }

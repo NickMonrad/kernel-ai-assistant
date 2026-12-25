@@ -39,7 +39,7 @@ class KernelAIToolSetActionConfirmationTest {
                 override fun get(): SkillRegistry = registry
             },
         )
-        toolSet.resetTurnState("list request")
+        toolSet.resetTurnState("set an alarm for 7")
     }
 
     @AfterEach
