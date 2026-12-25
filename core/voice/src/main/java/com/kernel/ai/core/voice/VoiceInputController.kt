@@ -75,6 +75,13 @@ val SILENCE_MESSAGES: Set<String> = setOf(
     SILENCE_MESSAGE_NATIVE_BLANK_RESULT,
 )
 
+/**
+ * True when a recogniser error means the mic heard nothing usable: a no-speech window exhausted, or one of the
+ * silence messages. Every silence consumer (the locked-answer re-ask, the wake daily summary) uses this rule (#3057).
+ */
+fun isSilenceError(category: String?, message: String?): Boolean =
+    category == NO_SPEECH_WINDOW_EXHAUSTED || message in SILENCE_MESSAGES
+
 sealed interface VoiceInputEvent {
     val mode: VoiceCaptureMode
     val captureSessionId: Long

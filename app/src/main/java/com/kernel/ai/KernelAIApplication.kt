@@ -36,6 +36,9 @@ import dagger.hilt.android.HiltAndroidApp
 import com.kernel.ai.assistant.JandalActivityVisibility
 import com.kernel.ai.assistant.WakeWordService
 import com.kernel.ai.core.inference.diagnostics.JANDAL_EVENTS_FILE_NAME
+import com.kernel.ai.core.inference.diagnostics.WAKE_DAILY_FILE_NAME
+import com.kernel.ai.core.inference.diagnostics.WakeBatteryReading
+import com.kernel.ai.core.inference.diagnostics.WakeDailyMeterHolder
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
 import com.kernel.ai.core.voice.SherpaOnnxVoiceOutputController
 import com.kernel.ai.core.inference.download.DownloadState
@@ -191,6 +194,8 @@ class KernelAIApplication : Application(), Configuration.Provider {
         com.kernel.ai.core.inference.diagnostics.JandalEvents.record(
             "lifecycle", "app_start", "release" to (BuildConfig.BUILD_TYPE == "release"),
         )
+        // Daily Hey Jandal numbers, 7 days at most (#3057). Battery is read only when a write already happens.
+        WakeDailyMeterHolder.install(java.io.File(filesDir, WAKE_DAILY_FILE_NAME)) { readWakeBatteryReading() }
         // Last process exit (#2389): a low-memory kill leaves no logcat, so the support export reads this instead.
         // Off the main thread: the exit list and the last-logged timestamp are read from disk.
         val activityManager = getSystemService(ActivityManager::class.java)
@@ -412,3 +417,13 @@ class KernelAIApplication : Application(), Configuration.Provider {
 }
 internal fun shouldRunNormalBackgroundWork(isInflectProbeBuild: Boolean): Boolean =
     !isInflectProbeBuild
+
+/** Whole-phone battery level and charger state for the daily Hey Jandal summary (#3057); null when unreadable. */
+private fun Application.readWakeBatteryReading(): WakeBatteryReading? = runCatching {
+    val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return@runCatching null
+    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+    if (level < 0 || scale <= 0) return@runCatching null
+    val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+    WakeBatteryReading(percent = level * 100 / scale, onCharger = plugged)
+}.getOrNull()
