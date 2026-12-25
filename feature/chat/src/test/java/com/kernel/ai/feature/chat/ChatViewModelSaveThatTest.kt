@@ -91,6 +91,7 @@ class ChatViewModelSaveThatTest : ChatViewModelTestFixture() {
         send(viewModel, first)
         modelReply = leak
         generations = 0
+        val before = rows.count { it.role == "assistant" }
         val reply = send(viewModel, request)
         // Nothing streams, so stopping leaves no empty bubble.
         if (generations == 0) {
@@ -98,7 +99,7 @@ class ChatViewModelSaveThatTest : ChatViewModelTestFixture() {
             advanceUntilIdle()
             val shown = viewModel.getConversationAsText().orEmpty()
             assertTrue(shown.trim().endsWith(reply), shown)
-            assertEquals(2, rows.count { it.role == "assistant" })
+            assertEquals(before + 1, rows.count { it.role == "assistant" })
         }
         return reply to generations
     }
@@ -136,6 +137,23 @@ class ChatViewModelSaveThatTest : ChatViewModelTestFixture() {
         for (request in listOf("No", "no thanks", "don't")) {
             assertEquals("Okay, I won't save it." to 0, replyAfter("My boat code is 4386", "unused", request, realRouter), request)
             assertEquals(emptyList<String>(), saved.toList(), request)
+        }
+    }
+
+    /** #3162 beside #3167: the app says its line about the code in a message of its own, after the command. */
+    @Test
+    fun `yes after a command and the line about a code saves only the code`() = runTest(dispatcher) {
+        every { skillRegistry.get("set_timer") } returns object : com.kernel.ai.core.skills.Skill {
+            override val name = "set_timer"
+            override val description = name
+            override val schema = com.kernel.ai.core.skills.SkillSchema()
+            override suspend fun execute(call: com.kernel.ai.core.skills.SkillCall) = com.kernel.ai.core.skills.SkillResult.Success("Timer set.")
+        }
+        for (said in listOf("Set a timer for 5 minutes. My boat code is 5160", "My boat code is 5160. Set a timer for 5 minutes.")) {
+            val (reply, runs) = replyAfter(said, "unused", "yes please", realRouter)
+            assertEquals(0, runs, "$said: $rows")
+            assertTrue(reply.startsWith("\u2713 Saved: \"Nick's boat code is 5160"), "$said: $reply")
+            assertEquals(listOf("Nick's boat code is 5160"), saved.map { it.trimEnd('.') }, said)
         }
     }
 

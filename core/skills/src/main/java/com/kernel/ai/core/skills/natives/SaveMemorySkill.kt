@@ -232,7 +232,7 @@ bulk_add_to_list (two or more items) for that instead.
 
     override suspend fun execute(call: SkillCall): SkillResult {
         val givenContent = call.arguments["content"]
-            ?: return SkillResult.Failure(name, "Missing 'content' argument")
+            ?: return SkillResult.modelHint(name, "Missing 'content' argument")
         return withContext(Dispatchers.IO) {
             try {
                 val userName = userProfileRepository.getName()
@@ -288,7 +288,7 @@ bulk_add_to_list (two or more items) for that instead.
                 SkillResult.Success("✓ Saved: \"${content.take(100)}\".", savedText = content)
             } catch (e: Exception) {
                 Log.e(TAG, "SaveMemorySkill failed: ${e.javaClass.simpleName}")
-                SkillResult.Failure(name, e.message ?: "Failed to save memory")
+                SkillResult.unexpected(name)
             }
         }
     }

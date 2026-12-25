@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills.natives
 
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.usecase.SummaryFilter
+import com.kernel.ai.core.skills.RememberTurn
 import com.kernel.ai.core.skills.RouterLeads
 import com.kernel.ai.core.skills.natives.KeepRequest.Target
 import com.kernel.ai.core.skills.natives.SecretText.Token
@@ -112,12 +113,22 @@ object UnaskedSecrets {
     fun wantsKept(message: String, reply: String): Boolean? {
         // After an offer or an answer behind the line, a yes is about that. "Save 4387" is another code.
         if (reply.trim() != SECRET_NOT_SAVED || message.length > MAX_YES || SecretText.tokens(message).any { it.word.any(Char::isDigit) || SecretText.isNumber(it) }) return null
-        val words = message.lowercase().replace('\u2019', '\'').split(NO_LETTER).filter { it.isNotEmpty() }.joinToString(" ")
-        return if (KEEP_IT.matches(words)) true else if (LEAVE_IT.matches(words)) false else null
+        return if (isYes(message)) true else if (LEAVE_IT.matches(wordsOf(message))) false else null
     }
 
-    /** The user's [message] with only a code in it, without the greeting, when they want it kept after all. */
-    internal fun onlyCode(message: String): String? = RouterLeads.strip(message).text.takeIf { isAllOf(message, listOf(Said(byUser = true, message))) }
+    /** [message] is a clear yes or "save it", and nothing else. */
+    fun isYes(message: String): Boolean = message.length <= MAX_YES && message.none(Char::isDigit) && KEEP_IT.matches(wordsOf(message))
+
+    /** [message] is a clear no, and nothing else. */
+    fun isNo(message: String): Boolean = message.length <= MAX_YES && LEAVE_IT.matches(wordsOf(message))
+
+    private fun wordsOf(message: String) = message.lowercase().replace('\u2019', '\'').split(NO_LETTER).filter { it.isNotEmpty() }.joinToString(" ")
+
+    /** The user's [message] with only a code in it, without the greeting, when they want it kept after all. Beside a command that ran (#3167), its sentences with only a code. */
+    internal fun onlyCode(message: String): String? = codeAlone(message)
+        ?: RememberTurn.sentences(message).mapNotNull { codeAlone(it.text) }.joinToString(" ").ifEmpty { null }
+
+    private fun codeAlone(text: String): String? = RouterLeads.strip(text).text.takeIf { isAllOf(text, listOf(Said(byUser = true, text))) }
 
     /** [reply] ends with a question, and not one that asks for nothing in particular ("How can I help?"). */
     private fun asksSomething(reply: String): Boolean {

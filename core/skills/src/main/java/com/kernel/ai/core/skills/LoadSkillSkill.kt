@@ -57,11 +57,11 @@ class LoadSkillSkill @Inject constructor(
 
     override suspend fun execute(call: SkillCall): SkillResult {
         val requestedSkillName = call.arguments["skill_name"]?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure(name, "Missing required parameter: skill_name.")
+            ?: return SkillResult.modelHint(name, "Missing required parameter: skill_name.")
         val isCalendarAlias = requestedSkillName.equals("calendar", ignoreCase = true)
         val skillName = if (isCalendarAlias) "run_intent" else requestedSkillName
         val skill = skillRegistry.get().get(skillName)
-            ?: return SkillResult.Failure(
+            ?: return SkillResult.modelHint(
                 name,
                 "Unknown skill: '$requestedSkillName'. Available: run_intent, get_weather, " +
                     "query_wikipedia, save_memory, search_memory, get_system_info, run_js. " +
@@ -91,7 +91,7 @@ class LoadSkillSkill @Inject constructor(
         if (compactInstructions != null && fitsResult(compactInstructions, toolResultBudget)) {
             return SkillResult.Success(compactInstructions)
         }
-        return SkillResult.Failure(
+        return SkillResult.modelHint(
             name,
             "Insufficient context to load $requestedSkillName instructions; do not continue.",
         )

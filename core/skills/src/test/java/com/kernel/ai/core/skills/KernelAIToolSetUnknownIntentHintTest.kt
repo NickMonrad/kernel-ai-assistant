@@ -147,8 +147,8 @@ class KernelAIToolSetUnknownIntentHintTest {
 
     @Test
     fun `a later valid run_intent overwrites the hint failure with success`() = runTest {
-        toolSet.resetTurnState("turn on the hotspot")
-        toolSet.runIntent("unknown_action", "{}")
+        toolSet.resetTurnState("is the stopwatch running")
+        toolSet.runIntent("get_stopwatch", "{}")
         coEvery { runIntent.execute(any()) } returns SkillResult.DirectReply("Stopwatch is not running")
 
         toolSet.runIntent("get_stopwatch_status", "{}")

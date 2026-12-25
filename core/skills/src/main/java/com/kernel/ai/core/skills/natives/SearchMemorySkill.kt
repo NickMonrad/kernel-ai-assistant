@@ -143,7 +143,7 @@ remember about me" queries, present the returned saved user facts as a concise l
 
     override suspend fun execute(call: SkillCall): SkillResult {
         val query = call.arguments["query"]
-            ?: return SkillResult.Failure(name, "Missing 'query' argument")
+            ?: return SkillResult.modelHint(name, "Missing 'query' argument")
         val conversationId = call.arguments["conversationId"]?.takeIf { it.isNotBlank() }
         val topK = call.arguments["topK"]?.toIntOrNull()?.coerceIn(1, 20) ?: 5
 
@@ -270,7 +270,7 @@ remember about me" queries, present the returned saved user facts as a concise l
                 SkillResult.Success(sb.toString().trimEnd())
             } catch (e: Exception) {
                 Log.e(TAG, "SearchMemorySkill failed: ${e.javaClass.simpleName}")
-                SkillResult.Failure(name, e.message ?: "Failed to search memories")
+                SkillResult.unexpected(name)
             }
         }
     }

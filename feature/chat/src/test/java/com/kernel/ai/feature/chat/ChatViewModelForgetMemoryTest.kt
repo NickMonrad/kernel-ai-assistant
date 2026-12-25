@@ -759,7 +759,7 @@ class ChatViewModelForgetMemoryTest {
             MessageEntity(id = id, conversationId = "conv-existing", role = "user", content = t, thinkingText = null, timestamp = i.toLong())
         }
         val planner = mockk<MealPlanSessionRepository> { coEvery { hasAnySessionForConversation(any()) } returns false }
-        EpisodicDistillationUseCase(messageDao, mockk(relaxed = true), memoryRepository, engine, embeddingEngine, planner, summaryFilter = { sentences, _ -> sentences }).distil("conv-existing", null)
+        EpisodicDistillationUseCase(messageDao, mockk(relaxed = true), memoryRepository, engine, embeddingEngine, planner, summaryFilter = { sentences, _ -> sentences }, requestOnlyTurns = { emptySet() }).distil("conv-existing", null)
         return prompts.joinToString("\n")
     }
 

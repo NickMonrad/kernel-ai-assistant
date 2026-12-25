@@ -133,7 +133,7 @@ class SkillExecutorTest {
             val result = executor.execute("""{"name": "get_weather", "arguments": {}}""")
 
             assertInstanceOf(SkillResult.Failure::class.java, result)
-            assertEquals("network error", (result as SkillResult.Failure).error)
+            assertEquals("I couldn't do that one. Try asking another way.", (result as SkillResult.Failure).error)
         }
 
         @Test

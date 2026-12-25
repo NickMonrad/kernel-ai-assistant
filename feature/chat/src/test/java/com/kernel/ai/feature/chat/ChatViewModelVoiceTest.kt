@@ -1024,6 +1024,30 @@ class ChatViewModelVoiceTest {
         )
     }
 
+    /** #3178: the calendar line comes before the model's words, so nothing is said before the reply is finished. */
+    @Test
+    fun `after the calendar offer no sentence is heard twice`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("How early should I arrive") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "How early should I arrive")
+        coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns voiceHeldSession
+        every { kernelAIToolSet.calendarOfferedNotMade() } returns true
+        every { inferenceEngine.generate(any()) } returns flowOf(
+            GenerationResult.Token("Arrive ten minutes before your appointment. "),
+            GenerationResult.Token("Your appointment may run late."),
+            GenerationResult.Complete(durationMs = 1L),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "How early should I arrive", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        val heard = (heldChunks + streamedChunks).joinToString(" ") { it.first }
+        assertTrue("haven't added anything" in heard, heard)
+        assertEquals(1, Regex("Arrive ten minutes").findAll(heard).count(), heard)
+    }
+
     @Test
     fun `the speaking state shows the whole reply once the presynthesised sentence is released`() = runTest(dispatcher) {
         every { quickIntentRouter.route("Tell me a story") } returns

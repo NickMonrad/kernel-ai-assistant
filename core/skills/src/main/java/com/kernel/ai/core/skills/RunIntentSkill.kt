@@ -239,7 +239,7 @@ class RunIntentSkill @Inject constructor(
     // Success: action result — delegates to NativeIntentHandler; LLM narration appropriate
     override suspend fun execute(call: SkillCall): SkillResult {
         val requestedIntent = call.arguments["intent_name"]?.takeIf { it.isNotBlank() }
-            ?: return rejected(call, IntentOutcome.PARSE_ERROR, SkillResult.Failure(name, "Missing required parameter: intent_name."))
+            ?: return rejected(call, IntentOutcome.PARSE_ERROR, SkillResult.modelHint(name, "Missing required parameter: intent_name."))
         // The state argument only selects the toggle; the registered toggle takes no parameters.
         val dndToggle = dndToggleFor(requestedIntent, call.arguments)
         val intentName = dndToggle ?: requestedIntent
@@ -249,8 +249,9 @@ class RunIntentSkill @Inject constructor(
         // ChatViewModel.validateBeforeDispatch, and recovery/anaphoric paths
         val invalid = validationRegistry.validateParams(intentName, extraParams)
         if (invalid != null) {
-            val message = invalid.errorMessage ?: "Invalid value for $intentName. Please try again."
-            return rejected(call, IntentOutcome.FAILURE, SkillResult.Failure("$name/$intentName", message))
+            val failure = invalid.errorMessage?.let { SkillResult.Failure("$name/$intentName", it) }
+                ?: SkillResult.modelHint("$name/$intentName", "Invalid value for $intentName. Please try again.")
+            return rejected(call, IntentOutcome.FAILURE, failure)
         }
         return handler.handle(intentName, extraParams, call.route, call.sourceMessageIds)
     }

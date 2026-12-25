@@ -42,6 +42,7 @@ class EpisodicDistillationUseCaseTest {
 
     private lateinit var useCase: EpisodicDistillationUseCase
     private var summaryFilter: (List<String>) -> List<String> = { it }
+    private var requests: Set<String> = emptySet()
 
     private val conversationId = "conv-1"
     private val storedSentence = "My sister lives in Nelson and she loves hiking."
@@ -63,6 +64,7 @@ class EpisodicDistillationUseCaseTest {
         useCase = EpisodicDistillationUseCase(
             messageDao, conversationDao, memoryRepository, inferenceEngine, embeddingEngine, mealPlanSessionRepository,
             summaryFilter = { sentences, _ -> summaryFilter(sentences) },
+            requestOnlyTurns = { requests },
         )
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns emptyList()
         coEvery { mealPlanSessionRepository.hasAnySessionForConversation(any()) } returns false
@@ -123,6 +125,33 @@ class EpisodicDistillationUseCaseTest {
         assertEquals(listOf(storedSentence), stored)
         coVerify(exactly = 0) { embeddingEngine.embedDocument(match { "4821" in it }) }
         assertTrue(distilledStamped)
+    }
+
+    @Test
+    fun `a turn that only asked for an action does not reach the summariser (#2922)`() = runTest {
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript() +
+            msg("r1", "user", "Remind me to walk the dog") + msg("r2", "assistant", "Okay.")
+        val prompt = slot<String>()
+        coEvery { inferenceEngine.generateOnceOutcome(capture(prompt), any(), any(), any()) } returns
+            OneShotOutcome.Completed("The user wants to walk the dog.\n$storedSentence")
+        requests = setOf("r1")
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertFalse("walk the dog" in prompt.captured)
+        assertEquals(listOf(storedSentence), stored)
+    }
+
+    @Test
+    fun `a chat of requests only is not summarised, and is marked as done (#2922)`() = runTest {
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        requests = mixedTranscript().map { it.id }.toSet()
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { conversationDao.updateLastDistilledAt(conversationId, any()) }
+        assertEquals(emptyList<String>(), stored)
     }
 
     /** Sentences the store received, in order: the stand-in for what the repository would write (#2939). */
@@ -742,6 +771,7 @@ class EpisodicDistillationUseCaseTest {
         val restarted = EpisodicDistillationUseCase(
             messageDao, conversationDao, memoryRepository, inferenceEngine, embeddingEngine, mealPlanSessionRepository,
             summaryFilter = { sentences, _ -> summaryFilter(sentences) },
+            requestOnlyTurns = { requests },
         )
 
         assertEquals(1, restarted.sweepPending())

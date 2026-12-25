@@ -76,7 +76,7 @@ class GetSystemInfoSkill @Inject constructor(
                 SkillResult.DirectReply(info.trim())
             } catch (e: Exception) {
                 Log.e(TAG, "GetSystemInfoSkill failed", e)
-                SkillResult.Failure(name, e.message ?: "Failed to retrieve system info")
+                SkillResult.unexpected(name)
             }
         }
     }

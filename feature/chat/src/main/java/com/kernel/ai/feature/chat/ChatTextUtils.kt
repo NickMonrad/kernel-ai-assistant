@@ -1,7 +1,11 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.CalendarEventRequest
+import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+import com.kernel.ai.core.skills.natives.STATE_NOT_KEPT
 import com.kernel.ai.core.skills.ForgetWording
+import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.inference.JandalPersona
@@ -910,8 +914,9 @@ private val OFFER_LEAD = Regex(
  * failure message rather than surfacing fabricated confirmation to the user.
  *
  * [savedMemory]: the words of a memory really stored this turn, so "I've saved that" is true (see [withoutMemoryClaims]).
+ * [onlyDone]: "Put a note on the fridge." is advice, not a claim.
  */
-internal fun looksLikeToolConfirmation(response: String, savedMemory: String? = null): Boolean {
+internal fun looksLikeToolConfirmation(response: String, savedMemory: String? = null, onlyDone: Boolean = false): Boolean {
     val lower = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase().replace('\u2019', '\'')
     val actionPhrases = listOf(
         "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
@@ -935,8 +940,7 @@ internal fun looksLikeToolConfirmation(response: String, savedMemory: String? = 
         "i've lit", "i have lit",
         "done!", "all done", "got it, i've", "sure thing",
     )
-    return actionPhrases.any { lower.contains(it) } ||
-        BASE_FORM_ACTION.findAll(lower).any { !OFFER_LEAD.containsMatchIn(lower.substring(0, it.range.first)) }
+    return actionPhrases.any { lower.contains(it) } || (!onlyDone && BASE_FORM_ACTION.findAll(lower).any { !OFFER_LEAD.containsMatchIn(lower.substring(0, it.range.first)) })
 }
 
 /** "I've saved that", "Got it, I've noted your gate code", "Saved to memory", "Noted.": the claim words only (#2956). */
@@ -1033,6 +1037,15 @@ internal enum class UnexecutedDataChange(val honestReply: String) {
     SAVE("I haven't saved that yet. Want me to remember it?"),
     ADD("I haven't added that yet. Want me to add it?"),
     SET("I haven't set that yet. Want me to set it?"),
+
+    /** A removal or a cancel of something the phone or Jandal keeps (#2920). No offer: a "yes" would go to the model again. */
+    REMOVE(
+        "I haven't removed or cancelled anything. Say which one, like 'cancel my 7am alarm' or 'delete the reminder to call the vet'. " +
+            "Calendar events can only be deleted in your calendar app.",
+    ),
+
+    /** A removal and another change, both claimed and neither made (#2920): the user must not count on the reminder. */
+    NOTHING_DONE("I haven't removed, saved or set anything. Please ask me for one thing at a time."),
 }
 
 /** A day of the month as a number or a word ("14th", "the fourteenth", "twelfth"), then "of month" optional. */
@@ -1079,7 +1092,7 @@ private val AFFIRMATIVE_REPLY = Regex(
 
 /** Whether a turn's user message asked for a data change, directly or as a yes to an honest offer (#2864). */
 internal fun userAskedForDataChange(userText: String, previousAssistantReply: String?): Boolean =
-    dataChangeRequested(userText) ||
+    (dataChangeRequested(userText) && !editsText(userText)) ||
         isAffirmativeToHonestOffer(userText, previousAssistantReply) ||
         bareObjectDeleteRequested(userText, previousAssistantReply)
 
@@ -1094,21 +1107,14 @@ internal fun takenBackDataChange(route: QuickIntentRouter.RouteResult.Clauses, u
 /** The same for a turn of which the router ran nothing: "My boat code is 5160. Set a timer for 5 minutes." asks in its second sentence. */
 internal fun dataChangeRequestedInAnySentence(userText: String): Boolean = userText.split(SENTENCE_BOUNDARY).any { dataChangeRequested(it.trim()) }
 
-/** Words in an earlier assistant reply that show a saved memory, list item, reminder or alarm was in play. */
-private val MEMORY_MENTION = Regex(
-    """\b(?:memory|memories|saved|remembered|noted|list|reminders?|alarms?|timers?)\b|""" +
-        """\b(?:your|my)\b(?:\s+[a-z']+){0,2}\s+(?:names?|birthdays?|anniversar(?:y|ies)|pets?|partners?|preferences?|""" +
-        """contacts?|tasks?|facts?|records?|notes?)\b""",
-)
-
 /**
  * "Delete it" or "remove that" with nothing after the object opens the gate only when the previous assistant reply
- * mentioned something saved (#2864). "Delete this paragraph and tighten the rest" is an editing request.
+ * read back something kept for the user (#2864), not after a text or list that Jandal made up (#2892). "Delete this paragraph and tighten the rest" is an editing request.
  */
 private val BARE_OBJECT_DELETE = Regex("""^(?!.*\?).*\b(?:forget|delete|remove|erase)\b (?:that|it|this)(?:[ ,]+(?:please|thanks|thank you))*\s*[.!]?\s*$""")
 
 private fun bareObjectDeleteRequested(userText: String, previousAssistantReply: String?): Boolean {
-    if (previousAssistantReply == null || !MEMORY_MENTION.containsMatchIn(previousAssistantReply.lowercase())) return false
+    if (previousAssistantReply == null || !readsBackOwnData(previousAssistantReply)) return false
     return BARE_OBJECT_DELETE.containsMatchIn(userText.lowercase().replace('\u2019', '\''))
 }
 
@@ -1149,7 +1155,7 @@ private val UNEXECUTED_CHANGE_CLAIMS: List<Pair<UnexecutedDataChange, Regex>> = 
     UnexecutedDataChange.SET to Regex("""\bi(?:'ve| have| will|'ll)? set (?:up )?(?:a |an |the |your |my )?(?:[a-z0-9-]+ ){0,2}(?:reminder|alarm|timer)s?\b"""),
     UnexecutedDataChange.SET to Regex("""\b(?:your|my)\b.*\b(?:reminder|alarm|timer)s?\b.*\b(?:is|are|has been|have been)\sset\b"""),
     UnexecutedDataChange.SET to Regex("""^(?:reminder|alarm|timer)s? (?:is |was |has been )?set\b"""),
-    UnexecutedDataChange.SET to Regex("""\bi(?:'ll| will) remind you\b"""),
+    UnexecutedDataChange.SET to Regex("""\bi(?:'ll| will) (?:remind you|(?:get|give|send|create|make|add|have) (?:you )?(?:a |an |the |that |your )(?:[a-z]+ )?(?:reminder|alarm|timer)s?)\b"""),
 )
 
 /**
@@ -1166,7 +1172,7 @@ internal fun forgetAsked(userText: String, previousAssistantReply: String?, prev
 }
 
 private const val GONE = "(?:forgotten|forgot|disregarded|deleted|removed|erased|wiped|cleared|discarded|dropped)"
-private const val SOFTLY = "(?:(?:now|just|already|also|all|completely|successfully) )*"
+private const val SOFTLY = "(?:(?:gone ahead and|went ahead and|now|just|already|also|all|completely|successfully) )*"
 private const val HAS_BEEN = "(?:is|are|'s|has been|have been) $SOFTLY"
 
 /** What Jandal says first: "Okay, done. ", "Yeah, got it, ". */
@@ -1262,10 +1268,12 @@ internal fun unexecutedDataChange(
     userAskedForDataChange: Boolean,
     savedMemory: String? = null,
     forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
+    removalAsked: RemovalAsked = RemovalAsked.NO,
 ): UnexecutedDataChange? {
     if (claimsToForget(response, forgetAsked)) return UnexecutedDataChange.FORGET_REQUEST
+    if (claimsRemoval(response, removalAsked)) return UnexecutedDataChange.REMOVE
     if (!userAskedForDataChange) return null
-    val text = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase().replace('’', '\'')
+    val text = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase().replace('’', '\'').let(::withoutSoftWords)
     val chunks = text.split(SENTENCE_BOUNDARY).map { it.trim() }.filter { it.isNotEmpty() }
     for (chunk in chunks) {
         if (chunk.endsWith("?")) continue
@@ -1287,6 +1295,8 @@ internal fun unexecutedDataChange(
  * The reply to show. A turn in which an action ran keeps its reply. Otherwise a claim of a data change, made when the
  * user asked for one, gets the honest reply for that change (#2864). A false denial of this turn's save goes too (#2956).
  * A claim to have forgotten needs an action that can delete ([deletionMayHaveRun]), not just any tool (#3040).
+ * A claim to have removed or cancelled something needs a tool that did so in this turn ([removalRan], #2920). Only the
+ * sentences with that claim go; the rest of the reply stays, with the true line after it.
  */
 internal fun replyWithoutUnexecutedChange(
     response: String,
@@ -1297,13 +1307,59 @@ internal fun replyWithoutUnexecutedChange(
     deletionMayHaveRun: Boolean = toolRanThisTurn,
     /** The reply already starts with what was not saved (#2452). A claim that is left must not delete the answer. */
     saveReported: Boolean = false,
+    removalAsked: RemovalAsked = RemovalAsked.NO,
+    removalRan: Boolean = false,
 ): String {
-    if (!deletionMayHaveRun && claimsToForget(response, forgetAsked)) return UnexecutedDataChange.FORGET_REQUEST.honestReply
+    fun claimsAnotherChange(text: String) = !toolRanThisTurn && savedMemory == null && !saveReported &&
+        unexecutedDataChange(text, userAskedForDataChange || removalAsked > RemovalAsked.ORDINARY) in OTHER_CHANGES
+    if (!deletionMayHaveRun && claimsToForget(response, forgetAsked)) {
+        return (if (claimsAnotherChange(withoutRemovalClaims(response, RemovalAsked.BESIDE))) UnexecutedDataChange.NOTHING_DONE else UnexecutedDataChange.FORGET_REQUEST).honestReply
+    }
+    if (!removalRan && claimsRemoval(response, removalAsked)) {
+        val rest = withoutRemovalClaims(response, removalAsked)
+        val isAnswer = rest.any(Char::isLetterOrDigit) && !ONLY_ACKNOWLEDGES.matches(rest.lowercase()) && !ONLY_OFFERS_MORE.matches(rest)
+        return when {
+            claimsAnotherChange(rest) -> UnexecutedDataChange.NOTHING_DONE.honestReply
+            isAnswer -> "$rest\n\n${UnexecutedDataChange.REMOVE.honestReply}"
+            else -> UnexecutedDataChange.REMOVE.honestReply
+        }
+    }
     if (toolRanThisTurn) return response
     val text = if (saveReported) response else withoutSaveDenials(response, savedMemory)
     val claim = unexecutedDataChange(text, userAskedForDataChange, savedMemory) ?: return text
     return if (saveReported && claim == UnexecutedDataChange.SAVE) text else claim.honestReply
 }
+
+private const val CLOCK_DONE = "(?:set|started|created|scheduled|made|added)"
+private const val REMOVAL_DONE = "(?:cancell?ed|removed|deleted|stopped|cleared|dismissed|scrapped|(?:turned|switched) off)"
+private fun twoDeeds(first: String, second: String) = Regex(
+    "(?i)((?:\\bi(?:['\u2019]ve| have)? |^|(?<=[.!?\\n] ))(?:[a-z]+,? ){0,4}?$first\\b(?:[^.!?\\n]|\\b[ap]\\.m\\.|\\.(?=\\d)){1,80}?),? and (?:(?:then|also|just|now|i(?:['\u2019]ve| have)?) ){0,3}($second)\\b",
+)
+private val REMOVED_AND_SET = twoDeeds(REMOVAL_DONE, CLOCK_DONE)
+private val SET_AND_REMOVED = twoDeeds(CLOCK_DONE, REMOVAL_DONE)
+private val SET_ONE = Regex("(?i)\\b($CLOCK_DONE) (?:(?:a|another) (?:new )?)?one\\b(?! of)")
+private val CLOCK_NOUN = Regex("(?i)\\b(alarm|timer|reminder)s?\\b")
+
+/**
+ * "I've cancelled your 6am alarm and set one for 8" as two sentences that name their thing: "I've cancelled your 6am alarm. I've set
+ * a new alarm for 8." So one half can be false and the other stay (#2920). Only for a reply in which something is false.
+ */
+internal fun oneDeedPerSentence(reply: String): String {
+    val split = listOf(REMOVED_AND_SET, SET_AND_REMOVED).fold(reply) { text, deeds -> deeds.replace(text) { "${it.groupValues[1]}. I've ${it.groupValues[2]}" } }
+    return SET_ONE.replace(split) { one ->
+        CLOCK_NOUN.findAll(split.substring(0, one.range.first)).lastOrNull()?.let { "${one.groupValues[1]} a new ${it.groupValues[1].lowercase()}" } ?: one.value
+    }
+}
+
+/** [reply] with one line, not two, when neither the removal nor the clock that it claimed was done and nothing else was (#2920). */
+internal fun withOneHonestLine(reply: String, somethingRan: Boolean): String {
+    val lines = listOf(UnexecutedDataChange.SET.honestReply, UnexecutedDataChange.REMOVE.honestReply)
+    if (somethingRan || lines.any { it !in reply }) return reply
+    val rest = lines.fold(reply) { text, line -> text.replace(line, "") }.trim()
+    return listOf(rest, UnexecutedDataChange.NOTHING_DONE.honestReply).filter { it.isNotBlank() }.joinToString("\n\n")
+}
+
+private val OTHER_CHANGES = setOf(UnexecutedDataChange.SAVE, UnexecutedDataChange.ADD, UnexecutedDataChange.SET)
 
 /** Shown when a reply was nothing but a denial of a save that was made in the same turn (#2956). */
 internal const val SAVE_STANDS_REPLY = "What you asked me to remember is saved."
@@ -1396,6 +1452,187 @@ private val CLAIM_BREAK = Regex(
     RegexOption.IGNORE_CASE,
 )
 private val SAYS_MORE = Regex(",| and | or |\\b(?:should|must|need|never|avoid|because|if|until|unless)\\b", RegexOption.IGNORE_CASE)
+
+/** What is left of "Done! Anything else?" without the claim says nothing. */
+private val ONLY_OFFERS_MORE = Regex("""(?i)^(?:is there )?(?:anything|what) else\b[^.!?\n]{0,60}[.!?]*$|^(?:just )?let me know if (?:you|there)\b[^.!?\n]{0,80}[.!]*$""")
+
+private val CHECK_CALENDAR = Regex("(?i)\\bcheck(?:ed)? (?:it in |in )?(?:your|the) (?:calendar|diary)\\b")
+
+/** [reply] without the sentences that claim a calendar event was made, and without "check your calendar to confirm" after one. */
+internal fun withoutCalendarClaims(reply: String): String {
+    if (!CalendarEventRequest.claimsCalendarChange(reply)) return reply
+    var isClaimed = false
+    return reply.split(KEEPS_BOUNDARY).filterNot { sentence ->
+        val claims = CalendarEventRequest.claimsCalendarChange(sentence)
+        isClaimed = isClaimed || claims
+        claims || (isClaimed && CHECK_CALENDAR.containsMatchIn(sentence))
+    }.joinToString("").trim()
+}
+
+/** The app's reply when no event was added (#3053, #3178): it says so first, and its question is last, so "yes" is about the event. [left] is what stays of the model's words. */
+internal fun withCalendarRefusal(left: String): String {
+    val words = left.split(KEEPS_BOUNDARY).filterNot(CalendarEventRequest::repeatsFallback).joinToString("").trim()
+    if (words.none(Char::isLetterOrDigit) || ONLY_ACKNOWLEDGES.matches(words.lowercase())) return CalendarEventRequest.FALLBACK_REPLY
+    return "${CalendarEventRequest.NOT_ADDED}\n\n$words\n\n${CalendarEventRequest.OFFER_TO_ADD}"
+}
+
+/**
+ * What the user's message asks beside its main thing, the event or the code: every other sentence or clause that is not only thanks or a greeting.
+ */
+internal class OtherParts private constructor(private val parts: List<String>) {
+    /** The parts that nothing was said of, when the app itself said [handled] things: an action that ran, was refused, was denied or is asked about. */
+    fun open(handled: Int): OtherParts = OtherParts(parts.filter(::isInfoQuestion) + parts.filterNot(::isInfoQuestion).drop(handled))
+
+    fun isEmpty(): Boolean = parts.isEmpty()
+
+    /** A sentence of the model that went, [lost], can speak of a part that nothing in [said], what the user reads, speaks of. */
+    fun areLost(lost: String, said: String): Boolean {
+        val gone = contentWords(lost).toSet()
+        val read = contentWords(said).toSet()
+        return parts.any { part -> contentWords(part).let { of -> of.none { it in read } && (of.any { it in gone } || (!isInfoQuestion(part) && JOINS.containsMatchIn(lost))) } }
+    }
+
+    companion object {
+        /**
+         * All that is left of the [message] without the event, up to its day and time, the question of how to remember it, thanks and greetings (#3178).
+         * In doubt it is left: one line too many does no harm, and a request that is lost in silence does.
+         */
+        fun besideEvent(message: String, hasCodeLine: Boolean): OtherParts {
+            val sentences = message.split(SENTENCE_GAP).filter { it.isNotBlank() }
+            val event = sentences.filter(EVENT_TIME::containsMatchIn).let { timed -> timed.firstOrNull { !it.trimEnd().endsWith("?") } ?: timed.firstOrNull() } ?: sentences.firstOrNull()
+            val left = sentences.flatMap { sentence ->
+                val time = EVENT_TIME.find(sentence)
+                if (sentence !== event) listOf(sentence)
+                else if (time == null) sentence.split(JOINT).drop(1)
+                else listOf(sentence.substring(0, time.range.first).split(JOINT).dropLast(1).joinToString(", "), sentence.substring(time.range.last + 1))
+            }
+            return OtherParts(
+                left.filterNot(::asksHowToRemember).flatMap { it.split(JOINT) }.map { if (hasCodeLine) it.replace(TOLD_CODE, "") else it }.filterNot { part ->
+                    val text = plainClause(part).trim(' ', ',', '.', '!', '?')
+                    text.split(' ').count { it.any(Char::isLetterOrDigit) } < 2 || ONLY_THANKS.matches(text) || ONLY_HELLO.matches(text) || ONLY_ACKNOWLEDGES.matches(text) || asksHowToRemember(part)
+                },
+            )
+        }
+
+        /** "How do I remember it?", "What should I do so I don't forget?", but not "How do I remember what to bring?" */
+        private fun asksHowToRemember(part: String) = plainClause(part).let { REMEMBERS.containsMatchIn(it) && !REMEMBERS_WHAT.containsMatchIn(it) } &&
+            contentWords(part).all { REMEMBERS.containsMatchIn(it) || KEPT_FOR_LATER.containsMatchIn(it) }
+
+        fun besideCode(message: String): OtherParts = OtherParts(partsOf(message).filterNot { NAMES_CODE.containsMatchIn(plainClause(it)) })
+
+        private fun partsOf(message: String) = message.split(PART_START).filter { part ->
+            val text = plainClause(part)
+            text.any(Char::isLetterOrDigit) && !ONLY_GREETS.matches(text) && !ONLY_HELLO.matches(text) && !ONLY_ACKNOWLEDGES.matches(text)
+        }
+
+        private fun isInfoQuestion(part: String) = INFO_QUESTION.containsMatchIn(plainClause(part))
+    }
+}
+
+private const val ASK_WORDS = "(?:what|what's|whats|how|how's|who|who's|where|where's|when|when's|why|which|is|are|do|does|did|can|could|will|would|should|tell me)"
+private const val NEW_SUBJECT = "(?:$ASK_WORDS|i|i'm|i've|i'd|i'll|we|we're|please|give me|find me|suggest)"
+
+/** A question can follow without a mark, as in speech: "I have a dentist visit on Tuesday at 3 what should I bring". */
+private val PART_START =
+    Regex("(?i)(?<=[.!?])\\s+|\\n+|,?\\s+(?:and|also|but)\\s+(?=$NEW_SUBJECT\\b)|,\\s+(?=$NEW_SUBJECT\\b)|\\s+(?=(?:what|what's|whats|how|how's|who's|why)\\b)")
+private val INFO_QUESTION = Regex("^(?:what|what's|whats|how|how's|who|who's|where|where's|when|when's|why|which|tell me)\\b")
+private val JOINS = Regex(",| and ")
+private val ONLY_HELLO = Regex("(?:hi|hey|hello|kia ora|morena|good (?:morning|afternoon|evening))(?: (?:there|jandal))?[ ,.!]*")
+
+/** "How do I remember it?" is about the event itself. */
+private val REMEMBERS = Regex("\\b(?:remember|forget|remind)")
+private val REMEMBERS_WHAT = Regex("\\b(?:remember|forget|remind)\\w*(?: me)? (?:what|which|who|where|when|how|why|if|whether)\\b")
+private val ONLY_THANKS = Regex("(?:thanks|thank you|cheers|ta)(?: (?:so much|very much|a lot|heaps|again|mate|jandal|for (?:that|your help|the help)))*")
+
+private val SENTENCE_GAP = Regex("(?<=[.!?])\\s+|\\n+")
+private val JOINT = Regex("(?i)[,;]\\s*|\\s+(?:and|but|also)\\s+|^\\s*(?:and|but|also)\\s+")
+
+/** The first day or time of a sentence with all that belongs to it: "on Tuesday the 5th at 3", "Mondays", "at half past two". */
+private val EVENT_TIME = run {
+    val day = "(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|today|tonight|tomorrow|(?:next|this) (?:week|month|year)|weekends?|mornings?|afternoons?|evenings?|arvo|noon|midnight|" +
+        "january|february|march|april|may|june|july|august|september|october|november|december)"
+    val number = "(?:(?:half|quarter|\\w+) (?:past|to) )?(?:\\d{1,2}(?:st|nd|rd|th|[:.]\\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: thirty| fifteen)?(?:\\s?[ap]\\.?m\\b\\.?| o'?clock)?"
+    Regex("(?i)\\b(?:$day|(?:at|on the|on) $number|\\d{1,2}(?::\\d{2})?\\s?[ap]\\.?m)\\b(?:,? (?:(?:at|on|the|of|in|around|about|from|to|till|until|next|this) ){0,3}(?:$day|$number)\\b)*")
+}
+
+/** A code that the user tells, with the words before it. The app's line speaks of it. */
+private val TOLD_CODE = Regex("(?i)^.*?(?:\\b(?:codes?|pins?|passwords?|passcodes?|numbers?|combo|combination|logins?)\\b.*?\\d{3,}|\\d{3,}.*?\\b(?:codes?|pins?|passwords?|passcodes?|numbers?|combo|combination|logins?)\\b)")
+private val KEPT_FOR_LATER = Regex("\\b(?:calendars?|diary|events?|appointments?|book(?:ed|ings?)|meetings?|remind\\w*|alarms?|timers?|schedul\\w*)\\b")
+
+/** Words that say nothing about what a question is about. */
+private val NO_CONTENT = setOf(
+    "what", "whats", "how", "who", "whos", "where", "when", "why", "which", "are", "does", "did", "can", "could", "will", "would", "should", "the", "and", "for", "from", "with",
+    "about", "have", "has", "had", "you", "your", "need", "want", "know", "tell", "please", "much", "many", "long", "take", "bring", "remember", "forget", "remind", "prepare",
+    "wear", "leave", "sure", "make", "get", "going", "day", "time", "not", "dont", "also", "there", "that", "this", "best", "way", "was", "were", "been", "its", "him", "her", "his",
+    "they", "them", "our", "any", "some", "just", "jandal", "early", "late", "before", "after", "ready", "miss", "keep", "track", "happens", "think", "good", "idea",
+    "set", "add", "put", "calendar", "reminder", "alarm",
+)
+
+/** The words and numbers of [text] that say what it is about, without a plural "s". */
+private fun contentWords(text: String): List<String> = plainClause(text).replace(Regex("n't\\b|'(?:s|re|ve|ll|d|m)?\\b"), "").split(Regex("[^\\p{L}\\p{N}]+"))
+    .filter { word -> word.any(Char::isDigit) || (word.length > 2 && word !in NO_CONTENT) }.map { if (it.length > 3) it.removeSuffix("s") else it }
+
+/** [reply] is only thanks or a wish, in one plain sentence: "Thanks for telling me about your shifts." needs no line (#3053). */
+internal fun isHarmlessAfterRefusal(reply: String): Boolean =
+    reply.isBlank() || plainClause(reply).let { ONLY_GREETS.matches(it) && !KEPT_FOR_LATER.containsMatchIn(it) }
+
+private val ONLY_GREETS = Regex("(?:thanks|thank you|cheers|good luck|enjoy|have a)(?: (?!(?:i|it|its|is|are|and|but|so|all|now)\\b)\\p{L}+)*[.!]*")
+
+/**
+ * [reply] taken apart into the app's own [lines] at its start and its end, and the [words] between them. No check reads one of those lines as
+ * something that the model says.
+ */
+internal class OwnLines(reply: String, lines: Collection<String>) {
+    val lead = mutableListOf<String>()
+    val tail = mutableListOf<String>()
+    val words: String
+
+    init {
+        val known = lines.filter { it.isNotBlank() }.sortedByDescending { it.length }
+        var left = reply.trim()
+        while (true) lead += (known.firstOrNull { left.startsWith(it) } ?: break).also { left = left.removePrefix(it).trim() }
+        while (true) tail.add(0, (known.firstOrNull { left.endsWith(it) } ?: break).also { left = left.removeSuffix(it).trim() })
+        words = left
+    }
+
+    val all get() = lead + tail
+
+    companion object {
+        /** [reply] with its words checked by [check], which can add lines of its own. Each line stands once. */
+        fun around(reply: String, lines: Collection<String>, check: (String) -> String): String {
+            if (reply.isBlank()) return reply
+            val said = OwnLines(reply, lines)
+            val checked = check(said.words)
+            if (checked == said.words) return reply
+            val new = OwnLines(checked, lines)
+            // One line about a refused call is enough, and "I haven't done anything else." says the rest too.
+            val hasRefusal = said.all.any { it in RefusedCallReply.LINES }
+            val isAllDenied = FramedTurnGate.NOTHING_ELSE_DONE in said.all + new.all
+            fun stays(line: String) = !(hasRefusal && line in RefusedCallReply.LINES && line !in said.all) && !(isAllDenied && line in SAID_BY_NOTHING_ELSE)
+            val offer = CalendarEventRequest.OFFER_TO_ADD.takeIf { it in said.all + new.all }
+            val again = FramedTurnGate.SAY_THE_REST_AGAIN.takeIf { it in said.all + new.all }
+            val lead = (said.lead + new.lead).distinct().filter { it != offer && it != again && stays(it) }
+                // The code line is first, and the calendar line stands right before the advice and the offer.
+                .sortedBy { if (it == SECRET_NOT_SAVED) 0 else if (it == CalendarEventRequest.NOT_ADDED) 2 else 1 }
+            val tail = ((new.tail + said.tail).distinct().filter { it != offer && it != again && it !in lead } + listOfNotNull(again, offer)).filter(::stays)
+            return (lead + new.words + tail).filter { it.isNotBlank() }.reduceOrNull { text, line ->
+                val goesOn = (line == CalendarEventRequest.OFFER_TO_ADD && text.endsWith(CalendarEventRequest.NOT_ADDED)) ||
+                    (line == FramedTurnGate.SAY_THE_REST_AGAIN && RefusedCallReply.LINES.any { text.endsWith(it) })
+                text + (if (goesOn) " " else "\n\n") + line
+            }.orEmpty()
+        }
+
+        /** The lines that never change. */
+        val FIXED = RefusedCallReply.LINES + UnexecutedDataChange.entries.map { it.honestReply } +
+            listOf(SECRET_NOT_SAVED, STATE_NOT_KEPT, SAVE_STANDS_REPLY, FramedTurnGate.SAY_THE_REST_AGAIN, CalendarEventRequest.NOT_ADDED, CalendarEventRequest.OFFER_TO_ADD)
+
+        private val SAID_BY_NOTHING_ELSE = setOf(
+            UnexecutedDataChange.SET.honestReply, UnexecutedDataChange.REMOVE.honestReply, UnexecutedDataChange.NOTHING_DONE.honestReply,
+            CalendarEventRequest.NOT_ADDED, CalendarEventRequest.OFFER_TO_ADD,
+        )
+    }
+}
+
 private val ONLY_ACKNOWLEDGES =
     Regex("""^(?:(?:sure thing|got it|okay|ok|done|all done|great|no worries|no problem|sweet as|cool|thanks|thank you|lovely|perfect)[ ,.!*_]*)*$""")
 
@@ -1481,7 +1718,7 @@ private val CLOCK_IT = Regex("\\b(?:it|that|all|everything)(?:'s| is| has been)?
 private val CLOCK_DEED = Regex("\\b(?:i|i've|i have|been|just|now)(?: \\w+){0,2}? (?:set|started|created|scheduled|setting|starting)\\b")
 private val CLOCK_ORDER = Regex("^\\W*(?:please )?(?:set|start|use|check|try|ask)\\b")
 private val CLOCK_REQUEST = Regex(
-    "\\b(?:set|start|create|add|make|put|need|want|give|run|begin)\\b.*\\b(?:timer|alarm|countdown)s?\\b|\\bwake me\\b|^\\W*(?:\\S+ ){0,3}(?:timer|alarm)\\b.*\\d",
+    "\\b(?:set|start|create|add|make|put|need|want|give|run|begin)\\b.*\\b(?:timer|alarm|countdown)s?\\b|\\bwake me\\b|^\\W*(?:\\S+ ){0,3}(?:timer|alarm)\\b.*\\d|\\b(?:timer|alarm)s?\\b.*\\b(?:set|start|create|make) (?:(?:a|another) (?:new )?)?one\\b",
 )
 private val CLOCK_QUESTION = Regex("^\\W*(?:how|what|when|which|who|why|did|do|does|is|are|has|have)\\b")
 
@@ -1529,35 +1766,26 @@ private fun claimsDeed(clause: String, before: String, otherActionRan: Boolean):
 }
 
 /**
- * [reply] of a turn in which a code nobody asked to keep was refused (#3162), with [SECRET_NOT_SAVED] in place of its claims that
- * something was done with it, or null when it claims nothing. [confirmations] of other saves stand in for the claims that went.
- * After another action only words about keeping count: "I've set it for 7" is then true. When nothing else was saved
- * ([otherSaved]), a sentence with a finished save word goes, whatever it is said of. When the code was only [told], the line always
- * stands before the reply, so a sentence about something else stays.
+ * [reply] of a turn in which a code nobody asked to keep was refused (#3162), without its sentences that claim something was done with it, or null
+ * when it claims nothing. A sentence goes whole: "I've saved the code and set your timer" claims two things, and the caller knows what was done.
+ * After another action only words about keeping count: "I've set it for 7" is then true. When nothing else was saved ([otherSaved]), a sentence
+ * with a finished save word goes, whatever it is said of. When the code was only [told], the line always stands before the reply, so a sentence
+ * about something else stays.
  */
-internal fun replyAfterRefusedCode(reply: String, confirmations: String, otherActionRan: Boolean, otherSaved: Boolean = confirmations.isNotEmpty(), told: Boolean = false): String? {
-    fun trimmed(text: String) = text.split("\n").joinToString("\n", transform = ::withoutSaveClaims)
-    fun stays(sentence: String) = told && namesOtherThing(sentence)
-    val trimmed = if (told) reply.split(SENTENCE_BOUNDARY).joinToString("") { if (stays(it)) it else trimmed(it) } else trimmed(reply)
-    var claimed = trimmed != reply
-    val left = trimmed.split(SENTENCE_BOUNDARY).joinToString("") { sentence ->
-        if (stays(sentence) || sentence.trimEnd().endsWith("?") || CONDITION_LEAD.containsMatchIn(sentence.lowercase())) return@joinToString sentence
+internal fun withoutCodeClaims(reply: String, otherActionRan: Boolean, otherSaved: Boolean, told: Boolean = false): String? {
+    val sentences = reply.split(SENTENCE_BOUNDARY)
+    val left = sentences.filterNot { sentence ->
+        if (told && namesOtherThing(sentence)) return@filterNot false
+        if (withoutSaveClaims(sentence) != sentence) return@filterNot true
+        if (sentence.trimEnd().endsWith("?") || CONDITION_LEAD.containsMatchIn(sentence.lowercase())) return@filterNot false
         val clauses = sentence.replace(Regex("(?:gone|went) ahead and "), "").split(CLAUSE_START)
-        val reported = !otherSaved && clauses.indices.any { reportsSave(clauses[it], clauses.take(it).joinToString(""), otherActionRan) }
-        val at = if (reported) 0 else clauses.indices.firstOrNull { claimsDeed(clauses[it], clauses.take(it).joinToString(""), otherActionRan) }
-        // "Your code, 5160, is saved.", "I've got Max and the code noted down."
-        if (GOT_KEPT.containsMatchIn(sentence.lowercase()) || (at == null && claimsDeed(sentence, "", otherActionRan))) return@joinToString "".also { claimed = true }
-        if (at == null) return@joinToString sentence
-        claimed = true
-        // What follows the claim stays only as a new thought: "..., but don't share it".
-        val rest = clauses.withIndex().dropWhile { it.index <= at || !Regex("^,? (?:and|but|so) ").containsMatchIn(it.value) }
-            .filterNot { claimsDeed(it.value, "", otherActionRan) || (!otherSaved && reportsSave(it.value, "", otherActionRan)) }.joinToString("") { it.value }
-        listOf(clauses.take(at).joinToString(""), rest.replace(JOINING, "")).map { it.trim().trimEnd('.', '!', ',') }.filter { it.any(Char::isLetterOrDigit) }
-            .joinToString("") { " ${it.replaceFirstChar(Char::uppercase)}." }
-    }.trim()
-    if (!claimed) return null
-    val hasAnswer = left.any(Char::isLetterOrDigit) && !ONLY_ACKNOWLEDGES.matches(left.lowercase())
-    return listOf(confirmations, SECRET_NOT_SAVED, left.takeIf { hasAnswer }.orEmpty()).filter { it.isNotBlank() }.joinToString("\n\n")
+        GOT_KEPT.containsMatchIn(sentence.lowercase()) || claimsDeed(sentence, "", otherActionRan) || clauses.indices.any { at ->
+            val before = clauses.take(at).joinToString("")
+            claimsDeed(clauses[at], before, otherActionRan) || (!otherSaved && reportsSave(clauses[at], before, otherActionRan))
+        }
+    }
+    if (left.size == sentences.size) return null
+    return left.joinToString("").trim().takeUnless { ONLY_ACKNOWLEDGES.matches(it.lowercase()) || it.none(Char::isLetterOrDigit) }.orEmpty()
 }
 
 /** Words about keeping the fact, in a reply of a turn that saved nothing (#3135): "Nut-free for Rosalind is definitely noted". */
@@ -2311,18 +2539,18 @@ internal fun buildKnownNzContextReply(
 }
 
 /**
- * Tool-chip text for a failed skill: the diagnostic when present, else the user-facing error.
- * Chips and logs may show [SkillResult.Failure.technicalDetail]; bubbles and speech never do.
+ * Tool-chip text for a failed skill: the text for the user. The diagnostic
+ * ([SkillResult.Failure.technicalDetail]) is for the model and the log only (#3178).
  */
 internal fun failureChipText(result: SkillResult.Failure): String =
-    result.technicalDetail ?: result.error
+    result.error
 
 /**
  * Chat bubble for a failed skill. When [SkillResult.Failure.technicalDetail] is set, [error] is a
  * complete reply and is shown without the generic "something went wrong" prefix.
  */
 internal fun failureChatReply(result: SkillResult.Failure): String = when {
-    result.skillName == "send_email" || result.technicalDetail != null -> result.error
+    result.skillName == "send_email" || result.technicalDetail != null || result.error == UnknownIntentReplies.GENERIC_REPLY -> result.error
     else -> "I tried to do that but something went wrong: ${result.error}"
 }
 

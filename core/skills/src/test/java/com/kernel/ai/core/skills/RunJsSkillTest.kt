@@ -26,7 +26,7 @@ class RunJsSkillTest {
         for (name in refused) {
             val result = skill.execute(call(name))
             assertInstanceOf(SkillResult.Failure::class.java, result, name)
-            assertTrue((result as SkillResult.Failure).error.startsWith("Unknown JS skill"), name)
+            assertTrue((result as SkillResult.Failure).textForModel.startsWith("Unknown JS skill"), name)
         }
         coVerify(exactly = 0) { runner.execute(any(), any()) }
     }
