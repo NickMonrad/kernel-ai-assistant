@@ -1415,9 +1415,9 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `an action of the router is never denied, also with brackets or a long result`() = runTest(dispatcher) {
+    fun `an action of the router is never denied, also with brackets or lines in its result`() = runTest(dispatcher) {
         every { skillRegistry.get("play_media") } returns null
-        for (result in listOf("Playing Jazz [Live] now.", "Added milk. ".repeat(200).trim())) {
+        for (result in listOf("Playing Jazz [Live] now.", "Added:\n- milk\n- eggs")) {
             every { skillRegistry.get("run_intent") } returns object : Skill by saveSkill {
                 override val name = "run_intent"
                 override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success(result)

@@ -2231,7 +2231,7 @@ class ChatViewModel @Inject constructor(
      * #3162: the app's line stands before the reply to a message that tells an unasked code, so nothing depends on finding a false claim.
      */
     private fun finalReplyText(text: String, isModelText: Boolean = true): String {
-        val reply = withDroppedSave(withoutLeakAtTheEnd(text))
+        val reply = withoutLeakAtTheEnd(text)
         val checked = if (isModelText) aroundOwnLines(reply, turnClaims, ::checkedModelText) else reply
         // The model repeats the line from the chat, also when the code is kept.
         if (kernelAIToolSet.toldCodeKeptInTurn() && SECRET_NOT_SAVED in checked) return checked.replace(SECRET_NOT_SAVED, "").trim().ifEmpty { SAVE_STANDS_REPLY }
@@ -2314,10 +2314,7 @@ class ChatViewModel @Inject constructor(
         kernelAIToolSet.takeIf { it.saveFailedInTurn() && userAskedForSave() }?.saveReportInTurn()?.takeIf { it.isNotBlank() }
             ?: "I lost my train of thought there — could you say that again?"
 
-    /** The model wrote one of the app's notes or a call into its reply in this turn, and it was taken out (#3208). */
-    private var leakedInTurn = false
-
-    /** The model wrote a save only as text in some pass of this turn (#3208). [withDroppedSave] says so when no save ran. */
+    /** The model wrote a save only as text in some pass of this turn (#3208). [withoutLeakAtTheEnd] says so when no save ran. */
     private var saveDropped = false
 
     /** The intent that the router ran before this model turn, with its confirmation (#3208). A lookup is left out: its text is for the model. */
@@ -2326,44 +2323,33 @@ class ChatViewModel @Inject constructor(
     /** [written] without the app's notes and, with [withCalls], without calls in text (#3208). Blank when only "Sure!" to something else than thanks is left. */
     private fun withoutLeaks(written: String, message: String, withCalls: Boolean): String {
         val left = withoutLeakedNotes(written).let { if (withCalls) withoutLeakedCalls(it) else it }
-        if (holdsLeakedSave(written) && !isOrdinaryQuestion(message) && !onlyAcknowledges(message)) saveDropped = true
+        if (leakedNames(written).any { it.startsWith(LEAKED_SAVE) } && !isOrdinaryQuestion(message) && !onlyAcknowledges(message)) saveDropped = true
         if (left == written) return written
-        leakedInTurn = true
         return if (onlyAcknowledges(left) && !onlyAcknowledges(message)) "" else left
     }
 
-    /** The last look at a text before it is shown or spoken: a leak that no check above took out goes here. */
+    /** The last look at [text] before it is shown or spoken: no leak is left, and a save that was only written as text is told, after the words that may be spoken already. */
     private fun withoutLeakAtTheEnd(text: String): String {
         val left = withoutLeakedCalls(withoutLeakedNotes(text))
-        if (left == text) return text
-        requestHistoryReplay("leakedText")
-        return left.ifBlank { routerRan?.second ?: blankReplyText() }
-    }
-
-    /** [reply] with the line for a save that the model only wrote as text. It is last, because the words before it may be spoken already. */
-    private fun withDroppedSave(reply: String): String {
-        val line = UnexecutedDataChange.SAVE.honestReply
-        if (!saveDropped || line in reply || askedSaveReport != null || turnClaims?.savedMemory != null || routerRan?.first == "save_memory") return reply
-        if (kernelAIToolSet.memorySavedInTurn() || kernelAIToolSet.saveFailedInTurn() || kernelAIToolSet.codeToldInTurn()) return reply
+        if (left != text) requestHistoryReplay("leakedText")
+        val reply = if (left.isBlank() && text.isNotBlank()) routerRan?.second ?: blankReplyText() else left
+        val hasRunOrIsTold = askedSaveReport != null || turnClaims?.savedMemory != null || routerRan?.first == "save_memory" ||
+            kernelAIToolSet.memorySavedInTurn() || kernelAIToolSet.saveFailedInTurn() || kernelAIToolSet.codeToldInTurn()
         // A question about a held action waits for its own yes.
-        if (LockedActionGate.turnHoldText() != null || clockQuestionIsOpen()) return reply
-        return "$reply\n\n$line".trim()
+        if (!saveDropped || hasRunOrIsTold || LockedActionGate.turnHoldText() != null || clockQuestionIsOpen() || UnexecutedDataChange.SAVE.honestReply in reply) return reply
+        return "$reply\n\n${UnexecutedDataChange.SAVE.honestReply}".trim()
     }
 
     private fun nothingRan(claims: ClaimChecks): Boolean = routerRan == null && !somethingRan(claims) && claims.gate?.ranIntents.isNullOrEmpty()
 
-    /**
-     * [written] holds an action as a note or a call in text and none ran (#3208). The user may have asked for it in words that no check knows,
-     * so the rest of the reply may not stand alone. A question about something, or thanks, asks for none.
-     */
+    /** [written] holds an action as text and none ran (#3208). The user may have asked for it in words that no check knows, but not with a plain question or thanks. */
     private fun leaksAction(written: String, message: String, claims: ClaimChecks): Boolean =
-        holdsLeakedAction(written) && !isOrdinaryQuestion(message) && !onlyAcknowledges(message) && nothingRan(claims)
+        leakedNames(written).any { !it.startsWith(LEAKED_SAVE) } && !isOrdinaryQuestion(message) && !onlyAcknowledges(message) && nothingRan(claims)
 
     /** The reply when nothing usable came twice (#3208). Both failure texts ask for the message again, so a dropped save needs no line. */
     private fun replyWithoutWords(message: String, claims: ClaimChecks): String = when {
         isCalendarLineDue() || kernelAIToolSet.calendarCreateRefusedThisTurn() -> calendarReply("", claims)
-        kernelAIToolSet.saveFailedInTurn() -> blankReplyText()
-        !nothingRan(claims) -> routerRan?.second ?: blankReplyText()
+        !nothingRan(claims) || kernelAIToolSet.saveFailedInTurn() -> routerRan?.second ?: blankReplyText()
         looksLikeToolQuery(message) || dataChangeRequestedInAnySentence(message) || asksForClock(message) -> HONEST_ACTION_FAILURE.also { saveDropped = false }
         isOrdinaryQuestion(message) -> blankReplyText()
         else -> NOTHING_CHANGED_REPLY.also { saveDropped = false }
@@ -2373,10 +2359,8 @@ class ChatViewModel @Inject constructor(
     private fun replyAfterRawCall(reply: String, isAction: Boolean, message: String, claims: ClaimChecks): String {
         val left = withoutLeaks(reply, message, withCalls = true)
         if (left.isBlank() || looksLikeRawToolCall(left) || looksLikeToolConfirmation(left)) return replyWithoutWords(message, claims)
-        return withNothingChanged(honestReply(left, claims), isAction)
+        return honestReply(left, claims) + if (isAction) NOTHING_CHANGED_LINE else ""
     }
-
-    private fun withNothingChanged(reply: String, isAction: Boolean): String = if (isAction) "$reply\n\nNothing was changed on your phone." else reply
 
     /** Both checks. The report on something the user did ask to keep replaces the model's words about any save, so it comes first. */
     private suspend fun honestAboutAllSaves(reply: String, message: String, convId: String, blankRetried: Boolean): String {
@@ -6216,7 +6200,6 @@ class ChatViewModel @Inject constructor(
             // Before the check, because a refused turn has a reply too (#3162).
             askedSaveReport = null
             turnClaims = null
-            leakedInTurn = false
             saveDropped = false
             kernelAIToolSet.resetTurnState(
                 userMessage = text,
@@ -6700,7 +6683,7 @@ class ChatViewModel @Inject constructor(
                                     )
                                     // #3053: a refused calendar create with no reply gets the honest "nothing was added" text.
                                     val fallback = finalReplyText(withSaveReport("", toolConfirmation ?: calendarRefusalFallback()
-                                        ?: replyBesideCommandWithoutText(turnGate) ?: if (leakedInTurn) replyWithoutWords(text, claims) else blankReplyText()), isModelText = false)
+                                        ?: replyBesideCommandWithoutText(turnGate) ?: if (afterTurnReplayReason == "leakedText") replyWithoutWords(text, claims) else blankReplyText()), isModelText = false)
                                     // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
                                     // A read result is spoken without its source URL (#2595).
                                     val spokenFallback = when {
@@ -7247,7 +7230,7 @@ class ChatViewModel @Inject constructor(
                                     } else {
                                         looksLikeUnambiguousToolCall(left)
                                     }
-                                val partialReply = withoutSaveDenials(left, turnGate?.savedMemory).takeIf { it.isNotBlank() && !unsafe }?.let { withNothingChanged(it, isLeakedAction) }
+                                val partialReply = withoutSaveDenials(left, turnGate?.savedMemory).takeIf { it.isNotBlank() && !unsafe }?.plus(if (isLeakedAction) NOTHING_CHANGED_LINE else "")
                                 persistHonestActionFailure(
                                     thinking,
                                     message = partialReply ?: "Sorry, I ran into an error.",
@@ -9164,6 +9147,8 @@ private const val RAW_TOOL_CALL_RETRY_CORRECTION =
 
 /** #3208: true whether or not the user asked for something. */
 private const val NOTHING_CHANGED_REPLY = "Sorry, that didn't work, and nothing was changed. Could you say it again?"
+private const val NOTHING_CHANGED_LINE = "\n\nNothing was changed on your phone."
+private const val LEAKED_SAVE = "savememory"
 
 /** #2609: retry correction for a non-tool turn, which asks for a plain-text answer rather than a tool call. */
 private const val RAW_TOOL_CALL_PLAIN_TEXT_RETRY_CORRECTION =
