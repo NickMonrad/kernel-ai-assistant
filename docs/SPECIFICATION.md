@@ -284,9 +284,14 @@ The `[NZ Context: ...]` prefix signals to the LLM that this is cultural backgrou
 The following context has been retrieved from memory.
 [Core Memories — permanent facts about the user]
 User prefers dark mode
-[NZ Context: Pavlova] A meringue-based dessert with crisp crust and soft inside, topped with kiwifruit and cream. NZ and Australia both claim to have invented it (it was definitely NZ).
 [End of core memories]
+
+[NZ Cultural Context — general New Zealand knowledge, not facts about the user]
+[NZ Context: Pavlova] A meringue-based dessert with crisp crust and soft inside, topped with kiwifruit and cream. NZ and Australia both claim to have invented it (it was definitely NZ).
+[End of NZ cultural context]
 ```
+
+NZ truth (cultural) entries get their own section, so the model never reads them as facts about the user (#3052).
 
 #### 3.3.3 NZ Truth Vibe Metadata
 
