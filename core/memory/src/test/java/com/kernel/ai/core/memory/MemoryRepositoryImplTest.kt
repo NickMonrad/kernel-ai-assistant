@@ -62,6 +62,8 @@ class MemoryRepositoryImplTest {
     fun setUp() {
         coEvery { indexMigration.ensureCurrent() } returns true
         coEvery { episodicDao.deleteOrphansReturningRowIds() } returns emptyList()
+        coEvery { episodicDao.archiveUnusedSince(any()) } returns 0
+        coEvery { episodicDao.archiveAllButNewest(any()) } returns 0
         coEvery { episodicDao.getRowIdById(any()) } returns 1L
         coEvery { coreDao.getActiveRowIds(any()) } returns ACTIVE_CORE
         coEvery { episodicDao.getActiveRowIds(any()) } returns ACTIVE_EPISODIC
@@ -79,13 +81,8 @@ class MemoryRepositoryImplTest {
     /**
      * Configures all DAO mocks needed for the prune() call that is triggered
      * internally on every addEpisodicMemory / addCoreMemory invocation.
-     * Pass counts <= 500 (episodic) and <= 200 (core) to avoid triggering the
-     * deleteOldestBeyondLimit paths that are under test elsewhere.
      */
-    private fun stubPrune(episodicCount: Int = 1, coreCount: Int = 0) {
-        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
-        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
-        coEvery { episodicDao.count() } returns episodicCount
+    private fun stubPrune(coreCount: Int = 0) {
         coEvery { episodicDao.markVectorized(any()) } just Runs
         coEvery { coreDao.count() } returns coreCount
         coEvery { coreDao.markVectorized(any()) } just Runs
@@ -314,9 +311,6 @@ class MemoryRepositoryImplTest {
     @Test
     fun `prune — removes orphaned episodic memories and their vectors even under the limits`() = runTest {
         coEvery { episodicDao.deleteOrphansReturningRowIds() } returns listOf(21L, 22L)
-        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
-        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
-        coEvery { episodicDao.count() } returns 3
         coEvery { coreDao.count() } returns 0
         every { vectorStore.delete(any(), any()) } just Runs
 
@@ -332,9 +326,6 @@ class MemoryRepositoryImplTest {
         // Regression for #2940 review B5: a vector outlives its row unless the delete is always attempted.
         coEvery { indexMigration.ensureCurrent() } returns false
         coEvery { episodicDao.deleteOrphansReturningRowIds() } returns listOf(31L)
-        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
-        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
-        coEvery { episodicDao.count() } returns 0
         coEvery { coreDao.count() } returns 0
 
         repository.prune()
@@ -346,9 +337,6 @@ class MemoryRepositoryImplTest {
     @Test
     fun `prune — a failing orphan vector delete does not throw`() = runTest {
         coEvery { episodicDao.deleteOrphansReturningRowIds() } returns listOf(41L)
-        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
-        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
-        coEvery { episodicDao.count() } returns 0
         coEvery { coreDao.count() } returns 0
         every { vectorStore.delete("episodic_memories_vec", 41L) } throws RuntimeException("vec gone")
 
@@ -426,63 +414,26 @@ class MemoryRepositoryImplTest {
 
     // ─────────────────────────────── prune ───────────────────────────────────────────
 
+    // What is archived is tested on a real database in EpisodicArchiveTest.
     @Test
-    fun `prune — deletes episodic memories older than 30 days`() = runTest {
+    fun `prune — archives by a 30 day cutoff and a limit of 500, and deletes no vector`() = runTest {
         val cutoffSlot = slot<Long>()
-        coEvery { episodicDao.getRowIdsOlderThan(capture(cutoffSlot)) } returns listOf(5L, 6L)
-        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
-        every { vectorStore.delete(any(), any()) } just Runs
-        coEvery { episodicDao.count() } returns 100   // under 500 limit
-        coEvery { coreDao.count() } returns 10        // under 200 limit
+        coEvery { episodicDao.archiveUnusedSince(capture(cutoffSlot)) } returns 2
+        coEvery { episodicDao.archiveAllButNewest(any()) } returns 1
 
         val beforePrune = System.currentTimeMillis()
         repository.prune()
         val afterPrune = System.currentTimeMillis()
 
-        coVerify(exactly = 1) { episodicDao.deleteOlderThan(any()) }
         val thirtyDaysMs = 30L * 24 * 60 * 60 * 1000L
-        val expectedMin = beforePrune - thirtyDaysMs - 5_000L
-        val expectedMax = afterPrune - thirtyDaysMs + 5_000L
-        assertTrue(
-            cutoffSlot.captured in expectedMin..expectedMax,
-            "Expected cutoff ~30 days ago but was ${cutoffSlot.captured}"
-        )
-    }
-
-    @Test
-    fun `prune — deletes expired vec entries when episodic rows are TTL-pruned`() = runTest {
-        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns listOf(10L, 20L)
-        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
-        every { vectorStore.delete(any(), any()) } just Runs
-        coEvery { episodicDao.count() } returns 100
-        coEvery { coreDao.count() } returns 10
-
-        repository.prune()
-
-        verify(exactly = 2) { vectorStore.delete(any(), any()) }
-    }
-
-    @Test
-    fun `prune — deletes excess episodic beyond 500 limit`() = runTest {
-        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
-        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
-        coEvery { episodicDao.count() } returns 600   // 100 over the 500 limit
-        coEvery { episodicDao.getRowIdsAndDeleteByLRU(100) } returns listOf(1L, 2L)
-        every { vectorStore.delete(any(), any()) } just Runs
-        coEvery { coreDao.count() } returns 10
-
-        repository.prune()
-
-        coVerify(exactly = 1) { episodicDao.getRowIdsAndDeleteByLRU(100) }
-        verify(exactly = 2) { vectorStore.delete(any(), any()) }
+        assertTrue(cutoffSlot.captured in beforePrune - thirtyDaysMs..afterPrune - thirtyDaysMs)
+        coVerify(exactly = 1) { episodicDao.archiveAllButNewest(500) }
+        verify(exactly = 0) { vectorStore.delete(any(), any()) }
     }
 
     @Test
     fun `prune — a 201st core memory deletes nothing`() = runTest {
         // Regression for #2940: core memories the user saved were evicted above 200.
-        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
-        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
-        coEvery { episodicDao.count() } returns 100
         coEvery { coreDao.count() } returns 201
 
         repository.prune()
@@ -491,9 +442,6 @@ class MemoryRepositoryImplTest {
 
     @Test
     fun `prune — 500 core memories delete nothing and keep their vectors`() = runTest {
-        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
-        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
-        coEvery { episodicDao.count() } returns 100
         coEvery { coreDao.count() } returns 500
 
         repository.prune()
@@ -506,25 +454,9 @@ class MemoryRepositoryImplTest {
         every { vectorStore.createTable(any(), any()) } just Runs
         every { vectorStore.upsert(any(), any(), any()) } just Runs
         coEvery { coreDao.markVectorized(any()) } just Runs
-        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
-        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
-        coEvery { episodicDao.count() } returns 0
         coEvery { coreDao.count() } returns 201
 
         repository.addCoreMemory("content", "user", floatArrayOf(0.1f), "", "", "", "", 1, "{}")
-    }
-
-    @Test
-    fun `prune — no deletion when under both limits`() = runTest {
-        coEvery { episodicDao.getRowIdsOlderThan(any()) } returns emptyList()
-        coEvery { episodicDao.deleteOlderThan(any()) } just Runs
-        coEvery { episodicDao.count() } returns 100   // well under 500
-        coEvery { coreDao.count() } returns 50        // well under 200
-
-        repository.prune()
-
-        coVerify(exactly = 0) { episodicDao.getOldestRowIdsByLRU(any()) }
-        verify(exactly = 0) { vectorStore.delete(any(), any()) }
     }
 
     // ─────────────────────────────── recordCoreMemoryAccess ──────────────────────────
