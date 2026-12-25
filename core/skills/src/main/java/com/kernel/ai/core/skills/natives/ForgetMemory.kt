@@ -118,6 +118,17 @@ object ForgetMemoryMatcher {
     /** Lower-case stems of the meaningful words in [text]. */
     fun tokens(text: String): List<String> = ForgetText(text).tokens
 
+    /**
+     * True when [memory] is about [thing], as in "the boat" (#3179). All its words must be there. One word must also be something someone
+     * has or names ("I have a boat"): "forget the milk" stays "never mind" for a person who likes oat milk.
+     */
+    fun isAbout(thing: String, memory: String): Boolean {
+        val words = tokens(thing).toSet()
+        if (words.isEmpty() || !tokens(memory).containsAll(words)) return false
+        val name = thing.trim().substringAfter(' ').trim()
+        return words.size > 1 || Regex("(?:\\b(?:my|our|your|his|her|their|an?|the)|['’]s)\\s+${Regex.escape(name)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(memory)
+    }
+
     private val ABBREVIATION = Regex("\\b(Dr|Mr|Mrs|Ms|St|Jr|Sr|Prof)\\.")
 
     /** A stop ends a sentence only when a space or the end follows, so "7.30" stays whole (#2939). */

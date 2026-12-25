@@ -154,6 +154,12 @@ object ForgetWording {
 
     /** "the name of my dog". */
     private val THE_OF_MINE = re("^the\\s++(?:\\S++\\s++){1,5}?(?:my|our)\\s++\\S")
+
+    /** "the starfruit allergy": only ever about a person, so no "my" is needed (#3179). */
+    private val THE_FACT_ABOUT_ME = re(
+        "^the\\s++(?:\\S++\\s++){0,4}?(?:allerg(?:y|ies)|intolerances?|phobias?|nicknames?|surname|maiden\\s++name|blood\\s++type)(?:\\s++to\\s++\\S.{0,60})?$",
+    )
+    private const val MAX_THING_WORDS = 5
     private val DATE = re("\\b(?:birthdays?|anniversar(?:y|ies))\\b")
     private val DATE_LIST = re("\\bimportant\\s+(?:dates?|days?)\\b")
 
@@ -241,9 +247,22 @@ object ForgetWording {
         if (isObject) return null
         if (OWNED.containsMatchIn(rest) || NAMED_OWNER.containsMatchIn(rest)) return Kind.POSSESSION
         if (first == "the") {
-            return Kind.POSSESSION.takeIf { explicit || THE_OF_MINE.containsMatchIn(rest) || TOLD_TAIL.containsMatchIn(rest) }
+            return Kind.POSSESSION.takeIf { explicit || THE_OF_MINE.containsMatchIn(rest) || THE_FACT_ABOUT_ME.matches(rest) || TOLD_TAIL.containsMatchIn(rest) }
         }
         return if (isFact) null else Kind.NAME.takeIf { isName(rest) }
+    }
+
+    /**
+     * "the boat" when [message] is only "forget the boat", else null (#3179). It can also mean "never mind the boat", so [read] does not
+     * take it: the chat asks to forget it only when a saved memory names it. Never a timer, a list or a meeting.
+     */
+    fun thing(message: String): String? {
+        val lead = RouterLeads.strip(oneSpace(message.trim())).text
+        // "I want to forget the boat": their own forgetting.
+        if (oneSpace(message.trim()).removeSuffix(lead).trim().endsWith(" to", ignoreCase = true)) return null
+        val said = afterForget(withoutSignOff(withoutSignOff(lead)))?.let(::withoutTail)?.replaceFirst(ABOUT, "") ?: return null
+        val words = words(said)
+        return said.takeIf { words.size in 2..MAX_THING_WORDS && bare(words.first()) == "the" && words.all(NAME_WORD::matches) && !NOT_A_MEMORY.containsMatchIn(said) }
     }
 
     /** One to four words, none of them a small word: "Bubbles", "Mr Whiskers", "Bubbles the fish", "Hemi and Mere". */

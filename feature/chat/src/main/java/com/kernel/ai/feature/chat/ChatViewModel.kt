@@ -80,6 +80,7 @@ import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.natives.ForgetOutcome
+import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
@@ -604,6 +605,14 @@ class ChatViewModel @Inject constructor(
 
     /** The Delete button under the reply [messageId] to a forget (#2939). It asks first, like the words. */
     fun deleteForgottenMessages(messageId: String) = sendForButton(messageId, "Delete those messages")
+
+    /** #3179: "forget the boat" with no route of its own asks what "forget my boat" asks, when a saved memory names it. */
+    private suspend fun forgetSavedThing(text: String, route: QuickIntentRouter.RouteResult?): QuickIntentRouter.RouteResult? {
+        if (route !is QuickIntentRouter.RouteResult.FallThrough || route.frame != null || route.handOff != null || LockedActionGate.isLockedNow()) return route
+        val thing = ForgetWording.thing(text) ?: return route
+        if (memoryRepository.getAllCoreMemories().none { it.category == "user" && ForgetMemoryMatcher.isAbout(thing, it.content) }) return route
+        return QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("forget_memory", mapOf("query" to thing), source = "conversation"))
+    }
 
     /** The reply that shows an Undo button, or null (#2960). */
     val undoableForgetReply: StateFlow<String?> = ForgetUndo.undoableReply
@@ -4805,7 +4814,7 @@ class ChatViewModel @Inject constructor(
                 undoRoute != null -> undoRoute
                 normaliseVoiceForRouting -> VoiceCommandNormalizer.routeVoiceTranscript(quickIntentRouter, routedText)
                 else -> quickIntentRouter.route(routedText)
-            }
+            }.let { forgetSavedThing(routedText, it) }
             val joinedRoute = routerRoute as? QuickIntentRouter.RouteResult.Clauses
             val mealPlannerRoute = routerRoute ?: QuickIntentRouter.RouteResult.FallThrough(input = text)
             logTurnStage("route_done")

@@ -1195,6 +1195,9 @@ private val FORGET_CLAIMS = listOf(
     Regex("""\bi no longer (?:remember|recall|know|have|hold|store|keep)\b|\bno longer (?:in|part of) $MY_MEMORY\b"""),
     Regex("""\bconsider (?:it|that|this) (?:forgotten|deleted|erased|wiped)\b"""),
     Regex("""\bi(?:'ll| will|'m going to) $SOFTLY(?:forget|disregard)\b"""),
+    // "I have made a note to forget the starfruit allergy" (#3179)
+    Regex("""\b(?:made|make|making|taken|take) (?:a |an? [a-z]+ )?(?:note|sure) (?:to|that i(?:'ll| will| should)) $SOFTLY(?:forget|disregard)\b"""),
+    Regex("""\bnoted (?:to|your request to) $SOFTLY(?:forget|disregard)\b"""),
 )
 
 /** The same beside a second request ([ForgetWording.Asked.BESIDE]): "I've deleted it. Here's a joke". "The moa is gone" is the answer. */
