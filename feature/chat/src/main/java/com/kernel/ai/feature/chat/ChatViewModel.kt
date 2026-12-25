@@ -6533,8 +6533,8 @@ class ChatViewModel @Inject constructor(
                             val cutAfterText = result.interruptedAfterText
                             if (cutAfterText) Log.w("KernelAI", "pass_idle_after_text: partial reply kept with a retry note")
                             val written = accumulatedContent.toString()
-                            // On a tool turn a call in text gets the retry that asks for a real one.
-                            val withoutLeak = withoutLeaks(written, text, withCalls = !isToolQueryForTurn)
+                            // A call in text on a tool turn, or on its own line, gets its retry first.
+                            val withoutLeak = withoutLeaks(written, text, withCalls = !isToolQueryForTurn && !looksLikeUnambiguousToolCall(written))
                             // The engine's history still holds the leak, and the model would copy it (#3208).
                             if (withoutLeak != written) {
                                 afterTurnReplayReason = "leakedText"
