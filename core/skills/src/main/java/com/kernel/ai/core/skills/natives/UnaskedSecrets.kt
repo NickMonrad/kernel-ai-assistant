@@ -99,6 +99,13 @@ object UnaskedSecrets {
         return codes.filter { it in whole }.toSet()
     }
 
+    /** [fact] shares a word or a number with [message], and neither may tell a code: three digits in all, also spoken, or a secret (#3208). In doubt it is false. */
+    fun isPlainFactFrom(fact: String, message: String): Boolean {
+        if (listOf(fact, message).any { text -> digits(text).count(Char::isDigit) >= 3 || namesOne(text) }) return false
+        fun content(text: String) = SavedMemoryText.words(text).map { it.norm }.filter { it !in SavedMemoryText.SMALL && it !in SavedMemoryText.REWORDING && it != "one" }.map(SavedMemoryText::stem).toSet()
+        return content(fact).any { it in content(message) }
+    }
+
     private fun SecretText.Secret.said(tokens: List<Token>) = value.joinToString(" ") { tokens[it].raw }
 
     /** The letters and digits of [text], with spoken numbers as digits. */

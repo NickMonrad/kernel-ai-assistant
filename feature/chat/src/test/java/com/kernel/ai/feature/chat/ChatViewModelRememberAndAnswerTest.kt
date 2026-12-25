@@ -1356,7 +1356,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     private val nothingChanged = "Sorry, that didn't work, and nothing was changed. Could you say it again?"
     private val actionFailed = "I wasn't able to complete that action \u2014 please try again, or try phrasing it differently."
 
-    private val saveLine = UnexecutedDataChange.SAVE.honestReply
+    private val saveLine = "I haven't saved that yet. To have me keep it, say \"remember\" and then the whole thing in one message."
 
     /**
      * The stored reply to [said] when the model writes [replies]. With [isToolTurn] the classifier has a weak guess, as for "Maybe a light green".
@@ -1384,9 +1384,9 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         for ((at, said) in (listOf("I'll try a small patch first", "Maybe a light green") + questions).withIndex()) {
             for ((turn, leak) in listOf(leakedSave, leakedTorch, leakedCall).withIndex()) {
                 val isToolTurn = (at + turn) % 2 == 0
-                val line = if (said in questions) "" else if (leak == leakedSave) "\n\n$saveLine" else "\n\nNothing was changed on your phone."
+                val line = if (said in questions || leak == leakedSave) "" else "\n\nNothing was changed on your phone."
                 assertEquals("That suits a hallway.$line", replyTo(said, "That suits a hallway. $leak", isToolTurn = isToolTurn), "$said: $leak")
-                if (at in 1..2) assertEquals("Good idea.${line.takeIf { leak == leakedSave }.orEmpty()}", replyTo(said, leak, "Good idea.", isToolTurn = isToolTurn), "$said: $leak")
+                if (at in 1..2) assertEquals("Good idea.", replyTo(said, leak, "Good idea.", isToolTurn = isToolTurn), "$said: $leak")
             }
         }
     }
@@ -1400,7 +1400,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         for (said in listOf("Could you switch the torch on?", "Turn on the torch", "Set an alarm for 7", "Why don't you turn on the torch?")) for (leak in listOf(leakedTorch, leakedCall)) {
             assertEquals("Enjoy!\n\nNothing was changed on your phone.", replyTo(said, "Enjoy! $leak", isClosed = leak == leakedTorch), "$said: $leak")
         }
-        assertEquals("Mix one cup of flour.\n\n$saveLine", replyTo("I bake a lot", "Mix one cup of flour. $leakedSave", isClosed = true))
+        assertEquals("Mix one cup of flour.\n\n$saveLine", replyTo("I bake bread a lot", "Mix one cup of flour. $leakedSave", isClosed = true))
     }
 
     @Test
@@ -1413,6 +1413,39 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals(emptyList<String>(), contents)
         assertEquals("Check the label.", replyTo("I'm allergic to walnuts", "$note Check the label.") { kernelAIToolSet.saveMemory("User is allergic to walnuts") })
         assertTrue(saveLine !in replyTo("I'm allergic to walnuts", note, "{\"name\":\"save_memory\",\"arguments\":{\"content\":\"I'm allergic to walnuts\"}}"))
+    }
+
+    @Test
+    fun `a dropped save is told only when the fact is from the message, nothing ran and no number may be a code`() = runTest(dispatcher) {
+        fun note(fact: String) = "[System: saveMemory \u2014 User $fact.]"
+        for ((said, fact) in listOf("Sam is my brother" to "has a brother called Sam", "I turned 42" to "is 42", "I can't eat nuts" to "is allergic to nuts")) {
+            assertEquals("Good to know.\n\n$saveLine", replyTo(said, "Good to know. ${note(fact)}"), said)
+            assertEquals(saveLine, replyTo(said, "Got it. ${note(fact)}"), said)
+        }
+        for ((said, fact) in listOf("Dim the lounge a touch" to "likes bread", "The gate is 5591 then hash" to "has gate 5591", "The gate is five five nine one" to "has a gate",
+            "It's 7719 for the garage door" to "has a garage door", "Card ends in 4412, expiry 09/28" to "has a card", "I like it" to "likes bread")) {
+            assertEquals("Good to know.", replyTo(said, note(fact), "Good to know.").replace("$SECRET_NOT_SAVED\n\n", ""), said)
+            val twice = replyTo(said, "Got it. ${note(fact)}")
+            assertTrue(twice == nothingChanged || twice == SECRET_NOT_SAVED, "$said: $twice")
+        }
+        actionsWork()
+        assertEquals("Torch on.", replyTo("Turn on the torch", note("has a torch")) { kernelAIToolSet.runIntent("toggle_flashlight_on", "{}") })
+    }
+
+    @Test
+    fun `a stopped turn leaves no line for the next one`() = runTest(dispatcher) {
+        var pass = 0
+        every { inferenceEngine.generate(any()) } answers {
+            if (pass++ == 0) flow { emit(GenerationResult.Token("[System: saveMemory \u2014 User has a cat.]")); emit(GenerationResult.Complete(durationMs = 1L)) } else flow { kotlinx.coroutines.awaitCancellation() }
+        }
+        send("I have a cat", route = RouteResult.FallThrough(input = "I have a cat"))
+        chat.cancelGeneration()
+        advanceUntilIdle()
+        model("Lovely.")
+        chat.onInputChanged("It was a good day")
+        chat.sendMessage()
+        advanceUntilIdle()
+        assertEquals("Lovely.", shown.last())
     }
 
     @Test

@@ -21,7 +21,7 @@ private val NOTE = Regex(
 )
 
 /** An action or a save as a call in a sentence, with values: "runIntent(intentName = …". "save_memory(content)" is prose about one. */
-private val CALL = Regex("(?:\\( ?)?(?<![\\p{L}\\p{N}_])(?:[Rr]un[_ ]?[Ii]ntent|save_?[Mm]emory)\\((?=[^()\\n]{0,60}[\"'{:=])")
+private val CALL = Regex("(?:\\( ?)?(?<![\\p{L}\\p{N}_])([Rr]un[_ ]?[Ii]ntent|save_?[Mm]emory)\\((?=[^()\\n]{0,60}[\"'{:=])")
 
 /** The end of a streamed text that can still become a note or a call. */
 private val BEGINS = Regex(
@@ -44,12 +44,14 @@ internal fun withoutStreamedLeaks(streamed: String): String {
     return shown.dropLast(shown.length.coerceAtMost(120) - begin.range.first).trimEnd()
 }
 
-/** The names of the actions and saves that [text] holds as notes or calls, in lower case without "_". */
-internal fun leakedNames(text: String): List<String> = proseWithoutCode(text).let { prose ->
-    (NOTE.findAll(prose).map { it.groupValues[1] } + CALL.findAll(prose).map { it.value }).filter { it.isNotEmpty() }.map { it.lowercase().replace("_", "") }.toList()
+/** The actions and saves that [text] holds as notes or calls: the name in lower case without "_", and what is said after it. */
+internal fun leaksIn(text: String): List<Pair<String, String>> = buildList {
+    for (leak in listOf(NOTE, CALL)) without(leak, text, isStreaming = false) { match, said ->
+        if (match.groupValues[1].isNotEmpty()) add(match.groupValues[1].lowercase().replace("_", "").replace(" ", "") to said.removePrefix("content"))
+    }
 }
 
-private fun without(leak: Regex, text: String, isStreaming: Boolean): String {
+private fun without(leak: Regex, text: String, isStreaming: Boolean, onLeak: (MatchResult, String) -> Unit = { _, _ -> }): String {
     var rest = text
     while (true) {
         val match = leak.find(proseWithoutCode(rest)) ?: return rest
@@ -58,6 +60,7 @@ private fun without(leak: Regex, text: String, isStreaming: Boolean): String {
         val closed = if (open < 0) null else closing(rest, match.range.first + open)
         var end = closed ?: if (isStreaming && open >= 0) rest.length else SENTENCE_STOP.find(rest, from)?.let { it.range.last + if (it.value == "\n") 0 else 1 } ?: rest.length
         while (end < rest.length && end - (closed ?: end) < 3 && rest[end] in "*_\"\u201D") end++
+        onLeak(match, rest.substring(from, end.coerceAtLeast(from)))
         rest = joined(rest.substring(0, match.range.first), rest.substring(end))
     }
 }

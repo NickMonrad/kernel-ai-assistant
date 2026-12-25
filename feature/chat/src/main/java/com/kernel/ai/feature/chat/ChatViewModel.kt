@@ -2232,7 +2232,7 @@ class ChatViewModel @Inject constructor(
      */
     private fun finalReplyText(text: String, isModelText: Boolean = true): String {
         val reply = withoutLeakAtTheEnd(text)
-        val checked = if (isModelText) aroundOwnLines(reply, turnClaims, ::checkedModelText) else reply
+        val checked = withDroppedSave(if (isModelText) aroundOwnLines(reply, turnClaims, ::checkedModelText) else reply)
         // The model repeats the line from the chat, also when the code is kept.
         if (kernelAIToolSet.toldCodeKeptInTurn() && SECRET_NOT_SAVED in checked) return checked.replace(SECRET_NOT_SAVED, "").trim().ifEmpty { SAVE_STANDS_REPLY }
         if (!kernelAIToolSet.codeToldInTurn()) return checked
@@ -2314,7 +2314,7 @@ class ChatViewModel @Inject constructor(
         kernelAIToolSet.takeIf { it.saveFailedInTurn() && userAskedForSave() }?.saveReportInTurn()?.takeIf { it.isNotBlank() }
             ?: "I lost my train of thought there — could you say that again?"
 
-    /** The model wrote a save only as text in some pass of this turn (#3208). [withoutLeakAtTheEnd] says so when no save ran. */
+    /** The model wrote a fact from the message as a save, only as text, in some pass of this turn (#3208). [withDroppedSave] says so when nothing ran. */
     private var saveDropped = false
 
     /** The intent that the router ran before this model turn, with its confirmation (#3208). A lookup is left out: its text is for the model. */
@@ -2323,36 +2323,40 @@ class ChatViewModel @Inject constructor(
     /** [written] without the app's notes and, with [withCalls], without calls in text (#3208). Blank when only "Sure!" to something else than thanks is left. */
     private fun withoutLeaks(written: String, message: String, withCalls: Boolean): String {
         val left = withoutLeakedNotes(written).let { if (withCalls) withoutLeakedCalls(it) else it }
-        if (leakedNames(written).any { it.startsWith(LEAKED_SAVE) } && !isOrdinaryQuestion(message) && !onlyAcknowledges(message)) saveDropped = true
+        val saves = leaksIn(written).filter { it.first == LEAKED_SAVE }.map { it.second }
+        if (saves.any { UnaskedSecrets.isPlainFactFrom(it, message) } && !isOrdinaryQuestion(message)) saveDropped = true
         if (left == written) return written
         return if (onlyAcknowledges(left) && !onlyAcknowledges(message)) "" else left
     }
 
-    /** The last look at [text] before it is shown or spoken: no leak is left, and a save that was only written as text is told, after the words that may be spoken already. */
+    /** The last look at [text] before it is shown or spoken: no leak is left. */
     private fun withoutLeakAtTheEnd(text: String): String {
         val left = withoutLeakedCalls(withoutLeakedNotes(text))
         if (left != text) requestHistoryReplay("leakedText")
-        val reply = if (left.isBlank() && text.isNotBlank()) routerRan?.second ?: blankReplyText() else left
-        val hasRunOrIsTold = askedSaveReport != null || turnClaims?.savedMemory != null || routerRan?.first == "save_memory" ||
-            kernelAIToolSet.memorySavedInTurn() || kernelAIToolSet.saveFailedInTurn() || kernelAIToolSet.codeToldInTurn()
-        // A question about a held action waits for its own yes.
-        if (!saveDropped || hasRunOrIsTold || LockedActionGate.turnHoldText() != null || clockQuestionIsOpen() || UnexecutedDataChange.SAVE.honestReply in reply) return reply
-        return "$reply\n\n${UnexecutedDataChange.SAVE.honestReply}".trim()
+        return if (left.isBlank() && text.isNotBlank()) routerRan?.second ?: blankReplyText() else left
+    }
+
+    /** [reply], then the line for a dropped save, because the words before it may be spoken already. A code has its own line, and a question about a held action waits for its own yes. */
+    private fun withDroppedSave(reply: String): String {
+        val isDue = saveDropped && turnClaims?.let(::nothingRan) == true && !kernelAIToolSet.saveFailedInTurn() && !kernelAIToolSet.codeRefusedInTurn() &&
+            LockedActionGate.turnHoldText() == null && !clockQuestionIsOpen()
+        return if (!isDue || DROPPED_SAVE_LINE in reply || UnexecutedDataChange.SAVE.honestReply in reply) reply else "$reply\n\n$DROPPED_SAVE_LINE".trim()
     }
 
     private fun nothingRan(claims: ClaimChecks): Boolean = routerRan == null && !somethingRan(claims) && claims.gate?.ranIntents.isNullOrEmpty()
 
     /** [written] holds an action as text and none ran (#3208). The user may have asked for it in words that no check knows, but not with a plain question or thanks. */
     private fun leaksAction(written: String, message: String, claims: ClaimChecks): Boolean =
-        leakedNames(written).any { !it.startsWith(LEAKED_SAVE) } && !isOrdinaryQuestion(message) && !onlyAcknowledges(message) && nothingRan(claims)
+        leaksIn(written).any { it.first != LEAKED_SAVE } && !isOrdinaryQuestion(message) && !onlyAcknowledges(message) && nothingRan(claims)
 
-    /** The reply when nothing usable came twice (#3208). Both failure texts ask for the message again, so a dropped save needs no line. */
+    /** The reply when nothing usable came twice (#3208). The failure texts ask for the message again, so a dropped save needs no line beside them. */
     private fun replyWithoutWords(message: String, claims: ClaimChecks): String = when {
         isCalendarLineDue() || kernelAIToolSet.calendarCreateRefusedThisTurn() -> calendarReply("", claims)
         !nothingRan(claims) || kernelAIToolSet.saveFailedInTurn() -> routerRan?.second ?: blankReplyText()
         looksLikeToolQuery(message) || dataChangeRequestedInAnySentence(message) || asksForClock(message) -> HONEST_ACTION_FAILURE.also { saveDropped = false }
         isOrdinaryQuestion(message) -> blankReplyText()
-        else -> NOTHING_CHANGED_REPLY.also { saveDropped = false }
+        kernelAIToolSet.codeToldInTurn() -> SECRET_NOT_SAVED
+        else -> withDroppedSave("").ifEmpty { NOTHING_CHANGED_REPLY }
     }
 
     /** The reply when the second try leaked too: its good words, with a true line for an action, else that nothing was done. */
@@ -4557,6 +4561,7 @@ class ChatViewModel @Inject constructor(
             if (lockedHoldEndsTurn(convId, text, submitMode, handoffSeq)) return@launch
             LockedActionGate.beginTurn(convId)
             routerRan = null
+            saveDropped = false
             dropHeldClockUnlessConfirmed(convId, text)
             // Tracks whether this turn had a conversation reset (independent command).
             // Used by the history replay section to exclude previous independent-command
@@ -6200,7 +6205,6 @@ class ChatViewModel @Inject constructor(
             // Before the check, because a refused turn has a reply too (#3162).
             askedSaveReport = null
             turnClaims = null
-            saveDropped = false
             kernelAIToolSet.resetTurnState(
                 userMessage = text,
                 previousUserMessage = previousUserMessageBefore(text),

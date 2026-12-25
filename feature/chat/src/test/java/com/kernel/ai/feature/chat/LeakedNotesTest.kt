@@ -25,6 +25,12 @@ class LeakedNotesTest {
     }
 
     @Test
+    fun `a leak is read with its name and what it says`() {
+        assertEquals(listOf("savememory" to " User paints.]"), leaksIn(notes[0].replace("likes bread that is a bit burnt", "paints")))
+        assertEquals(listOf("savememory", "runintent"), leaksIn("(${calls[2]}) ${calls[1]}").map { it.first }.sortedDescending())
+    }
+
+    @Test
     fun `code, configs, links, names and prompts that are no note stay whole`() {
         for (reply in listOf(
             "`[System: saveMemory — x]` is a note.", "```\n[System: set_alarm — x]\nrunIntent(a = 1)\n```", "[System.String]::Join(',', \$a)", "[System::Attribute]", "[system]\nport: 80", "[System: Docs](https://example.org)",
