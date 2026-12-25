@@ -120,6 +120,22 @@ class RouterSpokenTakeBackTest {
         }
     }
 
+    /** "Don't save my password" takes back a fact that names a code, a PIN or a password. Any other fact is saved, and the command runs. */
+    @Test
+    fun `a code that the fact does not name takes nothing back`() {
+        val nothing = QuickIntentRouter.NOTHING_DONE_REPLY
+        for (said in listOf(
+            "Remember the shared PC is in room 12, don't save my password", "Remember the hotel safe is in room 12, don't save the code", "Remind me tomorrow at 9am to log in on PC 12, don't save my password",
+        )) assertTrue((router.route(said) as? RouteResult.Clauses)?.replyOnly != nothing && intents(router.route(said)).size == 1, "$said: ${router.route(said)}")
+        for ((said, command) in mapOf(
+            "Remember the work laptop is shared. Don't save the password. Set a timer for 6 minutes." to "set_timer", "Remember to log out of the bank. Don't save the password. Set an alarm for 7am." to "set_alarm",
+        )) assertTrue(intents(router.route(said)).let { it.size == 2 && it.last() == command }, "$said: ${router.route(said)}")
+        for (said in listOf(
+            "Remember my gate code is 7719. Don't save the code. Set a timer for 6 minutes.", "Remember my bank PIN is 7719. Set an alarm for 7am. Don't save the PIN.",
+            "Remember my wifi password is kea77, actually don't save the password and set an alarm for 7am.",
+        )) assertEquals(nothing, (router.route(said) as? RouteResult.Clauses)?.replyOnly, "$said: ${router.route(said)}")
+    }
+
     @Test
     fun `words about a danger beside a fact that is taken back reach the model and are never saved`() {
         for (danger in listOf("My baby is choking.", "My nan isn't breathing.", "I think she's having a seizure.")) {

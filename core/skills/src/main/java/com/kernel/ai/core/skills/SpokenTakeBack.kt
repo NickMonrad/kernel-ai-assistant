@@ -50,7 +50,7 @@ internal object SpokenTakeBack {
         return WORD_RE.findAll(saved).drop(1).any { word ->
             val at = word.range.first
             val fact = saved.substring(0, at).trim()
-            CUT_RE.findAll(saved, at).takeWhile { it.range.first - at <= PHRASE_CHARS }.any { cut -> saved.substring(at, cut.range.first).let { RememberTurn.isSaveTakeBack(it) && isTakeBack(it, fact) } } &&
+            CUT_RE.findAll(saved, at).takeWhile { it.range.first - at <= PHRASE_CHARS }.any { cut -> saved.substring(at, cut.range.first).let { RememberTurn.isSaveTakeBack(it, fact) && isTakeBack(it, fact) } } &&
                 (isWholeFact(fact) || (isToDo && isWholeToDo("to $fact")))
         }
     }
@@ -62,10 +62,10 @@ internal object SpokenTakeBack {
     fun mayQuote(text: String): Boolean = QUOTE_RE.containsMatchIn(text)
 
     private fun isTakeBack(rest: String, fact: String): Boolean {
-        if (RememberTurn.takeBack(rest) != "" && !RememberTurn.isSaveTakeBack(rest)) return false
+        if (RememberTurn.takeBack(rest) != "" && !RememberTurn.isSaveTakeBack(rest, fact)) return false
         val afterComma = fact.lastOrNull()?.let { it in ",-\u2013\u2014" } == true
         val endsInNumber = fact.trimEnd(' ', ',', '-', '\u2013', '\u2014').lastOrNull()?.isDigit() == true
-        if (!RememberTurn.isSaveTakeBack(rest)) return afterComma && (CLEAR_LEAD_RE.containsMatchIn(rest) || endsInNumber)
+        if (!RememberTurn.isSaveTakeBack(rest, fact)) return afterComma && (CLEAR_LEAD_RE.containsMatchIn(rest) || endsInNumber)
         val hasLead = LEAD_RE.containsMatchIn(rest)
         // "The milk is off, don't save it" may be about the milk.
         if (afterComma && (hasLead || endsInNumber)) return true

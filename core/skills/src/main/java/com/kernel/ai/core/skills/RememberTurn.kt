@@ -122,8 +122,14 @@ internal object RememberTurn {
 
     private val CODE_BACK_RE = Regex("^$TAKE_BACK_LEAD$DONT $SAVE_VERB (?:that|this|the|my) (?:[a-z]+ )?(?:code|pin|password)$TAKE_BACK_TAIL$")
 
-    /** An [isExplicitTakeBack], or one that names the code: "don't save the code". */
-    fun isSaveTakeBack(sentence: String): Boolean = isExplicitTakeBack(sentence) || CODE_BACK_RE.containsMatchIn(plainText(sentence))
+    private val CODE_WORD_RE = Regex("\\b(?:[a-z]*code|pin|password)\\b")
+
+    /**
+     * An [isExplicitTakeBack], or "don't save the code" after a [fact] that names a code, a PIN or a password itself. "The shared PC is in
+     * room 12, don't save my password" is about another password.
+     */
+    fun isSaveTakeBack(sentence: String, fact: String): Boolean =
+        isExplicitTakeBack(sentence) || (CODE_BACK_RE.containsMatchIn(plainText(sentence)) && CODE_WORD_RE.containsMatchIn(plainText(fact)))
 
     private val BARE_DONT_RE = Regex("^(?:please )?(?:don't|dont)(?: bother| do (?:that|it))?(?:,? please)?$")
 
