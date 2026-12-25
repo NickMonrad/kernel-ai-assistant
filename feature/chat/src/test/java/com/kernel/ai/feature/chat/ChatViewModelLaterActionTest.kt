@@ -113,12 +113,6 @@ class ChatViewModelLaterActionTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `both parts of a joined request run on a yes`() = runTest(dispatcher) {
-        chat("after dinner set a timer for 10 minutes and turn on the torch", "yes")
-        assertEquals(listOf("set_timer", "toggle_flashlight_on"), names)
-    }
-
-    @Test
     fun `a missing length is asked after the yes`() = runTest(dispatcher) {
         val vm = chat("after lunch set a timer", "yes")
         assertTrue(ran.isEmpty())

@@ -721,9 +721,7 @@ class ChatViewModel @Inject constructor(
         }
         val later = (route as? QuickIntentRouter.RouteResult.FallThrough)?.later ?: return false
         // The reply is stored with what waits, so a dictated message is not read as something the user told Jandal (#2922).
-        pendingConfirmationIntent = QuickIntentRouter.MatchedIntent(
-            later.intent?.intentName ?: LATER_SOURCE, later.intent?.params.orEmpty() + (LATER_REQUEST to later.action), source = LATER_SOURCE,
-        )
+        pendingConfirmationIntent = later.intent.copy(params = later.intent.params + (LATER_REQUEST to later.action), source = LATER_SOURCE)
         forgetMemoryPending?.clear()
         heldClockChat = convId
         val question = if (LockedActionGate.isLockedNow()) "${later.question} Unlock your phone to answer." else later.question

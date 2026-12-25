@@ -196,8 +196,8 @@ class QuickIntentRouter(
             }
         }
 
-        /** #2703: a yes to [question] routes [action], the user's command without its condition. [intent] is what it reads as, null when joined. */
-        data class Later(val action: String, val question: String, val intent: MatchedIntent?)
+        /** #2703: a yes to [question] routes [action], the user's command without its condition. [intent] is what it reads as. */
+        data class Later(val action: String, val question: String, val intent: MatchedIntent)
 
         /**
          * Regex matched but a required parameter is absent — pause execution and ask the user

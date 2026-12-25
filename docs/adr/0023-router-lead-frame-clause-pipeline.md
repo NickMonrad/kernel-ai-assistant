@@ -417,7 +417,7 @@ run, and the classifier is never called. Because X goes through the frames, a fr
 bed", or "after work" at the end) can't run later, so it doesn't run. The router returns a `Conditional` fall-through with
 `FallThrough.later`: the command without its condition, and a question. The chat asks "I can't start a timer later. Do you want
 me to start it now?" and the model gets no turn. A yes straight after the question routes the command as if it had just been
-said, and a no leaves it. Reminders, alarms, events, lists, notes and questions keep their routes, and a call for help is never
+said, and a no leaves it. Reminders, alarms, events, lists, notes, questions and joined requests keep their routes, and a call for help is never
 held. This stands until Jandal has scheduled tasks. See `LaterAction`.
 
 **The `mutates` flag.**

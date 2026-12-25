@@ -11,25 +11,28 @@ import com.kernel.ai.core.skills.intent.IntentKind
  *
  * The condition is a fixed event of the day (a meal, work, school, bed, dark) at the start of the message, or "after" one at its end.
  * A condition with its own subject ("after I get home") stays frame 11 of ADR 0023. Only commands that act on the spot are held: a
- * reminder, an alarm, an event, a list, a note or a question does what it did. A call for help is never held.
+ * reminder, an alarm, an event, a list, a note, a question or a joined request does what it did. A call for help is never held.
  */
 internal class LaterAction(private val contracts: IntentContractRegistry, private val route: (String) -> RouteResult) {
 
     /** [now] is the route of [input] without this step. The result is the question, or [now] when nothing is held. */
     fun apply(input: String, now: RouteResult): RouteResult {
         if (input.length > RouterClauses.PASTE_CHARS || EVENT_RE.find(input) == null) return now
-        if (now is RouteResult.FallThrough && (now.frame != null || now.handOff != null) || isCall(now)) return now
+        if (now is RouteResult.FallThrough && (now.frame != null || now.handOff != null) || now is RouteResult.Clauses) return now
+        if (intentOf(now)?.let(QuickIntentRouter::isEmergencyCall) == true) return now
         val text = RouterLeads.strip(input).text.trim()
+        // "Remind me after lunch to set a timer": the task never runs. The reminder asks for its time.
+        if (now is RouteResult.RegexMatch && now.intent.intentName != "add_reminder") {
+            REMIND_RE.find(text)?.let { return route("remind me to " + text.substring(it.value.length)) }
+        }
         val action = actionAfter(text) ?: actionBefore(text, now) ?: return now
-        val held = route(action)
-        val intents = intentsOf(held)
-        if (isCall(held) || intents.isEmpty() || !intents.all(::actsOnTheSpot)) return now
+        val intent = intentOf(route(action))?.takeIf(::actsOnTheSpot) ?: return now
         // These take any words, so where the whole message went to the model they show no command ("after work open plan office tips").
-        if (now is RouteResult.FallThrough && intents.any { it.intentName in TAKES_ANY_WORDS }) return now
+        if (now is RouteResult.FallThrough && intent.intentName in TAKES_ANY_WORDS) return now
         return RouteResult.FallThrough(
             input = input.trim(),
             frame = QuickIntentRouter.FallThroughFrame.Conditional,
-            later = RouteResult.Later(action, question(intents), intents.singleOrNull()),
+            later = RouteResult.Later(action, question(intent), intent),
         )
     }
 
@@ -57,25 +60,19 @@ internal class LaterAction(private val contracts: IntentContractRegistry, privat
         return action.takeIf { isSame }
     }
 
-    private fun intentsOf(result: RouteResult): List<MatchedIntent> = when (result) {
-        is RouteResult.RegexMatch -> listOf(result.intent)
-        is RouteResult.NeedsSlot -> listOf(result.intent)
-        is RouteResult.Clauses -> if (result.handOff != null || result.skipped.isNotEmpty()) emptyList() else result.clauses.map { intentsOf(it.result).singleOrNull() ?: return emptyList() }
-        else -> emptyList()
+    private fun intentOf(result: RouteResult): MatchedIntent? = when (result) {
+        is RouteResult.RegexMatch -> result.intent
+        is RouteResult.NeedsSlot -> result.intent
+        else -> null
     }
 
     /** "Call it a day" and "call it eggs" call nobody. */
-    private fun actsOnTheSpot(intent: MatchedIntent): Boolean = intent.params["contact"]?.startsWith("it ", ignoreCase = true) != true &&
-        contracts.mutates(intent.intentName) && contracts.kindOf(intent.intentName) in KINDS && intent.intentName !in HAS_OWN_TIME
+    private fun actsOnTheSpot(intent: MatchedIntent): Boolean =
+        !QuickIntentRouter.isEmergencyCall(intent) && intent.params["contact"]?.startsWith("it ", ignoreCase = true) != true &&
+            contracts.mutates(intent.intentName) && contracts.kindOf(intent.intentName) in KINDS && intent.intentName !in HAS_OWN_TIME
 
-    private fun isCall(result: RouteResult): Boolean = when (result) {
-        is RouteResult.Clauses -> result.emergencyCall != null
-        else -> intentsOf(result).any(QuickIntentRouter::isEmergencyCall)
-    }
-
-    private fun question(intents: List<MatchedIntent>): String {
-        val intent = intents.singleOrNull()
-        val (later, now) = when (intent?.intentName) {
+    private fun question(intent: MatchedIntent): String {
+        val (later, now) = when (intent.intentName) {
             "set_timer" -> "start a timer" to "start it"
             "start_stopwatch" -> "start the stopwatch" to "start it"
             "toggle_flashlight_on" -> "turn on the torch" to "turn it on"
@@ -96,13 +93,11 @@ internal class LaterAction(private val contracts: IntentContractRegistry, privat
         /** What a day has once, said without an article. */
         const val EVENT = "(?:(?:morning |afternoon )?tea|teatime|breakfast|brekk(?:ie|y)|lunch(?:time)?|dinner(?:time)?|supper|smoko|work|school|bed(?:time)?|" +
             "dark|sunrise|sunset|midday|noon|midnight)"
-        const val DAY = "(?:today|tonight|tomorrow|(?:on )?(?:mon|tues|wednes|thurs|fri|satur|sun)day)"
-        const val OVER = "is (?:over|done|finished|ready)"
-        const val WHEN = "(?:(?:right |just |straight )?(?:after|before) $EVENT(?: $OVER)?|(?:when|once|as soon as) $EVENT $OVER)"
         val EVENT_RE = Regex("\\b$EVENT\\b", RegexOption.IGNORE_CASE)
-        val HEAD_RE = Regex("^(?:$DAY,? )?$WHEN(?: $DAY)?(?:, ?| )(?:then,? )?", RegexOption.IGNORE_CASE)
+        val REMIND_RE = Regex("^remind me (?:after|before) $EVENT to ", RegexOption.IGNORE_CASE)
+        val HEAD_RE = Regex("^(?:right |just |straight )?(?:after|before) $EVENT(?:, ?| )", RegexOption.IGNORE_CASE)
 
         /** Not "before": "a timer for 20 minutes before dinner" can be wanted now. */
-        val TAIL_RE = Regex("(?: $DAY)?(?: for)? (?:right |just |straight )?after $EVENT(?: $OVER)?(?: $DAY)?$", RegexOption.IGNORE_CASE)
+        val TAIL_RE = Regex("(?<!day|tomorrow|tonight) (?:right |just |straight )?after $EVENT$", RegexOption.IGNORE_CASE)
     }
 }
