@@ -937,6 +937,53 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
         collector.cancel()
     }
 
+    /** #3127: one capture on the on-device recognizer, [callbacks] played on it, and the events it gave. */
+    private fun kotlinx.coroutines.test.TestScope.eventsOf(mode: VoiceCaptureMode, callbacks: RecognitionListener.() -> Unit): List<VoiceInputEvent> {
+        val onDeviceRecognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns onDeviceRecognizer
+        every { onDeviceRecognizer.setRecognitionListener(capture(listener)) } just runs
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+        launch { controller.startListening(mode, allowPlatformFallback = false) }
+        runCurrent()
+        listener.captured.callbacks()
+        runCurrent()
+        collector.cancel()
+        return events
+    }
+
+    @Test
+    fun `#3127 a command partial then error 7 ends with the error and carries the last partial`() = runTest {
+        for (mode in listOf(VoiceCaptureMode.Command, VoiceCaptureMode.Dictation, VoiceCaptureMode.AlertCommand)) {
+            val events = eventsOf(mode) {
+                onPartialResults(partialBundle("Remind me"))
+                onPartialResults(partialBundle("Remind me to feed the cat"))
+                onError(SpeechRecognizer.ERROR_NO_MATCH)
+            }
+            val error = events.filterIsInstance<VoiceInputEvent.Error>().single()
+            assertEquals("Remind me to feed the cat", error.heardText, "$mode")
+            assertEquals(SILENCE_MESSAGE_NATIVE_NO_MATCH, error.message)
+            assertTrue(events.none { it is VoiceInputEvent.Transcript })
+            assertEquals(1, events.count { it is VoiceInputEvent.ListeningStopped })
+        }
+    }
+
+    @Test
+    fun `#3127 error 7 without a partial, and another error after one, carry no text`() = runTest {
+        val silent = eventsOf(VoiceCaptureMode.Command) {
+            onBeginningOfSpeech()
+            onError(SpeechRecognizer.ERROR_NO_MATCH)
+        }
+        assertEquals(null, silent.filterIsInstance<VoiceInputEvent.Error>().single().heardText)
+        val audio = eventsOf(VoiceCaptureMode.Command) {
+            onPartialResults(partialBundle("Remind me"))
+            onError(SpeechRecognizer.ERROR_AUDIO)
+        }
+        assertEquals(null, audio.filterIsInstance<VoiceInputEvent.Error>().single().heardText)
+    }
+
     @Test
     fun `#2865 a slot reply partial then error 7 delivers the partial as the transcript`() = runTest {
         val onDeviceRecognizer = mockk<SpeechRecognizer>(relaxed = true)

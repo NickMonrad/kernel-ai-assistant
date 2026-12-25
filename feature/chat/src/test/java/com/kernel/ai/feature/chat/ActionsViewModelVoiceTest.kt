@@ -6949,6 +6949,87 @@ class ActionsViewModelVoiceTest {
 
         verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
     }
+
+    /** #3127: the recogniser ends with error 7 after it recognised [heard]. */
+    private fun noMatchAfter(heard: String?) = VoiceInputEvent.Error(
+        mode = VoiceCaptureMode.Command,
+        message = com.kernel.ai.core.voice.SILENCE_MESSAGE_NATIVE_NO_MATCH,
+        captureSessionId = 1L,
+        heardText = heard,
+    )
+
+    @Test
+    fun `#3127 words heard before error 7 open the sheet, nothing runs and the mic stays closed`() = runTest(dispatcher) {
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        val collector = launch { viewModel.events.collect { events += it } }
+        viewModel.startVoiceCommand()
+        runCurrent()
+
+        voiceInputEvents.emit(noMatchAfter("Remind me to feed the cat"))
+        advanceUntilIdle()
+
+        assertEquals(listOf(ActionsViewModel.UiEvent.EditHeardCommand("Remind me to feed the cat")), events)
+        assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+        assertEquals(1, streamedReplies.count { it == HEARD_TEXT_NOTICE })
+        verify(exactly = 0) { quickIntentRouter.route(any()) }
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        collector.cancel()
+    }
+
+    @Test
+    fun `#3127 error 7 with no words still re-prompts, and words heard on that retry open the sheet`() = runTest(dispatcher) {
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        val collector = launch { viewModel.events.collect { events += it } }
+        viewModel.startVoiceCommand()
+        runCurrent()
+        voiceInputEvents.emit(noMatchAfter(null))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(5_000)
+        runCurrent()
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        assertEquals(emptyList<ActionsViewModel.UiEvent>(), events)
+
+        voiceInputEvents.emit(noMatchAfter("Remind me to feed the cat"))
+        advanceUntilIdle()
+
+        assertEquals(listOf(ActionsViewModel.UiEvent.EditHeardCommand("Remind me to feed the cat")), events)
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        collector.cancel()
+    }
+
+    @Test
+    fun `#3127 a half-heard time for an open question is asked again and never used`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("set a timer") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "set_timer", params = emptyMap()),
+            missingSlot = SlotSpec("duration_seconds", "How long would you like the timer for?"),
+        )
+        viewModel.executeAction("set a timer", InputMode.Text)
+        advanceUntilIdle()
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+
+        voiceInputEvents.emit(noMatchAfter("five"))
+        advanceUntilIdle()
+
+        assertEquals("duration_seconds", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+        assertEquals(1, viewModel.pendingSlot.value?.request?.misses)
+    }
+
+    @Test
+    fun `#3127 a call for help heard before error 7 runs, because it only opens the phone app`() = runTest(dispatcher) {
+        every { quickIntentRouter.isEmergencyCall("call 111", any()) } returns true
+        every { quickIntentRouter.route("call 111") } returns QuickIntentRouter.RouteResult.FallThrough(input = "call 111")
+        viewModel.startVoiceCommand()
+        runCurrent()
+
+        voiceInputEvents.emit(noMatchAfter("call 111"))
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { quickIntentRouter.route("call 111") }
+    }
 }
 
 private class ActionsAdmissionAwareVoiceInputController(

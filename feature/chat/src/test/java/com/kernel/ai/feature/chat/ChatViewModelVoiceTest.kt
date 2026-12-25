@@ -5370,6 +5370,118 @@ class ChatViewModelVoiceTest {
         coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         assertTrue(viewModel.voiceMode.value == null, "voice mode must end after a refused question")
     }
+
+    /** #3127: the recogniser ends with error 7 after it recognised [heard]. */
+    private fun noMatchAfter(heard: String?, mode: VoiceCaptureMode = VoiceCaptureMode.Dictation) = VoiceInputEvent.Error(
+        mode = mode,
+        message = com.kernel.ai.core.voice.SILENCE_MESSAGE_NATIVE_NO_MATCH,
+        captureSessionId = 1L,
+        heardText = heard,
+    )
+
+    private fun inputTextOf(vm: ChatViewModel): String = (vm.uiState.value as ChatUiState.Ready).inputText
+
+    @Test
+    fun `#3127 words heard before error 7 go into the text box, nothing runs and the mic stays closed`() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(VoiceInputEvent.PartialTranscript(VoiceCaptureMode.Dictation, "Remind me to feed the cat", 1L))
+        voiceInputEvents.emit(noMatchAfter("Remind me to feed the cat"))
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Dictation, 1L))
+        advanceUntilIdle()
+
+        assertEquals("Remind me to feed the cat", inputTextOf(viewModel))
+        assertEquals(HEARD_TEXT_NOTICE, (viewModel.uiState.value as ChatUiState.Ready).error)
+        assertEquals(ChatViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+        assertEquals("", viewModel.getConversationAsText())
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+        coVerify(exactly = 1) { voiceOutputController.speak(match { it.text == HEARD_TEXT_NOTICE }) }
+        ui.cancel()
+    }
+
+    @Test
+    fun `#3127 words heard on the retry go into the text box too`() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(noMatchAfter(null))
+        advanceUntilIdle()
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+        assertEquals("", inputTextOf(viewModel))
+
+        voiceInputEvents.emit(noMatchAfter("Remind me to feed the cat"))
+        advanceUntilIdle()
+        assertEquals("Remind me to feed the cat", inputTextOf(viewModel))
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+        ui.cancel()
+    }
+
+    @Test
+    fun `#3127 the echo of the re-prompt before error 7 is silence, not words for the text box`() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(noMatchAfter(null))
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(noMatchAfter("Sorry, I didn't catch that. Please try again."))
+        advanceUntilIdle()
+        assertEquals("", inputTextOf(viewModel))
+        ui.cancel()
+    }
+
+    @Test
+    fun `#3127 a half-heard time for an open question is asked again and never used`() = runTest(dispatcher) {
+        val question = PendingSlotRequest(
+            intentName = "set_alarm",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "time", promptTemplate = "What time?"),
+        )
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns question
+        every { slotFillerManager.hasPendingFor("conv-existing") } returns true
+        every { slotFillerManager.consumesReplyOrDropsQuestion("conv-existing", any()) } returns true
+        every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(question.withMiss()!!)
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns VoiceInputStartResult.Started(1L)
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(noMatchAfter("seven", VoiceCaptureMode.Command))
+        advanceUntilIdle()
+
+        assertEquals("", inputTextOf(viewModel))
+        verify(exactly = 1) { slotFillerManager.onMissedReply(any()) }
+        ui.cancel()
+    }
+
+    @Test
+    fun `#3127 a call for help heard before error 7 is not left in the text box`() = runTest(dispatcher) {
+        every { quickIntentRouter.isEmergencyCall("call 111", any()) } returns true
+        every { quickIntentRouter.route("call 111") } returns QuickIntentRouter.RouteResult.FallThrough(input = "call 111")
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(noMatchAfter("call 111"))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.getConversationAsText().startsWith("You: call 111"))
+        assertEquals("", inputTextOf(viewModel))
+        ui.cancel()
+    }
 }
 
 private class ChatAdmissionAwareVoiceInputController(

@@ -132,6 +132,12 @@ sealed interface VoiceInputEvent {
          * retry after the no-speech window is exhausted).  Null = generic error.
          */
         val category: String? = null,
+        /**
+         * #3127: the last partial when the native recognizer ended with no match (error 7) after it. The words may be cut
+         * off, so a consumer shows them for the user to check and never runs them as a command. Null when nothing was heard,
+         * and for a capture that promotes its partial to a [Transcript] (#2865).
+         */
+        val heardText: String? = null,
     ) : VoiceInputEvent
     /**
      * The capture ended. With `cancelled = true` it was superseded, discarded, or its engine was released

@@ -209,6 +209,7 @@ fun ActionsScreen(
     }
     var initialSheetText by rememberSaveable { mutableStateOf("") }
     var initialSheetFromExternalApp by rememberSaveable { mutableStateOf(false) }
+    var initialSheetHeard by rememberSaveable { mutableStateOf(false) }
     // #1604: an external slot reply only applies to the slot pending when it arrives.
     var slotReplyDraft by remember(externalSlotReplyDraftSerial) {
         mutableStateOf(externalSlotReplyDraft?.takeIf { it.isNotBlank() && pendingSlot != null })
@@ -373,6 +374,7 @@ fun ActionsScreen(
         if (!draftQuery.isNullOrBlank()) {
             initialSheetText = draftQuery
             initialSheetFromExternalApp = draftFromExternalApp
+            initialSheetHeard = false
             if (!showBottomSheet) showBottomSheet = true
             onDraftQueryConsumed()
         }
@@ -418,6 +420,12 @@ fun ActionsScreen(
                     // A voice hand-off keeps its acknowledgement speaking across the navigation (#2290).
                     viewModel.onNavigatingToChat(event)
                     onNavigateToChat(event.query, event.speakResponse, event.holdSeq, event.conversationId)
+                }
+                is ActionsViewModel.UiEvent.EditHeardCommand -> {
+                    initialSheetText = event.text
+                    initialSheetFromExternalApp = false
+                    initialSheetHeard = true
+                    showBottomSheet = true
                 }
                 ActionsViewModel.UiEvent.RequestMicrophonePermission ->
                     showVoicePermissionPrompt = true
@@ -545,6 +553,7 @@ fun ActionsScreen(
             showBottomSheet = false
             initialSheetText = ""
             initialSheetFromExternalApp = false
+            initialSheetHeard = false
         }
     }
 
@@ -815,14 +824,17 @@ fun ActionsScreen(
                 showBottomSheet = false
                 initialSheetText = ""
                 initialSheetFromExternalApp = false
+                initialSheetHeard = false
             },
             initialText = initialSheetText,
             initialTextFromExternalApp = initialSheetFromExternalApp,
+            initialTextHeard = initialSheetHeard,
             onSubmit = { query ->
                 viewModel.executeAction(query)
                 showBottomSheet = false
                 initialSheetText = ""
                 initialSheetFromExternalApp = false
+                initialSheetHeard = false
             },
             onVoiceAction = {
                 showBottomSheet = false
@@ -1497,6 +1509,7 @@ private fun QuickActionBottomSheet(
     onStopVoiceAction: () -> Unit,
     initialText: String = "",
     initialTextFromExternalApp: Boolean = false,
+    initialTextHeard: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -1539,7 +1552,14 @@ private fun QuickActionBottomSheet(
             )
             if (initialText.isNotBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
-                if (initialTextFromExternalApp) {
+                if (initialTextHeard) {
+                    Text(
+                        text = HEARD_TEXT_NOTICE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("quick_action_heard_hint"),
+                    )
+                } else if (initialTextFromExternalApp) {
                     Text(
                         text = EXTERNAL_DRAFT_HINT,
                         style = MaterialTheme.typography.bodySmall,

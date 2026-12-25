@@ -9240,6 +9240,9 @@ internal fun chatCaptureModeFor(pendingSlot: String?, placeDidYouMeanPending: Bo
 /** #2865: the error a promoted partial reports when it does not answer the open yes/no confirm. */
 internal const val PARTIAL_NOT_ANSWER_MESSAGE = "Android speech recognition stopped before returning a result."
 
+/** #3127: said and shown when the words heard before the recogniser failed are put in the text box. */
+internal const val HEARD_TEXT_NOTICE = "I may have missed part of that. Check it, then send it."
+
 /** #2865: openers a cut-off command starts with. Alone they are never an answer to a place question. */
 private val PARTIAL_BARE_OPENERS = setOf("please", "ok", "okay", "sure")
 

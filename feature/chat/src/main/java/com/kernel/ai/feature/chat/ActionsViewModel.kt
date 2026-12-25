@@ -216,6 +216,8 @@ class ActionsViewModel @Inject constructor(
             /** #2673: continue in this existing conversation (the one a locked action waits in); null opens a new chat. */
             val conversationId: String? = null,
         ) : UiEvent
+        /** #3127: open the Quick Action sheet with the words heard before the recogniser failed. Nothing runs until Send. */
+        data class EditHeardCommand(val text: String) : UiEvent
         /** Request CALL_PHONE permission via system dialog. */
         object RequestPhonePermission : UiEvent
         /** Request RECORD_AUDIO permission via system dialog. */
