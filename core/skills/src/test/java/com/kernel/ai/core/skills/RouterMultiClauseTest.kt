@@ -36,6 +36,8 @@ class RouterMultiClauseTest {
         for (row in RouterGolden.parse(text!!)) {
             val (result, _) = RouterGolden.routeRow(row)
             if (result !is RouteResult.Clauses) continue
+            // Beside a call for help the one clause is the whole message, and the rest is only named (#3064, #2990).
+            if (result.emergencyCall != null && result.clauses.single().text == result.input) continue
             joined++
             val clock: LocalDateTime = row.config.clock
             for (clause in result.clauses) {
