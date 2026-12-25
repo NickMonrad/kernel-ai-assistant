@@ -226,6 +226,7 @@ class ChatViewModelInitialQueryMemoryTest {
             startListeningCuePlayer = startListeningCuePlayer,
             mealPlanSessionRepository = mealPlanSessionRepository,
             mealPlannerCoordinator = mealPlannerCoordinator,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
         advanceUntilIdle()
         vm.submitInitialQueryIfNeeded(query, speakResponse = false)
