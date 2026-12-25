@@ -6949,10 +6949,20 @@ class QuickIntentRouter(
         null
     }
 
+    /** #2726: a request for each alarm of "set an alarm for 7am and 8pm", or null when [clause] is not that or a part has no time. */
+    private fun alarmsFor(clause: String): List<String>? = AlarmTimes.split(clause)?.takeIf { requests ->
+        requests.all { request ->
+            val route = routeSingle(request)
+            val intent = (route as? RouteResult.RegexMatch)?.intent ?: (route as? RouteResult.NeedsSlot)?.intent
+            intent?.intentName == "set_alarm" && ("time" in intent.params || BARE_TIME_PARAM in intent.params)
+        }
+    }
+
     private fun routeClausesUnchecked(input: String, allowStatementJoin: Boolean): RouteResult? {
         if (frameBypass()) return null
         val text = RouterLeads.strip(input).text.trim()
-        val parts = RouterClauses.split(text)
+        val said = RouterClauses.split(text)
+        val parts = said.flatMap { alarmsFor(it) ?: listOf(it) }.takeIf { it.size <= RouteResult.Clauses.MAX_CLAUSES } ?: said
         if (parts.size <= 1) return null
         // More than three clauses, or more than three command heads (a bare comma is not a separator, so
         // "turn on the torch, set a timer, stop the music and open the camera" would otherwise lose two commands): the
