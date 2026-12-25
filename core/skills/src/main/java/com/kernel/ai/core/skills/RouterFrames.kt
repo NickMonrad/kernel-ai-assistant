@@ -309,8 +309,6 @@ internal object RouterFrames {
             val task = m.groupValues[1].trim()
             if (TASK_DATE_OR_JOIN_RE.containsMatchIn(task)) return null
             val raw = m.groupValues[3].trim()
-            // "6:30 a.m." is a whole clock, not a tail "a.m." on 6:30 (#3035).
-            if (raw.startsWith("a.m", ignoreCase = true) || raw.startsWith("p.m", ignoreCase = true)) return null
             if (CLOCK_FILLER_TAIL_RE.matchEntire(raw) != null) return CleanHead(task, m.groupValues[2])
             // #2819: "o'clock" or "sharp" right after the clock is part of the clock: "at 9 o'clock about the report" keeps
             // "about the report" as the item tail.
@@ -329,7 +327,7 @@ internal object RouterFrames {
      * tail, which belongs to the item. A day or time word after the clock is not a tail, and the time stays whole.
      */
     private val CLOCK_TAIL_RE = Regex(
-        """^(\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?)\s+(?!(?:today|tomorrow|tonight|on|at|by|to|this|next|every|in|the|morning|afternoon|evening|night|am|pm|please|thanks|thank|mate|monday|tuesday|wednesday|thursday|friday|saturday|sunday|and|or|then|but|so|also|because|when|if)\b)([a-z].*)$""",
+        """^(\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?)\s+(?!(?:today|tomorrow|tonight|on|at|by|to|this|next|every|in|the|morning|afternoon|evening|night|am|pm|a\.m|p\.m|please|thanks|thank|mate|monday|tuesday|wednesday|thursday|friday|saturday|sunday|and|or|then|but|so|also|because|when|if)\b)([a-z].*)$""",
         RegexOption.IGNORE_CASE,
     )
 

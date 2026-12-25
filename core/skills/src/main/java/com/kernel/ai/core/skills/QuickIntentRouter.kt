@@ -7363,8 +7363,8 @@ class QuickIntentRouter(
         if ("time" !in intent.params) return result
         val whole = ReminderItemTime.wholeItem(input, intent.params["item"].orEmpty()) ?: return result
         val timeSlot = slotContract("add_reminder")["time"] ?: return result
-        val day = intent.params.filterKeys { whole.ownDay && (it == "day" || it == "day_cue") }
-        return RouteResult.NeedsSlot(MatchedIntent(intentName = "add_reminder", params = mapOf("item" to whole.item) + day), timeSlot)
+        val day = intent.params.filterKeys { it == "day" || it == "day_cue" }
+        return RouteResult.NeedsSlot(MatchedIntent(intentName = "add_reminder", params = mapOf("item" to whole) + day), timeSlot)
     }
 
     private val SMART_HOME_JOINED_DEVICE_RE = Regex("""\band\b""", RegexOption.IGNORE_CASE)
