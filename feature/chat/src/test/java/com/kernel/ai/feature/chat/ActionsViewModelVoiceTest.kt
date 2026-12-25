@@ -158,6 +158,7 @@ class ActionsViewModelVoiceTest {
         every { voiceOutputPreferences.placeDidYouMeanEnabled } returns flowOf(false)
         every { quickIntentRouter.pendingSlotFor(any(), any()) } returns null
         every { quickIntentRouter.isEmergencyCall(any(), any()) } returns false
+        every { quickIntentRouter.emergencyCallInCutWords(any(), any()) } returns null
         mockkObject(InferenceGenerationService.Companion)
         every { InferenceGenerationService.endVoiceHandoff(any()) } just Runs
         viewModel = ActionsViewModel(
@@ -7018,17 +7019,52 @@ class ActionsViewModelVoiceTest {
         assertEquals(1, viewModel.pendingSlot.value?.request?.misses)
     }
 
+    /** The strict router check found [call] in "call the police"; the wide check would match it too. */
+    private fun cutCallForHelp(): Skill {
+        val call = QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "the police", QuickIntentRouter.DIALLER_ONLY to "true"))
+        every { quickIntentRouter.emergencyCallInCutWords("call the police", any()) } returns call
+        every { quickIntentRouter.isEmergencyCall("call the police", any()) } returns true
+        every { quickIntentRouter.route("call the police") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "the police")))
+        val skill = mockk<Skill>()
+        every { skillRegistry.get("make_call") } returns skill
+        every { skill.name } returns "make_call"
+        every { skill.description } returns "Call"
+        every { skill.schema } returns SkillSchema()
+        coEvery { skill.execute(any()) } returns SkillResult.DirectReply("Press call to ring 111.")
+        return skill
+    }
+
     @Test
-    fun `#3127 a call for help heard before error 7 runs, because it only opens the phone app`() = runTest(dispatcher) {
-        every { quickIntentRouter.isEmergencyCall("call 111", any()) } returns true
-        every { quickIntentRouter.route("call 111") } returns QuickIntentRouter.RouteResult.FallThrough(input = "call 111")
+    fun `#3127 an explicit call for help heard before error 7 runs with the dialler only`() = runTest(dispatcher) {
+        val skill = cutCallForHelp()
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        val collector = launch { viewModel.events.collect { events += it } }
         viewModel.startVoiceCommand()
         runCurrent()
 
-        voiceInputEvents.emit(noMatchAfter("call 111"))
+        voiceInputEvents.emit(noMatchAfter("call the police"))
         advanceUntilIdle()
 
-        verify(atLeast = 1) { quickIntentRouter.route("call 111") }
+        coVerify(exactly = 1) { skill.execute(match { it.arguments == mapOf("contact" to "the police", "dialler_only" to "true") }) }
+        assertTrue(events.none { it is ActionsViewModel.UiEvent.EditHeardCommand })
+        collector.cancel()
+    }
+
+    @Test
+    fun `#3127 words that only the wide check takes for a call for help open the sheet`() = runTest(dispatcher) {
+        every { quickIntentRouter.isEmergencyCall("emergency", any()) } returns true
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        val collector = launch { viewModel.events.collect { events += it } }
+        viewModel.startVoiceCommand()
+        runCurrent()
+
+        voiceInputEvents.emit(noMatchAfter("emergency"))
+        advanceUntilIdle()
+
+        assertEquals(listOf<ActionsViewModel.UiEvent>(ActionsViewModel.UiEvent.EditHeardCommand("emergency")), events)
+        verify(exactly = 0) { quickIntentRouter.route("emergency") }
+        collector.cancel()
     }
 }
 

@@ -192,9 +192,10 @@ class NativeAndroidVoiceInputControllerTest {
 
     // #2944: the debug-only switch that forces a native stall. Off unless the file says before or after.
     @Test
-    fun `parseDebugForcedStall reads only before or after`() {
+    fun `parseDebugForcedStall reads only before, after or nomatch`() {
         assertEquals(DebugForcedStall.BeforeSpeech, parseDebugForcedStall("before"))
         assertEquals(DebugForcedStall.AfterSpeech, parseDebugForcedStall(" after\n"))
+        assertEquals(DebugForcedStall.NoMatchAfterWords, parseDebugForcedStall("nomatch\n"))
         assertEquals(null, parseDebugForcedStall(null))
         assertEquals(null, parseDebugForcedStall(""))
         assertEquals(null, parseDebugForcedStall("maybe"))
@@ -966,6 +967,29 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
             assertEquals("Remind me to feed the cat", error.heardText, "$mode")
             assertEquals(SILENCE_MESSAGE_NATIVE_NO_MATCH, error.message)
             assertTrue(events.none { it is VoiceInputEvent.Transcript })
+            assertEquals(1, events.count { it is VoiceInputEvent.ListeningStopped })
+        }
+    }
+
+    @Test
+    fun `#3127 the debug switch turns recognised words into a partial and error 7, only in a debug build`(
+        @org.junit.jupiter.api.io.TempDir files: java.io.File,
+    ) = runTest {
+        java.io.File(files, DEBUG_FORCED_STALL_FILE).writeText("nomatch")
+        every { context.filesDir } returns files
+        for (debuggable in listOf(true, false)) {
+            every { context.applicationInfo } returns android.content.pm.ApplicationInfo().apply {
+                flags = if (debuggable) android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE else 0
+            }
+            val events = eventsOf(VoiceCaptureMode.Command) {
+                onBeginningOfSpeech()
+                onResults(partialBundle("Remind me to feed the cat"))
+            }
+            assertEquals(!debuggable, events.any { it is VoiceInputEvent.Transcript })
+            assertEquals(
+                if (debuggable) listOf("Remind me to feed the cat") else emptyList(),
+                events.filterIsInstance<VoiceInputEvent.Error>().map { it.heardText },
+            )
             assertEquals(1, events.count { it is VoiceInputEvent.ListeningStopped })
         }
     }

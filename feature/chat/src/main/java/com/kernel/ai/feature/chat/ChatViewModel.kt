@@ -3778,14 +3778,14 @@ class ChatViewModel @Inject constructor(
 
     /**
      * #3127: the recogniser failed after it had recognised [heard]. The words go into the text box for the user to check and
-     * send; they never run by themselves, because they may be cut off. A call for help is the exception: it only opens the
-     * phone app. Returns false when a question is open or the box already holds a draft: the usual re-ask follows.
+     * send; they never run by themselves, because they may be cut off. The exception is an explicit call for help ("call 111"):
+     * it opens the dialler, never a contact or a direct call. Returns false when a question is open or the box already holds a draft: the usual re-ask follows.
      */
     private fun handleHeardText(heard: String): Boolean {
         val openSlot = conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot?.name
-        if (quickIntentRouter.isEmergencyCall(heard, answerTo = openSlot)) {
+        val cutCall = quickIntentRouter.emergencyCallInCutWords(heard, answerTo = openSlot)
+        if (cutCall != null && emergencyCallEndsTurn(heard, SubmitMode.Voice, cutCall)) {
             chatVoiceAwaitingFinal = false
-            submitVoiceTranscript(heard)
             return true
         }
         if (openSlot != null || _inputText.value.isNotBlank()) return false
@@ -4329,26 +4329,32 @@ class ChatViewModel @Inject constructor(
      * #3126: a call for help never waits for the profile, the model or a reset. In the intro chat, while the model loads or answers,
      * and for a command that comes with a reset, this opens the phone app through the make_call path and returns true. Every other
      * turn returns false and routes as before. A running answer goes on (without speech). The intro question stays open, and a due
-     * reset is left for the next message.
+     * reset is left for the next message. [cutCall] is a call in words that may be cut off (#3127): it always runs here, as it is.
      */
-    private fun emergencyCallEndsTurn(text: String, submitMode: SubmitMode): Boolean {
+    private fun emergencyCallEndsTurn(
+        text: String,
+        submitMode: SubmitMode,
+        cutCall: QuickIntentRouter.MatchedIntent? = null,
+    ): Boolean {
         val busy = inferenceEngine.isGenerating.value || _isLoadingModel.value || _isPreparingResponse.value
-        if (!busy && !pendingIntro && !needsConversationReset) return false
+        if (cutCall == null && !busy && !pendingIntro && !needsConversationReset) return false
         val convId = conversationId ?: return false
         // A due reset drops the open question before routing, so the words are not an answer to it.
         val openSlot = if (needsConversationReset) null else slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name
-        if (!quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)) return false
+        if (cutCall == null && !quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)) return false
         val routed = quickIntentRouter.route(text)
-        val call = ((routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed as? QuickIntentRouter.RouteResult.RegexMatch)
-            ?.intent ?: return false
+        val call = cutCall
+            ?: ((routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed as? QuickIntentRouter.RouteResult.RegexMatch)?.intent
+            ?: return false
         // #3064: what the reply adds about the other parts of the words, which do not run.
         val note = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
         fun noted(reply: String) = listOfNotNull(reply, note).joinToString(" ")
 
         stopVoicePlayback(leaveHandoffAck = true)
         suppressVoiceOutputForCurrentResponse = false
-        if (busy) _voiceMode.value = null
-        replaceInputText("")
+        if (busy || cutCall != null) _voiceMode.value = null
+        // A cut call was never in the text box, so a draft there stays.
+        if (cutCall == null) replaceInputText("") else _voiceCaptureState.value = VoiceCaptureState.Idle
         // As in a normal turn, a call for help ends an open question and a held action, so a later "yes" runs nothing old.
         dropQuestionsForEmergencyCall(convId)
         pendingPlaceDidYouMean = null

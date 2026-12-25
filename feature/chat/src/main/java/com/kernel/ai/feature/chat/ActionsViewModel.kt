@@ -1863,6 +1863,7 @@ class ActionsViewModel @Inject constructor(
         inputMode: InputMode,
         replayOfPlaceQuestion: Boolean,
         passedHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
+        cutCall: QuickIntentRouter.MatchedIntent? = null,
     ) {
         // A voice command with no hold from its caller takes one now, while the screen is on. The service then runs its
         // reply after the screen turns off (#2264). Every exit below releases it, or passes it on to the speech.
@@ -1914,7 +1915,7 @@ class ActionsViewModel @Inject constructor(
         }
         cancelPendingVoiceSpeech()
         // #3031: from the wake word or the widget an emergency call can come while a question is open.
-        if (_pendingSlot.value != null && quickIntentRouter.isEmergencyCall(normalizedQuery)) dropQuestionForEmergencyCall()
+        if (_pendingSlot.value != null && (cutCall != null || quickIntentRouter.isEmergencyCall(normalizedQuery))) dropQuestionForEmergencyCall()
         if (_pendingSlot.value != null) {
             // A slot-fill is already in progress — ignore until the user replies or cancels.
             // Voice (#350) may want to cancel-and-proceed here instead.
@@ -1938,7 +1939,9 @@ class ActionsViewModel @Inject constructor(
                 // lost while no screen collects it (locked phone, screen off). The reply names the other parts (#3064).
                 val routed = quickIntentRouter.route(normalizedQuery)
                 val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
-                val routeResult = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed
+                // #3127: a call for help in words that may be cut off runs only as [cutCall], which just opens the dialler.
+                val routeResult = cutCall?.let { QuickIntentRouter.RouteResult.RegexMatch(it) }
+                    ?: (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed
                 // A chat hand-off passes the hold to the chat turn, which releases it only after taking its own hold on
                 // acceptance (#2000, #2264). A spoken local answer passes it to its speech (#2000). Every other route
                 // releases it when it finishes (see finally).
@@ -3101,14 +3104,14 @@ class ActionsViewModel @Inject constructor(
 
     /**
      * #3127: the recogniser failed after it had recognised [heard]. A command goes into the Quick Action sheet for the user
-     * to check and send; it never runs by itself, because the words may be cut off. A call for help is the exception: it
-     * only opens the phone app. Returns false for the answer to a question, which is asked again as before.
+     * to check and send; it never runs by itself, because the words may be cut off. The exception is an explicit call for help
+     * ("call 111"): it opens the dialler, never a contact or a direct call. Returns false for the answer to a question, which is asked again as before.
      */
     private fun handleHeardText(mode: VoiceCaptureMode, heard: String): Boolean {
         val openSlot = _pendingSlot.value?.request?.missingSlot?.name
-        if (quickIntentRouter.isEmergencyCall(heard, answerTo = openSlot)) {
+        quickIntentRouter.emergencyCallInCutWords(heard, answerTo = openSlot)?.let { call ->
             _voiceCaptureState.value = VoiceCaptureState.Processing(mode, heard)
-            if (mode == VoiceCaptureMode.SlotReply) onSlotReply(heard, InputMode.Voice) else executeAction(heard, InputMode.Voice)
+            executeActionInternal(heard, InputMode.Voice, replayOfPlaceQuestion = false, cutCall = call)
             return true
         }
         if (mode != VoiceCaptureMode.Command) return false

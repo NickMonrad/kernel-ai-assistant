@@ -177,6 +177,7 @@ class ChatViewModelVoiceTest {
             val traceId = secondArg<String?>()
             if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
         }
+        every { quickIntentRouter.emergencyCallInCutWords(any(), any()) } returns null
         Dispatchers.setMain(dispatcher)
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
@@ -5466,20 +5467,50 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
-    fun `#3127 a call for help heard before error 7 is not left in the text box`() = runTest(dispatcher) {
-        every { quickIntentRouter.isEmergencyCall("call 111", any()) } returns true
-        every { quickIntentRouter.route("call 111") } returns QuickIntentRouter.RouteResult.FallThrough(input = "call 111")
+    fun `#3127 an explicit call for help heard before error 7 runs with the dialler only`() = runTest(dispatcher) {
+        every { quickIntentRouter.emergencyCallInCutWords("call the police", any()) } returns
+            QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "the police", QuickIntentRouter.DIALLER_ONLY to "true"))
+        every { quickIntentRouter.isEmergencyCall("call the police", any()) } returns true
+        every { quickIntentRouter.route("call the police") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "the police")))
+        val calls = mutableListOf<Map<String, String>>()
+        val skill = mockk<Skill>()
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } coAnswers {
+            calls += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Press call to ring 111.")
+        }
+        every { skillRegistry.get("make_call") } returns skill
         val viewModel = createViewModel()
         val ui = launch { viewModel.uiState.collect {} }
         advanceUntilIdle()
         viewModel.startVoiceInput()
         advanceUntilIdle()
 
-        voiceInputEvents.emit(noMatchAfter("call 111"))
+        voiceInputEvents.emit(noMatchAfter("call the police"))
         advanceUntilIdle()
 
-        assertTrue(viewModel.getConversationAsText().startsWith("You: call 111"))
+        assertEquals(listOf(mapOf("contact" to "the police", "dialler_only" to "true")), calls)
+        assertTrue(viewModel.getConversationAsText().startsWith("You: call the police"))
         assertEquals("", inputTextOf(viewModel))
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+        ui.cancel()
+    }
+
+    @Test
+    fun `#3127 words that only the wide check takes for a call for help go into the text box`() = runTest(dispatcher) {
+        every { quickIntentRouter.isEmergencyCall("emergency", any()) } returns true
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(noMatchAfter("emergency"))
+        advanceUntilIdle()
+
+        assertEquals("emergency", inputTextOf(viewModel))
+        assertEquals("", viewModel.getConversationAsText())
         ui.cancel()
     }
 }

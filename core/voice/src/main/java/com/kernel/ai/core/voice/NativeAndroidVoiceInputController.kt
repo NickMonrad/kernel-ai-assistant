@@ -267,16 +267,20 @@ const val NATIVE_STALLED = "native_stalled"
  */
 const val NATIVE_STALLED_AFTER_SPEECH = "native_stalled_after_speech"
 
-/** Debug builds only: a file in the app's files directory whose text forces a native stall (#2944). */
+/** Debug builds only: a file in the app's files directory whose text forces a native stall (#2944) or error 7 (#3127). */
 const val DEBUG_FORCED_STALL_FILE = "debug_force_stall"
 
-/** Where a debug build forces a native stall: before the recognizer is ready, or after the user spoke. */
-enum class DebugForcedStall { BeforeSpeech, AfterSpeech }
+/**
+ * What a debug build forces: a native stall before the recognizer is ready or after the user spoke, or error 7 ("no match")
+ * in place of the recognised words, which then arrive as a partial (#3127).
+ */
+enum class DebugForcedStall { BeforeSpeech, AfterSpeech, NoMatchAfterWords }
 
-/** Parses the debug stall switch: "before" or "after" (surrounding whitespace ignored), anything else is off. */
+/** Parses the debug switch: "before", "after" or "nomatch" (surrounding whitespace ignored), anything else is off. */
 fun parseDebugForcedStall(text: String?): DebugForcedStall? = when (text?.trim()) {
     "before" -> DebugForcedStall.BeforeSpeech
     "after" -> DebugForcedStall.AfterSpeech
+    "nomatch" -> DebugForcedStall.NoMatchAfterWords
     else -> null
 }
 
@@ -1246,6 +1250,12 @@ class NativeAndroidVoiceInputController @Inject constructor(
         override fun onResults(results: Bundle?) {
             if (sessionCompleted || activeSessionId != sessionId) return
             val transcript = extractBestTranscript(results, mode)
+            if (transcript.isNotBlank() && debugForcedStall(context) == DebugForcedStall.NoMatchAfterWords) {
+                Log.w(TAG, "Debug forced no match after words: sessionId=$sessionId")
+                onPartialResults(results)
+                onError(SpeechRecognizer.ERROR_NO_MATCH)
+                return
+            }
             JandalEvents.record("voice", "stt_result", "chars" to transcript.length, "blank" to transcript.isBlank())
             sessionCompleted = true
             cancelStartupFallback()
