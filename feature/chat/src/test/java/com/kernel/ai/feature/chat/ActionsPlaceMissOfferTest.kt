@@ -171,6 +171,7 @@ class ActionsPlaceMissOfferTest {
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = offers,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     @AfterEach
