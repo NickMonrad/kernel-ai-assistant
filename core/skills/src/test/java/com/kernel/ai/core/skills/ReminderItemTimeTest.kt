@@ -17,7 +17,7 @@ class ReminderItemTimeTest {
     @ValueSource(
         strings = [
             "tell mum the bus leaves", "tell the kids dinner is", "tell mum dinner's", "text sam that the game starts", "tell mum I'll be home",
-            "let dad know we're leaving", "ring mum before the shops close", "ring sam after the movie finishes", "be ready when nan arrives",
+            "let dad know we're leaving", "ring mum before the shops close", "take a coat because it rains",
             "wait until mum gets home",
         ],
     )
@@ -27,8 +27,8 @@ class ReminderItemTimeTest {
     @ValueSource(
         strings = [
             "feed the cat", "tell mum to leave", "tell the kids to go to bed", "tell mum about the party", "text mum sam's number",
-            "let the dog out", "let mum know", "go to mum's", "make sure the door is locked", "ring dad after dinner",
-            "ring dad after the open home", "leave before the start", "get the kids after school pickup",
+            "let the dog out", "call mum when I get home", "ring sam after the movie finishes", "let mum know", "go to mum's", "make sure the door is locked", "ring dad after dinner",
+            "ring dad after the open home", "leave before the start", "text the group before the start", "get the kids after school pickup",
         ],
     )
     fun `any other item leaves the time to the reminder`(task: String) = assertNull(wholeItem(task))
