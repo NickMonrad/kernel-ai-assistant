@@ -1487,6 +1487,40 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals("Torch on.", replyTo("Turn on the torch", note("has a torch")) { kernelAIToolSet.runIntent("toggle_flashlight_on", "{}") })
     }
 
+    /** #3187: the line about a call comes first and once, and nothing about a save or the phone follows it. */
+    @Test
+    fun `in a danger and after it no line about a save or the phone is added`() = runTest(dispatcher) {
+        val ring = "I haven't called anyone. Ring 111 yourself."
+        val lostTrain = "I lost my train of thought there \u2014 could you say that again?"
+        val note = "[System: saveMemory \u2014 User has a dad with heart trouble.]"
+        val danger = "My dad is not breathing"
+        for (leak in listOf(note, leakedTorch, leakedCall)) {
+            assertEquals("$ring\n\nTilt his head back.", replyTo(danger, "Tilt his head back. $leak"), leak)
+            assertEquals("$ring\n\nTilt his head back.", replyTo(danger, leak, "Tilt his head back.", isToolTurn = true), leak)
+            assertEquals(ring, replyTo(danger, "Got it. $leak"), leak)
+            assertEquals(ring, replyTo(danger, leak, isToolTurn = true), leak)
+        }
+        assertEquals("$ring\n\nTilt his head back.", replyTo(danger, "Tilt his head back. $leakedTorch", isClosed = true))
+        assertEquals("$ring\n\nTilt his head back.", replyTo(danger, "I've called an ambulance. Tilt his head back. $leakedTorch"))
+        // Words of a danger without the line about a call.
+        val quiet = "Dad takes his heart pills at night"
+        assertEquals("That is a good habit.", replyTo(quiet, "That is a good habit. $note"))
+        assertEquals("That is a good habit.", replyTo(quiet, "That is a good habit. $leakedTorch"))
+        assertEquals(lostTrain, replyTo(quiet, note))
+        assertEquals(actionFailed, replyTo(quiet, leakedCall, isToolTurn = true))
+        // The messages after a danger.
+        for (leak in listOf(note, leakedTorch)) for (words in listOf("Stay with him. ", "")) {
+            model("Tilt his head back.")
+            send(danger, route = RouteResult.FallThrough(input = danger))
+            model(words + leak)
+            chat.onInputChanged("He went to the couch by himself")
+            chat.sendMessage()
+            advanceUntilIdle()
+            val reply = shown.last()
+            assertTrue(if (words.isEmpty()) reply.endsWith(lostTrain) || reply.endsWith(actionFailed) else reply.endsWith("Stay with him."), "$leak: $reply")
+        }
+    }
+
     @Test
     fun `a stopped turn leaves no line for the next one`() = runTest(dispatcher) {
         var pass = 0

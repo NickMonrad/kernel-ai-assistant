@@ -2369,12 +2369,12 @@ class ChatViewModel @Inject constructor(
     private fun withoutLeakAtTheEnd(text: String): String {
         val left = withoutLeakedCalls(withoutLeakedNotes(text))
         if (left != text) requestHistoryReplay("leakedText")
-        return if (left.isBlank() && text.isNotBlank()) routerRan?.second ?: blankReplyText() else left
+        return if (left.isBlank() && text.isNotBlank()) routerRan?.second ?: if (callClaims.opening.isEmpty()) blankReplyText() else "" else left
     }
 
     /** [reply], then the line for a dropped save, because the words before it may be spoken already. A code has its own line, and a question about a held action waits for its own yes. */
     private fun withDroppedSave(reply: String): String {
-        val isDue = saveDropped && turnClaims?.let(::nothingRan) == true && !kernelAIToolSet.saveFailedInTurn() && !kernelAIToolSet.codeRefusedInTurn() &&
+        val isDue = saveDropped && !callClaims.isNearDanger && turnClaims?.let(::nothingRan) == true && !kernelAIToolSet.saveFailedInTurn() && !kernelAIToolSet.codeRefusedInTurn() &&
             LockedActionGate.turnHoldText() == null && !clockQuestionIsOpen()
         return if (!isDue || DROPPED_SAVE_LINE in reply || UnexecutedDataChange.SAVE.honestReply in reply) reply else "$reply\n\n$DROPPED_SAVE_LINE".trim()
     }
@@ -2385,10 +2385,11 @@ class ChatViewModel @Inject constructor(
     private fun leaksAction(written: String, message: String, claims: ClaimChecks): Boolean =
         leaksIn(written).any { it.first != LEAKED_SAVE } && !isOrdinaryQuestion(message) && !onlyAcknowledges(message) && nothingRan(claims)
 
-    /** The reply when nothing usable came twice (#3208). The failure texts ask for the message again, so a dropped save needs no line beside them. */
-    private fun replyWithoutWords(message: String, claims: ClaimChecks): String = when {
+    /** The reply when nothing usable came twice (#3208). The failure texts ask for the message again, so a dropped save needs no line beside them. In a danger the line about a call stands alone, and near one the reply is [nearDanger]. */
+    private fun replyWithoutWords(message: String, claims: ClaimChecks, nearDanger: String = blankReplyText()): String = when {
         isCalendarLineDue() || kernelAIToolSet.calendarCreateRefusedThisTurn() -> calendarReply("", claims)
         !nothingRan(claims) || kernelAIToolSet.saveFailedInTurn() -> routerRan?.second ?: blankReplyText()
+        callClaims.isNearDanger -> if (callClaims.opening.isEmpty()) nearDanger else ""
         looksLikeToolQuery(message) || dataChangeRequestedInAnySentence(message) || asksForClock(message) -> HONEST_ACTION_FAILURE.also { saveDropped = false }
         isOrdinaryQuestion(message) -> blankReplyText()
         kernelAIToolSet.codeToldInTurn() -> SECRET_NOT_SAVED
@@ -2398,9 +2399,11 @@ class ChatViewModel @Inject constructor(
     /** The reply when the second try leaked too: its good words, with a true line for an action, else that nothing was done. */
     private fun replyAfterRawCall(reply: String, isAction: Boolean, message: String, claims: ClaimChecks): String {
         val left = withoutLeaks(reply, message, withCalls = true)
-        if (left.isBlank() || looksLikeRawToolCall(left) || looksLikeToolConfirmation(left)) return replyWithoutWords(message, claims)
-        return honestReply(left, claims) + if (isAction) NOTHING_CHANGED_LINE else ""
+        if (left.isBlank() || looksLikeRawToolCall(left) || looksLikeToolConfirmation(left)) return replyWithoutWords(message, claims, nearDanger = HONEST_ACTION_FAILURE)
+        return honestReply(left, claims) + nothingChangedLine(isAction)
     }
+
+    private fun nothingChangedLine(isAction: Boolean): String = if (isAction && !callClaims.isNearDanger) NOTHING_CHANGED_LINE else ""
 
     /** Both checks. The report on something the user did ask to keep replaces the model's words about any save, so it comes first. */
     private suspend fun honestAboutAllSaves(reply: String, message: String, convId: String, blankRetried: Boolean): String {
@@ -7285,7 +7288,7 @@ class ChatViewModel @Inject constructor(
                                     } else {
                                         looksLikeUnambiguousToolCall(left)
                                     }
-                                val partialReply = withoutSaveDenials(left, turnGate?.savedMemory).takeIf { it.isNotBlank() && !unsafe }?.plus(if (isLeakedAction) NOTHING_CHANGED_LINE else "")
+                                val partialReply = withoutSaveDenials(left, turnGate?.savedMemory).takeIf { it.isNotBlank() && !unsafe }?.plus(nothingChangedLine(isLeakedAction))
                                 persistHonestActionFailure(
                                     thinking,
                                     message = partialReply ?: "Sorry, I ran into an error.",
