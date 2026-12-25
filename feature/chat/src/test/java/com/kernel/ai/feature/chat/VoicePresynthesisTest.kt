@@ -97,6 +97,22 @@ class VoicePresynthesisTest {
         assertEquals(queued, taken?.streamedChunks)
     }
 
+    /** #3187: "I haven't sent anything." comes when the claim is read, after the first sentence was spoken. */
+    @Test
+    fun `a line that comes late ends the streamed speech, so the whole reply is spoken from its start`() = runTest {
+        val presynthesis = VoicePresynthesis(controller, this)
+        presynthesis.startTurn()
+        presynthesis.onStreamedText("$first Sun", eligible = true, toolCalled = false)
+        advanceUntilIdle()
+
+        presynthesis.onStreamedText("I haven't sent anything.\n\n$first$second Done", eligible = true, toolCalled = false)
+        advanceUntilIdle()
+
+        assertEquals(streamedSpeechChunks("$first Sun"), queued)
+        assertEquals(1, cancels)
+        assertNull(presynthesis.take())
+    }
+
     @Test
     fun `later sentences queue in order and the session is released only once`() = runTest {
         val presynthesis = VoicePresynthesis(controller, this)

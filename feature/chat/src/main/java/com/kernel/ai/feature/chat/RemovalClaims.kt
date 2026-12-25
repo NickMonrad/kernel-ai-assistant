@@ -322,7 +322,7 @@ private fun clausesOf(text: String): List<Pair<String, String>> {
 internal val KEEPS_BOUNDARY = Regex("(?i)(?<=[.!?])$NO_ABBREVIATION(?=\\s)|(?<=\\n)")
 
 /** The app's own lines before the model's words (#3162, #3167). They deny, but explain nothing about the removal claimed after them. */
-private val APP_LINES = RefusedCallReply.LINES + SECRET_NOT_SAVED.split(KEEPS_BOUNDARY).map { it.trim() }
+private val APP_LINES = (RefusedCallReply.LINES + SECRET_NOT_SAVED).flatMap { line -> line.split(KEEPS_BOUNDARY).map { it.trim() } }
 
 /** Reads a reply sentence by sentence, because "it's gone" after an explanation says what the user will see. */
 private class RemovalReader(private val asked: RemovalAsked, private val reply: String) {
