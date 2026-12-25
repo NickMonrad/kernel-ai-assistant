@@ -93,11 +93,14 @@ internal class LaterAction(private val contracts: IntentContractRegistry, privat
         /** What a day has once, said without an article. */
         const val EVENT = "(?:(?:morning |afternoon )?tea|teatime|breakfast|brekk(?:ie|y)|lunch(?:time)?|dinner(?:time)?|supper|smoko|work|school|bed(?:time)?|" +
             "dark|sunrise|sunset|midday|noon|midnight)"
+
+        /** A weekday is not here: "on friday after work" stays as it was. */
+        const val DAY = "(?:today|tonight|tomorrow)"
         val EVENT_RE = Regex("\\b$EVENT\\b", RegexOption.IGNORE_CASE)
         val REMIND_RE = Regex("^remind me (?:after|before) $EVENT to ", RegexOption.IGNORE_CASE)
-        val HEAD_RE = Regex("^(?:right |just |straight )?(?:after|before) $EVENT(?:, ?| )", RegexOption.IGNORE_CASE)
+        val HEAD_RE = Regex("^(?:$DAY,? )?(?:right |just |straight )?(?:after|before) $EVENT(?: $DAY)?(?:, ?| )", RegexOption.IGNORE_CASE)
 
         /** Not "before": "a timer for 20 minutes before dinner" can be wanted now. */
-        val TAIL_RE = Regex("(?<!day|tomorrow|tonight) (?:right |just |straight )?after $EVENT$", RegexOption.IGNORE_CASE)
+        val TAIL_RE = Regex("(?<!day|tomorrow|tonight) (?:right |just |straight )?after $EVENT(?: $DAY)?$", RegexOption.IGNORE_CASE)
     }
 }

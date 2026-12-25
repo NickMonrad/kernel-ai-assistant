@@ -37,6 +37,12 @@ class LaterActionTest {
             "turn on the torch after work|turn on the torch",
             "turn off the lights after dinner|turn off the lights",
             "ring nan after tea|ring nan",
+            "after breakfast today set a timer for 10 minutes|set a timer for 10 minutes",
+            "tonight after tea turn off the lights|turn off the lights",
+            "Tomorrow, after work, turn on the torch.|turn on the torch.",
+            "ring nan after lunch today|ring nan",
+            "turn off the lights after tea tonight|turn off the lights",
+            "set a timer for 10 minutes after work tomorrow|set a timer for 10 minutes",
         ],
     )
     fun `the command is held and the yes runs it without the condition`(text: String, action: String) {
@@ -65,14 +71,14 @@ class LaterActionTest {
             // A reminder, an alarm, an event, a list, a note and a question do what they did.
             "after lunch remind me to take my pills", "remind me after work to call mum", "remind me to call mum after work",
             "after lunch set an alarm for 3pm", "after dinner add milk to the shopping list", "add after dinner mints to the shopping list",
-            "after lunch what's the weather", "after work how long is left on my timer", "make a note after work call the plumber",
+            "after lunch what's the weather", "after lunch today what's the weather", "after work how long is left on my timer", "make a note after work call the plumber",
             "after lunch set a timer for 10 minutes and remind me to call mum",
             // Dictated words, titles and the alarm that is meant.
-            "text mum I'll call after work", "play some music after dinner", "play songs from after dinner", "cancel my alarm after lunch",
+            "text mum I'll call after work", "play some music after dinner", "text mum I'll call after work tomorrow", "play songs from after dinner", "cancel my alarm after lunch",
             // The end can be wanted now.
             "set a timer for 20 minutes before dinner", "turn off the lights before bed",
             // Known limits: another day, "is over", and joined commands.
-            "on friday after work call mum", "call mum tomorrow after work", "when lunch is over turn on the torch", "after lunch set a timer for 10 minutes and turn on the torch",
+            "on friday after work call mum", "after work on friday call mum", "call mum tomorrow after work", "when lunch is over turn on the torch", "after lunch set a timer for 10 minutes and turn on the torch",
             // No fixed event, or not a condition at all.
             "after I get home turn on the torch", "after work mode turn on the lights", "I had a nap after lunch set a timer for 10 minutes",
             "after lunch timer for 10 minutes", "don't set a timer after lunch", "should I set a timer after lunch", "after lunch",
@@ -93,7 +99,7 @@ class LaterActionTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "after work call 111", "after lunch call an ambulance", "after dinner he fell down call an ambulance",
+            "after work call 111", "after work today call 111", "tonight after dinner he fell down call an ambulance", "after lunch call an ambulance", "after dinner he fell down call an ambulance",
             "mum collapsed after lunch call an ambulance", "call the police after work", "after work call the police",
         ],
     )
@@ -101,7 +107,7 @@ class LaterActionTest {
 
     @Test
     fun `a long message is read in time`() {
-        val texts = listOf("after lunch ", "after work before bed ", " after dinner tonight", "right after ", "on ").map { it.repeat(20_000 / it.length) }
+        val texts = listOf("after lunch ", "tonight after lunch today ", "after work before bed ", " after dinner tonight", "right after ", "on ").map { it.repeat(20_000 / it.length) }
         org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(20)) { texts.forEach { assertNull(later(it)) } }
     }
 }
