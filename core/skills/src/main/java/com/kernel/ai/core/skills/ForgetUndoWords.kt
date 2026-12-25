@@ -6,7 +6,7 @@ package com.kernel.ai.core.skills
  * else it goes where it always went.
  */
 object ForgetUndoWords {
-    private const val END = "(?:\\s+(?:again|now|please|thanks|thank\\s+you))*[\\s.!?]*$"
+    private const val END = "(?:[\\s,]+(?:again|now|please|thanks|thank\\s+you|cheers|mate))*[\\s.!?]*$"
     private const val THING = "(?:memory|memories|thing|things|one)"
     private const val JUST = "(?:just\\s+|last\\s+)?"
 

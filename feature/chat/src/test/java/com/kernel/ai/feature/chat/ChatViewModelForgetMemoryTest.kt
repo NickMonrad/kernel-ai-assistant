@@ -884,6 +884,7 @@ class ChatViewModelForgetMemoryTest {
 
     @Test
     fun `undo straight after a forget undoes the forget of that reply (#2960)`() = runTest(dispatcher) {
+        trackSavedMessages()
         for (words in listOf("undo", "Undo that, please", "bring it back")) {
             intentCalls.clear()
             val vm = createViewModel()
@@ -921,6 +922,7 @@ class ChatViewModelForgetMemoryTest {
 
     @Test
     fun `an undo that failed can be tried again with the button or the word (#2960)`() = runTest(dispatcher) {
+        trackSavedMessages()
         val vm = createViewModel()
         advanceUntilIdle()
         say(vm, "forget that I'm allergic to nuts")
@@ -940,6 +942,7 @@ class ChatViewModelForgetMemoryTest {
 
     @Test
     fun `the undo button leaves what the user has typed in the box (#2960)`() = runTest(dispatcher) {
+        trackSavedMessages()
         val vm = createViewModel()
         advanceUntilIdle()
         say(vm, "forget that I'm allergic to nuts")

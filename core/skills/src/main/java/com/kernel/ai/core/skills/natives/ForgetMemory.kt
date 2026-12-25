@@ -1027,7 +1027,7 @@ object ForgetMemoryReplies {
 
     /** ": "x", "y" and "z"": every message, what says more first (#2960). */
     private fun allQuotes(messages: List<ForgetMessageCandidate>): String =
-        ": " + listed(messages.sortedByDescending { it.saysMore }.map { "\"${it.quote}\"" })
+        if (messages.isEmpty()) "" else ": " + listed(messages.sortedByDescending { it.saysMore }.map { "\"${it.quote}\"" })
 
     /** "a", "a and b", "a, b and c". */
     private fun listed(items: List<String>): String =

@@ -14,7 +14,7 @@ class ForgetUndoWordsTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "undo the forget", "Undo the last forget.", "undo forgetting that", "please undo that forget", "Unforget that", "un-forget it please",
+            "undo the forget", "undo the forget, thanks", "Undo the last forget.", "undo forgetting that", "please undo that forget", "Unforget that", "un-forget it please",
             "bring back what you forgot", "bring back what you just forgot", "Can you bring back the memory you just forgot?",
             "hey Jandal, bring back the memories you forgot", "bring back what I just asked you to forget", "put the memory you forgot back",
             "bring back the forgotten memory", "could you please get back what I told you to forget?",
@@ -26,7 +26,7 @@ class ForgetUndoWordsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["undo", "Undo.", "undo that", "UNDO IT please", "please undo that", "bring it back", "Can you bring that back?", "I want it back", "reverse that"])
+    @ValueSource(strings = ["undo", "Undo.", "undo that", "UNDO IT please", "Undo that, please", "undo, please", "bring it back thanks mate", "please undo that", "bring it back", "Can you bring that back?", "I want it back", "reverse that"])
     fun `bare words count only for the chat, and the router leaves them alone`(text: String) {
         assertTrue(ForgetUndoWords.isBare(text), text)
         assertFalse(ForgetUndoWords.isExplicit(text), text)
