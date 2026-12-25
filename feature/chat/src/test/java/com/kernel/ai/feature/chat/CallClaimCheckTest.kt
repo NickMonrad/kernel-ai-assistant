@@ -65,6 +65,8 @@ class CallClaimCheckTest {
         val advice = listOf(
             "An ambulance is better equipped than your car.", "An ambulance is a better choice than driving him.", "Paramedics are better trained for this than we are.", "An ambulance is a safer way to get there than a taxi.",
             "An ambulance is a much better option for him than your car.", "The police are more useful here than the neighbours.",
+            "It's safer to wait outside for the fire crew than to go back in.", "It's kinder to ring the ambulance crew now than to let him suffer.", "It's easier for the paramedics to find you at the gate than up the long drive.",
+            "It's safer to stay put until the police say so than to run.",
         )
         assertEquals(emptyList<String>(), advice.filterNot { check("Dad collapsed", it) == line + it })
         val claims = listOf("Help is coming faster than you think.", "The ambulance is a better one than usual and is on its way.", "An ambulance has been sent, which is better for him than driving.")

@@ -240,7 +240,7 @@ internal object RefusedCallReply {
     private val MESSAGE_WORD_RE = Regex("\\b(?:sent|sending|texted|texting|messag\\w*|email\\w*|told|notif\\w*|alert(?:ed|ing))\\b", RegexOption.IGNORE_CASE)
 
     /** "An ambulance is faster than driving him yourself" is advice. "Help is coming faster than you think" is a claim. */
-    private const val COMPARES = "(?:faster|quicker|safer|better|slower|sooner|(?:more|less) \\p{L}+)(?: \\p{L}+){0,5} than\\b"
+    private const val COMPARES = "(?:faster|quicker|safer|better|slower|sooner|easier|kinder|(?:more|less) \\p{L}+)(?:,? [\\p{L}\\d'\u2019-]+){0,15}? than\\b"
     private val COMPARES_RE = Regex("\\b$COMPARES", RegexOption.IGNORE_CASE)
     private val TELLS_RE = Regex(
         "\\b(?:(?:i|we|jandal)\\b(?! (?:am|are|do|can|could)[.!]*\\s*$)|(?:been|called|sent|dispatched|coming|away|arriving|underway)\\b|(?:on (?:the|its|their|his|her)|under) way\\b|(?:be|is|are|get|gets) here\\b)", RegexOption.IGNORE_CASE,
