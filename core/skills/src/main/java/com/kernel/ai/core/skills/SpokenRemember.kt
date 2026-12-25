@@ -2,15 +2,13 @@ package com.kernel.ai.core.skills
 
 /**
  * #2986: speech gives no full stops, so "remember my gate code is 7719 i've fallen" was one memory and nobody answered "i've fallen".
- * [withStops] puts a full stop where the next sentence starts, and the message then routes as the typed one does ([RememberTurn]).
  *
- * A stop is added only when both sides fit:
- * - before it stands a whole fact: a verb, something after it, and no small word at the end ("my gate code is", "mum said");
- * - after it starts a take-back, a question, a call for help, or a sentence with its own subject and verb.
- * After a comma only the first three count: "I can't eat satay, I'm allergic to nuts" is one fact.
+ * No word of the fact may be lost, and where a question ends can't be told ("… what's the time my cat is called tom"). So [asked] only
+ * finds what the model answers too, and the memory keeps every word. Only [withTakeBackStop] keeps something out, and the reply says so.
  *
- * A command ("… turn on the torch") gets no stop. Words inside a memory never run as a command (owner, 18 Dec 2026, PR #2719), and
- * only punctuation, "and" or "can you" says that they are a request of their own.
+ * A place counts only when both sides fit: before it a whole fact (a verb, something after it, and no small word at the end), after it a
+ * question by its word order, a danger, a call for help, or a take-back that ends the message. A command ("… turn on the torch") stays in
+ * the memory and never runs (owner, 18 Dec 2026, PR #2719).
  *
  * Regex is Android ICU-safe: no lookbehind and no inline flags.
  */
@@ -18,55 +16,54 @@ internal object SpokenRemember {
 
     /** Longer speech is not read. */
     private const val MAX_CHARS = 400
-    private const val MAX_STOPS = 3
 
     private const val AP = "['\u2019]?"
     private val HEAD_RE = Regex("^.{0,60}?\\bremember\\s+(?!to\\b)(?:that\\s+)?", RegexOption.IGNORE_CASE)
     private val WORD_RE = Regex("\\S+")
 
-    /** [input] with the missing full stops, or null when there are none to add. */
-    fun withStops(input: String): String? {
+    /** The words before ([fact], with its "remember") and after the place where the question or the call for help starts. */
+    data class Asked(val fact: String, val rest: String)
+
+    fun asked(input: String): Asked? {
+        val at = firstStart(input) { rest, _ -> QUESTION_RE.containsMatchIn(rest) || isHelp(rest) } ?: return null
+        return Asked(input.substring(0, at).trim().trimEnd(','), input.substring(at).trim())
+    }
+
+    /** "remember my dog is called max actually don't save that", with a stop before the take-back. Null when the message ends in no such words. */
+    fun withTakeBackStop(input: String): String? = firstStart(input) { rest, afterComma -> isTakeBack(rest, afterComma) }?.let { withStopAt(input, it) }
+
+    fun isQuestion(text: String): Boolean = QUESTION_RE.containsMatchIn(text)
+
+    private fun isHelp(rest: String): Boolean = !CONDITION_RE.containsMatchIn(rest) &&
+        (HELP_RE.matches(rest) || EmergencyCall.startsWithDanger(rest) || EmergencyCall.askedIn(rest) != null || (PERSON_START_RE.containsMatchIn(rest) && EmergencyCall.mayBeDanger(rest)))
+
+    /** The take-back names the save ("the milk is off don't save it" may be about the milk), or a lead word or a comma shows that it is no part of the fact: "mum likes the song never mind". */
+    private fun isTakeBack(rest: String, afterComma: Boolean): Boolean = when {
+        RememberTurn.takeBack(rest) == "" -> (RememberTurn.isExplicitTakeBack(rest) && THAT_RE.containsMatchIn(rest)) || afterComma || TAKE_BACK_LEAD_RE.containsMatchIn(rest)
+        else -> RememberTurn.isClearTakeBack(rest) && !RememberTurn.isBareDont(rest) && RememberTurn.commandTakeBack(rest)?.kind == RememberTurn.BackKind.PLAIN
+    }
+
+    /** Where the first words start that [fits] (the words to the end, and whether a comma stands before them) and that follow a whole fact. */
+    private fun firstStart(input: String, fits: (String, Boolean) -> Boolean): Int? {
         if (input.length > MAX_CHARS) return null
-        val first = RememberTurn.sentences(input).firstOrNull() ?: return null
-        val sentence = input.substring(first.range.first, first.range.last + 1)
-        val lead = RouterLeads.strip(first.text).text
+        val sentence = RememberTurn.sentences(input).singleOrNull() ?: return null
+        val lead = RouterLeads.strip(sentence.text).text
         if (!RememberTurn.isRememberHead(lead) || !RouterClauses.isExplicitSave(lead)) return null
-        val head = HEAD_RE.find(sentence) ?: return null
-        val starts = WORD_RE.findAll(sentence, head.range.last + 1).map { it.range.first }.toList()
-
-        fun stopAt(until: Int, from: Int = head.range.last + 1, startsSentence: (String, Boolean) -> Boolean): Int? = starts.firstOrNull { at ->
-            if (at <= from || at >= until) return@firstOrNull false
-            val fact = sentence.substring(from, at).trim()
-            startsSentence(sentence.substring(at, until).trim(), fact.endsWith(",")) && isWholeFact(fact)
-        }
-        fun startsNew(rest: String, afterComma: Boolean) = QUESTION_RE.containsMatchIn(rest) || HELP_RE.matches(rest) || EmergencyCall.startsWithDanger(rest) ||
-            EmergencyCall.askedIn(rest) != null || (!afterComma && OWN_SENTENCE_RE.containsMatchIn(rest) && staysKept(rest))
-
-        // "… don't save that i've fallen": the take-back, and then something else.
-        val afterBack = starts.firstOrNull { at ->
-            val said = sentence.substring(0, at)
-            startsNew(sentence.substring(at), afterComma = false) && EXPLICIT_BACK_END_RE.containsMatchIn(said)
-        }
-        val back = stopAt(afterBack ?: sentence.length) { rest, _ -> RememberTurn.takeBack(rest) == "" || isCommandBack(rest) }
-        // "… is 1234 i've fallen can you help": each sentence that ends here can be followed by one more.
-        val next = generateSequence(stopAt(back ?: sentence.length, startsSentence = ::startsNew)) { stopAt(back ?: sentence.length, it, ::startsNew) }.take(MAX_STOPS)
-        val stops = next.toList() + listOfNotNull(back, afterBack?.takeIf { back != null })
-        if (stops.isEmpty()) return null
-        return stops.foldRight(input) { at, text ->
-            val end = first.range.first + at
-            text.substring(0, end).trimEnd(' ', ',', '-', '\u2013', '\u2014') + ". " + text.substring(end)
+        val from = HEAD_RE.find(input)?.let { it.range.last + 1 } ?: return null
+        return WORD_RE.findAll(input, from).map { it.range.first }.firstOrNull { at ->
+            val fact = input.substring(from, at).trim()
+            fits(input.substring(at).trim(), fact.lastOrNull()?.let { it in ",-\u2013\u2014" } == true) && isWholeFact(fact)
         }
     }
 
-    /** Cut off, "i need to call her then" would be no part of the memory any more. So only what stays in it, or tells of a danger, is cut. */
-    private fun staysKept(rest: String): Boolean = RouterClauses.isStatementBesideSave(rest) || EmergencyCall.mayBeDanger(rest)
+    private fun withStopAt(input: String, at: Int) = input.substring(0, at).trimEnd(' ', ',', '-', '\u2013', '\u2014') + ". " + input.substring(at)
 
-    /** "actually no", "no don't": a take-back with no verb of saving. */
-    private fun isCommandBack(rest: String): Boolean =
-        RememberTurn.isClearTakeBack(rest) && !RememberTurn.isBareDont(rest) && RememberTurn.commandTakeBack(rest)?.kind == RememberTurn.BackKind.PLAIN
+    private val PERSON_START_RE = Regex("^(?:i|we|he|she|they|my|our)(?:['\u2019][a-z]+)?\\s", RegexOption.IGNORE_CASE)
 
-    private val HELP_RE = Regex("(?:(?:oh|please|jandal)\\s+)*help(?:\\s+(?:me|us|please|quick|now)){0,3}[.!]*", RegexOption.IGNORE_CASE)
-    private val EXPLICIT_BACK_END_RE = Regex("\\b(?:don['\u2019]?t|do not) (?:save|remember) (?:that|it|this),?\\s+$", RegexOption.IGNORE_CASE)
+    /** "help me please", "please help". Not one "help": "tama likes the song help". */
+    private val HELP_RE = Regex("(?:oh\\s+)?(?:(?:please\\s+)+help(?:\\s+(?:me|us))?|help(?:\\s+(?:me|us))?(?:\\s+(?:please|quick|now|help))+)[.!]*", RegexOption.IGNORE_CASE)
+    private val THAT_RE = Regex("\\bthat\\b", RegexOption.IGNORE_CASE)
+    private val TAKE_BACK_LEAD_RE = Regex("^(?:actually|oh|no|nah|wait|sorry|on\\s+second\\s+thoughts?)\\b", RegexOption.IGNORE_CASE)
 
     // ── A whole fact ─────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -109,14 +106,6 @@ internal object SpokenRemember {
             "|what\\s+(?:time|day|date|month|year|kind\\s+of\\s+\\S+|sort\\s+of\\s+\\S+)\\s+$AUX\\s+$SUBJECT\\b" +
             "|how\\s+(?:far|long|old|big|hot|cold|late|often|tall|heavy|(?:much|many)(?:\\s+\\S+)?)\\s+$AUX\\s+$SUBJECT\\b" +
             "|(?:can|could|would|will|do|did)\\s+you\\b|(?:can|could|should|do|did)\\s+i\\b|(?:is|are)\\s+there\\b|any\\s+(?:ideas|tips|suggestions)\\b)",
-        RegexOption.IGNORE_CASE,
-    )
-
-    /** A subject and a verb of its own: "i've fallen", "it's freezing", "my chest hurts". Not "that's …", which goes on about the thing. */
-    private val OWN_SENTENCE_RE = Regex(
-        "^$LEAD(?:(?:i|we|he|she|they|it|there)['\u2019](?:m|ve|s|re)|im|ive|hes|shes|theyre|theres" +
-            "|(?:i|we|he|she|they|it|there)\\s+(?:am|is|are|was|were|has|have|had|can|can${AP}t|cannot|needs?|feels?|think|lives?|works?|likes?|loves?|hates?|prefers?|fell|just|got)" +
-            "|(?:my|our)\\s+(?:[^\\s,]+\\s+){1,3}?(?:is|are|has|have|hurts?|won${AP}t))\\s+\\S|^$LEAD(?:my|our)\\s+(?:[^\\s,]+\\s+){1,3}?hurts?\\b",
         RegexOption.IGNORE_CASE,
     )
 }

@@ -1777,12 +1777,41 @@ class ForgetMemoryHandlerTest {
     }
 
     @Test
+    fun aTakeBackAtTheEndSavesAndForgetsNothing() {
+        for (request in listOf(
+            "my old address. My new one is 5 Kea Street. Never mind", "my old address. My new one is 5 Kea Street, actually no",
+            "my old address my new one is 5 kea street never mind", "my old address, my new address is 5 Kea Street. Actually, don't save that",
+            "Mum's old phone number. Her new one is 021 555 0188 no don't",
+        )) {
+            val store = Store(core = listOf("Nick's address is 1 Old Road"))
+            val saved = store.recordSaves()
+            store.turn("Forget $request.")
+            assertEquals(ForgetMemoryReplies.TAKEN_BACK, ask(request), request)
+            assertEquals(emptyList<String>(), saved, request)
+            assertFalse(pending.isAwaitingConfirmation(), request)
+        }
+    }
+
+    /** What is no number and no address, or goes on after it, can't be told from talk. The old one is offered, and the reply says what isn't saved. */
+    @Test
+    fun wordsThatAreNoClearValueAreNotSaved() {
+        for (new in listOf("a secret", "easier to find", "at the library", "5 Kea Street call Mum", "5 Kea Street is it raining", "5 times better", "not ready")) {
+            val store = Store(core = listOf("Nick's address is 1 Old Road"))
+            val saved = store.recordSaves()
+            store.turn("Forget my old address. My new one is $new.")
+            val reply = ask("my old address. My new one is $new")
+            assertEquals(emptyList<String>(), saved, new)
+            assertFalse(reply.contains("I've saved"), reply)
+        }
+    }
+
+    @Test
     fun theNewOneIsSavedAndTheOldOneIsOffered() {
         val rows = listOf(
             Triple("my old address. My new one is 5 Kea Street", "Nick's address is 1 Old Road", "Nick's new address is 5 Kea Street"),
             Triple("my old address my new one is 5 kea street", "Nick's address is 1 Old Road", "Nick's new address is 5 kea street"),
             Triple("my old address, my new address is 5 Kea Street", "Nick's old address is 1 Old Road", "Nick's new address is 5 Kea Street"),
-            Triple("my previous job. The new one is at the library", "Nick's job is at the mill", "Nick's new job is at the library"),
+            Triple("my old address. My new one is 5 Kea Street, Nelson", "Nick's address is 1 Old Road", "Nick's new address is 5 Kea Street, Nelson"),
             Triple("Mum's old phone number. Her new one is 021 555 0188", "Mum's phone number is 021 555 0123", "Mum's new phone number is 021 555 0188"),
         )
         for ((request, old, new) in rows) {

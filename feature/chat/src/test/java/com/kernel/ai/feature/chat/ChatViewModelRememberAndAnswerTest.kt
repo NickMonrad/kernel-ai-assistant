@@ -190,12 +190,6 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             assertEquals(listOf("Saved: \"my sister lives in Nelson\".", "How about a roast?"), shown, said)
             assertTrue(prompts.single().contains(asked) && prompts.single().contains("Do not save it again"), "$prompts")
         }
-        // Four statements in a row were refused. The code is saved, and the reply says how much of the rest is.
-        contents.clear()
-        shown.clear()
-        send("Remember my gate code is 7719. My sister lives in Nelson. The bins go out on Tuesday. I like tea.")
-        assertEquals(listOf("my gate code is 7719. My sister lives in Nelson"), contents)
-        assertEquals("Saved: \"my gate code is 7719. My sister lives in Nelson\".", shown.first())
     }
 
     @Test
@@ -339,6 +333,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             "Turn on the torch. Scrap that. The bins go out on Tuesday, remember that.",
             // More than one fact: none is named, since naming one would hide the others.
             "Turn on the torch. Scrap that. I'm vegan. My sister lives in Nelson. The bins go out on Tuesday, keep that in mind.",
+            "Remember my gate code is 7719. My sister lives in Nelson. The bins go out on Tuesday. I like tea.",
             "Remember my gate code is 7719. Don't save that. I'm vegan, keep that in mind.",
             "Turn on the torch and set a timer for 5 minutes and add milk to my list and call Mum and play music. We're moving in May, don't forget that.",
         )
@@ -521,7 +516,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
 
     /** #2844: "Aroha's birthday is …" ended in a "noted" from the model, with nothing saved. */
     @Test
-    fun `a named birthday is saved by the app, and a claim about any other form is not shown`() = runTest(dispatcher) {
+    fun `a named birthday is saved by the app, and a claim about another form is not shown`() = runTest(dispatcher) {
         val dates = mutableListOf<Map<String, String>>()
         every { skillRegistry.get("save_important_date") } returns object : Skill {
             override val name = "save_important_date"
@@ -533,8 +528,8 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             }
         }
         model("Got it, I've noted Aroha's birthday for you.")
-        send("arohas birthday is on the 14th of may")
-        assertEquals(listOf(mapOf("label" to "arohas birthday", "date" to "14th of may")), dates)
+        send("aroha's birthday is on the 14th of may")
+        assertEquals(listOf(mapOf("label" to "aroha's birthday", "date" to "14th of may")), dates)
         verify(exactly = 0) { inferenceEngine.generate(any()) }
 
         shown.clear()
@@ -553,7 +548,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             prompts.clear()
             model(advice)
             send(said, voice = true)
-            assertEquals(1, contents.size, said)
+            assertEquals(listOf(said.removePrefix("remember ")), contents, said)
             assertEquals(listOf("$advice I've saved that."), spoken, said)
             assertTrue(prompts.single().contains(asked), "$prompts")
         }

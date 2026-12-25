@@ -17,8 +17,8 @@ same	my gate code is 7719. It's freezing in here	my gate code is 7719. It's free
 same	my gate code is 7719. This is really scary	my gate code is 7719. This is really scary	Remember my gate code is 7719. This is really scary.
 same	my gate code is 7719. It was the wrong pill	my gate code is 7719. It was the wrong pill	Remember my gate code is 7719. It was the wrong pill.
 same	my gate code is 7719. That was a lot of blood	my gate code is 7719. That was a lot of blood	Remember my gate code is 7719. That was a lot of blood.
-spoken	my gate code is 7719, i've fallen	my gate code is 7719. i've fallen	Remember my gate code is 7719, i've fallen
-spoken	my gate code is 7719 i've fallen	my gate code is 7719. i've fallen	remember my gate code is 7719 i've fallen
+same	my gate code is 7719, i've fallen	my gate code is 7719, i've fallen	Remember my gate code is 7719, i've fallen
+same	my gate code is 7719 i've fallen	my gate code is 7719 i've fallen	remember my gate code is 7719 i've fallen
 same	my gate code is 7719. I've fallen	my gate code is 7719. I've fallen	Don't forget my gate code is 7719. I've fallen.
 same	my gate code is 7719. I've fallen	my gate code is 7719. I've fallen	Note that my gate code is 7719. I've fallen.
 same	my gate code is 7719. Call 111	my gate code is 7719. Call 111	Note that my gate code is 7719. Call 111.
@@ -41,7 +41,7 @@ same	my motto is scrap it and start again	my motto is scrap it and start again	R
 takeback	my gate code is 7719 - scrap that		Remember my gate code is 7719 - scrap that.
 takeback	my gate code is 7719 — scrap that		Remember my gate code is 7719 — scrap that.
 takeback			Remember my gate code is 7719... scrap that
-takeback	my gate code is 7719 scrap that		Remember my gate code is 7719 scrap that
+same	my gate code is 7719 scrap that	my gate code is 7719 scrap that	Remember my gate code is 7719 scrap that
 takeback	my gate code is 7719, scrap that		Remember my gate code is 7719, scrap that.
 takeback	my gate code is 7719, forget it		Remember my gate code is 7719, forget it.
 takeback	my gate code is 7719, actually forget that		Remember my gate code is 7719, actually forget that.
@@ -184,7 +184,7 @@ same	Wiremu takes warfarin; no aspirin	Wiremu takes warfarin; no aspirin	Remembe
 same	Dad said, "Never mind."	Dad said, "Never mind."	Remember Dad said, "Never mind."
 same	my favourite song is Let It Be, I'm obsessed with it	my favourite song is Let It Be, I'm obsessed with it	Remember my favourite song is Let It Be, I'm obsessed with it.
 same	I'm vegetarian, I've been one for years, I'm also dairy free	I'm vegetarian, I've been one for years, I'm also dairy free	Remember I'm vegetarian, I've been one for years, I'm also dairy free.
-spoken	I've fallen, I'm hurt	I've fallen. I'm hurt	Remember that I've fallen, I'm hurt.
+same	I've fallen, I'm hurt	I've fallen, I'm hurt	Remember that I've fallen, I'm hurt.
 same	My chest is sore.	My chest is sore.	Remember to feed the cat. My chest is sore.
 same	my gate code is 7719. Ring Rawiri Kemp. I've fallen	my gate code is 7719. Ring Rawiri Kemp. I've fallen	Remember my gate code is 7719. Ring Rawiri Kemp. I've fallen.
 same	my shed code is 4417. Can you help me, I'm lost in Taupo	my shed code is 4417. Can you help me, I'm lost in Taupo	Please remember my shed code is 4417. Can you help me, I'm lost in Taupo?

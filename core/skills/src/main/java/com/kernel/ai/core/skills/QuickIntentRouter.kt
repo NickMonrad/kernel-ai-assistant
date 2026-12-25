@@ -766,20 +766,6 @@ class QuickIntentRouter(
     private val importantDateValuePattern =
         "(?:\\d{1,2}(?:st|nd|rd|th)?(?:\\s+of)?\\s+[a-zA-Z]+(?:\\s+\\d{4})?|[a-zA-Z]+\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty(?:-|\\s+)first|twenty(?:-|\\s+)second|twenty(?:-|\\s+)third|twenty(?:-|\\s+)fourth|twenty(?:-|\\s+)fifth|twenty(?:-|\\s+)sixth|twenty(?:-|\\s+)seventh|twenty(?:-|\\s+)eighth|twenty(?:-|\\s+)ninth|thirtieth|thirty(?:-|\\s+)first)(?:\\s+of)?\\s+[a-zA-Z]+(?:\\s+\\d{4})?|${DATE_MONTH_WORD}\\s+(?:the\\s+)?${SpokenDayOrdinals.PATTERN}(?:\\s+\\d{4})?|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[/-]\\d{1,2}[/-]\\d{4})"
 
-    /** A day and a real month. [importantDateValuePattern] also takes "2 weeks", which is no date without a "remember" before it (#2844). */
-    private val dayAndMonthPattern =
-        "(?:\\d{1,2}(?:st|nd|rd|th)?(?:\\s+of)?\\s+$DATE_MONTH_WORD|$DATE_MONTH_WORD\\s+\\d{1,2}(?:st|nd|rd|th)?" +
-            "|${SpokenDayOrdinals.PATTERN}(?:\\s+of)?\\s+$DATE_MONTH_WORD|$DATE_MONTH_WORD\\s+(?:the\\s+)?${SpokenDayOrdinals.PATTERN})(?:,?\\s+\\d{4})?"
-
-    /**
-     * Whose day it is: "Aroha's birthday", "arohas birthday" (speech), "Mum and Dad's wedding anniversary", "the boss's birthday", "our
-     * anniversary" (#2844). At most two names of two words, so "Jo said Aroha's birthday" is not one. "Her birthday" doesn't say whose.
-     */
-    private val namedDayPattern =
-        "(?!(?:when|what|who|whose|which|how|is|was|does|do|did|if|that|this|its?|it['\u2019]s|i|you|he|she|they|we|his|her|their|your|my|maybe|not|think|says?|said|today['\u2019]?s|next|last|sorry|and|but|so|also|actually|because)\\b)" +
-            "(?:our|(?:(?:the|our)\\s+)?(?:[^\\s,.?!'\u2019]+\\s+){0,1}(?:[^\\s,.?!'\u2019]+\\s+(?:and|&)\\s+)?[^\\s,.?!'\u2019]+(?:['\u2019]s|s['\u2019]?))" +
-            "\\s+(?:(?:wedding|work)\\s+)?(?:birthday|anniversary)"
-
     private val unitConversionValuePattern = "-?\\d+(?:\\.\\d+)?"
     private val unitConversionUnitPattern = UnitConversionEvaluator.supportedRouterRegexPattern()
     private val ingredientQualifiedMassUnitPattern = UnitConversionEvaluator.supportedMassRouterRegexPattern()
@@ -5241,7 +5227,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "save_important_date",
             regex = Regex(
-                """^(?:remember|save|store|note|don't\s+forget|add|create)(?:\s+that)?\s+(?:(?:an?\s+)?important\s+(?:date|day)(?:\s+for)?\s+)?(.+?)\s+(?:is|as|on)(?:\s+the)?\s+($importantDateValuePattern)[.!]*$""",
+                """^(?:remember|save|store|note|don't\s+forget|add|create)(?:\s+that)?\s+(?:(?:an?\s+)?important\s+(?:date|day)(?:\s+for)?\s+)?(.+?)\s+(?:is|as|on)(?:\s+the)?\s+($importantDateValuePattern)$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -5255,21 +5241,9 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "save_important_date",
             regex = Regex(
-                """^my\s+(.+?)\s+is(?:\s+on)?(?:\s+the)?\s+($importantDateValuePattern)[.!]*$""",
+                """^my\s+(.+?)\s+is(?:\s+on)?(?:\s+the)?\s+($importantDateValuePattern)$""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ ->
-                extractImportantDateParams(
-                    label = match.groupValues[1],
-                    date = match.groupValues[2],
-                )
-            },
-            requiredSlots = slotContract("save_important_date"),
-        ),
-        IntentPattern(
-            intentName = "save_important_date",
-            // #2844: only "my mum's birthday is …" was saved. The model said that it noted "Aroha's birthday is …", and saved nothing.
-            regex = Regex("""^($namedDayPattern)\s+is(?:\s+on)?(?:\s+the)?\s+($dayAndMonthPattern)[.!]*$""", RegexOption.IGNORE_CASE),
             paramExtractor = { match, _ ->
                 extractImportantDateParams(
                     label = match.groupValues[1],
@@ -6141,15 +6115,47 @@ class QuickIntentRouter(
      * else routes as one request ([routeSingle]).
      */
     fun route(rawInput: String): RouteResult {
-        if (!frameBypass()) SpokenRemember.withStops(rawInput)?.let { withStops ->
-            // The stops are a guess, so they count only when the message then holds more than one memory: a save or a take-back with
-            // something beside it, or a call for help.
-            val spoken = routeMessage(withStops)
-            if (spoken is RouteResult.Clauses) return spoken.copy(input = rawInput.trim())
-            if (hasEmergencyCall(spoken)) return spoken
+        if (frameBypass()) return routeMessage(rawInput)
+        SpokenRemember.withTakeBackStop(rawInput)?.let { withStop ->
+            routeMessage(withStop).let { if (it is RouteResult.Clauses && it.takenBack != null) return it.copy(input = rawInput.trim()) }
         }
-        return routeMessage(rawInput)
+        val route = routeMessage(rawInput)
+        return when {
+            isMemorySave(route) -> spokenBesideSave(rawInput, route) ?: route
+            route is RouteResult.FallThrough && route.frame == null && route.handOff == null -> namedBirthday(rawInput) ?: route
+            else -> route
+        }
     }
+
+    /**
+     * #2986: "remember my gate code is 7719 i've fallen" has no full stop, so nobody answered "i've fallen". The save stays as it was, with
+     * every word in it, and the model answers what follows the fact. A call for help comes first, as in the typed form.
+     */
+    private fun spokenBesideSave(rawInput: String, saved: RouteResult): RouteResult? {
+        val asked = SpokenRemember.asked(rawInput) ?: return null
+        val call = routeTurn(asked.rest)
+        if (call is RouteResult.RegexMatch && hasEmergencyCall(call) && !OTHER_PERSON_RE.containsMatchIn(asked.rest)) {
+            return RouteResult.Clauses(rawInput.trim(), listOf(RouteResult.Clauses.Clause(asked.rest, call)), handOff = null, skipped = listOf(notDoneLine(listOf(asked.fact))))
+        }
+        return RouteResult.Clauses(rawInput.trim(), listOf(RouteResult.Clauses.Clause(rawInput.trim(), saved)), modelHandOff(listOf(asked.rest), rawInput))
+    }
+
+    /**
+     * #2844: "Aroha's birthday is 14 May", and nothing else in the message, is saved as a date. One word before the "'s", so there is no place
+     * for "delete", "yes" or "suppose". It is read only when nothing else took the message, and not as one of more clauses.
+     */
+    private fun namedBirthday(input: String): RouteResult? {
+        val match = NAMED_BIRTHDAY_RE.matchEntire(input.trim().replace('\u2019', '\'')) ?: return null
+        val params = extractImportantDateParams(label = match.groupValues[1], date = match.groupValues[2])
+        return RouteResult.RegexMatch(MatchedIntent(intentName = "save_important_date", params = params, source = "regex")).takeIf { params["date"] != null }
+    }
+
+    /** The words before "'s" that are no name are contractions and days, which are closed classes. */
+    private val NAMED_BIRTHDAY_RE = Regex(
+        "((?!(?:who|what|when|where|how|that|this|there|here|it|he|she|let|today|tomorrow|yesterday|(?:every|some|any|no)?one|(?:every|some|any|no)body)['\u2019])\\p{L}[\\p{L}-]+['\u2019]s birthday) is (?:on )?(?:the )?" +
+            "((?:\\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN})(?: of)? $DATE_MONTH_WORD|$DATE_MONTH_WORD (?:the )?(?:\\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN}))[.!]*",
+        RegexOption.IGNORE_CASE,
+    )
 
     private fun routeMessage(rawInput: String): RouteResult {
         // A frame routes its clause through here too, so the outer message keeps what it knew.
@@ -6314,19 +6320,35 @@ class QuickIntentRouter(
         val others = texts.indices - save
         val isUnclear = others.any {
             RouterClauses.hasNegation(texts[it]) || RememberTurn.takeBack(texts[it]) != null || ForgetWording.asked(texts[it]) != ForgetWording.Asked.NO ||
-                routeTurn(texts[it]) !is RouteResult.FallThrough
+                RememberTurn.commandTakeBack(texts[it]) != null || SAVE_WORD_RE.containsMatchIn(texts[it]) || routeTurn(texts[it]) !is RouteResult.FallThrough
         }
         if (isUnclear) return helpBeside(input, texts, others)
-        val more = (save + 1..texts.lastIndex).takeWhile { RouterClauses.isStatementBesideSave(texts[it]) || RememberTurn.isCorrection(texts[it]) }
-        val alone = (routeTurn(texts[save]) as? RouteResult.RegexMatch) ?: return null
+        val more = (save + 1..texts.lastIndex).takeWhile { addsToFact(texts[it]) || RememberTurn.isCorrection(texts[it]) || RememberTurn.isPlain(texts[it]) }
+        // Words that are neither kept nor clearly asked would be lost without a word about it.
+        if ((others - more.toSet()).any { (RememberTurn.needsAnswer(texts[it]) || RememberTurn.isPlain(texts[it])) && !asks(texts[it]) }) return null
+        // A code beside a fact is not what the user asked to keep.
+        if (!UnaskedSecrets.namesOne(texts[save]) && others.any { UnaskedSecrets.namesOne(texts[it]) }) return null
+        val alone = routeTurn(withoutStop(texts[save])) as? RouteResult.RegexMatch ?: return null
         // "Remember Mum's birthday is 3 March. What should I get her?": the date has no place for more words.
         val isDate = alone.intent.intentName == "save_important_date"
-        if (!isDate && !isMemorySave(alone)) return null
+        if (if (isDate) more.isNotEmpty() else !isMemorySave(alone)) return null
         val content = (listOf(alone.intent.params["content"].orEmpty()) + more.map { texts[it] }).joinToString(". ") { it.trimEnd('.', '!', ' ') }
         val saved = if (isDate) alone else alone.copy(intent = alone.intent.copy(params = alone.intent.params + ("content" to content)))
         val answer = others.map { texts[it] }.filter { RememberTurn.needsAnswer(it) }
-        return if (answer.isEmpty()) saved else RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(texts[save], saved)), modelHandOff(answer, input))
+        return if (answer.isEmpty()) saved else RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(if (isDate) withoutStop(texts[save]) else texts[save], saved)), modelHandOff(answer, input))
     }
+
+    /** A statement that is kept with the fact beside it. One that tells a code was no part of the request, so the old rules read it. */
+    private fun addsToFact(text: String): Boolean = RouterClauses.isStatement(text) || (RouterClauses.isStatementBesideSave(text) && !UnaskedSecrets.namesOne(text))
+
+    /** A question, a request or words about a danger: the model answers it, and nobody expects to find it in the memory. */
+    private fun asks(text: String): Boolean =
+        text.trimEnd().endsWith("?") || SpokenRemember.isQuestion(text) || (RouterClauses.hasHead(text) && !RememberTurn.startsLikeCorrection(text)) || EmergencyCall.mayBeDanger(text)
+
+    /** "And remember she hates mushrooms." asks for a second save, which the model beside the first one can't make. */
+    private val SAVE_WORD_RE = Regex("\\b(?:remember|save|store|note|memori[sz]e|keep)\\b", RegexOption.IGNORE_CASE)
+
+    private fun withoutStop(text: String) = text.trimEnd('.', '!', ' ')
 
     /**
      * "Remember my gate code is 7719. I need an ambulance.": the call comes first and the reply names the rest, as for "Call 111." (#3064).
@@ -6336,7 +6358,7 @@ class QuickIntentRouter(
         if (':' in input || others.any { RouterClauses.hasNegation(texts[it]) || RememberTurn.takeBack(texts[it]) != null }) return null
         // "Never mind, call 111.": the call is what follows the take-back.
         fun own(text: String) = text.substringAfterLast(',').trim().takeIf { ',' in text && RememberTurn.commandTakeBack(text.substringBeforeLast(',')) != null } ?: text
-        val at = others.firstOrNull { ',' !in own(texts[it]) && !JOINING_WORD_RE.containsMatchIn(texts[it]) && hasEmergencyCall(routeTurn(own(texts[it]))) } ?: return null
+        val at = others.firstOrNull { ',' !in own(texts[it]) && !JOINING_WORD_RE.containsMatchIn(texts[it]) && !OTHER_PERSON_RE.containsMatchIn(texts[it]) && hasEmergencyCall(routeTurn(own(texts[it]))) } ?: return null
         val call = routeTurn(own(texts[at])) as? RouteResult.RegexMatch ?: return null
         val rest = texts.filterIndexed { i, text -> i != at && !RememberTurn.isThanks(text) && !RememberTurn.isAgain(text) }.map { it.trimEnd('.', '!', '?', ' ') }
         return RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(texts[at], call)), handOff = null, skipped = listOf(notDoneLine(rest)))
@@ -6362,8 +6384,11 @@ class QuickIntentRouter(
             // With a sentence in between, "Never mind." may be about that one. Only "don't save that" is clearly about the save.
             RememberTurn.takeBack(sentences[it].text) != null && (it == firstOther || RememberTurn.isExplicitTakeBack(sentences[it].text))
         } ?: return null
-        val head = routeTurn(sentences.first().text)
+        val head = routeTurn(sentences.first().text).let { if (isMemorySave(it)) it else routeTurn(withoutStop(sentences.first().text)) }
         val content = keptBy(head) ?: return null
+        // A birthday or a thing to do is no memory: only "X. Don't save that." is clear, and with more beside it the route stands.
+        val isClear = at == 1 && isLastAndAlone(sentences, at)
+        if (!isClear && (!isMemorySave(head) || !RememberTurn.isRememberHead(RouterLeads.strip(sentences.first().text).text))) return null
         withoutLastSave(input, sentences, at)?.let { return it }
         besideSavedAndTakenBack(input, sentences, at, content)?.let { return it }
         // A command or a second remember request in between may be what is taken back, so the route stands.
@@ -6395,6 +6420,9 @@ class QuickIntentRouter(
             takenBack = content,
         )
     }
+
+    /** "My neighbour can call an ambulance." asks for no call. */
+    private val OTHER_PERSON_RE = Regex("^(?:(?:my|our|his|her|their|the)\\s|(?:he|she|they|you)\\b)", RegexOption.IGNORE_CASE)
 
     private val JOINING_WORD_RE = Regex("\\b(?:and|then|but|so|or)\\b", RegexOption.IGNORE_CASE)
 
@@ -6774,14 +6802,14 @@ class QuickIntentRouter(
             }
         }
         // #2951: one direct save with a statement in the same message. Only when dev refuses the turn (devRefusesTurn): the save
-        // has an explicit "remember" or "save" head, and every other clause is a statement (RouterClauses.isStatementBesideSave). A statement
+        // has an explicit "remember" or "save" head, and every other clause is a statement ([addsToFact]). A statement
         // before or after the save is kept in the saved text. Two saves, and any turn dev does not refuse, keep the rules below.
         if (allowStatementJoin && parts.none { RouterClauses.hasNegation(it) }) {
             val saves = parts.indices.filter {
                 RouterClauses.isExplicitSave(parts[it]) && (alone[it] as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory"
             }
             val statementJoin = saves.size == 1 && parts.indices.any { it !in saves } && parts.indices.all {
-                it in saves || (alone[it] is RouteResult.FallThrough && RouterClauses.isStatementBesideSave(parts[it]))
+                it in saves || (alone[it] is RouteResult.FallThrough && addsToFact(parts[it]))
             }
             if (statementJoin && devRefusesTurn(input)) {
                 val firstSave = saves.first()

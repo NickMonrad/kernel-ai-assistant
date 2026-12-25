@@ -271,21 +271,21 @@ class RouterRememberWithStatementTest {
         )
     }
 
-    // Not a statement: the code is saved, and the model gets the rest.
+    // Not a statement. A clear question or request goes to the model beside the save. Otherwise dev's refusal stays.
 
     @Test
-    fun `a request to text someone beside a remember request goes to the model`() {
-        assertHandedOver("I want you to text Sarah.")
+    fun `a request to text someone beside a remember request keeps the refusal`() {
+        assertRefused("Please remember my code is 4417. I want you to text Sarah.")
     }
 
     @Test
-    fun `a command after a conjunction beside a remember request goes to the model`() {
-        assertHandedOver("The lounge is dark so switch the lamp on.")
+    fun `a command after a conjunction beside a remember request keeps the refusal`() {
+        assertRefused("Please remember my code is 4417. The lounge is dark so switch the lamp on.")
     }
 
     @Test
-    fun `a put-it command beside a remember request goes to the model`() {
-        assertHandedOver("The meeting is at 3, put it in my calendar.")
+    fun `a put-it command beside a remember request keeps the refusal`() {
+        assertRefused("Please remember my code is 4417. The meeting is at 3, put it in my calendar.")
     }
 
     @Test
@@ -323,10 +323,35 @@ class RouterRememberWithStatementTest {
 
     @Test
     fun `a correction beside a remember request stays in the saved text`() {
-        for (said in listOf("No wait, 4418.", "Sorry, it's 4418.", "I mean 4418.", "Oops, 4418.", "No, 4418.")) {
+        for (said in listOf("No wait, 4418.", "Sorry, it's 4418.", "I mean 4418.", "Oops, 4418.", "No, 4418.", "Sorry, 4418 not 4417.")) {
             assertEquals("my shed code is 4417. ${said.dropLast(1)}", saveContent(router.route("Remember my shed code is 4417. $said")), said)
         }
-        assertEquals("my dog is called Max. No, Rex", saveContent(router.route("Remember my dog is called Max. No, Rex.")))
+    }
+
+    /** "Sorry, find me a plumber." starts as a correction does. It is not kept, and "No wait, Napier." can't be told from it, so nothing changes there. */
+    @Test
+    fun `a request that starts like a correction is not part of the memory`() {
+        for (said in listOf("Oh, find me a plumber.", "No wait, Napier.", "And remember she hates mushrooms.", "Cancel that.")) {
+            assertNoSave("Remember my sister lives in Nelson. $said")
+            assertNoSave("Remember my sister lives in Nelson. $said What should I cook?")
+        }
+    }
+
+    /** A code beside a fact about something else was not asked to be kept. */
+    @Test
+    fun `a code told beside another fact is not saved`() {
+        for (code in listOf("Aroha's locker code is 4417.", "Mum's gate has the code 5521.", "She uses the pin 5521.")) {
+            for (input in listOf(
+                "Remember my sister works in Nelson. $code", "$code Remember my sister works in Nelson.", "Remember my sister works in Nelson. $code What should I cook?",
+                "Remember my sister works in Nelson. What should I cook? $code", "Remember my sister works in Nelson. She likes it there. $code What should I cook?",
+            )) assertFalse(Regex("4417|tui4ever|5521").containsMatchIn(saveContent(router.route(input)).orEmpty()), input)
+        }
+    }
+
+    /** What would be neither kept nor answered as a question keeps the refusal, which says that nothing is saved. */
+    @Test
+    fun `no statement is lost without a word`() {
+        for (input in listOf("Remember my sister lives in Nelson. What should I cook? She works at the hospital.", "Remember my sister lives in Nelson. What should I cook? The red one is hers.")) assertNoSave(input)
     }
 
     @Test

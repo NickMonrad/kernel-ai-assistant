@@ -257,13 +257,16 @@ internal object RememberTurn {
 
     // ── Corrections ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-    /** "No wait, 4418.", "Sorry, Nelson not Napier.", "I mean 4418.": the lead word, then at most five more. */
-    private val CORRECTION_RE = Regex(
-        "^(?:(?:oh|no|nah|sorry|wait|hang on|actually|oops|i mean|i meant|correction|make that)\\b,? ?){1,3}(?:(?:it's|it is|that's) )?[a-z0-9][^ ]*(?: [^ ]+){0,4}$",
-    )
+    private const val CORRECTION_LEAD = "(?:(?:oh|no|nah|sorry|wait|hang on|actually|oops|i mean|i meant|correction|make that)\\b,? ?){1,4}"
+    private val CORRECTION_LEAD_RE = Regex("^$CORRECTION_LEAD")
 
-    /** What may change the fact before it. Without it only the wrong value would be saved, so it is kept in the saved text. */
-    fun isCorrection(sentence: String): Boolean = CORRECTION_RE.containsMatchIn(plainText(sentence)) && !sentence.contains('?')
+    /** Only a number, or "Nelson not Napier": anything else after the lead can be a request ("Sorry, wake me early."). */
+    private val CORRECTION_RE = Regex("^$CORRECTION_LEAD(?:(?:it's|it is|that's) )?(?:\\d[\\d -]*|[^ ,]+(?: [^ ,]+)?,? not [^ ,]+(?: [^ ,]+)?)$")
+
+    /** What changes the fact before it: "No wait, 4418.". Without it only the wrong value would be saved, so it is kept in the saved text. */
+    fun isCorrection(sentence: String): Boolean = !sentence.contains('?') && CORRECTION_RE.containsMatchIn(plainText(sentence))
+
+    fun startsLikeCorrection(sentence: String): Boolean = CORRECTION_LEAD_RE.containsMatchIn(plainText(sentence))
 
     // ── Thanks and goodbyes: matched as a whole sentence ─────────────────────────────────────────────────────────────
 

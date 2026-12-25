@@ -4702,6 +4702,10 @@ class NativeIntentHandler @Inject constructor(
     private suspend fun forgetMemory(params: Map<String, String>, route: IntentRoute, sourceMessageIds: List<String>): SkillResult {
         val raw = params["query"].orEmpty()
         forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
+        if (ForgetReplacement.isTakenBack(raw)) {
+            forgetMemoryPending.clear()
+            return SkillResult.DirectReply(ForgetMemoryReplies.TAKEN_BACK)
+        }
         // Only the forget clause is matched: "Forget my old address. My new one is …" forgets the address (#2939).
         val query = ForgetMemoryMatcher.clause(raw)
         if (ForgetMemoryMatcher.tokens(query).isEmpty()) {

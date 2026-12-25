@@ -732,6 +732,9 @@ object ForgetMemoryReplies {
     /** Before the question or the "no match", when the new thing in the request was saved (#3051). */
     fun replaced(content: String): String = "I've saved: \"$content\". "
 
+    /** The request to forget and the new thing in it were taken back in the same message (#3051). */
+    const val TAKEN_BACK = "OK, I haven't forgotten or saved anything."
+
     private const val MAX_REST_QUOTE = 80
 
     const val NOTHING_PENDING = "There's no memory waiting to be forgotten."

@@ -112,10 +112,10 @@ class RouterRememberAndAnswerTest {
 
     @Test
     fun `a turn this route gave to the model whole is saved, and answered where it needs an answer`() {
-        for ((said, content) in listOf("No pulse." to "my gate code is 7719. No pulse", "What's a good side dish?" to "my gate code is 7719")) {
-            assertEquals(listOf(content), saves(router.route("$gate $said")), said)
-            assertEquals(said, handOff("$gate $said"), said)
-        }
+        assertEquals(listOf("my gate code is 7719"), saves(router.route("$gate What's a good side dish?")))
+        assertEquals("What's a good side dish?", handOff("$gate What's a good side dish?"))
+        // It is no clear statement and no clear request, so it still goes there whole.
+        assertEquals("$gate No pulse.", (router.route("$gate No pulse.") as RouteResult.FallThrough).input)
         assertEquals(listOf("my gate code is 7719. No nuts"), saves(router.route("$gate No nuts.")))
         assertInstanceOf(RouteResult.RegexMatch::class.java, router.route("Remember Wiremu takes warfarin; no aspirin."))
     }
@@ -349,6 +349,16 @@ class RouterRememberAndAnswerTest {
         }
     }
 
+    /** A command after the take-back ran before, or was named in the reply. Only a take-back that ends the message is new for these. */
+    @Test
+    fun `a command after a take-back of a thing to do is not lost`() {
+        for (said in listOf("Remember to call the vet. Actually, don't save that. Set a timer for 5 minutes.", "Remember to buy milk. Don't save that. Set a timer for 5 minutes.")) {
+            val result = router.route(said)
+            val ran = (result as? RouteResult.Clauses)?.clauses?.map { it.result } ?: listOf(result)
+            assertTrue(ran.any { (it as? RouteResult.RegexMatch)?.intent?.intentName == "set_timer" }, "$said: $result")
+        }
+    }
+
     @Test
     fun `a take-back after two requests is about the last one`() {
         val result = router.route("Remember my dog is called Max. Remember my cat is called Tom. Actually, don't save that.") as RouteResult.Clauses
@@ -377,6 +387,9 @@ class RouterRememberAndAnswerTest {
         val result = router.route("Remember my gate code is 7719. I need an ambulance.") as RouteResult.Clauses
         assertTrue(result.emergencyCall != null)
         assertEquals("I haven't done the rest yet: Remember my gate code is 7719. Ask me again.", result.emergencyNote)
+        for (said in listOf("My neighbour can call an ambulance.", "How do I call an ambulance?", "If I fall, call 111.", "Did you call 111?")) {
+            assertNull((router.route("Remember my gate code is 7719. $said") as? RouteResult.Clauses)?.emergencyCall, said)
+        }
     }
 
     @Test
