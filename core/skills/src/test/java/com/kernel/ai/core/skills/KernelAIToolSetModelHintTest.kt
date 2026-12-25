@@ -278,7 +278,7 @@ class KernelAIToolSetModelHintTest {
 
     private companion object {
         val MAIN_SOURCES: List<File> =
-            File("src/main/java/com/kernel/ai/core/skills").walkTopDown().filter { it.extension == "kt" }.toList()
+            File("src/main/java/com/kernel/ai/core/skills").walkTopDown().filter { it.extension == "kt" }.sorted().toList()
 
         /** Wording of a report about a tool call: a parameter name, what was expected or received, the tools there are. */
         val HINT_WORDING = Regex(
