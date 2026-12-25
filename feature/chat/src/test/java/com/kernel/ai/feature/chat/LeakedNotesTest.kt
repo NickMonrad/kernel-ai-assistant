@@ -11,7 +11,7 @@ class LeakedNotesTest {
     private val good = "A small patch is a good start."
     private val notes = listOf(
         "[System: saveMemory — User likes bread that is a bit burnt.]", "[System: toggle_flashlight_on — Flashlight turned on.]", "[System: set_alarm failed — No time given.]",
-        "**System:** saveMemory — User likes [burnt] bread.", "**[System: save_memory — User paints.]**", "System: saveMemory — User paints.", "System saveMemory — User paints.", "[System — set_alarm(\"7:00\")]",
+        "**System:** saveMemory — User likes [burnt] bread.", "**[System: save_memory — User paints.]**", "(System: saveMemory — User paints.)", "\"System: saveMemory — User paints.\"", "System: saveMemory — User paints.", "System saveMemory — User paints.", "[System — set_alarm(\"7:00\")]",
         "[System: Your previous response was blocked. It contained tool-call syntax.]", "[System: This looks like a normal conversational or reasoning reply.]",
     )
     private val calls = listOf("""run_intent(run_intent: 'set_alarm', parameters: '{"time": "14:30"}')""", """Run intent(run_intent, {intent_name: "create_calendar_event", parameters: "{}"})""", "saveMemory(content=\"User paints (a lot)\")")
@@ -20,14 +20,15 @@ class LeakedNotesTest {
     fun `a note goes in every form and the rest of its line stays`() {
         for (note in notes - "[System — set_alarm(\"7:00\")]") for (reply in listOf("$note $good", "$good $note", "$note\n\n$good")) assertEquals(good, withoutLeakedNotes(reply), reply)
         assertEquals("One. Two.", withoutLeakedNotes("One. ${notes[0]} Two."))
-        for (call in calls) for (reply in listOf("$call $good", "$good $call")) assertEquals(good, withoutLeakedCalls(reply), reply)
+        assertEquals("See this (yes). Two.", withoutLeakedNotes("See this (yes System: saveMemory — User paints.). Two."))
+        for (call in calls) for (reply in listOf("$call $good", "$good $call", "$good ($call)")) assertEquals(good, withoutLeakedCalls(reply), reply)
     }
 
     @Test
     fun `code, configs, links, names and prompts that are no note stay whole`() {
         for (reply in listOf(
             "`[System: saveMemory — x]` is a note.", "```\n[System: set_alarm — x]\nrunIntent(a = 1)\n```", "[System.String]::Join(',', \$a)", "[System::Attribute]", "[system]\nport: 80", "[System: Docs](https://example.org)",
-            "[System: You are a helpful pirate. Answer in rhyme.]", "System: Linux 6.1", "The solar system — eight planets.", "The System: a history", "Our immune system saves you (often).", "Athletes run intent (and focused).",
+            "(system: the parts of a whole)", "[System: You are a helpful pirate. Answer in rhyme.]", "System: Linux 6.1", "The solar system — eight planets.", "The System: a history", "Our immune system saves you (often).", "Athletes run intent (and focused).",
             "Call save_memory(content) in your code.", "The Kiwirail system: Auckland — Hamilton.",
         )) {
             assertSame(reply, withoutLeakedNotes(reply), reply)

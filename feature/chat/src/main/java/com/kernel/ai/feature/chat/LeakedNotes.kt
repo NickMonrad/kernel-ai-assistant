@@ -16,7 +16,7 @@ private const val INSTRUCTIONS = "The user confirmed they want to run|The user m
 
 /** "System" with or without its bracket and colon, then a tool or intent name with a dash or a call, or one of the [INSTRUCTIONS]. */
 private val NOTE = Regex(
-    "$MARKS(?:\\[ ?$MARKS[Ss]ystem|(?<![\\p{L}\\p{N}_])System)$MARKS ?:?$MARKS ?(?:($NOTE_NAMES)(?: failed)? ?(?:[\u2014\u2013(]|- )|(?:$INSTRUCTIONS))",
+    "$MARKS(?:[\\[(] ?$MARKS[Ss]ystem|(?<![\\p{L}\\p{N}_])System)$MARKS ?:?$MARKS ?(?:($NOTE_NAMES)(?: failed)? ?(?:[\u2014\u2013(]|- )|(?:$INSTRUCTIONS))",
 )
 
 /** An action or a save as a call in a sentence, with values: "runIntent(intentName = …". "save_memory(content)" is prose about one. */
@@ -24,11 +24,12 @@ private val CALL = Regex("(?<![\\p{L}\\p{N}_])(?:[Rr]un[_ ]?[Ii]ntent|save_?[Mm]
 
 /** The end of a streamed text that can still become a note or a call. */
 private val BEGINS = Regex(
-    "$MARKS(?:\\[ ?$MARKS(?:[Ss]|[Ss]y|[Ss]ys|[Ss]yst|[Ss]yste|[Ss]ystem[^\\]\\n]{0,60})?|(?<![\\p{L}\\p{N}_])(?:Sy|Sys|Syst|Syste|System[*_: ]{0,6}[A-Za-z_]{0,30} ?))$" +
+    "$MARKS(?:\\[ ?$MARKS(?:[Ss]|[Ss]y|[Ss]ys|[Ss]yst|[Ss]yste|[Ss]ystem[^\\]\\n]{0,60})?|\\( ?$MARKS(?:[Ss]y?)?|(?:\\( ?$MARKS)?(?<![\\p{L}\\p{N}_])(?:Sy|Sys|Syst|Syste|System[*_: ]{0,6}[A-Za-z_]{0,30} ?))$" +
         "|(?<![\\p{L}\\p{N}_])(?:run(?:_[a-z]{0,6}|I[a-z]{0,5})|save(?:_[a-z]{0,6}|M[a-z]{0,5})|[Rr]un intent)(?:\\([^()\\n]{0,60})?$",
 )
-private val SENTENCE_STOP = Regex("[.!?](?=\\s|$)|\\n")
+private val SENTENCE_STOP = Regex("[.!?](?=[).,\"'\u201D\u2019*_]{0,3}(?:\\s|$))|\\n")
 private const val MAX_LEAK = 800
+private val WRAPS = setOf("()", "\"\"", "''", "\u201C\u201D", "\u2018\u2019")
 
 /** [text] without the app's notes, outside code. The rest stays, also on the same line; the same object when there is no note. */
 internal fun withoutLeakedNotes(text: String, isStreaming: Boolean = false): String = if ("ystem" in text) without(NOTE, text, isStreaming) else text
@@ -44,20 +45,27 @@ internal fun withoutStreamedLeaks(streamed: String): String {
 }
 
 /** [text] holds a note or a call of an action. A save has its own report. */
-internal fun holdsLeakedAction(text: String): Boolean = proseWithoutCode(text).let { prose ->
-    NOTE.findAll(prose).any { it.groupValues[1].isNotEmpty() && !it.groupValues[1].startsWith("save") } || CALL.findAll(prose).any { !it.value.startsWith("save") }
+internal fun holdsLeakedAction(text: String): Boolean = leakedNames(text).any { !it.startsWith("savememory") }
+
+/** [text] holds a save as a note or a call. */
+internal fun holdsLeakedSave(text: String): Boolean = leakedNames(text).any { it.startsWith("savememory") }
+
+private fun leakedNames(text: String): List<String> = proseWithoutCode(text).let { prose ->
+    (NOTE.findAll(prose).map { it.groupValues[1] } + CALL.findAll(prose).map { it.value }).filter { it.isNotEmpty() }.map { it.lowercase().replace("_", "") }.toList()
 }
 
 private fun without(leak: Regex, text: String, isStreaming: Boolean): String {
     var rest = text
     while (true) {
         val match = leak.find(proseWithoutCode(rest)) ?: return rest
-        val open = match.value.indexOf('[').takeIf { it >= 0 } ?: match.value.indexOf('(')
+        val open = match.value.indexOfFirst { it == '[' || it == '(' }
         val from = match.range.last + 1
         val closed = if (open < 0) null else closing(rest, match.range.first + open)
         var end = closed ?: if (isStreaming && open >= 0) rest.length else SENTENCE_STOP.find(rest, from)?.let { it.range.last + if (it.value == "\n") 0 else 1 } ?: rest.length
         while (end < rest.length && end - (closed ?: end) < 3 && rest[end] in "*_") end++
-        rest = joined(rest.substring(0, match.range.first), rest.substring(end))
+        // A bracket or a quote around the leak goes with it.
+        val isWrapped = match.range.first > 0 && end < rest.length && rest.substring(match.range.first - 1, match.range.first) + rest[end] in WRAPS
+        rest = if (isWrapped) joined(rest.substring(0, match.range.first - 1), rest.substring(end + 1)) else joined(rest.substring(0, match.range.first), rest.substring(end))
     }
 }
 

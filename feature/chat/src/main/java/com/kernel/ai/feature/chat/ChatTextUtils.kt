@@ -1722,9 +1722,14 @@ private val CLOCK_REQUEST = Regex(
 )
 private val CLOCK_QUESTION = Regex("^\\W*(?:how|what|when|which|who|why|did|do|does|is|are|has|have)\\b")
 
-/** Every sentence of [message] is a question about something: "How do alarm clocks work?" "Could you set an alarm?" is none. */
+private val PLAIN_QUESTION = Regex(
+    "^\\W*(?:(?!(?:how|what) about\\b|why (?:don't|not)\\b|do (?:it|that|this)\\b)(?:how|what|when|where|which|who|why|did|do|does|is|are|has|have)|" +
+        "(?:(?:please|can you|could you|would you|will you) ){0,2}(?:explain|tell me(?! when| if| to\\b)))\\b",
+)
+
+/** Every sentence of [message] only asks to know something: "How do alarm clocks work?" "Could you set an alarm?" is none. */
 internal fun isOrdinaryQuestion(message: String): Boolean =
-    message.split(SENTENCE_BOUNDARY).map(::plainClause).filter { it.any(Char::isLetterOrDigit) }.let { said -> said.isNotEmpty() && said.all { CLOCK_QUESTION.containsMatchIn(it) } }
+    message.split(SENTENCE_BOUNDARY).map(::plainClause).filter { it.any(Char::isLetterOrDigit) }.let { said -> said.isNotEmpty() && said.all { PLAIN_QUESTION.containsMatchIn(it) && !hasJoinedCommand(it) } }
 
 /** [reply] is only "Sure!" or "Done." */
 internal fun onlyAcknowledges(reply: String): Boolean = ONLY_ACKNOWLEDGES.matches(reply.trim().lowercase().replace(Regex("^sure\\b(?! thing)"), "ok"))
