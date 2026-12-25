@@ -40,7 +40,7 @@ class LaterActionTest {
             "set a timer for 20 minutes after dinner please|set a timer for 20 minutes",
             "turn on the torch after work|turn on the torch",
             "turn off the lights after dinner|turn off the lights",
-            "ring dad after dinner|ring dad",
+            "ring nan after tea|ring nan",
             "call mum tomorrow after work|call mum",
             "set a timer for 10 minutes for after lunch|set a timer for 10 minutes",
         ],
@@ -71,7 +71,7 @@ class LaterActionTest {
             // A reminder, an alarm, an event, a list, a note and a question do what they did.
             "after lunch remind me to take my pills", "remind me after work to call mum", "remind me to call mum after work",
             "after lunch set an alarm for 3pm", "after dinner add milk to the shopping list", "add after dinner mints to the shopping list",
-            "after lunch what's the weather", "after lunch how long is left on my timer", "make a note after work call the plumber",
+            "after lunch what's the weather", "after work how long is left on my timer", "make a note after work call the plumber",
             "after lunch set a timer for 10 minutes and remind me to call mum",
             // Dictated words, titles and the alarm that is meant.
             "text mum I'll call after work", "play some music after dinner", "play songs from after dinner", "cancel my alarm after lunch",

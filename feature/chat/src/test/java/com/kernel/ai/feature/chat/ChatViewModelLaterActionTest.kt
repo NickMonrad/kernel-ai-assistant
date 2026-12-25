@@ -17,6 +17,7 @@ import io.mockk.every
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -137,6 +138,7 @@ class ChatViewModelLaterActionTest : ChatViewModelTestFixture() {
         recordSkills()
         coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
         spokenResponsesEnabled.value = true
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
         val vm = createViewModel()
         advanceUntilIdle()
         speak(vm)
@@ -150,6 +152,7 @@ class ChatViewModelLaterActionTest : ChatViewModelTestFixture() {
             recordSkills()
             coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
             spokenResponsesEnabled.value = true
+            every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
             val vm = createViewModel()
             advanceUntilIdle()
             speak(vm)
