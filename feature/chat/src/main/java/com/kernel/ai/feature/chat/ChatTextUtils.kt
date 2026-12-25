@@ -1479,13 +1479,9 @@ internal fun withCalendarRefusal(left: String): String {
 /**
  * What the user's message asks beside its main thing, the event or the code: every other sentence or clause that is not only thanks or a greeting.
  */
-internal class OtherParts private constructor(private val parts: List<String>, val aboutMain: Set<String>) {
-    private val words = parts.flatMap(::contentWords).toSet()
-
-    fun isNamedIn(sentence: String): Boolean = contentWords(sentence).any { it in words }
-
+internal class OtherParts private constructor(private val parts: List<String>) {
     /** The parts that nothing was said of, when the app itself said [handled] things: an action that ran, was refused, was denied or is asked about. */
-    fun open(handled: Int): OtherParts = OtherParts(parts.filter(::isInfoQuestion) + parts.filterNot(::isInfoQuestion).drop(handled), aboutMain)
+    fun open(handled: Int): OtherParts = OtherParts(parts.filter(::isInfoQuestion) + parts.filterNot(::isInfoQuestion).drop(handled))
 
     fun isEmpty(): Boolean = parts.isEmpty()
 
@@ -1497,23 +1493,18 @@ internal class OtherParts private constructor(private val parts: List<String>, v
     }
 
     companion object {
-        /** What stands beside the event. A question of how to remember it, or one that points back to it ("before it"), is about the event. */
+        /** What stands beside the event. A question of how to remember it is about the event. */
         fun besideEvent(message: String, hasCodeLine: Boolean): OtherParts {
             val parts = partsOf(message).filterNot { hasCodeLine && !isInfoQuestion(it) && NAMES_CODE.containsMatchIn(plainClause(it)) }
             val event = parts.sortedBy(::isQuestion).let { all -> all.firstOrNull(CalendarEventRequest::namesDayOrTime) ?: all.firstOrNull() }
             val aboutEvent = event?.let(::contentWords).orEmpty().toSet()
-            return OtherParts(
-                parts.filterNot { part ->
-                    val text = plainClause(part).trimEnd('.', '!', '?', ' ')
-                    val words = contentWords(part)
-                    part === event || (if (isQuestion(part)) POINTS_BACK.containsMatchIn(text.replace(IT_OF_NOTHING, "")) else IS_ABOUT_IT.containsMatchIn(text)) || (BEFORE_OR_AFTER.containsMatchIn(text) && words.any { it in aboutEvent }) ||
-                        (REMEMBERS.containsMatchIn(text) && words.all { it in aboutEvent || REMEMBERS.containsMatchIn(it) || KEPT_FOR_LATER.containsMatchIn(it) })
-                },
-                aboutEvent,
-            )
+            return OtherParts(parts.filterNot { part ->
+                part === event || (REMEMBERS.containsMatchIn(plainClause(part)) &&
+                    contentWords(part).all { it in aboutEvent || REMEMBERS.containsMatchIn(it) || KEPT_FOR_LATER.containsMatchIn(it) })
+            })
         }
 
-        fun besideCode(message: String): OtherParts = OtherParts(partsOf(message).filterNot { NAMES_CODE.containsMatchIn(plainClause(it)) }, emptySet())
+        fun besideCode(message: String): OtherParts = OtherParts(partsOf(message).filterNot { NAMES_CODE.containsMatchIn(plainClause(it)) })
 
         private fun partsOf(message: String) = message.split(PART_START).filter { part ->
             val text = plainClause(part)
@@ -1525,15 +1516,6 @@ internal class OtherParts private constructor(private val parts: List<String>, v
         private fun isInfoQuestion(part: String) = INFO_QUESTION.containsMatchIn(plainClause(part))
     }
 }
-
-/**
- * What stays of a [reply] that the model wrote after its calendar call was refused (#3178). The model believes in the event, and the ways to say
- * so have no end, so nothing stays but a sentence with a word of the [others] in the message that says nothing of the event.
- */
-internal fun answersAfterRefusal(reply: String, others: OtherParts): String = reply.split(KEEPS_BOUNDARY).filter { sentence ->
-    val text = plainClause(sentence)
-    others.isNamedIn(sentence) && contentWords(sentence).none { it in others.aboutMain } && '?' !in text && !FIRST_PERSON_WORD.containsMatchIn(text) && !KEPT_FOR_LATER.containsMatchIn(text)
-}.joinToString("").trim()
 
 private const val ASK_WORDS = "(?:what|what's|whats|how|how's|who|who's|where|where's|when|when's|why|which|is|are|do|does|did|can|could|will|would|should|tell me)"
 private const val NEW_SUBJECT = "(?:$ASK_WORDS|i|i'm|i've|i'd|i'll|we|we're|please|give me|find me|suggest)"
@@ -1548,16 +1530,6 @@ private val ONLY_HELLO = Regex("(?:hi|hey|hello|kia ora|morena|good (?:morning|a
 
 /** "How do I remember it?" is about the event itself. */
 private val REMEMBERS = Regex("\\b(?:remember|forget|remind)")
-private val POINTS_BACK = Regex("\\b(?:it|before that|after that|(?:for|about|to|of|with|on|at|by|during|until) that(?! \\w)|that (?:day|visit|one)|(?:that|then|before|after|beforehand|afterwards)$)\\b|\\b(?:before|after|by|until) then\\b")
-private val IS_ABOUT_IT = Regex("^(?:it|that)\\b")
-private val BEFORE_OR_AFTER = Regex("\\b(?:before|after)\\b")
-
-/** The "it" of "Is it going to rain?" and "What time is it?" points at nothing. */
-private val IT_OF_NOTHING = Regex(
-    "\\b(?:is|will|does|did|was) it (?:(?:going to|gonna|likely to|be|ever) )*(?:rain|snow|true|hot|cold|warm|windy|sunny|wet|dry|ok|okay|possible|legal|safe|better|cheaper|hard|easy|normal)\\w*|" +
-        "\\bwhat (?:time|day|date) is it\\b|\\bdoes it (?:take|cost) to\\b",
-)
-private val FIRST_PERSON_WORD = Regex("\\b(?:i|me|my|mine|we|us|our|let's|jandal)\\b")
 private val KEPT_FOR_LATER = Regex("\\b(?:calendars?|diary|events?|appointments?|book(?:ed|ings?)|meetings?|remind\\w*|alarms?|timers?|schedul\\w*)\\b")
 
 /** Words that say nothing about what a question is about. */

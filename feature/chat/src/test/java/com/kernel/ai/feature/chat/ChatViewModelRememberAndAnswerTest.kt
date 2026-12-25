@@ -763,11 +763,11 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             Case("I start a late shift on Mondays.", "Good luck. You'll get a nudge.", offered, tools = refusedCall),
             Case("Put my dentist visit on Tuesday at 3 in my calendar.", "I've added your visit to your calendar. You can check it there.", "I've added your visit to your calendar. You can check it there.", tools = refusedCall),
             Case("I start a late shift on Mondays.", "Thanks for telling me about your shifts.", "Thanks for telling me about your shifts.", tools = refusedCall),
-            // Another question in the same message keeps its answer, or the user is asked for it again.
+            // Nothing of the model stays after a refused call, so the user is asked for anything else in the message again.
             *listOf("$visit What's the capital of Peru?", "I have a dentist visit on Tuesday at 3 and what's the capital of Peru").flatMap { said ->
                 listOf(
-                    Case(said, "The capital of Peru is Lima.", "$notAdded\n\nThe capital of Peru is Lima.\n\nDo you want me to?", tools = refusedCall),
-                    Case(said, "All locked in for Tuesday, see you there. The capital of Peru is Lima.", "$notAdded\n\nThe capital of Peru is Lima.\n\nDo you want me to?", tools = refusedCall),
+                    Case(said, "The capital of Peru is Lima.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+                    Case(said, "All locked in for Tuesday, see you there. The capital of Peru is Lima.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
                     Case(said, "I've put it in, and the capital of Peru is Lima.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
                 )
             }.toTypedArray(),
@@ -799,17 +799,17 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             Case(question, "You could add it to your calendar, or set a reminder.", offered, tools = refusedCall),
             // Another request without a question.
             Case("$visit I need a good dinner idea.", "All locked in for Tuesday, see you there.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
-            Case("I have a dentist visit on Tuesday at 3 and I need a good dinner idea", "All locked in. A mushroom risotto is an easy dinner.", "$notAdded\n\nA mushroom risotto is an easy dinner.\n\nDo you want me to?", tools = refusedCall),
+            Case("I have a dentist visit on Tuesday at 3 and I need a good dinner idea", "All locked in. A mushroom risotto is an easy dinner.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
             Case("$visit I need a dinner idea and it has to be vegan.", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
-            Case("$visit It's at the new clinic.", "All locked in.", offered, tools = refusedCall),
+            Case("$visit It's at the new clinic.", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
             Case("$visit Thanks!", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
             Case("Kia ora! $visit", "All locked in for Tuesday, see you there.", offered, tools = refusedCall),
             // The alarm ran, or was denied, so nothing is left to say again. A question beside it is.
             Case("$visit Set an alarm for 2 pm on Tuesday.", "All locked in.", "Alarm set for 2 pm.\n\n$offered", tools = { refusedCall(); alarm2() }),
             Case("$visit Set an alarm for 2 pm on Tuesday.", "Your alarm is set.", "${UnexecutedDataChange.SET.honestReply}\n\n$offered", tools = refusedCall),
             Case("$visit Set an alarm for 2 pm on Tuesday. How long do eggs take?", "All locked in.", "Alarm set for 2 pm.\n\n$notAdded\n\n$again\n\nDo you want me to?", tools = { refusedCall(); alarm2() }),
-            // A question that points back to the event is answered by the app's line.
-            *listOf("Will my phone buzz before it?", "What should I do after that?", "Will you nudge me before then?", "What should I eat before the dentist?", "Is it far?").map { Case("$visit $it", "Your phone will buzz an hour before.", offered, tools = refusedCall) }.toTypedArray(),
+            // A question that points back to the event is a question too.
+            *listOf("Will my phone buzz before it?", "What should I do after that?", "Will you nudge me before then?", "Can I eat before the dentist?", "Will it hurt?", "Can you ping me that morning?").map { Case("$visit $it", "You'll get a ping that morning.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall) }.toTypedArray(),
             Case("$visit Is it going to rain?", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
             // Two claims in one sentence.
             Case("My shed code is 4471. How long do eggs take?", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes."),
