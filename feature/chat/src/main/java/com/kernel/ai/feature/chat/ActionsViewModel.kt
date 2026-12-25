@@ -1945,7 +1945,7 @@ class ActionsViewModel @Inject constructor(
                         val reply = (routeResult as? QuickIntentRouter.RouteResult.Clauses)?.replyOnly
                         val saves = savesBesideHandOff(routeResult)
                         if (saves != null) {
-                            saveThenHandOffToChat(normalizedQuery, saves, inputMode, holdSeq)
+                            holdPassedOn = saveThenHandOffToChat(normalizedQuery, saves, inputMode, holdSeq)
                         } else if (reply != null) {
                             // #3007: the command was taken back. Nothing runs and no chat opens.
                             quickActionDao.insert(QuickActionEntity(userQuery = normalizedQuery, resultText = reply, isSuccess = true))
@@ -2869,12 +2869,20 @@ class ActionsViewModel @Inject constructor(
 
     /**
      * #2990: a hand-off is lost while no screen collects it (locked phone, screen off), and the note was lost with it. So it is saved
-     * here first, and chat answers the rest.
+     * here first, and chat answers the rest. With no screen, the reply of every save is given here, also a failure or a question.
+     * Returns true when the chat or the spoken reply took the hold.
      */
-    private suspend fun saveThenHandOffToChat(query: String, saves: List<QuickIntentRouter.MatchedIntent>, inputMode: InputMode, holdSeq: Int) {
+    private suspend fun saveThenHandOffToChat(
+        query: String,
+        saves: List<QuickIntentRouter.MatchedIntent>,
+        inputMode: InputMode,
+        holdSeq: Int,
+    ): Boolean {
+        val results = mutableListOf<ExecutedAction>()
         val done = linkedMapOf<QuickIntentRouter.MatchedIntent, String>()
         for (save in saves) {
             val result = executeIntent(query, save.intentName, save.params, inputMode, IntentRoute.QUICK_REGEX)
+            results += result
             // Chat tries the others again and shows their question or failure.
             if (!result.isDone) continue
             quickActionDao.insert(result.entity)
@@ -2882,11 +2890,12 @@ class ActionsViewModel @Inject constructor(
         }
         SavedInPlace.put(query, done)
         speakHandoffAcknowledgement(inputMode, HANDOFF_TO_MODEL, HANDOFF_ACK_AUTO_SPEAK_OFF)
-        val isSent = emitLockedNavigation(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
-        if (!isSent) {
-            SavedInPlace.take(query)
-            if (done.isNotEmpty()) speakForVoice(inputMode, done.values.joinToString(" "))
-        }
+        val handOff = UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq)
+        if (emitLockedNavigation(handOff, endsHold = false)) return true
+        SavedInPlace.take(query)
+        results.filterNot { it.isDone }.forEach { quickActionDao.insert(it.entity) }
+        val spoken = results.joinToString(" ") { it.spokenSummary ?: toSpokenSummary(it.entity.resultText) }
+        return speakForVoice(inputMode, spoken, spokenOverride = spoken, holdSeq = holdSeq)
     }
 
     private suspend fun handoffToChatForModel(query: String, inputMode: InputMode, holdSeq: Int) {
@@ -2913,15 +2922,15 @@ class ActionsViewModel @Inject constructor(
     /**
      * #2673: a quick action sent to a stopped screen (screen off) can run before [ActionsScreen] starts collecting
      * [events], and the shared flow drops an event nobody collects (S21, 17 Dec: the answer was lost). Wait for the
-     * collector; if none comes, release the voice hold and return false.
+     * collector; if none comes, release the voice hold and return false. With [endsHold] false the caller still holds it.
      */
-    private suspend fun emitLockedNavigation(event: UiEvent.NavigateToChat): Boolean {
+    private suspend fun emitLockedNavigation(event: UiEvent.NavigateToChat, endsHold: Boolean = true): Boolean {
         val collected = withTimeoutOrNull(LOCKED_NAVIGATION_COLLECTOR_WAIT_MS) { _events.subscriptionCount.first { it > 0 } }
         if (collected == null) {
             // #2673 (L3): nothing collected the hand-off, so its hold is cancelled rather than left unadopted and silent.
             LockedActionGate.cancelPending()
-            Log.w(TAG, "ActionsViewModel: no screen collected the locked hand-off; cancelled its hold and released it")
-            InferenceGenerationService.endVoiceHandoff(event.holdSeq)
+            Log.w(TAG, "ActionsViewModel: no screen collected the hand-off; cancelled its locked action")
+            if (endsHold) InferenceGenerationService.endVoiceHandoff(event.holdSeq)
             return false
         }
         _events.emit(event)
@@ -3642,9 +3651,12 @@ class ActionsViewModel @Inject constructor(
     }
 
     private companion object {
-        /** #2673: how long a locked hand-off waits for the Actions screen to collect it (well inside the 45 s hold). */
         const val HANDOFF_TO_MODEL = "Sending to Jandal for processing…"
+
+        /** #2990: the saves that run here before the rest of the words go to chat. */
         val NOTE_INTENTS = setOf("save_memory", "create_note", "save_important_date", "add_to_list")
+
+        /** #2673: how long a hand-off waits for the Actions screen to collect it (well inside the 45 s hold). */
         const val LOCKED_NAVIGATION_COLLECTOR_WAIT_MS = 10_000L
     }
 }

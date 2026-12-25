@@ -27,7 +27,9 @@ import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
+import com.kernel.ai.core.voice.VoiceSpeakRequest
 import io.mockk.Runs
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -37,6 +39,7 @@ import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -85,12 +88,14 @@ class ActionsViewModelLockedActionTest {
         override val schema = SkillSchema()
         override suspend fun execute(call: SkillCall): SkillResult {
             runs += call
-            return SkillResult.Success("done")
+            return result
         }
     }
 
+    private var result: SkillResult = SkillResult.Success("done")
     private var locked = true
     private var optIn = true
+    private var nextHold = 100
     private lateinit var viewModel: ActionsViewModel
 
     @BeforeEach
@@ -354,6 +359,50 @@ class ActionsViewModelLockedActionTest {
             assertEquals(if (hasScreen) listOf(query) else emptyList(), events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().map { it.query })
             assertEquals(if (hasScreen) 1 else 0, SavedInPlace.take(query).size)
             screen?.cancel()
+        }
+    }
+
+    /** #2990: a save that fails or asks was dropped with the hand-off, with no reply and no history row. */
+    @Test
+    fun `with no screen, a note says what happened to it, also when the save fails or asks`() = runTest(dispatcher) {
+        useRealRouter()
+        val query = "Note that my passport runs out in May, this is important. When should I renew it?"
+        val spoken = mutableListOf<String>()
+        coEvery { voiceOutputController.openStreamingSession(any()) } returns object : VoiceOutputStreamingSession {
+            override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult = VoiceOutputResult.Spoken.also { spoken += text }
+        }
+        coEvery { voiceOutputController.speak(any()) } answers { VoiceOutputResult.Spoken.also { spoken += firstArg<VoiceSpeakRequest>().text } }
+        val replies = mapOf(
+            SkillResult.DirectReply("What would you like me to remember?") to "What would you like me to remember?",
+            SkillResult.Failure("save_memory", "I couldn't save that.") to "Action failed: I couldn't save that.",
+            SkillResult.Success("Saved your note.") to "Saved your note.",
+        )
+        for ((saveResult, reply) in replies) for (mode in InputMode.entries) for (isLocked in listOf(true, false)) {
+            val case = "$reply $mode locked=$isLocked"
+            result = saveResult
+            locked = isLocked
+            runs.clear()
+            spoken.clear()
+            clearMocks(quickActionDao, answers = false)
+            val holdSeq = nextHold++
+            viewModel = newViewModel()
+            viewModel.executeAction(query, mode, holdSeq = holdSeq)
+            advanceUntilIdle()
+
+            assertEquals(1, runs.size, case)
+            coVerify(exactly = 1) { quickActionDao.insert(any()) }
+            coVerify(exactly = 1) { quickActionDao.insert(match { it.resultText == reply && it.userQuery == query }) }
+            // Every failed quick action is spoken with this line; the row says why.
+            val line = if (saveResult is SkillResult.Failure) "That action failed. Check the action history for details." else reply
+            assertEquals(if (mode == InputMode.Voice) line else null, spoken.lastOrNull(), case)
+            // The hold lasts until the spoken reply ends (#2000).
+            if (mode == InputMode.Voice) {
+                verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(holdSeq) }
+                voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+                advanceUntilIdle()
+            }
+            verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(holdSeq) }
+            assertEquals(0, SavedInPlace.take(query).size, case)
         }
     }
 
