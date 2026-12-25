@@ -350,7 +350,7 @@ internal object RememberTurn {
      */
     fun isPlain(sentence: String): Boolean {
         val text = plainText(sentence)
-        return PLAIN_RES.any { it.containsMatchIn(text) }
+        return PLAIN_RES.any { it.containsMatchIn(text) } || RouterClauses.isPurposeStatement(sentence)
     }
 
     /** True when the model answers [sentence]. When in doubt, it does. [aboutKeeping] is left out: the save stands. */

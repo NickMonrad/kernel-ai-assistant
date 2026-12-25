@@ -200,6 +200,9 @@ object ForgetWording {
         return rest.takeIf { isMemory }
     }
 
+    /** True when [clause] opens with a request to forget anything at all, also "forget the reminder", which names no memory. */
+    internal fun opensRequest(clause: String): Boolean = afterForget(RouterLeads.strip(oneSpace(clause)).text) != null
+
     /** What [text] asks to forget, with its leads and sign-offs already removed ([RouterLeads]); null when it names no fact. */
     fun read(text: String): Request? {
         val said = afterForget(withoutSignOff(withoutSignOff(oneSpace(text))))?.let(::withoutTail) ?: return null
