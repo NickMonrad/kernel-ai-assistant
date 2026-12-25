@@ -7037,8 +7037,11 @@ class ChatViewModel @Inject constructor(
                                         ?: if (isHallucination) HONEST_ACTION_FAILURE else replyAfterRawCall(fullContent, isLeakedAction, text, claims)
                                 } else {
                                     when {
-                                        currentPrompt !== prompt && rawToolCallRetryAttempted ->
+                                        currentPrompt !== prompt && rawToolCallRetryAttempted -> {
                                             Log.d("KernelAI", "raw_tool_call_retry_succeeded")
+                                            // A clean answer to the retry stands alone (#3208).
+                                            saveDropped = false
+                                        }
                                         currentPrompt !== prompt && hallucinationRetryAttempted ->
                                             Log.d("KernelAI", "hallucination_retry_succeeded")
                                     }

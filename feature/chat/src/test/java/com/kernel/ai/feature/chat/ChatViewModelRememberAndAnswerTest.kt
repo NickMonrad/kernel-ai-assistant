@@ -1428,6 +1428,8 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             val twice = replyTo(said, "Got it. ${note(fact)}")
             assertTrue(twice == nothingChanged || twice == SECRET_NOT_SAVED, "$said: $twice")
         }
+        // After the retry for a call in text a clean answer stands alone.
+        assertEquals("Good to know.", replyTo("Sam is my brother", "save_memory(content=\"User has a brother Sam\")", "Good to know."))
         actionsWork()
         assertEquals("Torch on.", replyTo("Turn on the torch", note("has a torch")) { kernelAIToolSet.runIntent("toggle_flashlight_on", "{}") })
     }
@@ -1436,11 +1438,9 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     fun `a stopped turn leaves no line for the next one`() = runTest(dispatcher) {
         var pass = 0
         every { inferenceEngine.generate(any()) } answers {
-            if (pass++ == 0) flow { emit(GenerationResult.Token("[System: saveMemory \u2014 User has a cat.]")); emit(GenerationResult.Complete(durationMs = 1L)) } else flow { kotlinx.coroutines.awaitCancellation() }
+            if (pass++ == 0) flow { emit(GenerationResult.Token("[System: saveMemory \u2014 User has a cat.]")); emit(GenerationResult.Complete(durationMs = 1L)) } else flow { chat.cancelGeneration(); throw CancellationException("stopped") }
         }
         send("I have a cat", route = RouteResult.FallThrough(input = "I have a cat"))
-        chat.cancelGeneration()
-        advanceUntilIdle()
         model("Lovely.")
         chat.onInputChanged("It was a good day")
         chat.sendMessage()
