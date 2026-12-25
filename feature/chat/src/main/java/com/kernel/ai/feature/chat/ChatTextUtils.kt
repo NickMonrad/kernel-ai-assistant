@@ -1477,35 +1477,86 @@ internal fun withCalendarRefusal(left: String): String {
 }
 
 /**
- * What stays of a [reply] that the model wrote after its calendar call was refused (#3178). The model believes in the event, and the ways to say
- * so have no end, so nothing stays but the answer to another question in [userMessage]: a sentence with a word of that question that says
- * nothing of the event. Without one the user is asked to say the rest again. Blank when the user asked nothing else.
+ * What the user's message asks beside its main thing, the event or the code: every other sentence or clause that is not only thanks or a greeting.
  */
-internal fun answersAfterRefusal(reply: String, userMessage: String): String {
-    val (questions, event) = userMessage.split(QUESTION_START).partition { it.trimEnd().endsWith("?") || ASKS.containsMatchIn(plainClause(it)) }
-    val aboutEvent = event.flatMap(::contentWords).toSet()
-    val others = questions.filterNot { question ->
-        REMEMBERS.containsMatchIn(plainClause(question)) && contentWords(question).all { it in aboutEvent || REMEMBERS.containsMatchIn(it) || KEPT_FOR_LATER.containsMatchIn(it) }
+internal class OtherParts private constructor(private val parts: List<String>) {
+    /** The parts that nothing was said of, when the app itself said [handled] things: an action that ran, was refused, was denied or is asked about. */
+    fun open(handled: Int): OtherParts = OtherParts(parts.filter(::isInfoQuestion) + parts.filterNot(::isInfoQuestion).drop(handled))
+
+    fun isEmpty(): Boolean = parts.isEmpty()
+
+    /** A sentence of the model that went, [lost], can speak of a part that nothing in [said], what the user reads, speaks of. */
+    fun areLost(lost: String, said: String): Boolean {
+        val gone = contentWords(lost).toSet()
+        val read = contentWords(said).toSet()
+        return parts.any { part -> contentWords(part).let { of -> of.none { it in read } && (of.any { it in gone } || (!isInfoQuestion(part) && JOINS.containsMatchIn(lost))) } }
     }
-    if (others.isEmpty()) return ""
-    val asked = others.flatMap(::contentWords).toSet()
-    return reply.split(KEEPS_BOUNDARY).filter { sentence ->
-        val text = plainClause(sentence)
-        val words = contentWords(sentence)
-        words.any { it in asked } && words.none { it in aboutEvent } && '?' !in text && !FIRST_PERSON_WORD.containsMatchIn(text) && !KEPT_FOR_LATER.containsMatchIn(text)
-    }.joinToString("").trim().ifEmpty { FramedTurnGate.SAY_THE_REST_AGAIN }
+
+    companion object {
+        /**
+         * All that is left of the [message] without the event, up to its day and time, the question of how to remember it, thanks and greetings (#3178).
+         * In doubt it is left: one line too many does no harm, and a request that is lost in silence does.
+         */
+        fun besideEvent(message: String, hasCodeLine: Boolean): OtherParts {
+            val sentences = message.split(SENTENCE_GAP).filter { it.isNotBlank() }
+            val event = sentences.filter(EVENT_TIME::containsMatchIn).let { timed -> timed.firstOrNull { !it.trimEnd().endsWith("?") } ?: timed.firstOrNull() } ?: sentences.firstOrNull()
+            val left = sentences.flatMap { sentence ->
+                val time = EVENT_TIME.find(sentence)
+                if (sentence !== event) listOf(sentence)
+                else if (time == null) sentence.split(JOINT).drop(1)
+                else listOf(sentence.substring(0, time.range.first).split(JOINT).dropLast(1).joinToString(", "), sentence.substring(time.range.last + 1))
+            }
+            return OtherParts(
+                left.filterNot(::asksHowToRemember).flatMap { it.split(JOINT) }.map { if (hasCodeLine) it.replace(TOLD_CODE, "") else it }.filterNot { part ->
+                    val text = plainClause(part).trim(' ', ',', '.', '!', '?')
+                    text.split(' ').count { it.any(Char::isLetterOrDigit) } < 2 || ONLY_THANKS.matches(text) || ONLY_HELLO.matches(text) || ONLY_ACKNOWLEDGES.matches(text) || asksHowToRemember(part)
+                },
+            )
+        }
+
+        /** "How do I remember it?", "What should I do so I don't forget?", but not "How do I remember what to bring?" */
+        private fun asksHowToRemember(part: String) = plainClause(part).let { REMEMBERS.containsMatchIn(it) && !REMEMBERS_WHAT.containsMatchIn(it) } &&
+            contentWords(part).all { REMEMBERS.containsMatchIn(it) || KEPT_FOR_LATER.containsMatchIn(it) }
+
+        fun besideCode(message: String): OtherParts = OtherParts(partsOf(message).filterNot { NAMES_CODE.containsMatchIn(plainClause(it)) })
+
+        private fun partsOf(message: String) = message.split(PART_START).filter { part ->
+            val text = plainClause(part)
+            text.any(Char::isLetterOrDigit) && !ONLY_GREETS.matches(text) && !ONLY_HELLO.matches(text) && !ONLY_ACKNOWLEDGES.matches(text)
+        }
+
+        private fun isInfoQuestion(part: String) = INFO_QUESTION.containsMatchIn(plainClause(part))
+    }
 }
 
 private const val ASK_WORDS = "(?:what|what's|whats|how|how's|who|who's|where|where's|when|when's|why|which|is|are|do|does|did|can|could|will|would|should|tell me)"
+private const val NEW_SUBJECT = "(?:$ASK_WORDS|i|i'm|i've|i'd|i'll|we|we're|please|give me|find me|suggest)"
 
 /** A question can follow without a mark, as in speech: "I have a dentist visit on Tuesday at 3 what should I bring". */
-private val QUESTION_START =
-    Regex("(?i)(?<=[.!?])\\s+|\\n+|,?\\s+(?:and|also|but)\\s+(?=$ASK_WORDS\\b)|,\\s+(?=$ASK_WORDS\\b)|\\s+(?=(?:what|what's|whats|how|how's|who's|why)\\b)")
-private val ASKS = Regex("^$ASK_WORDS\\b")
+private val PART_START =
+    Regex("(?i)(?<=[.!?])\\s+|\\n+|,?\\s+(?:and|also|but)\\s+(?=$NEW_SUBJECT\\b)|,\\s+(?=$NEW_SUBJECT\\b)|\\s+(?=(?:what|what's|whats|how|how's|who's|why)\\b)")
+private val INFO_QUESTION = Regex("^(?:what|what's|whats|how|how's|who|who's|where|where's|when|when's|why|which|tell me)\\b")
+private val JOINS = Regex(",| and ")
+private val ONLY_HELLO = Regex("(?:hi|hey|hello|kia ora|morena|good (?:morning|afternoon|evening))(?: (?:there|jandal))?[ ,.!]*")
 
 /** "How do I remember it?" is about the event itself. */
 private val REMEMBERS = Regex("\\b(?:remember|forget|remind)")
-private val FIRST_PERSON_WORD = Regex("\\b(?:i|me|my|mine|we|us|our|let's|jandal)\\b")
+private val REMEMBERS_WHAT = Regex("\\b(?:remember|forget|remind)\\w*(?: me)? (?:what|which|who|where|when|how|why|if|whether)\\b")
+private val ONLY_THANKS = Regex("(?:thanks|thank you|cheers|ta)(?: (?:so much|very much|a lot|heaps|again|mate|jandal|for (?:that|your help|the help)))*")
+
+private val SENTENCE_GAP = Regex("(?<=[.!?])\\s+|\\n+")
+private val JOINT = Regex("(?i)[,;]\\s*|\\s+(?:and|but|also)\\s+|^\\s*(?:and|but|also)\\s+")
+
+/** The first day or time of a sentence with all that belongs to it: "on Tuesday the 5th at 3", "Mondays", "at half past two". */
+private val EVENT_TIME = run {
+    val day = "(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|today|tonight|tomorrow|(?:next|this) (?:week|month|year)|weekends?|mornings?|afternoons?|evenings?|arvo|noon|midnight|" +
+        "january|february|march|april|may|june|july|august|september|october|november|december)"
+    val number = "(?:(?:half|quarter|\\w+) (?:past|to) )?(?:\\d{1,2}(?:st|nd|rd|th|[:.]\\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: thirty| fifteen)?(?:\\s?[ap]\\.?m\\b\\.?| o'?clock)?"
+    Regex("(?i)\\b(?:$day|(?:at|on the|on) $number|\\d{1,2}(?::\\d{2})?\\s?[ap]\\.?m)\\b(?:,? (?:(?:at|on|the|of|in|around|about|from|to|till|until|next|this) ){0,3}(?:$day|$number)\\b)*")
+}
+
+/** A code that the user tells, with the words before it. The app's line speaks of it. */
+private val TOLD_CODE = Regex("(?i)^.*?(?:\\b(?:codes?|pins?|passwords?|passcodes?|numbers?|combo|combination|logins?)\\b.*?\\d{3,}|\\d{3,}.*?\\b(?:codes?|pins?|passwords?|passcodes?|numbers?|combo|combination|logins?)\\b)")
 private val KEPT_FOR_LATER = Regex("\\b(?:calendars?|diary|events?|appointments?|book(?:ed|ings?)|meetings?|remind\\w*|alarms?|timers?|schedul\\w*)\\b")
 
 /** Words that say nothing about what a question is about. */
@@ -1715,55 +1766,26 @@ private fun claimsDeed(clause: String, before: String, otherActionRan: Boolean):
 }
 
 /**
- * [reply] of a turn in which a code nobody asked to keep was refused (#3162), with [SECRET_NOT_SAVED] in place of its claims that
- * something was done with it, or null when it claims nothing. [confirmations] of other saves stand in for the claims that went.
- * After another action only words about keeping count: "I've set it for 7" is then true. When nothing else was saved
- * ([otherSaved]), a sentence with a finished save word goes, whatever it is said of. When the code was only [told], the line always
- * stands before the reply, so a sentence about something else stays.
- *
- * "I've saved the code and set your timer" claims two things and goes whole. [onOtherDeed] gets the other one as a sentence of its own,
- * "I've set your timer.", because only the caller knows whether that was done.
+ * [reply] of a turn in which a code nobody asked to keep was refused (#3162), without its sentences that claim something was done with it, or null
+ * when it claims nothing. A sentence goes whole: "I've saved the code and set your timer" claims two things, and the caller knows what was done.
+ * After another action only words about keeping count: "I've set it for 7" is then true. When nothing else was saved ([otherSaved]), a sentence
+ * with a finished save word goes, whatever it is said of. When the code was only [told], the line always stands before the reply, so a sentence
+ * about something else stays.
  */
-internal fun replyAfterRefusedCode(reply: String, confirmations: String, otherActionRan: Boolean, otherSaved: Boolean = confirmations.isNotEmpty(), told: Boolean = false, onOtherDeed: (String) -> Unit = {}): String? {
-    var hasTwoDeeds = false
-    val single = reply.split(SENTENCE_BOUNDARY).joinToString("") { sentence ->
+internal fun withoutCodeClaims(reply: String, otherActionRan: Boolean, otherSaved: Boolean, told: Boolean = false): String? {
+    val sentences = reply.split(SENTENCE_BOUNDARY)
+    val left = sentences.filterNot { sentence ->
+        if (told && namesOtherThing(sentence)) return@filterNot false
+        if (withoutSaveClaims(sentence) != sentence) return@filterNot true
+        if (sentence.trimEnd().endsWith("?") || CONDITION_LEAD.containsMatchIn(sentence.lowercase())) return@filterNot false
         val clauses = sentence.replace(Regex("(?:gone|went) ahead and "), "").split(CLAUSE_START)
-        // In any order: "I've set your timer and saved the code" too.
-        val others = clauses.filterIndexed { at, clause -> OTHER_DEED.containsMatchIn(clause) && (at > 0 || BY_JANDAL.containsMatchIn(clause)) }
-        fun claimsCode(text: String) = replyAfterRefusedCode(text, "", otherActionRan, otherSaved, told) != null
-        val rest = (clauses - others.toSet()).joinToString("").trimEnd('.', '!') + "."
-        if (others.isEmpty() || sentence.trimEnd().endsWith("?") || !(claimsCode(rest) || claimsCode("I've ${rest.replace(JOINING, "")}"))) return@joinToString sentence
-        hasTwoDeeds = true
-        others.forEach { onOtherDeed("I've ${it.replace(OTHER_DEED, "").trim().trimEnd('.', '!', ',')}.") }
-        // "Timer set, saved the code and ...": the first words are no claim about the code.
-        clauses.first().takeIf { it !in others && it.any(Char::isLetterOrDigit) && !ONLY_ACKNOWLEDGES.matches(it.lowercase().trim()) && !claimsCode("$it.") }?.let { " ${it.trim()}." }.orEmpty()
+        GOT_KEPT.containsMatchIn(sentence.lowercase()) || claimsDeed(sentence, "", otherActionRan) || clauses.indices.any { at ->
+            val before = clauses.take(at).joinToString("")
+            claimsDeed(clauses[at], before, otherActionRan) || (!otherSaved && reportsSave(clauses[at], before, otherActionRan))
+        }
     }
-    if (hasTwoDeeds) {
-        val left = replyAfterRefusedCode(single, confirmations, otherActionRan, otherSaved, told)
-        return left ?: listOf(confirmations, SECRET_NOT_SAVED, single.trim().takeUnless { ONLY_ACKNOWLEDGES.matches(it.lowercase()) }.orEmpty()).filter { it.isNotBlank() }.joinToString("\n\n")
-    }
-    fun trimmed(text: String) = text.split("\n").joinToString("\n", transform = ::withoutSaveClaims)
-    fun stays(sentence: String) = told && namesOtherThing(sentence)
-    val trimmed = if (told) reply.split(SENTENCE_BOUNDARY).joinToString("") { if (stays(it)) it else trimmed(it) } else trimmed(reply)
-    var claimed = trimmed != reply
-    val left = trimmed.split(SENTENCE_BOUNDARY).joinToString("") { sentence ->
-        if (stays(sentence) || sentence.trimEnd().endsWith("?") || CONDITION_LEAD.containsMatchIn(sentence.lowercase())) return@joinToString sentence
-        val clauses = sentence.replace(Regex("(?:gone|went) ahead and "), "").split(CLAUSE_START)
-        val reported = !otherSaved && clauses.indices.any { reportsSave(clauses[it], clauses.take(it).joinToString(""), otherActionRan) }
-        val at = if (reported) 0 else clauses.indices.firstOrNull { claimsDeed(clauses[it], clauses.take(it).joinToString(""), otherActionRan) }
-        // "Your code, 5160, is saved.", "I've got Max and the code noted down."
-        if (GOT_KEPT.containsMatchIn(sentence.lowercase()) || (at == null && claimsDeed(sentence, "", otherActionRan))) return@joinToString "".also { claimed = true }
-        if (at == null) return@joinToString sentence
-        claimed = true
-        // What follows the claim stays only as a new thought: "..., but don't share it".
-        val rest = clauses.withIndex().dropWhile { it.index <= at || !Regex("^,? (?:and|but|so) ").containsMatchIn(it.value) }
-            .filterNot { claimsDeed(it.value, "", otherActionRan) || (!otherSaved && reportsSave(it.value, "", otherActionRan)) }.joinToString("") { it.value }
-        listOf(clauses.take(at).joinToString(""), rest.replace(JOINING, "")).map { it.trim().trimEnd('.', '!', ',') }.filter { it.any(Char::isLetterOrDigit) }
-            .joinToString("") { " ${it.replaceFirstChar(Char::uppercase)}." }
-    }.trim()
-    if (!claimed) return null
-    val hasAnswer = left.any(Char::isLetterOrDigit) && !ONLY_ACKNOWLEDGES.matches(left.lowercase())
-    return listOf(confirmations, SECRET_NOT_SAVED, left.takeIf { hasAnswer }.orEmpty()).filter { it.isNotBlank() }.joinToString("\n\n")
+    if (left.size == sentences.size) return null
+    return left.joinToString("").trim().takeUnless { ONLY_ACKNOWLEDGES.matches(it.lowercase()) || it.none(Char::isLetterOrDigit) }.orEmpty()
 }
 
 /** Words about keeping the fact, in a reply of a turn that saved nothing (#3135): "Nut-free for Rosalind is definitely noted". */
@@ -1775,8 +1797,6 @@ private val KEEPS_IT = Regex(
 private val SAYS_UNSAVED = Regex("""\b(?:isn't|is not|wasn't|not been|haven't|have not|couldn't|could not|can't|didn't|did not|not) (?:\w+ )?saved?\b""")
 private val CLAUSE_START = Regex("(?=,? (?:and|but|so) |, | [\u2013\u2014-] )")
 private val DONE_WORD = Regex("""\b(?:set|started|added|sent|on|off|ready|created|calling|playing|opened|running|cancelled|stopped|done)\b""")
-private val BY_JANDAL = Regex("(?i)^\\s*(?:i['\u2019]ve|i have|i)\\b")
-private val OTHER_DEED = Regex("(?i)^,?\\s*(?:and )?(?:(?:i['\u2019]ve|i have|i|also|just|then|now) ){0,3}(?=(?:$CLOCK_DONE|$REMOVAL_DONE|sent|turned|switched|called|booked|put|popped)\\b)")
 private val LOOSE_COMMA = Regex(",(?=[.!])")
 private val JOINING = Regex("^(?:[,\\s\u2013\u2014-]|(?:and|but|so) )+")
 
