@@ -50,6 +50,23 @@ class RouterRememberWithStatementTest {
         assertEquals(null, saveContent(router.route(input)), input)
     }
 
+    /** The code alone is saved, and [request] goes to the model, which can carry it out. Or nothing is saved, as before (#2951). */
+    private fun assertNotSwallowed(input: String, request: String, code: String = "my shed code is 4417") {
+        val result = router.route(input)
+        val saved = saveContent(result) ?: return
+        assertEquals(code, saved, input)
+        assertEquals(request, (result as RouteResult.Clauses).handOff?.handOff, input)
+    }
+
+    /** [request] was refused with the save. Now the code is saved and the model gets [request], with the [frame] it has alone. */
+    private fun assertHandedOver(request: String, frame: FallThroughFrame? = null) {
+        val input = "Please remember my code is 4417. $request"
+        val result = assertInstanceOf(RouteResult.Clauses::class.java, router.route(input), input)
+        assertEquals("my code is 4417", saveContent(result), input)
+        assertEquals(request, result.handOff?.handOff, input)
+        assertEquals(frame, result.handOff?.frame, input)
+    }
+
     // Statement after the request: one save, the statement stays in the saved text.
 
     @Test
@@ -86,8 +103,9 @@ class RouterRememberWithStatementTest {
             "my shed code is 4417. I changed it yesterday",
             "I changed it yesterday.",
         )
-        // "It opens the blue shed." has an -s verb, which the narrow form no longer accepts: dev's refusal stays.
-        assertRefused("Please remember my shed code is 4417. It opens the blue shed.")
+        for (said in listOf("It opens the blue shed.", "Aroha's locker is 12.", "She works at the hospital.", "Her husband drives a ute.")) {
+            assertSavedAndAnswered("Please remember my shed code is 4417. $said", "my shed code is 4417. ${said.dropLast(1)}", said)
+        }
     }
 
     @Test
@@ -158,13 +176,13 @@ class RouterRememberWithStatementTest {
 
     @Test
     fun `a command verb used as a verb is not joined`() {
-        assertNoSave("It's time to lock the car. Remember my shed code is 4417.")
+        assertNotSwallowed("It's time to lock the car. Remember my shed code is 4417.", "It's time to lock the car.")
     }
 
     @Test
     fun `a statement with a connector is not joined`() {
-        assertNoSave("I've fallen and I'm hurt. Remember my shed code is 4417.")
-        assertNoSave("Remember my shed code is 4417. The lounge is dark and Sarah is out.")
+        assertNotSwallowed("I've fallen and I'm hurt. Remember my shed code is 4417.", "I've fallen and I'm hurt.")
+        assertNotSwallowed("Remember my shed code is 4417. The lounge is dark and Sarah is out.", "The lounge is dark and Sarah is out.")
     }
 
     // Two saves with a statement: two saves stay two, never one memory with "Remember" inside.
@@ -206,18 +224,20 @@ class RouterRememberWithStatementTest {
     )
 
     @Test
-    fun `a request after a remember request is never saved`() {
-        requests.forEach { assertNoSave("Please remember my shed code is 4417. $it") }
+    fun `a request after a remember request is never part of the memory`() {
+        requests.forEach { assertNotSwallowed("Please remember my shed code is 4417. $it", it) }
     }
 
     @Test
     fun `a request before a remember request is never saved`() {
-        requests.forEach { assertNoSave("$it Remember my shed code is 4417.") }
+        requests.forEach { assertNotSwallowed("$it Remember my shed code is 4417.", it) }
     }
 
     @Test
     fun `an emergency statement before a remember request reaches the model`() {
-        assertNoSave("I've fallen and I'm hurt. Remember my shed code is 4417.")
+        val input = "I've fallen and I'm hurt. Remember my shed code is 4417."
+        assertNotSwallowed(input, "I've fallen and I'm hurt.")
+        assertNotNull((router.route(input) as RouteResult.Clauses).handOff)
     }
 
     // Two facts: unchanged, each saves on its own.
@@ -251,7 +271,7 @@ class RouterRememberWithStatementTest {
         )
     }
 
-    // Not a statement: keep the refusal on dev.
+    // Not a statement. A clear question or request goes to the model beside the save. Otherwise dev's refusal stays.
 
     @Test
     fun `a request to text someone beside a remember request keeps the refusal`() {
@@ -269,13 +289,13 @@ class RouterRememberWithStatementTest {
     }
 
     @Test
-    fun `a yes or no question beside a remember request keeps the refusal`() {
-        assertRefused("Please remember my code is 4417. Is it a test?")
+    fun `a yes or no question beside a remember request goes to the model`() {
+        assertHandedOver("Is it a test?")
     }
 
     @Test
-    fun `a conditional command beside a remember request keeps the refusal`() {
-        assertRefused("Please remember my code is 4417. If Sarah calls, cancel the alarm.")
+    fun `a conditional command beside a remember request goes to the model`() {
+        assertHandedOver("If Sarah calls, cancel the alarm.", FallThroughFrame.Conditional)
     }
 
     @Test
@@ -284,6 +304,63 @@ class RouterRememberWithStatementTest {
     }
 
     // Mentions, negations and reports never save beside a statement.
+
+    /** A question or a request in the same message left the fact unsaved, although the user said "remember" (#2951, #2956). */
+    @Test
+    fun `a question beside a remember request is answered and the fact is saved`() {
+        val fact = "my sister lives in Nelson"
+        for (asked in listOf("What should I cook for dinner?", "Any ideas for dinner?", "How far is it to Picton?", "Can you tell me a joke?", "Do cats like cheese?", "Should I ring her tonight?")) {
+            for (input in listOf("Remember my sister lives in Nelson. $asked", "$asked Remember my sister lives in Nelson.")) {
+                val result = assertInstanceOf(RouteResult.Clauses::class.java, router.route(input), input)
+                assertEquals(fact, saveContent(result), input)
+                assertEquals(asked, result.handOff?.handOff, input)
+            }
+        }
+        val more = router.route("Remember my sister lives in Nelson. She works at the hospital. What should I cook for dinner?") as RouteResult.Clauses
+        assertEquals("$fact. She works at the hospital", saveContent(more))
+        assertEquals("She works at the hospital. What should I cook for dinner?", more.handOff?.handOff)
+    }
+
+    @Test
+    fun `a correction beside a remember request stays in the saved text`() {
+        for (said in listOf("No wait, 4418.", "Sorry, it's 4418.", "I mean 4418.", "Oops, 4418.", "No, 4418.", "Sorry, 4418 not 4417.")) {
+            assertEquals("my shed code is 4417. ${said.dropLast(1)}", saveContent(router.route("Remember my shed code is 4417. $said")), said)
+        }
+    }
+
+    /** "Sorry, find me a plumber." starts as a correction does. It is not kept, and "No wait, Napier." can't be told from it, so nothing changes there. */
+    @Test
+    fun `a request that starts like a correction is not part of the memory`() {
+        for (said in listOf("Oh, find me a plumber.", "No wait, Napier.", "And remember she hates mushrooms.", "Cancel that.")) {
+            assertNoSave("Remember my sister lives in Nelson. $said")
+            assertNoSave("Remember my sister lives in Nelson. $said What should I cook?")
+        }
+    }
+
+    /** A code beside a fact about something else was not asked to be kept. */
+    @Test
+    fun `a code told beside another fact is not saved`() {
+        for (code in listOf("Aroha's locker code is 4417.", "Mum's gate has the code 5521.", "She uses the pin 5521.")) {
+            for (input in listOf(
+                "Remember my sister works in Nelson. $code", "$code Remember my sister works in Nelson.", "Remember my sister works in Nelson. $code What should I cook?",
+                "Remember my sister works in Nelson. What should I cook? $code", "Remember my sister works in Nelson. She likes it there. $code What should I cook?",
+            )) assertFalse(Regex("4417|tui4ever|5521").containsMatchIn(saveContent(router.route(input)).orEmpty()), input)
+        }
+    }
+
+    /** What would be neither kept nor answered as a question keeps the refusal, which says that nothing is saved. */
+    @Test
+    fun `no statement is lost without a word`() {
+        for (input in listOf("Remember my sister lives in Nelson. What should I cook? She works at the hospital.", "Remember my sister lives in Nelson. What should I cook? The red one is hers.")) assertNoSave(input)
+    }
+
+    @Test
+    fun `what is no clear save beside a question is still not saved`() {
+        listOf(
+            "Remember what I said. What should I cook?", "Remember when we went to Taupo. What a trip that was!", "Do you remember my sister? What should I cook?",
+            "I can't remember my code. What should I do?", "Remember my sister lives in Nelson. Forget my shed code.",
+        ).forEach { assertNoSave(it) }
+    }
 
     @Test
     fun `negated remember request does not save`() {
@@ -322,19 +399,18 @@ class RouterRememberWithStatementTest {
 
     @Test
     fun `a narrow request after a remember request is never saved`() {
-        narrowRequests.forEach { assertNoSave("Please remember my shed code is 4417. $it") }
+        narrowRequests.forEach { assertNotSwallowed("Please remember my shed code is 4417. $it", it) }
     }
 
     @Test
     fun `a narrow request before a remember request is never saved`() {
-        narrowRequests.forEach { assertNoSave("$it Remember my shed code is 4417.") }
+        narrowRequests.forEach { assertNotSwallowed("$it Remember my shed code is 4417.", it) }
     }
 
     @Test
     fun `a fall-through statement before a remember request is not joined`() {
-        // dev does not refuse these, so the statement join does not run and nothing is saved from the statement.
-        assertNoSave("I've fallen. Remember my shed code is 4417.")
-        assertNoSave("I'm hurt. Remember my shed code is 4417.")
+        assertNotSwallowed("I've fallen. Remember my shed code is 4417.", "I've fallen.")
+        assertNotSwallowed("I'm hurt. Remember my shed code is 4417.", "I'm hurt.")
     }
 
     @Test

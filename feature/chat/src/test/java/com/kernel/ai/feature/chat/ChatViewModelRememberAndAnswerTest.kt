@@ -183,6 +183,25 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertTrue(prompts.first().contains("I've fallen."), prompts.first())
     }
 
+    /** #2951: nothing was saved when a question or a request stood beside the fact, and the model could only read. */
+    @Test
+    fun `a fact beside a question is saved once and the question is answered`() = runTest(dispatcher) {
+        val rows = listOf(
+            "Remember my sister lives in Nelson. What should I cook for dinner?" to "What should I cook for dinner?",
+            "Any ideas for dinner? Remember my sister lives in Nelson." to "Any ideas for dinner?",
+        )
+        for ((said, asked) in rows) {
+            contents.clear()
+            shown.clear()
+            prompts.clear()
+            model("How about a roast?")
+            send(said)
+            assertEquals(listOf("my sister lives in Nelson"), contents, said)
+            assertEquals(listOf("Saved: \"my sister lives in Nelson\".", "How about a roast?"), shown, said)
+            assertTrue(prompts.single().contains(asked) && prompts.single().contains("Do not save it again"), "$prompts")
+        }
+    }
+
     @Test
     fun `a model that saves the same fact again stores it once and its reply stays visible`() = runTest(dispatcher) {
         for (repeat in listOf(saved, "my gate code is 7719", "Kiri's gate code is 7719", "The user's gate code is 7719.")) {
@@ -557,10 +576,61 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `a spoken turn is one speech, the answer`() = runTest(dispatcher) {
+    fun `a spoken turn is one speech, the answer and then the save`() = runTest(dispatcher) {
+        model(advice)
+        send(remember, voice = true)
+        assertEquals(listOf("$advice I've saved that."), spoken)
+    }
+
+    /** #2956: the card was only shown, so by voice nobody heard whether the fact was kept. */
+    @Test
+    fun `voice says that nothing was saved when the request was taken back`() = runTest(dispatcher) {
+        model(advice)
+        send("Remember my gate code is 7719. Don't save that. I've fallen.", voice = true)
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(listOf("$advice I won't save that."), spoken)
+    }
+
+    @Test
+    fun `voice does not say that a failed save was made`() = runTest(dispatcher) {
+        saveResult = { SkillResult.Failure("save_memory", "The memory store is full.") }
         model(advice)
         send(remember, voice = true)
         assertEquals(listOf(advice), spoken)
+    }
+
+    /** #2844: "Aroha's birthday is …" ended in a "noted" from the model, with nothing saved. */
+    @Test
+    fun `a named birthday is saved by the app, and a claim about another form is not shown`() = runTest(dispatcher) {
+        val dates = mutableListOf<Map<String, String>>()
+        every { skillRegistry.get("save_important_date") } returns object : Skill {
+            override val name = "save_important_date"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                dates += call.arguments
+                return SkillResult.DirectReply("Saved Aroha's birthday.")
+            }
+        }
+        model("Got it, I've noted Aroha's birthday for you.")
+        send("aroha's birthday is on the 14th of may")
+        assertEquals(listOf(mapOf("label" to "aroha's birthday", "date" to "14th of may")), dates)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+
+        shown.clear()
+        send("Aroha's birthday is in May.")
+        assertEquals(1, dates.size)
+        assertEquals(emptyList<String>(), contents)
+        assertTrue(shown.isNotEmpty() && shown.none { "noted" in it }, "$shown")
+    }
+
+    @Test
+    fun `a spoken take-back without punctuation stores nothing and says so`() = runTest(dispatcher) {
+        model(advice)
+        send("remember my dog is called max actually don't save that", voice = true)
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(listOf("I won't save that."), spoken)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
     /** The turn's model may answer but not act or save, and no skill runs: as before for "Never mind.", and after a second take-back. */

@@ -56,6 +56,14 @@ internal object RememberTurn {
 
     fun isRememberHead(sentence: String): Boolean = REMEMBER_HEAD_RE.containsMatchIn(sentence)
 
+    private val OTHER_SAVE_HEAD_RE = Regex(
+        "^(?:(?:can|could|would|will)\\s+you\\s+)?(?:please\\s+)?(?:don['\u2019]?t\\s+forget|note|save|store|memori[sz]e|make\\s+a\\s+note|keep\\s+in\\s+mind)\\s+[^\\s.?!\u2026;]",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "Don't forget X", "Note that X", "Save that X": other words that ask for a save. Only a take-back after them is read here (#2956). */
+    fun isOtherSaveHead(sentence: String): Boolean = OTHER_SAVE_HEAD_RE.containsMatchIn(sentence)
+
     /** Lower case, straight apostrophes, no closing stop. Quotes stay, so a quoted "Never mind." never matches a rule here. */
     private fun plainText(sentence: String): String =
         sentence.lowercase().replace('\u2019', '\'').replace(Regex("\\s+"), " ").trim().trimEnd('.', '!', '?', '\u2026', ';', ',', ' ')
@@ -246,6 +254,19 @@ internal object RememberTurn {
     /** "Don't store the gate code.": the line "I won't store the gate code." is untrue beside a save, whatever the object is. */
     fun refusesKeeping(sentence: String): Boolean =
         aboutKeeping(sentence) != null || KEEPS_ANYTHING_RE.containsMatchIn(plainText(sentence))
+
+    // ── Corrections ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+    private const val CORRECTION_LEAD = "(?:(?:oh|no|nah|sorry|wait|hang on|actually|oops|i mean|i meant|correction|make that)\\b,? ?){1,4}"
+    private val CORRECTION_LEAD_RE = Regex("^$CORRECTION_LEAD")
+
+    /** Only a number, or "Nelson not Napier": anything else after the lead can be a request ("Sorry, wake me early."). */
+    private val CORRECTION_RE = Regex("^$CORRECTION_LEAD(?:(?:it's|it is|that's) )?(?:\\d[\\d -]*|[^ ,]+(?: [^ ,]+)?,? not [^ ,]+(?: [^ ,]+)?)$")
+
+    /** What changes the fact before it: "No wait, 4418.". Without it only the wrong value would be saved, so it is kept in the saved text. */
+    fun isCorrection(sentence: String): Boolean = !sentence.contains('?') && CORRECTION_RE.containsMatchIn(plainText(sentence))
+
+    fun startsLikeCorrection(sentence: String): Boolean = CORRECTION_LEAD_RE.containsMatchIn(plainText(sentence))
 
     // ── Thanks and goodbyes: matched as a whole sentence ─────────────────────────────────────────────────────────────
 
