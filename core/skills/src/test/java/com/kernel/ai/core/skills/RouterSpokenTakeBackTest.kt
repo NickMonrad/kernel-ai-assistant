@@ -29,7 +29,7 @@ class RouterSpokenTakeBackTest {
                 }
             }
         }
-        for (said in listOf("my gate code is 7719 don't save that", "my dog is called max, don't save it", "my dog is called max, actually never mind", "my dog is called max, wait, scrap that")) {
+        for (said in listOf("my gate code is 7719 don't save that", "my dog is called max, don't save that", "my dog is called max, no, don't save it", "my dog is called max, actually never mind", "my dog is called max, wait, scrap that")) {
             assertTrue((router.route("remember $said") as? RouteResult.Clauses)?.takenBack != null, said)
         }
     }
@@ -42,7 +42,7 @@ class RouterSpokenTakeBackTest {
             "my motto is never mind the weather", "the password hint is never mind", "my favourite song is hello, actually never mind", "the album is called hello, wait never mind",
             "my favourite line is \"i'm sorry, actually never mind\"", "mum said dinner is at 6, actually never mind", "tama told me his code is 7719 no don't save that",
             // About the thing.
-            "the milk is off don't save it", "the milk is off don't keep it", "the kids are little they don't remember that", "the twins were babies my parents actually don't remember that",
+            "the milk is off don't save it", "the milk is off, don't save it", "the milk is off don't keep it", "the kids are little they don't remember that", "the twins were babies my parents actually don't remember that",
             // It doesn't end the message, or the fact isn't finished.
             "my dog is called max don't save that remember my cat is called tom", "my dog is called actually don't save that",
         ).forEach { assertWhole(it) }

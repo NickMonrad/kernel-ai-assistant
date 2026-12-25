@@ -355,9 +355,10 @@ object ForgetMemoryMatcher {
         // A request about the name itself has no looser form: "Nick's cat's name" is not Nick's name.
         val found = if (strict.isNotEmpty() || asked.isAboutMyName(userName)) strict else looseMatches(asked, memories, userName)
         if (found.isNotEmpty() || newValue == null) return found
-        // "My old address" was saved as "my address": it became old later. A memory of the new one is not it.
+        // "My old address" was saved as "my address": it became old later. A memory of the new one is not it, with or without its town.
+        val value = newValue.substringBefore(',')
         val plain = OLD_RE.replace(query, "$1 ")
-        return if (plain == query) found else coreMatches(plain, core.filterNot { NEW_RE.containsMatchIn(it.text) || it.text.contains(newValue, ignoreCase = true) }, userName)
+        return if (plain == query) found else coreMatches(plain, core.filterNot { NEW_RE.containsMatchIn(it.text) || it.text.contains(value, ignoreCase = true) }, userName)
     }
 
     private val OLD_RE = Regex("^((?:$OWNER|(?:$W )?\\p{L}+['’]s)) (?:old|previous|former) (?=\\S)", RegexOption.IGNORE_CASE)

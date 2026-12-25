@@ -285,7 +285,7 @@ object ForgetPlanner {
             requestMessageId = stored.requestMessageId,
             unlisted = all.size - memories.size,
             left = if (memories.any { !it.isCore }) all.size - memories.size else {
-                ForgetMemoryMatcher.coreMatches(asked, shortened(stored.core.filter { it.id !in listed }), name.stems, stored.replacement?.value).size
+                ForgetMemoryMatcher.coreMatches(asked, shortened(stored.core.filter { it.id !in listed }), name.stems).size
             },
             changed = before?.memories.orEmpty().map { it.id }.filterTo(HashSet()) { it in current && it !in listed },
             dates = stored.dates,

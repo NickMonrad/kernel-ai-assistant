@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.natives.ForgetReplacement
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.natives.SaveRequest
 import com.kernel.ai.core.skills.natives.UnaskedSecrets
@@ -6120,8 +6121,25 @@ class QuickIntentRouter(
             routeMessage(withStop).let { if (it is RouteResult.Clauses && it.takenBack != null) return it.copy(input = rawInput.trim()) }
         }
         val route = routeMessage(rawInput)
-        return if (route is RouteResult.FallThrough && route.frame == null && route.handOff == null) namedBirthday(rawInput) ?: route else route
+        return when {
+            route !is RouteResult.FallThrough || route.handOff != null -> route
+            route.frame == null -> namedBirthday(rawInput) ?: route
+            route.frame == FallThroughFrame.UnsafeClauses -> forgetTakenBack(rawInput) ?: route
+            else -> route
+        }
     }
+
+    /**
+     * #3051: "Forget my old address. My new one is 5 Kea Street. Don't save that, I mean it." went to the model, which could still ask to
+     * forget. The forget action reads the take-back itself, does nothing and says so.
+     */
+    private fun forgetTakenBack(input: String): RouteResult? {
+        val query = FORGET_LEAD_RE.matchEntire(RouterLeads.strip(input).text.trim())?.groupValues?.get(1) ?: return null
+        if (ForgetReplacement.read(query) != ForgetReplacement.TakenBack) return null
+        return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
+    }
+
+    private val FORGET_LEAD_RE = Regex("(?:please )?forget (.{1,300})", RegexOption.IGNORE_CASE)
 
     /**
      * #2844: "Aroha's birthday is 14 May", and nothing else in the message, is saved as a date. One word before the "'s", so there is no place

@@ -44,11 +44,14 @@ internal object SpokenTakeBack {
         val afterComma = fact.lastOrNull()?.let { it in ",-\u2013\u2014" } == true
         val endsInNumber = fact.trimEnd(' ', ',', '-', '\u2013', '\u2014').lastOrNull()?.isDigit() == true
         if (!RememberTurn.isExplicitTakeBack(rest)) return afterComma && (CLEAR_LEAD_RE.containsMatchIn(rest) || endsInNumber)
-        if (afterComma) return true
+        val hasLead = LEAD_RE.containsMatchIn(rest)
+        // "The milk is off, don't save it" may be about the milk.
+        if (afterComma && (hasLead || endsInNumber)) return true
         if (!THAT_RE.containsMatchIn(rest)) return false
+        if (afterComma) return true
         // "The kids actually don't remember that."
         val isOwnWords = if (REMEMBER_RE.containsMatchIn(rest)) !rest.startsWith("actually", ignoreCase = true) else true
-        return (LEAD_RE.containsMatchIn(rest) && isOwnWords) || endsInNumber
+        return (hasLead && isOwnWords) || endsInNumber
     }
 
     private const val REPORTS = "says?|said|tells?|told|asks?|asked|reckons?|reckoned|wrote|writes"

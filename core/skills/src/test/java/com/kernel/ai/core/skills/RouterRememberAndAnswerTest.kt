@@ -359,6 +359,20 @@ class RouterRememberAndAnswerTest {
         }
     }
 
+    /** #3051: the forget action reads the take-back, and nothing else may get these words. */
+    @Test
+    fun `a forget request that is taken back whole goes to the forget action`() {
+        val asked = "my old address. My new one is 5 Kea Street."
+        for (back in listOf("Never mind.", "No stop.", "Don't save that, I mean it.", "Actually no.")) {
+            val result = router.route("Forget $asked $back") as RouteResult.RegexMatch
+            assertEquals("forget_memory", result.intent.intentName, back)
+            assertTrue(result.intent.params["query"].orEmpty().contains(back.dropLast(1)), back)
+        }
+        for (more in listOf("What's the weather?", "Just forget it.", "Don't save that, I've fallen.")) {
+            assertTrue((router.route("Forget $asked $more") as? RouteResult.RegexMatch)?.intent?.intentName != "forget_memory", more)
+        }
+    }
+
     @Test
     fun `a take-back after two requests is about the last one`() {
         val result = router.route("Remember my dog is called Max. Remember my cat is called Tom. Actually, don't save that.") as RouteResult.Clauses
@@ -387,6 +401,16 @@ class RouterRememberAndAnswerTest {
         val result = router.route("Remember my gate code is 7719. I need an ambulance.") as RouteResult.Clauses
         assertTrue(result.emergencyCall != null)
         assertEquals("I haven't done the rest yet: Remember my gate code is 7719. Ask me again.", result.emergencyNote)
+        // Either order, and never a save beside it: the note says that the fact is still to do.
+        for (fact in listOf("my gate code is 7719", "my sister lives in Nelson")) {
+            val turns = listOf("Remember $fact. I need an ambulance.", "Remember $fact. Call 111.", "Remember $fact. Call an ambulance.") +
+                listOf("I need an ambulance.", "Get me an ambulance.", "Call 111.").map { "$it Remember $fact." }
+            for (turn in turns) {
+                val call = router.route(turn) as RouteResult.Clauses
+                assertTrue(call.emergencyCall != null && saves(call).isEmpty(), turn)
+                assertEquals("I haven't done the rest yet: remember $fact. Ask me again.", call.emergencyNote?.replace("Remember", "remember"), turn)
+            }
+        }
         for (said in listOf("My neighbour can call an ambulance.", "How do I call an ambulance?", "If I fall, call 111.", "Did you call 111?")) {
             assertNull((router.route("Remember my gate code is 7719. $said") as? RouteResult.Clauses)?.emergencyCall, said)
         }
