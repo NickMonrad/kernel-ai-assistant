@@ -7,7 +7,8 @@ import org.junit.jupiter.api.Test
 /** #3162: save_memory refused a code nobody asked to keep. No reply may then say that it was kept. All values are made up. */
 class ReplyAfterRefusedCodeTest {
 
-    private fun shown(reply: String, confirmations: String = "", otherActionRan: Boolean = confirmations.isNotEmpty()) = replyAfterRefusedCode(reply, confirmations, otherActionRan) ?: reply
+    private fun shown(reply: String, confirmations: String = "", otherActionRan: Boolean = confirmations.isNotEmpty()) =
+        withoutCodeClaims(reply, otherActionRan, otherSaved = confirmations.isNotEmpty())?.let { left -> listOf(confirmations, SECRET_NOT_SAVED, left).filter { it.isNotEmpty() }.joinToString("\n\n") } ?: reply
 
     /** The reply, and what is left of it beside the app's line. */
     private val claims = listOf(
@@ -31,13 +32,13 @@ class ReplyAfterRefusedCodeTest {
         "I won't forget it!" to "",
         "I jotted it down." to "",
         "I'm keeping a record of 5160 for you." to "",
-        "All good, I've gone ahead and filed the code." to "All good.",
+        "All good, I've gone ahead and filed the code." to "",
         "I\u2019ve **registered** your caravan code." to "",
         "Your code, 5160, is saved." to "",
         "I've committed 5160 to memory." to "",
         "Everything's been recorded." to "",
-        "I've put your PIN somewhere safe, but don't share it with anyone." to "Don't share it with anyone.",
-        "Five one six zero, I've got that down." to "Five one six zero.",
+        "I've put your PIN somewhere safe, but don't share it with anyone." to "",
+        "Five one six zero, I've got that down." to "",
     )
 
     @Test
@@ -67,16 +68,17 @@ class ReplyAfterRefusedCodeTest {
             "Your caravan code, 5160, has been saved.", "Your code's been recorded.", "That one's saved.", "Caravan code saved.", "Caravan code: 5160 (saved).", "5160 - noted!", "All your details have been updated.",
             "The number is safely stored with me.", "Kept!", "Everything you told me is logged.",
         )) assertEquals(SECRET_NOT_SAVED, shown(reply), reply)
-        assertEquals("$SECRET_NOT_SAVED\n\nDon't share it with anyone.", shown("Your PIN is saved, but don't share it with anyone."))
+        assertEquals(SECRET_NOT_SAVED, shown("Your PIN is saved, but don't share it with anyone."))
         for (reply in listOf(
             "Codes are best kept in a password manager.", "It can be saved if you ask me.", "Have you saved it on your phone?", "Once you say remember, it's saved.", "You've stored it in your phone already.",
             "Make sure it's written down and kept somewhere safe.", "It isn't stored.",
         )) assertEquals(reply, shown(reply), reply)
         // The router saved something in this turn, so this can be true.
-        assertEquals(null, replyAfterRefusedCode("Your dog's name is saved.", "", otherActionRan = false, otherSaved = true))
+        assertEquals(null, withoutCodeClaims("Your dog's name is saved.", otherActionRan = false, otherSaved = true))
     }
 
-    private fun told(reply: String) = replyAfterRefusedCode(reply, "", otherActionRan = false, told = true)
+    private fun told(reply: String) =
+        withoutCodeClaims(reply, otherActionRan = false, otherSaved = false, told = true)?.let { left -> listOf(SECRET_NOT_SAVED, left).filter { it.isNotEmpty() }.joinToString("\n\n") }
 
     @Test
     fun `what a memory says of other things stays beside a told code`() {
@@ -148,7 +150,7 @@ class ReplyAfterRefusedCodeTest {
 
     @Test
     fun `a reply that claims nothing stays as it is`() {
-        for (reply in ordinary) for (ran in listOf(false, true)) assertEquals(null, replyAfterRefusedCode(reply, "", ran), reply)
+        for (reply in ordinary) for (ran in listOf(false, true)) assertEquals(null, withoutCodeClaims(reply, ran, otherSaved = false), reply)
     }
 
     @Test

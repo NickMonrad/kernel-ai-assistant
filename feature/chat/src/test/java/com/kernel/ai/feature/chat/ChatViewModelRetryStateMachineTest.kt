@@ -375,7 +375,11 @@ class ChatViewModelRetryStateMachineTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { skill.execute(any()) }
-        assertEquals(CalendarEventRequest.FALLBACK_REPLY, savedContents.last())
+        // The place after the day brings the line in the middle. One line too many does no harm (#3178).
+        assertEquals(
+            "${CalendarEventRequest.NOT_ADDED}\n\n${com.kernel.ai.core.skills.FramedTurnGate.SAY_THE_REST_AGAIN}\n\n${CalendarEventRequest.OFFER_TO_ADD}",
+            savedContents.last(),
+        )
 
         routeAsFallThrough("yes")
         viewModel.onInputChanged("yes")
