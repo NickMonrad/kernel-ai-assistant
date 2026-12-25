@@ -151,8 +151,15 @@ class ExternalPromptTrustTest {
 
     @Test
     fun `restored activity does not resolve any external prompt extras`() {
-        assertTrue(shouldResolvePromptExtrasOnActivityCreate(savedInstanceStatePresent = false))
-        assertFalse(shouldResolvePromptExtrasOnActivityCreate(savedInstanceStatePresent = true))
+        assertTrue(shouldResolvePromptExtrasOnActivityCreate(savedInstanceStatePresent = false, launchedFromHistory = false))
+        assertFalse(shouldResolvePromptExtrasOnActivityCreate(savedInstanceStatePresent = true, launchedFromHistory = false))
+    }
+
+    @Test
+    fun `task reopened from Recents does not replay the original launch extras (#1467)`() {
+        // Recents restarts the task's root with its original intent, with no saved state and the history flag set.
+        assertFalse(shouldResolvePromptExtrasOnActivityCreate(savedInstanceStatePresent = false, launchedFromHistory = true))
+        assertFalse(shouldResolvePromptExtrasOnActivityCreate(savedInstanceStatePresent = true, launchedFromHistory = true))
     }
 
     private fun resolve(
