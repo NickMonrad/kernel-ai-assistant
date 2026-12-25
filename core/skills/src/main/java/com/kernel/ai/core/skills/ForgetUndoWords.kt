@@ -3,30 +3,37 @@ package com.kernel.ai.core.skills
 /**
  * The words that undo a forget (#2960). Each must be the whole message. [isExplicit] names the forget, so it counts anywhere.
  * [isBare] can mean anything that was just done, so the chat takes it only straight after the reply to a forget; everywhere
- * else it goes where it always went.
+ * else it goes where it always went. There, "no," or "oops," may come first: see [countsAfterForget].
  */
 object ForgetUndoWords {
-    private const val END = "(?:[\\s,]+(?:again|now|please|thanks|thank\\s+you|cheers|mate))*[\\s.!?]*$"
+    private const val END = "(?:[\\s,]+(?:again|now|please|thanks|thank\\s+you|ta|cheers|mate))*[\\s.!?]*$"
     private const val THING = "(?:memory|memories|thing|things|one)"
     private const val JUST = "(?:just\\s+|last\\s+)?"
+    private const val BACK = "(?:(?:bring|get|put)\\s+back|undo|restore)"
 
     private val EXPLICIT = Regex(
         "^(?:(?:undo|reverse)\\s+(?:the\\s+|that\\s+|your\\s+|my\\s+)?(?:last\\s+)?(?:forget|forgetting(?:\\s+(?:that|it))?)" +
             "|un-?forget\\s+(?:that|it|this|them)" +
-            "|(?:bring|get|put)\\s+back\\s+(?:what|the\\s+$THING(?:\\s+that)?)\\s+(?:you\\s+${JUST}forgot|i\\s+${JUST}(?:asked|told)\\s+you\\s+to\\s+forget)" +
+            "|$BACK\\s+(?:what|the\\s+$THING(?:\\s+that)?)\\s+(?:you\\s+${JUST}forgot|i\\s+${JUST}(?:asked|told)\\s+you\\s+to\\s+forget)" +
             "|(?:bring|get|put)\\s+(?:what|the\\s+$THING(?:\\s+that)?)\\s+you\\s+${JUST}forgot\\s+back" +
-            "|(?:bring|get|put)\\s+(?:back\\s+the\\s+forgotten\\s+$THING|the\\s+forgotten\\s+$THING\\s+back))" + END,
+            "|(?:$BACK\\s+the\\s+forgotten\\s+$THING|(?:bring|get|put)\\s+the\\s+forgotten\\s+$THING\\s+back))" + END,
         RegexOption.IGNORE_CASE,
     )
     private val BARE = Regex(
-        "^(?:(?:undo|reverse)(?:\\s+(?:that|it|this))?|(?:bring|get|put)\\s+(?:that|it|them|those)\\s+back|bring\\s+back\\s+(?:that|it|them|those)" +
-            "|i\\s+want\\s+(?:that|it|them)\\s+back)" + END,
+        "^(?:(?:undo|reverse)(?:\\s+(?:that|it|this))?|restore\\s+(?:that|it|them|those)|(?:bring|get|put)\\s+(?:that|it|them|those)\\s+back" +
+            "|bring\\s+back\\s+(?:that|it|them|those)|i\\s+want\\s+(?:that|it|them)\\s+back)" + END,
         RegexOption.IGNORE_CASE,
     )
+    private val SECOND_THOUGHT = Regex("^(?:(?:oh|no|oops|actually|wait|sorry|yes)[\\s,.!]+)+", RegexOption.IGNORE_CASE)
 
     fun isExplicit(text: String): Boolean = EXPLICIT.matches(withoutLead(text))
 
-    fun isBare(text: String): Boolean = BARE.matches(withoutLead(text)) || BARE.matches(text.trim())
+    fun isBare(text: String): Boolean = withoutSecondThought(text).let { BARE.matches(withoutLead(it)) || BARE.matches(it) }
+
+    /** Straight after the reply to a forget: [isBare] or [isExplicit], also after "no," or "oops,". */
+    fun countsAfterForget(text: String): Boolean = isBare(text) || isExplicit(withoutSecondThought(text))
+
+    private fun withoutSecondThought(text: String): String = text.trim().replaceFirst(SECOND_THOUGHT, "")
 
     private fun withoutLead(text: String): String = RouterLeads.strip(text.trim()).text.trim()
 }

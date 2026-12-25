@@ -571,11 +571,12 @@ class MemoryRepositoryImpl @Inject constructor(
     override suspend fun undoForget(replyId: String?): ForgetUndone? = withContext(NonCancellable) {
         val slot = ForgetUndo.take(replyId) ?: return@withContext null
         val done = try {
-            db.withTransaction { restore(slot.held) }
+            // A later forget may have run since the take. It can have hidden the same messages, so nothing comes back.
+            db.withTransaction { if (ForgetState.forgets() == slot.held.forgets) restore(slot.held) else null }
         } catch (e: Throwable) {
             ForgetUndo.putBack(slot)
             throw e
-        }
+        } ?: return@withContext null
         ForgetState.changed()
         indexMigration.indexAgain(slot.held.indexRows.map { it.messageId })
         Log.i(TAG, "Undid a forget: ${slot.held.core.size} core and ${slot.held.episodic.size} episodic memories, ${done.messages} messages")

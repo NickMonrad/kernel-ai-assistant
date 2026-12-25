@@ -22,6 +22,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -426,7 +427,7 @@ class ForgetDateHandlerTest {
         assertFalse("undo" in question, question)
         val reply = yes()
 
-        assertTrue(reply.endsWith(" Say \"undo\" soon if you want it back."), reply)
+        assertTrue(reply.endsWith(" Say \"undo the forget\" soon if you want it back."), reply)
         assertEquals(listOf(row), note.captured.dates)
         assertEquals(setOf("core-0"), note.captured.memoryIds)
     }
@@ -444,6 +445,32 @@ class ForgetDateHandlerTest {
         coEvery { dates.restore(row) } throws IllegalStateException("Dave")
         val lost = say("undo_forget", mapOf(ForgetMemoryPending.PARAM_REPLY_ID to "reply"))
         assertTrue("I couldn't bring back" in lost && "Important dates" in lost, lost)
+    }
+
+    @Test
+    fun `leaving the chat in the middle of an undo still saves the date again`() = runBlocking {
+        val row = ImportantDateEntity(id = 1L, label = "Dave's birthday", normalizedLabel = "dave's birthday", month = 6, day = 3)
+        val undoing = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val left = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var isSaved = false
+        coEvery { memoryRepository.undoForget(any()) } coAnswers {
+            undoing.complete(Unit)
+            left.await()
+            undone(listOf(row))
+        }
+        coEvery { dates.restore(row) } coAnswers {
+            kotlinx.coroutines.delay(1)
+            isSaved = true
+            true
+        }
+
+        val turn = launch { handler.handle("undo_forget", emptyMap()) }
+        undoing.await()
+        turn.cancel()
+        left.complete(Unit)
+        turn.join()
+
+        assertTrue(isSaved)
     }
 
     @Test

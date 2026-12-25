@@ -962,7 +962,7 @@ object ForgetMemoryReplies {
     }
 
     /** Added once to the reply after a forget, not to its questions (#2960). It gives no time: the app can end sooner. */
-    const val CAN_UNDO = " Say \"undo\" soon if you want it back."
+    const val CAN_UNDO = " Say \"undo the forget\" soon if you want it back."
 
     /** Nothing was forgotten, the time is over, it was undone already, or the app was closed since. */
     const val NOTHING_TO_UNDO = "There's nothing I can bring back now."

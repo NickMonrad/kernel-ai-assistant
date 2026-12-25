@@ -137,8 +137,6 @@ private const val HANDOFF_ACK_AUTO_SPEAK_OFF = "Sending to Jandal. The answer wi
 /** Spoken for a voice meal-planner hand-off when Speak replies to voice questions is off; the planner continues in chat. */
 private const val HANDOFF_MEAL_PLANNER_AUTO_SPEAK_OFF = "Opening Jandal for meal planning. It will continue in chat."
 
-/** #2581 */
-private const val HANDOFF_FORGET_MEMORY_AUTO_SPEAK_OFF = "Opening Jandal to find that memory. It will continue in chat."
 /** How long a cancelled reply's text identifies its late start (#2240). Late starts arrive within seconds. */
 private const val CANCELLED_SPEECH_TTL_MS = 10_000L
 /** Shortest identifying run of speech text; a reply shorter than this is matched whole (#2240). */
@@ -1968,7 +1966,7 @@ class ActionsViewModel @Inject constructor(
                         if (routeResult.intent.intentName == "start_meal_planner") {
                             handoffMealPlannerToChat(normalizedQuery, inputMode, holdSeq)
                         } else if (routeResult.intent.intentName in FORGET_CHAT_INTENTS) {
-                            handoffForgetMemoryToChat(normalizedQuery, inputMode, holdSeq)
+                            handoffForgetMemoryToChat(normalizedQuery, routeResult.intent.intentName, inputMode, holdSeq)
                         } else if (!primeInPlaceSlotIfNeeded(normalizedQuery, routeResult.intent, inputMode)) {
                             holdPassedOn = executeRoutedIntent(
                                 normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_REGEX, holdSeq, emergencyNote,
@@ -2909,15 +2907,16 @@ class ActionsViewModel @Inject constructor(
      * #2581 — a forget request is answered in chat, so the yes that deletes the memory reaches the turn that asked. The history
      * does not keep the request: it names what must be forgotten (#2960).
      */
-    private suspend fun handoffForgetMemoryToChat(query: String, inputMode: InputMode, holdSeq: Int) {
+    private suspend fun handoffForgetMemoryToChat(query: String, intentName: String, inputMode: InputMode, holdSeq: Int) {
+        val isUndo = intentName == "undo_forget"
         val entity = QuickActionEntity(
-            userQuery = "Forget a memory",
-            skillName = "forget_memory_handoff",
-            resultText = "Opening Jandal to find that memory…",
+            userQuery = if (isUndo) "Undo a forget" else "Forget a memory",
+            skillName = "${intentName}_handoff",
+            resultText = if (isUndo) "Opening Jandal to bring that back…" else "Opening Jandal to find that memory…",
             isSuccess = true,
         )
         quickActionDao.insert(entity)
-        speakHandoffAcknowledgement(inputMode, entity.resultText, HANDOFF_FORGET_MEMORY_AUTO_SPEAK_OFF)
+        speakHandoffAcknowledgement(inputMode, entity.resultText, entity.resultText.removeSuffix("…") + ". It will continue in chat.")
         _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
     }
 

@@ -27,6 +27,7 @@ import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import com.kernel.ai.core.memory.repository.ForgetProfileEdit
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
+import com.kernel.ai.core.memory.repository.ForgetUndo
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
@@ -75,9 +76,11 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.slot
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
@@ -323,6 +326,7 @@ class ChatViewModelForgetMemoryTest {
     fun tearDown() {
         Dispatchers.resetMain()
         unmockkStatic(Log::class)
+        unmockkObject(ForgetUndo)
     }
 
     private fun createViewModel(conversationId: String = "conv-existing"): ChatViewModel = ChatViewModel(
@@ -880,25 +884,38 @@ class ChatViewModelForgetMemoryTest {
     // ── #2960: undo a forget ──────────────────────────────────────────────────────────────────────────────────────────
 
     private fun undoCalls() = intentCalls.filter { it["intent_name"] == "undo_forget" }
+
+    /** The reply with the button. The store's side of it is in ForgetUndoTest. */
+    private val buttonReply = MutableStateFlow<String?>(null)
+
+    private fun holdForgets() {
+        mockkObject(ForgetUndo)
+        every { ForgetUndo.undoableReply } returns buttonReply
+        every { ForgetUndo.repliedWith(any()) } answers { buttonReply.value = firstArg() }
+        every { ForgetUndo.tapped(any()) } answers { buttonReply.compareAndSet(firstArg(), null) }
+    }
+
     private fun lastReply(vm: ChatViewModel) = vm.messagesSnapshot.last { it.role == ChatMessage.Role.ASSISTANT }
 
     @Test
     fun `undo straight after a forget undoes the forget of that reply (#2960)`() = runTest(dispatcher) {
         trackSavedMessages()
-        for (words in listOf("undo", "Undo that, please", "bring it back")) {
+        holdForgets()
+        for (words in listOf("undo", "Undo that, please", "bring it back", "no, undo that", "Oops. Undo", "restore that ta")) {
             intentCalls.clear()
+            buttonReply.value = null
             val vm = createViewModel()
             advanceUntilIdle()
             say(vm, "forget that I'm allergic to nuts")
-            assertFalse(lastReply(vm).canUndoForget, "a question has nothing to undo")
+            assertEquals(null, buttonReply.value, "a question has nothing to undo")
             say(vm, "yes")
             val reply = lastReply(vm)
-            assertTrue(reply.canUndoForget)
+            assertEquals(reply.id, buttonReply.value)
 
             say(vm, words)
 
             assertEquals(reply.id, undoCalls().single()[ForgetMemoryPending.PARAM_REPLY_ID], words)
-            assertFalse(vm.messagesSnapshot.any { it.canUndoForget && it.id != reply.id }, "an undo has no button")
+            assertEquals(reply.id, buttonReply.value, "the reply to an undo gets no button")
         }
     }
 
@@ -916,12 +933,13 @@ class ChatViewModelForgetMemoryTest {
         say(vm, "undo that")
         assertEquals(emptyList<Map<String, String>>(), undoCalls())
 
-        say(vm, "undo the forget")
+        say(vm, "restore what you forgot")
         assertEquals(null, undoCalls().single()[ForgetMemoryPending.PARAM_REPLY_ID], "the words name the forget, so any reply will do")
     }
 
     @Test
     fun `an undo that failed can be tried again with the button or the word (#2960)`() = runTest(dispatcher) {
+        holdForgets()
         trackSavedMessages()
         val vm = createViewModel()
         advanceUntilIdle()
@@ -930,18 +948,19 @@ class ChatViewModelForgetMemoryTest {
         undoFails = true
         say(vm, "undo")
         val failed = lastReply(vm)
-        assertTrue(failed.canUndoForget)
+        assertEquals(failed.id, buttonReply.value)
         undoFails = false
 
-        vm.undoForget()
+        vm.undoForget(failed.id)
         runCurrent()
 
         assertEquals(failed.id, undoCalls().last()[ForgetMemoryPending.PARAM_REPLY_ID])
-        assertFalse(lastReply(vm).canUndoForget)
+        assertEquals(null, buttonReply.value)
     }
 
     @Test
     fun `the undo button leaves what the user has typed in the box (#2960)`() = runTest(dispatcher) {
+        holdForgets()
         trackSavedMessages()
         val vm = createViewModel()
         advanceUntilIdle()
@@ -949,7 +968,12 @@ class ChatViewModelForgetMemoryTest {
         say(vm, "yes")
         vm.onInputChanged("What is for")
 
-        vm.undoForget()
+        // A double tap sends one undo.
+        val reply = lastReply(vm).id
+        vm.undoForget(reply)
+        vm.undoForget(reply)
+        runCurrent()
+        vm.undoForget(reply)
         runCurrent()
 
         assertEquals(1, undoCalls().size)
@@ -989,5 +1013,16 @@ class ChatViewModelForgetMemoryTest {
         advanceUntilIdle()
 
         assertTrue(prompts.last().contains("Kererū"), prompts.last())
+    }
+
+    @Test
+    fun `words with a lead undo nothing when something else came between (#2960)`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        say(vm, "forget that I'm allergic to nuts")
+        say(vm, "yes")
+        say(vm, "set a timer for five minutes")
+        for (words in listOf("no, undo that", "actually bring it back", "oops, undo", "restore that")) say(vm, words)
+        assertEquals(emptyList<Map<String, String>>(), undoCalls())
     }
 }

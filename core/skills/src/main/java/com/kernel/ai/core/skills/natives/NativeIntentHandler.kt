@@ -118,6 +118,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import com.kernel.ai.core.inference.diagnostics.IntentOutcome
@@ -4876,30 +4877,27 @@ class NativeIntentHandler @Inject constructor(
 
     /**
      * Brings back what the last forget removed (#2960). `reply_id` is the message that a bare "undo" follows: only the forget
-     * of that reply is undone. On a locked phone the reply says nothing of what is back.
+     * of that reply is undone. On a locked phone the reply says nothing of what is back. Leaving the chat does not stop it
+     * halfway: the copy is used up by then, so a saved date that is not back would be lost.
      */
-    private suspend fun undoForget(params: Map<String, String>): SkillResult {
+    private suspend fun undoForget(params: Map<String, String>): SkillResult = withContext(NonCancellable) {
         forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
         val done = try {
             memoryRepository.undoForget(params[ForgetMemoryPending.PARAM_REPLY_ID])
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
             Log.e(TAG, "undoing a forget failed: ${e.javaClass.simpleName}")
-            return SkillResult.DirectReply(ForgetMemoryReplies.UNDO_FAILED)
-        } ?: return SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_TO_UNDO)
+            return@withContext SkillResult.DirectReply(ForgetMemoryReplies.UNDO_FAILED)
+        } ?: return@withContext SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_TO_UNDO)
         forgetMemoryPending.lastOutcome = ForgetOutcome.UNDONE
         val (datesBack, datesLost) = done.dates.partition { date ->
             try {
                 importantDateRepository.restore(date)
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "saving a date again failed: ${e.javaClass.simpleName}")
                 false
             }
         }
-        return SkillResult.DirectReply(
+        SkillResult.DirectReply(
             ForgetMemoryReplies.undone(done, datesBack.map(::forgetDate), datesLost.map(::forgetDate), showsContent = !LockedActionGate.isLockedNow()),
         )
     }

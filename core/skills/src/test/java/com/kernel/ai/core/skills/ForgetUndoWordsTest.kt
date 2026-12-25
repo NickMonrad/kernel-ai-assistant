@@ -18,6 +18,7 @@ class ForgetUndoWordsTest {
             "bring back what you forgot", "bring back what you just forgot", "Can you bring back the memory you just forgot?",
             "hey Jandal, bring back the memories you forgot", "bring back what I just asked you to forget", "put the memory you forgot back",
             "bring back the forgotten memory", "could you please get back what I told you to forget?",
+            "undo what you forgot", "restore what you forgot", "Restore the memory you just forgot, ta",
         ],
     )
     fun `words that name the forget undo it anywhere`(text: String) {
@@ -26,17 +27,22 @@ class ForgetUndoWordsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["undo", "Undo.", "undo that", "UNDO IT please", "Undo that, please", "undo, please", "bring it back thanks mate", "please undo that", "bring it back", "Can you bring that back?", "I want it back", "reverse that"])
+    @ValueSource(strings = ["undo", "Undo.", "undo that", "UNDO IT please", "Undo that, please", "undo, please", "bring it back thanks mate", "please undo that", "bring it back", "Can you bring that back?", "I want it back", "reverse that", "restore it", "restore that ta", "no, undo that", "Oops, undo", "actually bring it back", "wait, undo", "sorry, undo that", "Yes. Undo it", "oh no, undo", "undo ta"])
     fun `bare words count only for the chat, and the router leaves them alone`(text: String) {
         assertTrue(ForgetUndoWords.isBare(text), text)
+        assertTrue(ForgetUndoWords.countsAfterForget(text), text)
         assertFalse(ForgetUndoWords.isExplicit(text), text)
         assertFalse(intentOf(text) == "undo_forget", text)
     }
 
     @ParameterizedTest
+    @ValueSource(strings = ["no, undo the forget", "oops, bring back what you forgot"])
+    fun `after a forget the explicit words may have a lead too`(text: String) = assertTrue(ForgetUndoWords.countsAfterForget(text), text)
+
+    @ParameterizedTest
     @ValueSource(
         strings = [
-            "how do I undo the forget", "undo the timer", "undo my last message", "undo the forget and set a timer for five minutes",
+            "no", "yes", "oops", "actually, never mind", "restore my backup", "no, undo the timer", "how do I undo the forget", "undo the timer", "undo my last message", "undo the forget and set a timer for five minutes",
             "remind me to undo the forget", "add undo to my list", "what does undo the forget do", "bring back milk", "bring back my shopping list",
             "don't undo the forget", "Dave said undo the forget", "undo that alarm", "bring that book back tomorrow", "forget that",
             "I want it back by Friday", "did you undo the forget", "what did you just forget",
@@ -44,7 +50,7 @@ class ForgetUndoWordsTest {
     )
     fun `other sentences are neither`(text: String) {
         assertFalse(ForgetUndoWords.isExplicit(text), text)
-        assertFalse(ForgetUndoWords.isBare(text), text)
+        assertFalse(ForgetUndoWords.countsAfterForget(text), text)
         assertFalse(intentOf(text) == "undo_forget", text)
     }
 }

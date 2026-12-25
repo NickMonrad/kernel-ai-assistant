@@ -388,6 +388,22 @@ class ForgetMemoryHandlerTest {
         assertFalse(asked.content.contains("(0 chat messages)"), asked.content)
     }
 
+    /** The words of phone row U2 (#2960). */
+    @Test
+    fun theRequestOfThePhoneRowQuotesAllFourMessages() {
+        coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
+        chatMessages("My ferret is Biscuit.", "Biscuit is my ferret.", "My ferret, Biscuit.", "Biscuit the ferret.")
+        val route = com.kernel.ai.core.skills.QuickIntentRouter().route("Forget my ferret Biscuit")
+        val intent = (route as com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("forget_memory", intent.intentName)
+
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget(intent.params.getValue("query")))
+
+        for (quote in listOf("My ferret is Biscuit", "Biscuit is my ferret", "My ferret, Biscuit", "Biscuit the ferret")) {
+            assertTrue(asked.content.contains("\"$quote\""), asked.content)
+        }
+    }
+
     @Test
     fun messagesThatSayMoreAreAllQuotedHoweverMany() {
         // Changed on purpose (#2954 round 2, M3): "and 1 more" hid a message that says more than the request.
@@ -1921,6 +1937,6 @@ class ForgetMemoryHandlerTest {
 
     private companion object {
         /** Ends every reply after a forget that ran (#2960). */
-        const val UNDO = " Say \"undo\" soon if you want it back."
+        const val UNDO = " Say \"undo the forget\" soon if you want it back."
     }
 }

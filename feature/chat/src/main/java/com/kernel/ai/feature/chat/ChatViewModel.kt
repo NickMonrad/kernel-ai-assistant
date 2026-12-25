@@ -511,19 +511,23 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * #2960: a bare "undo" straight after the reply to a forget, or to its undo, means that forget. After anything else it
-     * routes as it always did.
+     * #2960: "undo", "no, undo that" and the like straight after the reply to a forget, or to its undo, mean that forget.
+     * After anything else they route as they always did.
      */
-    private fun bareForgetUndo(text: String): QuickIntentRouter.RouteResult? {
+    private fun undoOfLastReply(text: String): QuickIntentRouter.RouteResult? {
         val reply = _messages.value.dropLast(1).lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT } ?: return null
-        val isAfterForget = reply.canUndoForget || reply.toolCall?.skillName in setOf("confirm_forget_memory", "undo_forget")
-        if (!isAfterForget || !ForgetUndoWords.isBare(text)) return null
-        val params = mapOf(ForgetMemoryPending.PARAM_REPLY_ID to reply.id)
+        val isAfterForget = ForgetUndo.isReply(reply.id) || reply.toolCall?.skillName in setOf("confirm_forget_memory", "undo_forget")
+        if (!isAfterForget || !ForgetUndoWords.countsAfterForget(text)) return null
+        val params = if (ForgetUndoWords.isBare(text)) mapOf(ForgetMemoryPending.PARAM_REPLY_ID to reply.id) else emptyMap()
         return QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("undo_forget", params, source = "conversation"))
     }
 
-    /** The Undo button under the reply to a forget (#2960). What the user has typed stays in the box. */
-    fun undoForget() {
+    /** The reply that shows an Undo button, or null (#2960). */
+    val undoableForgetReply: StateFlow<String?> = ForgetUndo.undoableReply
+
+    /** The Undo button under the reply [messageId] to a forget (#2960). What the user has typed stays in the box. */
+    fun undoForget(messageId: String) {
+        if (!ForgetUndo.tapped(messageId)) return
         val draft = _inputText.value
         replaceInputText("Undo")
         sendMessage()
@@ -3454,10 +3458,7 @@ class ChatViewModel @Inject constructor(
         if (hasForgotten || (skillName == "undo_forget" && pending.lastOutcome == ForgetOutcome.UNDONE)) requestHistoryReplay("forgotten")
         syncForgetStateInChat()
         // #2960: "undo" and the button mean the forget of this reply, also when an undo failed and can be tried again.
-        if (savedId != null && (hasForgotten || isFailedUndo)) {
-            ForgetUndo.repliedWith(savedId)
-            _messages.update { list -> list.map { it.copy(canUndoForget = it.id == savedId) } }
-        }
+        if (savedId != null && (hasForgotten || isFailedUndo)) ForgetUndo.repliedWith(savedId)
     }
 
     /**
@@ -4710,8 +4711,10 @@ class ChatViewModel @Inject constructor(
             // Keep the exact DEBUG recovery follow-up on ordinary model generation, not QIR actions.
             // A joined request (Clauses) runs below through the clause runner. The meal planner reads it as a route, so an
             // active plan takes a joined input the same as a single one (owner, 18 Dec 2026, PR #2725 review).
+            val undoRoute = undoOfLastReply(text)
             val routerRoute = when {
                 safeRunIntentTest || isLoadSkillAbortProbeFollowUp -> null
+                undoRoute != null -> undoRoute
                 normaliseVoiceForRouting -> VoiceCommandNormalizer.routeVoiceTranscript(quickIntentRouter, routedText)
                 else -> quickIntentRouter.route(routedText)
             }
@@ -4945,7 +4948,7 @@ class ChatViewModel @Inject constructor(
             val (routeAfterOverride, effectiveText) = if (safeRunIntentTest) {
                 mealPlannerRoute to text
             } else {
-                applyOrchTestOverride(text, bareForgetUndo(text) ?: mealPlannerRoute)
+                applyOrchTestOverride(text, mealPlannerRoute)
             }
             // ADR 0023 step 2 (D1): a joined request runs its clauses in order here, one card each. Only its hand-off, if
             // any, goes on to the model below. A stop (slot, hold, permission, app launch) ends the turn here.

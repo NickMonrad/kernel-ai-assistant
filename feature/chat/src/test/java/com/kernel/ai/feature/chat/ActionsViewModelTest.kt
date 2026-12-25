@@ -284,6 +284,14 @@ class ActionsViewModelTest {
         // #2960: the history must not keep what is to be forgotten.
         assertEquals("Forget a memory", insertedActions.single().userQuery)
         assertFalse(insertedActions.single().toString().contains("nuts"))
+
+        // The undo goes the same way, with its own words.
+        viewModel.executeAction("undo the forget")
+        advanceUntilIdle()
+        val undo = insertedActions.last()
+        assertEquals(listOf("Undo a forget", "undo_forget_handoff", "Opening Jandal to bring that back…"), listOf(undo.userQuery, undo.skillName, undo.resultText))
+        assertEquals(emptyList<Any?>(), runIntentSkill.calls)
+        events.removeLast()
         assertEquals(emptyList<Any?>(), runIntentSkill.calls)
         assertEquals(
             listOf(ActionsViewModel.UiEvent.NavigateToChat(input, speakResponse = false)),

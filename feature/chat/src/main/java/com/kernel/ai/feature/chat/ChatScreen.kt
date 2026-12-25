@@ -434,6 +434,7 @@ fun ChatScreen(
             val isSeeding by viewModel.isSeeding.collectAsState()
             val speakingMessageId by viewModel.speakingMessageId.collectAsStateWithLifecycle()
             val isArchived by viewModel.isArchived.collectAsStateWithLifecycle()
+            val undoableForgetReply by viewModel.undoableForgetReply.collectAsStateWithLifecycle()
             val copyToolCalls by viewModel.copyToolCalls.collectAsStateWithLifecycle()
             val currentModel by viewModel.currentModel.collectAsStateWithLifecycle()
             var showVoicePermissionPrompt by remember { mutableStateOf(false) }
@@ -673,6 +674,7 @@ fun ChatScreen(
                 onNavigateToSettings = onNavigateToSettings,
                 onOpenVoiceSettings = onOpenVoiceSettings,
                 onOpenUserProfile = onOpenUserProfile,
+                undoableForgetReply = undoableForgetReply,
                 onUndoForget = viewModel::undoForget,
                 showModelSettings = showModelSettings,
                 onShowModelSettingsChange = { showModelSettings = it },
@@ -948,7 +950,8 @@ private fun ChatContent(
     onNavigateToSettings: () -> Unit,
     onOpenVoiceSettings: () -> Unit,
     onOpenUserProfile: () -> Unit,
-    onUndoForget: () -> Unit,
+    undoableForgetReply: String?,
+    onUndoForget: (String) -> Unit,
     onCopyAll: () -> Unit,
     showModelSettings: Boolean,
     activeModelName: String,
@@ -1091,7 +1094,7 @@ private fun ChatContent(
                         items(state.messages, key = { it.id }) { message ->
                             MessageBubble(
                                 onOpenUserProfile = onOpenUserProfile,
-                                onUndoForget = onUndoForget.takeIf { message.canUndoForget && message.id == state.messages.last().id },
+                                onUndoForget = { onUndoForget(message.id) }.takeIf { message.id == undoableForgetReply && message.id == state.messages.last().id },
                                 message = message,
                                 onCopy = { content -> onCopyMessage(content) },
                                 onReport = { content ->

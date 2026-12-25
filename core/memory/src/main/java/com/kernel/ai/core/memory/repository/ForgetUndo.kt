@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -48,10 +50,17 @@ object ForgetUndo {
     /** Runs on during deep sleep. Tests replace it. */
     @VisibleForTesting var elapsedMs: () -> Long = { SystemClock.elapsedRealtime() }
 
+    /** A coroutine's own delay stops during deep sleep, so the clock is read again this often once the app runs. */
+    @VisibleForTesting var checkMs = 5_000L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var timer: Job? = null
     private var slot: Slot? = null
     private var generation = 0L
+    private val _undoableReply = MutableStateFlow<String?>(null)
+
+    /** The message id of the reply that shows an Undo button: its forget can be undone, and the button was not tapped yet. */
+    val undoableReply: StateFlow<String?> = _undoableReply
 
     /** After the forget's commit. */
     @Synchronized
@@ -62,8 +71,13 @@ object ForgetUndo {
 
     private fun hold(kept: Slot) {
         slot = kept
+        _undoableReply.value = kept.replyId
         timer = scope.launch {
-            delay(kept.until - elapsedMs())
+            while (true) {
+                val left = kept.until - elapsedMs()
+                if (left <= 0) break
+                delay(minOf(left, checkMs))
+            }
             expire(kept)
         }
     }
@@ -76,8 +90,13 @@ object ForgetUndo {
     /** The chat stored the reply to the forget. A bare "undo" straight after that reply means this forget. */
     @Synchronized
     fun repliedWith(messageId: String) {
-        slot?.replyId = messageId
+        val kept = slot ?: return
+        kept.replyId = messageId
+        _undoableReply.value = messageId
     }
+
+    /** The button was tapped: true once for a reply, so a double tap sends one undo. */
+    fun tapped(messageId: String): Boolean = _undoableReply.compareAndSet(messageId, null)
 
     @Synchronized
     fun isReply(messageId: String): Boolean = slot?.replyId == messageId
@@ -93,6 +112,7 @@ object ForgetUndo {
         if (replyId != null && replyId != kept.replyId) return null
         timer?.cancel()
         slot = null
+        _undoableReply.value = null
         return kept
     }
 
@@ -109,6 +129,7 @@ object ForgetUndo {
         timer?.cancel()
         timer = null
         slot = null
+        _undoableReply.value = null
     }
 }
 

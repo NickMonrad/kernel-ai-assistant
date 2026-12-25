@@ -84,6 +84,7 @@ class ForgetUndoTest {
     @AfterEach
     fun tearDown() {
         ForgetUndo.clear()
+        ForgetUndo.checkMs = 5_000L
         unmockkStatic("androidx.room.RoomDatabaseKt")
         db.close()
     }
@@ -231,12 +232,58 @@ class ForgetUndoTest {
         assertNull(memory.undoForget())
         assertFalse(isHeld())
 
-        // The timer alone: it starts when 20 ms are left.
-        val times = listOf(0L, ForgetUndo.KEEP_MS - 20).iterator()
-        ForgetUndo.elapsedMs = { if (times.hasNext()) times.next() else 0L }
+        // The timer alone: at its second look the phone has slept for most of the time.
+        val times = listOf(0L, 0L).iterator()
+        ForgetUndo.checkMs = 20
+        ForgetUndo.elapsedMs = { if (times.hasNext()) times.next() else ForgetUndo.KEEP_MS }
         memory.forgetMemoriesAndMessages(emptyList(), emptyList(), listOf("m3"), undo = note())
-        assertTrue(isHeld())
         repeat(100) { if (isHeld()) Thread.sleep(20) }
+        assertFalse(isHeld())
+    }
+
+    @Test
+    fun `the button is there only while the undo works, and one tap takes it away`() = runBlocking {
+        val shown = ForgetUndo.undoableReply
+        forget()
+        assertNull(shown.value)
+        ForgetUndo.repliedWith("reply")
+        assertEquals("reply", shown.value)
+        assertFalse(ForgetUndo.tapped("another"))
+        assertTrue(ForgetUndo.tapped("reply"))
+        assertFalse(ForgetUndo.tapped("reply"))
+        assertNull(shown.value)
+        assertNotNull(memory.undoForget("reply"))
+
+        // After an undo by voice or text, after another forget, and after the time.
+        forget()
+        ForgetUndo.repliedWith("two")
+        memory.undoForget("two")
+        assertNull(shown.value)
+        forget()
+        ForgetUndo.repliedWith("three")
+        memory.forgetMemoriesAndMessages(listOf("other"), emptyList(), emptyList())
+        assertNull(shown.value)
+        ForgetUndo.checkMs = 20
+        memory.forgetMemoriesAndMessages(emptyList(), emptyList(), listOf("m3"), undo = note())
+        ForgetUndo.repliedWith("four")
+        now += ForgetUndo.KEEP_MS
+        repeat(100) { if (shown.value != null) Thread.sleep(20) }
+        assertNull(shown.value)
+    }
+
+    @Test
+    fun `a forget that lands between the undo's two steps wins, and the copy is gone`() = runBlocking {
+        forget()
+        val between = tables()
+        val block = slot<suspend () -> Any?>()
+        coEvery { any<KernelDatabase>().withTransaction(capture(block)) } coAnswers {
+            ForgetState.forgetRan()
+            block.captured.invoke()
+        }
+
+        assertNull(memory.undoForget())
+
+        assertEquals(between, tables())
         assertFalse(isHeld())
     }
 
