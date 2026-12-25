@@ -153,7 +153,9 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         fun standsAlone(text: String) = text.isBlank() || STATEMENT_RE.containsMatchIn(text) ||
             (text.none(Char::isDigit) && !ADD_RE.containsMatchIn(text) && isPlainCommand(text))
         val target = EmergencyCall.numberIn(parts[at].text)
-        return if (target != null && standsAlone(before) && standsAlone(after)) Reading.Asked(target) else Reading.None
+        // "111! Note that the bins go out on Tuesday." (#2990)
+        val isBeforeNote = parts.getOrNull(at + 1)?.stopped == true && (KEEP_RE.containsMatchIn(after) || WRITTEN_RE.containsMatchIn(after)) && !MESSAGE_RE.containsMatchIn(after)
+        return if (target != null && standsAlone(before) && (standsAlone(after) || isBeforeNote)) Reading.Asked(target) else Reading.None
     }
 
     /** "I said call 111" asks for the call. "When I came in he was on the floor" is no condition. */
@@ -250,6 +252,9 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
     private fun isOwnSentence(parts: List<Part>, at: Int): Boolean = at > 0 && parts[at].stopped && !parts[at].colon &&
         parts.subList(maxOf(0, at - MAX_PARTS_BACK), at + 1).none { it.colon || EmergencyCall.isTextWork(it.text) && !WRITTEN_RE.containsMatchIn(it.text) || INSTRUCTIONS_RE.containsMatchIn(it.text) }
 
+    /** True when [text] tells what to do: "what to do in a fire", "the steps are …". A call in it is one of the steps. */
+    fun isInstructions(text: String): Boolean = INSTRUCTIONS_RE.containsMatchIn(text)
+
     /** "Should I lock the door and call 111": the question goes on to the call. */
     private fun isAsked(parts: List<Part>, at: Int): Boolean = at > 0 && isJoinedOn(parts, at) && SHOULD_RE.containsMatchIn(parts[at - 1].text)
 
@@ -311,7 +316,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
     }
 
     /** "Don't call them.", "No, don't call the police." Not "Don't call him!". */
-    private fun isNoCall(sentence: String): Boolean = RememberTurn.negatedCommand(sentence)
+    fun isNoCall(sentence: String): Boolean = RememberTurn.negatedCommand(sentence)
         ?.let { it.verb in CALL_VERBS && (it.rest in NO_CALL_OBJECTS || EmergencyCall.target(it.rest) != null) } == true
 
     /** "call 111 no don't" as "call 111" and "no don't". Not "call 111 oh no don't", which may be for someone in the room. */
@@ -379,7 +384,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         }
         .map { RouterLeads.strip(it).text.replace(EDGE_JOIN_RE, "").replace(EDGE_END_RE, "") }
         .map(::commandAfterStatement)
-        .filter { it.contains(' ') && EmergencyCall.namedIn(it) == null && !RouterClauses.hasNegation(it) && !NO_COMMAND_RE.containsMatchIn(it) && isCommand(it) }
+        .filter { it.contains(' ') && EmergencyCall.namedIn(it) == null && (KEEP_RE.containsMatchIn(it) || !RouterClauses.hasNegation(it) && !NO_COMMAND_RE.containsMatchIn(it)) && isCommand(it) }
         .map { it.replaceFirstChar(Char::lowercase) }
         .distinct().take(MAX_NAMED)
 
@@ -428,7 +433,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         /** A command right after "call an ambulance" with nothing between them. */
         val BARE_COMMAND_RE = Regex(
             """\s(?=(?:(?:turn|switch)\s+(?:on|off|the)|(?:set|start)\s+(?:a|an|the|my)|(?:stop|pause)\s+(?:the|my)|open\s+(?:the|my)|play\s+\S+|""" +
-                """add\s+\S+\s+\S+|text\s+\S+|(?:call|ring|phone(?!\s+numbers?\b))\s+\S+|what['’]?s\s+the|(?:un)?lock\s+(?:the|my)|send\s+\S+|remind\s+me|cancel\s+(?:the|my))\b)""",
+                """add\s+\S+\s+\S+|text\s+\S+|(?:call|ring|phone(?!\s+numbers?\b))\s+\S+|what['’]?s\s+the|(?:un)?lock\s+(?:the|my)|send\s+\S+|remind\s+me|(?:note|save|don['’]?t\s+forget)\s+that|make\s+a\s+note|keep\s+in\s+mind|cancel\s+(?:the|my))\b)""",
             CASE,
         )
 
@@ -593,7 +598,8 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         val OTHER_HEAD_RE = Regex("""^(?:share|send|find|show|get|tell|look|check|read|record|take|start|navigate|give)\s+\S""", CASE)
         val CALL_VERBS = setOf("call", "ring", "phone", "dial")
         val NO_CALL_OBJECTS = setOf("them", "it", "that")
-        val KEEP_RE = Regex("""^(?:keep\s+in\s+mind|note)\b""", CASE)
+        /** A request to save, also with a "don't" in it: "note that I can't eat nuts", "don't forget the bins go out on Tuesday" (#2990). */
+        val KEEP_RE = Regex("""^(?:keep\s+in\s+mind|note|save\s+that|(?:don['’]?t|do\s+not)\s+forget(?!\s+(?:it|this|that|me|us)[\s.!]*$))[\s,:]+\S""", CASE)
         val DONT_RE = Regex("""\b(?:don['’]?t|do\s+not|no|nah)\b""", CASE)
         val NOT_CLEAR_END_RE = Regex("""\b(?:oh|god|no|please),?$""", CASE)
 

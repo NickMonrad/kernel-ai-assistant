@@ -6154,13 +6154,16 @@ class QuickIntentRouter(
             codeRefused.set(true)
             return it
         }
-        val routed = withoutUntrueLines(answerBesideRemember(input, route))
+        val routed = withoutUntrueLines(besideSave.apply(input, answerBesideRemember(input, route)))
         if (frameBypass()) return routed
         val beforeTakeBack = commandTakeBack.withHelp(input, routed)
         val result = commandTakeBack.apply(input, beforeTakeBack)
         // A turn with a take-back is not changed again.
         return if (result === beforeTakeBack) overheardSpeech.apply(input, result) else result
     }
+
+    /** #2990: "Note that the bins go out on Tuesday. I've fallen." is saved, and the model answers the rest. */
+    private val besideSave = BesideSave(::route, ::routeTurn, ::modelHandOff, ::isNegatedCommand, emergencyFirst)
 
     /** #3167: "Turn off the torch. Wonder who's there for" turns off the torch. */
     private val overheardSpeech = OverheardSpeech(::routeTurn)
@@ -8262,7 +8265,7 @@ class QuickIntentRouter(
     // ── Parameter parsing helpers ─────────────────────────────────────────────
 
     companion object {
-        private fun isEmergencyCall(intent: MatchedIntent): Boolean =
+        internal fun isEmergencyCall(intent: MatchedIntent): Boolean =
             intent.intentName == "make_call" && intent.params["contact"]?.let { EmergencyCall.target(it) } != null
 
         /** The default contract registry, shared by every router instance and safe to read during construction. */

@@ -327,6 +327,15 @@ internal object RememberTurn {
         return PLAIN_RES.any { it.containsMatchIn(text) }
     }
 
+    private val SCHEDULE_RE = Regex(
+        "^(?:they|it|that|this)(?:'(?:s|re|ve))? (?:(?:have|has|had|is|are|was|were|used to be|it|them|now|only|usually|normally|always|changed|moved|shifted|switched" +
+            "|starts?|opens?|closes?|comes?|goes|go|out|from|to|on|at|by|until|every|each|other|first|second|and) ){0,10}" +
+            "(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|weeks?|fortnight|months?|(?:at|to|from|until|by) (?:1[0-2]|[1-9])(?::[0-5]\\d)?(?: ?[ap]m)?)$",
+    )
+
+    /** "They changed it from Monday.", "It starts at 9." (#2990): every word is a listed one, so it can only be about the times in a note. */
+    fun isSchedule(sentence: String): Boolean = SCHEDULE_RE.containsMatchIn(plainText(sentence))
+
     /** True when the model answers [sentence]. When in doubt, it does. [aboutKeeping] is left out: the save stands. */
     fun needsAnswer(sentence: String): Boolean = aboutKeeping(sentence) != "" && !isThanks(sentence) && !isAgain(sentence) && !isLeadWord(sentence) && !isPlain(sentence)
 }
