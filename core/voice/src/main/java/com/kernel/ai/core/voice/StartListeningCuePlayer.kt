@@ -1,5 +1,19 @@
 package com.kernel.ai.core.voice
 
+import android.util.Log
+
+private const val TAG = "KernelAI"
+
+/**
+ * #3017: one line per start cue after a restart on silence, for the phone checks to wait for. Does nothing for
+ * any other readiness. [cue] is what the cue player returned for this event.
+ */
+fun VoiceInputEvent.ListeningStarted.logRestartCue(cue: StartListeningCueResult) {
+    if (!afterSilenceRestart) return
+    val outcome = if (cue.started) "cue played" else "cue failed"
+    Log.i(TAG, "STT_RESTART restart ready, $outcome: sessionId=$captureSessionId mode=$mode")
+}
+
 /** Semantic context for the start-listening cue — never raw Android stream constants. */
 enum class StartListeningCueContext {
     /** In-app foreground capture (Chat, Actions, widget, side-key, assistant). */

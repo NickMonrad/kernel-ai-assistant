@@ -82,6 +82,7 @@ import com.kernel.ai.core.voice.stopListening
 import com.kernel.ai.core.voice.cancelListening
 import com.kernel.ai.core.voice.startListening
 import com.kernel.ai.core.voice.latestNoticeFor
+import com.kernel.ai.core.voice.logRestartCue
 import com.kernel.ai.core.voice.noticesFor
 import com.kernel.ai.core.voice.VoiceRecovery
 import com.kernel.ai.core.voice.VoiceRefusal
@@ -573,9 +574,9 @@ class VoiceCommandActivity : ComponentActivity() {
     }
 
     /** Start cue, played when the recognizer reports Listening (#1850), not when the overlay opens. */
-    private fun playStartCue() {
+    private fun playStartCue(ready: VoiceInputEvent.ListeningStarted) {
         // The shared 100 ms cue every capture path plays; the endpoint start guard is sized for it.
-        startListeningCuePlayer.playCue(StartListeningCueContext.FOREGROUND)
+        ready.logRestartCue(startListeningCuePlayer.playCue(StartListeningCueContext.FOREGROUND))
     }
 
     private fun startVoiceSession() {
@@ -754,7 +755,7 @@ class VoiceCommandActivity : ComponentActivity() {
                         is VoiceInputEvent.ListeningStarted -> {
                             phase = phaseAfter(phase, event)
                             // #1850: haptic once per recognizer Listening event, not on recomposition.
-                            playStartCue()
+                            playStartCue(event)
                             window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                         }
                         is VoiceInputEvent.SpeechEnded -> phase = phaseAfter(phase, event)

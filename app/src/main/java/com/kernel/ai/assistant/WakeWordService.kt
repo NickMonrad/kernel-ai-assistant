@@ -45,6 +45,7 @@ import com.kernel.ai.core.voice.VoiceRecorderApps
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.StartListeningCueResult
 import com.kernel.ai.core.voice.StartListeningCueContext
+import com.kernel.ai.core.voice.logRestartCue
 import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceInputEvent
@@ -363,21 +364,29 @@ internal suspend fun runWakeAttempt(
                     // #1930: the overlay launches only after the mic-ready cue has played.
                     onCaptureReady()
                     // #2944: after a stall after speech the offline model takes over and reports readiness again. Its
-                    // cue plays once more, so the user knows to repeat. No other second readiness is expected.
+                    // cue plays once more, so the user knows to repeat.
+                    // #3017: a recognizer restarted after silence reports readiness again too, and its cue also plays
+                    // once more. The two are counted apart: a restarted recognizer can still stall after speech.
                     var readyAgainCueDone = false
+                    var restartCueDone = false
                     var terminal: VoiceInputEvent = awaitEvent {
                         it is VoiceInputEvent.Transcript ||
                             it is VoiceInputEvent.Error ||
                             it is VoiceInputEvent.ListeningStopped ||
                             it is VoiceInputEvent.ListeningStarted
                     }
-                    while (terminal is VoiceInputEvent.ListeningStarted && !readyAgainCueDone) {
-                        readyAgainCueDone = true
-                        playWakeCue(journal, cuePlayer)
+                    while (terminal is VoiceInputEvent.ListeningStarted) {
+                        val ready = terminal
+                        val cueDone = if (ready.afterSilenceRestart) restartCueDone else readyAgainCueDone
+                        if (!cueDone) {
+                            if (ready.afterSilenceRestart) restartCueDone = true else readyAgainCueDone = true
+                            ready.logRestartCue(playWakeCue(journal, cuePlayer))
+                        }
                         terminal = awaitEvent {
                             it is VoiceInputEvent.Transcript ||
                                 it is VoiceInputEvent.Error ||
-                                it is VoiceInputEvent.ListeningStopped
+                                it is VoiceInputEvent.ListeningStopped ||
+                                it is VoiceInputEvent.ListeningStarted
                         }
                     }
                     terminal
