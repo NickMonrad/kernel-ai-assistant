@@ -6116,28 +6116,11 @@ class QuickIntentRouter(
      */
     fun route(rawInput: String): RouteResult {
         if (frameBypass()) return routeMessage(rawInput)
-        SpokenRemember.withTakeBackStop(rawInput)?.let { withStop ->
+        SpokenTakeBack.withStop(rawInput)?.let { withStop ->
             routeMessage(withStop).let { if (it is RouteResult.Clauses && it.takenBack != null) return it.copy(input = rawInput.trim()) }
         }
         val route = routeMessage(rawInput)
-        return when {
-            isMemorySave(route) -> spokenBesideSave(rawInput, route) ?: route
-            route is RouteResult.FallThrough && route.frame == null && route.handOff == null -> namedBirthday(rawInput) ?: route
-            else -> route
-        }
-    }
-
-    /**
-     * #2986: "remember my gate code is 7719 i've fallen" has no full stop, so nobody answered "i've fallen". The save stays as it was, with
-     * every word in it, and the model answers what follows the fact. A call for help comes first, as in the typed form.
-     */
-    private fun spokenBesideSave(rawInput: String, saved: RouteResult): RouteResult? {
-        val asked = SpokenRemember.asked(rawInput) ?: return null
-        val call = routeTurn(asked.rest)
-        if (call is RouteResult.RegexMatch && hasEmergencyCall(call) && !OTHER_PERSON_RE.containsMatchIn(asked.rest)) {
-            return RouteResult.Clauses(rawInput.trim(), listOf(RouteResult.Clauses.Clause(asked.rest, call)), handOff = null, skipped = listOf(notDoneLine(listOf(asked.fact))))
-        }
-        return RouteResult.Clauses(rawInput.trim(), listOf(RouteResult.Clauses.Clause(rawInput.trim(), saved)), modelHandOff(listOf(asked.rest), rawInput))
+        return if (route is RouteResult.FallThrough && route.frame == null && route.handOff == null) namedBirthday(rawInput) ?: route else route
     }
 
     /**
@@ -6223,7 +6206,7 @@ class QuickIntentRouter(
             .filter { it.any(Char::isLetterOrDigit) }
         if (rest.isEmpty() || rest == parts || (unasked.isEmpty() && rest.size == 1)) return null
         val note = if (unasked.isEmpty()) emptyList() else listOf(SECRET_NOT_SAVED)
-        val ran = routeOrdinary(rest.joinToString(" ") { if (it.last() in ".!?") it else "$it." })
+        val ran = routeOrdinary(rest.joinToString(" ") { if (it.last() in ".!?") it else if ("$it?" in input) "$it?" else "$it." })
         return when {
             ran is RouteResult.Clauses -> ran.copy(input = input, skipped = ran.skipped + note)
             ran !is RouteResult.RegexMatch && ran !is RouteResult.NeedsSlot -> null
@@ -6343,7 +6326,7 @@ class QuickIntentRouter(
 
     /** A question, a request or words about a danger: the model answers it, and nobody expects to find it in the memory. */
     private fun asks(text: String): Boolean =
-        text.trimEnd().endsWith("?") || SpokenRemember.isQuestion(text) || (RouterClauses.hasHead(text) && !RememberTurn.startsLikeCorrection(text)) || EmergencyCall.mayBeDanger(text)
+        text.trimEnd().endsWith("?") || (RouterClauses.hasHead(text) && !RememberTurn.startsLikeCorrection(text)) || EmergencyCall.mayBeDanger(text)
 
     /** "And remember she hates mushrooms." asks for a second save, which the model beside the first one can't make. */
     private val SAVE_WORD_RE = Regex("\\b(?:remember|save|store|note|memori[sz]e|keep)\\b", RegexOption.IGNORE_CASE)
@@ -6387,7 +6370,9 @@ class QuickIntentRouter(
         val head = routeTurn(sentences.first().text).let { if (isMemorySave(it)) it else routeTurn(withoutStop(sentences.first().text)) }
         val content = keptBy(head) ?: return null
         // A birthday or a thing to do is no memory: only "X. Don't save that." is clear, and with more beside it the route stands.
-        val isClear = at == 1 && isLastAndAlone(sentences, at)
+        // "Note that the song is Hello. Never mind.": those words may be part of the title.
+        val isClear = at == 1 && isLastAndAlone(sentences, at) &&
+            (RememberTurn.isExplicitTakeBack(sentences[at].text) || !SpokenTakeBack.mayQuote(sentences.first().text))
         if (!isClear && (!isMemorySave(head) || !RememberTurn.isRememberHead(RouterLeads.strip(sentences.first().text).text))) return null
         withoutLastSave(input, sentences, at)?.let { return it }
         besideSavedAndTakenBack(input, sentences, at, content)?.let { return it }

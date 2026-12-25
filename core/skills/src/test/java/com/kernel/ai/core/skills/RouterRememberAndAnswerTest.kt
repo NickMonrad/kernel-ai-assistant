@@ -335,7 +335,7 @@ class RouterRememberAndAnswerTest {
     fun `a take-back counts for every kind of remember request`() {
         val rows = listOf(
             "Remember my dog is called Max, actually don't save that." to "my dog is called Max",
-            "Remember my dog is called Max, never mind." to "my dog is called Max",
+            "Remember my dog is called Max, actually never mind." to "my dog is called Max",
             "Note that my dog is called Max. Actually, don't save that." to "my dog is called Max",
             "Don't forget my dog is called Max. Actually don't save that." to "my dog is called Max",
             "Remember Mum's birthday is 3 March. Actually, don't save that." to "Mum's birthday is 3 March",

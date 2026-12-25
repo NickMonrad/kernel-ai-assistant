@@ -41,8 +41,6 @@ class RouterMultiClauseTest {
             if (result.emergencyNote != null) continue
             val clock: LocalDateTime = row.config.clock
             for (clause in result.clauses) {
-                // Speech without stops: the save is the whole message, and the model answers a part of it too (#2986).
-                if (result.handOff != null && clause.text == result.input) continue
                 val alone = QuickIntentRouter(clock = { clock }).route(clause.text)
                 // "Remember X. It opens the shed.": the memory keeps the statement after X, and the model answers it too (#2956).
                 val kept = ((clause.result as? RouteResult.RegexMatch)?.intent?.params?.get("content")).orEmpty()

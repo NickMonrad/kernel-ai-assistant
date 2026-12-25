@@ -175,16 +175,12 @@ class RouterRememberStatementDeviceTest {
         }
     }
 
-    /** #2986: words after a spoken fact, under ICU. */
+    /** #2956: a take-back at the end of speech, under ICU. */
     @Test
-    fun speechWithoutStopsIsAnsweredToo() {
-        for ((said, asked) in listOf("i've fallen" to "i've fallen", "what should i cook for dinner" to "what should i cook for dinner", "my chest hurts" to "my chest hurts")) {
-            val result = router.route("remember my gate code is 7719 $said") as RouteResult.Clauses
-            assertEquals(asked, result.handOff?.handOff)
-        }
+    fun aSpokenTakeBackKeepsNothing() {
         val back = router.route("remember my dog is called max actually don\u2019t save that") as RouteResult.Clauses
         assertTrue(back.clauses.isEmpty() && back.takenBack == "my dog is called max")
-        assertEquals("my favourite song is where is the love", saveContent(router.route("remember my favourite song is where is the love")))
+        assertEquals("mum likes the song never mind", saveContent(router.route("remember mum likes the song never mind")))
         router.route("remember my gate code is 7719 " + "is my ".repeat(60))
     }
 

@@ -1782,6 +1782,8 @@ class ForgetMemoryHandlerTest {
             "my old address. My new one is 5 Kea Street. Never mind", "my old address. My new one is 5 Kea Street, actually no",
             "my old address my new one is 5 kea street never mind", "my old address, my new address is 5 Kea Street. Actually, don't save that",
             "Mum's old phone number. Her new one is 021 555 0188 no don't",
+            "my old address. My new one is 5 Kea Street. No stop", "my old address. My new one is 5 Kea Street, don't save that, I mean it",
+            "my old address. My new one is 5 Kea Street. Stop. I mean it", "Mum's old surname. Her new one is Kemp. Never mind, thanks",
         )) {
             val store = Store(core = listOf("Nick's address is 1 Old Road"))
             val saved = store.recordSaves()
@@ -1838,17 +1840,49 @@ class ForgetMemoryHandlerTest {
         assertEquals(1, saved.size)
     }
 
+    /** Only words with an old thing and a new one before them can be a take-back. The title may be the thing to forget, or the new one. */
     @Test
-    fun aNewCodeOrAFailedSaveIsSaidToBeUnsaved() {
-        val store = Store(core = listOf("Nick's gate code is 7719", "Nick's address is 1 Old Road"))
-        val saved = store.recordSaves()
-        assertLacks(ask("my old gate code. The new one is 5521"), "I've saved")
-        assertHas(answer("yes"), "Forgotten", "I haven't saved the rest: \"The new one is 5521\"")
-        assertEquals(emptyList<String>(), saved)
+    fun wordsThatMayBelongToTheRequestAreNoTakeBack() {
+        for (request in listOf(
+            "my old address. Just forget it", "my old address. Never mind the new one", "my old song. My new one is called Never Mind", "my old motto. My new motto is no stop",
+            "my old address. My new one is 5 Kea Street. Forget it", "my old address. My new one is 5 Kea Street. Don't save that, just forget the old one",
+            "my old address. My new one is 5 Kea Street. No wait, 7 Kea Street", "my dog Max. Never mind",
+        )) {
+            val store = Store(core = listOf("Nick's address is 1 Old Road"))
+            val saved = store.recordSaves()
+            assertFalse(ask(request) == ForgetMemoryReplies.TAKEN_BACK, request)
+            assertEquals(emptyList<String>(), saved, request)
+        }
+    }
 
+    /** The old one is looked for under another name only beside a new one that is really saved. */
+    @Test
+    fun withoutASavedNewOneNothingElseIsOffered() {
+        val core = listOf("Nick's gate code is 7719", "Nick's address is 1 Rimu Road", "Nick's surname is Kemp", "Nick's phone number is 021 555 0123")
+        val requests = listOf(
+            "my old gate code. The new one is 5521", "my old address. My new one is a secret", "my old address my new one is 5 kea street nelson", "my old surname. My new one is Rata",
+            "my old phone number. My new one is oh two one five five five", "my old address", "my old address. I moved",
+        )
+        for (request in requests) {
+            val store = Store(core = core)
+            val saved = store.recordSaves()
+            val reply = ask(request)
+            assertTrue(reply.startsWith(ForgetMemoryReplies.NO_MATCH), "$request: $reply")
+            assertEquals(emptyList<String>(), saved, request)
+            assertFalse(pending.isAwaitingConfirmation(), request)
+        }
+        Store(core = core)
+        coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf()
         coEvery { memoryRepository.addCoreMemory(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws IllegalStateException("disk full")
-        assertLacks(ask("my old address. My new one is 5 Kea Street"), "I've saved")
-        assertHas(answer("yes"), "Forgotten", "I haven't saved the rest: \"My new one is 5 Kea Street\"")
+        assertEquals(ForgetMemoryReplies.NO_MATCH + " I haven't saved the rest: \"My new one is 5 Kea Street\". Say it again if you want me to remember it.", ask("my old address. My new one is 5 Kea Street"))
+    }
+
+    /** "Nick's address is 5 Kea Street" is no old address when that is the new one. */
+    @Test
+    fun aMemoryOfTheNewValueIsNotOffered() {
+        val store = Store(core = listOf("Nick's address is 5 Kea Street"))
+        store.recordSaves()
+        assertLacks(ask("my old address. My new one is 5 Kea Street"), "Shall I forget")
     }
 
     @Test

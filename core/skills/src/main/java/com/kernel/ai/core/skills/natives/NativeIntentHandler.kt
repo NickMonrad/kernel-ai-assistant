@@ -4702,7 +4702,8 @@ class NativeIntentHandler @Inject constructor(
     private suspend fun forgetMemory(params: Map<String, String>, route: IntentRoute, sourceMessageIds: List<String>): SkillResult {
         val raw = params["query"].orEmpty()
         forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
-        if (ForgetReplacement.isTakenBack(raw)) {
+        val replacement = ForgetReplacement.read(raw)
+        if (replacement is ForgetReplacement.TakenBack) {
             forgetMemoryPending.clear()
             return SkillResult.DirectReply(ForgetMemoryReplies.TAKEN_BACK)
         }
@@ -4721,14 +4722,12 @@ class NativeIntentHandler @Inject constructor(
             return SkillResult.DirectReply(it.reply)
         }
         return try {
-            val said = ForgetMemoryMatcher.newStatements(raw)
-            val found = planForget(query)
-            // The plan comes first, so it never holds the memory that is saved here (#3051).
-            val replacement = if (found.aboutDate) null else ForgetReplacement.of(query, said)
-            val saved = replacement?.let { saveReplacement(it.memory, route, sourceMessageIds) }
+            // Without a new value that is really stored, this is a plain forget request (#3051).
+            val new = (replacement as? ForgetReplacement.New)?.takeUnless { planForget(it.query).aboutDate }
+            val saved = new?.let { saveReplacement(it.memory, route, sourceMessageIds) }
             val savedNote = saved?.let { ForgetMemoryReplies.replaced(it.text) }.orEmpty()
-            val newStatements = if (saved == null) said else said - replacement.statement
-            val plan = found.copy(newStatements = newStatements, replacementId = saved?.id)
+            val newStatements = if (saved == null) ForgetMemoryMatcher.newStatements(raw) else emptyList()
+            val plan = (if (saved == null) planForget(query) else planForget(new.query, new = ForgetReplacement.Saved(saved.id, new.value))).copy(newStatements = newStatements)
             if (plan.isEmpty) {
                 forgetMemoryPending.clear()
                 // The profile can say it in a sentence that says more, which only the user can change (#3009).
@@ -4748,10 +4747,10 @@ class NativeIntentHandler @Inject constructor(
     }
 
     /** Reads what is stored now and works out what [query] would forget (#2954). [before] is the plan last asked about. */
-    private suspend fun planForget(query: String, before: ForgetPlan? = null): ForgetPlan {
+    private suspend fun planForget(query: String, before: ForgetPlan? = null, new: ForgetReplacement.Saved? = before?.replacement): ForgetPlan {
         // Only the user's own facts: the NZ truths and agent identity memories are not forgotten from chat.
         val core = memoryRepository.getAllCoreMemories()
-            .filter { it.category == "user" && (before == null || it.id != before.replacementId) }
+            .filter { it.category == "user" && it.id != new?.id }
             .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = true) }
         val episodic = memoryRepository.observeEpisodicMemories().first().map {
             ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false, conversationId = it.conversationId)
@@ -4764,7 +4763,7 @@ class NativeIntentHandler @Inject constructor(
         val userName = userProfileRepository.getName()
         val savedDates = importantDateRepository.getAll()
         val dates = datesNamed(query, userName?.trim()?.takeIf { it.isNotBlank() }, savedDates).map(::forgetDate)
-        val stored = ForgetStore(core, episodic, messages, ForgetUserName(userName), requestId, dates, savedDates.map(::forgetDate), userProfileRepository.get())
+        val stored = ForgetStore(core, episodic, messages, ForgetUserName(userName), requestId, dates, savedDates.map(::forgetDate), userProfileRepository.get(), new)
         return withContext(Dispatchers.Default) { ForgetPlanner.plan(query, stored, before) }
     }
 
@@ -4812,7 +4811,7 @@ class NativeIntentHandler @Inject constructor(
         }
         val choice = params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase()
         try {
-            val now = planForget(asked.plan.query, before = asked.plan).copy(newStatements = asked.plan.newStatements, replacementId = asked.plan.replacementId)
+            val now = planForget(asked.plan.query, before = asked.plan).copy(newStatements = asked.plan.newStatements)
             val notSaved = ForgetMemoryReplies.notSaved(now.newStatements)
             val answer = when (val a = asked.answer(choice, now)) {
                 is ForgetAnswer.AskAgain -> return askForget(a.ask, a.changes)

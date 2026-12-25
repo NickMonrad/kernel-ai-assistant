@@ -197,7 +197,8 @@ object ForgetMemoryMatcher {
         }
     }
 
-    private fun requestParts(text: String): List<String> {
+    /** The clauses of a forget request: the forget clause first, and everything that is said beside it. */
+    internal fun requestParts(text: String): List<String> {
         val sentences = sentenceParts(singleSpaced(text))
         return firstSentenceParts(sentences.firstOrNull() ?: return emptyList()) + sentences.drop(1)
     }
@@ -210,7 +211,6 @@ object ForgetMemoryMatcher {
         val parts = splitAtNewSubject(sentence)
         val first = parts[0]
         val cut = SECOND_NAME.find(first)?.groups?.get(1)?.range
-            ?: SECOND_THING.find(first)?.groups?.get(1)?.range
             ?: CORRECTION_BREAK.find(first)?.range?.takeIf { COMPLETE.containsMatchIn(first.substring(0, it.first)) }
             ?: return parts
         return listOf(first.substring(0, cut.first).trim(), first.substring(cut.last + 1).trim()) + parts.drop(1)
@@ -241,12 +241,6 @@ object ForgetMemoryMatcher {
             "(?:(?:\\p{Lu}[^\\s,]* ){1,2}?\\p{Lu}[^\\s,]*|$W)" +
             "((?i:(?: and| but)?(?: remember(?: that)?)?) )" +
             "(?i:(?:he|she|it|they)(?:['’]?(?:s|re)| is| are) (?:now )?(?:called|named)|(?:his|her|its|their) name is) (?!(?i:that|this|so|after|by|what)\\b)\\S",
-    )
-
-    /** Speech without a stop: "my old address | my new one is 5 kea street" (#3051). Group 1 is what lies between. */
-    private val SECOND_THING = Regex(
-        "^(?:$OWNER|(?:$W )?\\p{L}+['’]s) (?:old|previous|former) (?:$W ){0,2}?$W((?: and| but)? )$OWNER new (?:$W ){1,3}?is \\S",
-        RegexOption.IGNORE_CASE,
     )
 
     /** A part that can stand alone: a statement, or a thing that belongs to someone ("my old address", "Mum's birthday"). */
@@ -351,17 +345,19 @@ object ForgetMemoryMatcher {
     /**
      * The core memories that [query] names, best first (#2954): those that [strictMatches] finds, or, when it finds none,
      * those that share enough words. A wrong offer costs the user one "no"; a miss leaves the fact in every later search.
+     *
+     * [newValue] is what was just saved in place of "my old address". Only then is the old one also searched for without "old" (#3051).
      */
-    fun coreMatches(query: String, core: List<ForgetMemoryCandidate>, userName: Set<String>): List<ForgetMemoryCandidate> {
+    fun coreMatches(query: String, core: List<ForgetMemoryCandidate>, userName: Set<String>, newValue: String? = null): List<ForgetMemoryCandidate> {
         val asked = ForgetText(query)
         val memories = core.map { it to ForgetText(it.text) }
         val strict = strictMatches(asked, memories, userName)
         // A request about the name itself has no looser form: "Nick's cat's name" is not Nick's name.
         val found = if (strict.isNotEmpty() || asked.isAboutMyName(userName)) strict else looseMatches(asked, memories, userName)
-        if (found.isNotEmpty()) return found
-        // "My old address" was saved as "my address": it became old later (#3051). A memory of the new one is not it.
+        if (found.isNotEmpty() || newValue == null) return found
+        // "My old address" was saved as "my address": it became old later. A memory of the new one is not it.
         val plain = OLD_RE.replace(query, "$1 ")
-        return if (plain == query) found else coreMatches(plain, core.filterNot { NEW_RE.containsMatchIn(it.text) }, userName)
+        return if (plain == query) found else coreMatches(plain, core.filterNot { NEW_RE.containsMatchIn(it.text) || it.text.contains(newValue, ignoreCase = true) }, userName)
     }
 
     private val OLD_RE = Regex("^((?:$OWNER|(?:$W )?\\p{L}+['’]s)) (?:old|previous|former) (?=\\S)", RegexOption.IGNORE_CASE)

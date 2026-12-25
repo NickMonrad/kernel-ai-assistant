@@ -549,21 +549,6 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertTrue(shown.isNotEmpty() && shown.none { "noted" in it }, "$shown")
     }
 
-    /** #2986: speech has no stops, so the help was saved as a part of the code and nobody answered it. */
-    @Test
-    fun `speech without punctuation is saved and answered too`() = runTest(dispatcher) {
-        for ((said, asked) in listOf("remember my gate code is 7719 i've fallen" to "i've fallen", "remember my sister lives in nelson what should i cook for dinner" to "what should i cook for dinner")) {
-            contents.clear()
-            spoken.clear()
-            prompts.clear()
-            model(advice)
-            send(said, voice = true)
-            assertEquals(listOf(said.removePrefix("remember ")), contents, said)
-            assertEquals(listOf("$advice I've saved that."), spoken, said)
-            assertTrue(prompts.single().contains(asked), "$prompts")
-        }
-    }
-
     @Test
     fun `a spoken take-back without punctuation stores nothing and says so`() = runTest(dispatcher) {
         model(advice)
