@@ -883,10 +883,8 @@ internal fun toolTurnInstruction(isFirstReply: Boolean): String? =
         "Do NOT start this reply with a greeting. This is a follow-up tool turn, so answer directly with the tool result."
     }
 
-/** With [isPlainTalk] the message asks for no action (#3208), so the hint names no tool. */
-internal fun nonToolTurnInstruction(isPlainTalk: Boolean = false): String =
-    if (isPlainTalk) "The user is chatting and asks for no device action. Reply to what they said in ordinary sentences."
-    else "This looks like a normal conversational or reasoning reply. Answer directly from your own knowledge and reasoning " +
+internal fun nonToolTurnInstruction(): String =
+"This looks like a normal conversational or reasoning reply. Answer directly from your own knowledge and reasoning " +
         "when no action or external information is requested. If the user asks you to perform a supported " +
         "device action, use the appropriate tool."
 
@@ -1724,6 +1722,13 @@ private val CLOCK_REQUEST = Regex(
 )
 private val CLOCK_QUESTION = Regex("^\\W*(?:how|what|when|which|who|why|did|do|does|is|are|has|have)\\b")
 
+/** Every sentence of [message] is a question about something: "How do alarm clocks work?" "Could you set an alarm?" is none. */
+internal fun isOrdinaryQuestion(message: String): Boolean =
+    message.split(SENTENCE_BOUNDARY).map(::plainClause).filter { it.any(Char::isLetterOrDigit) }.let { said -> said.isNotEmpty() && said.all { CLOCK_QUESTION.containsMatchIn(it) } }
+
+/** [reply] is only "Sure!" or "Done." */
+internal fun onlyAcknowledges(reply: String): Boolean = ONLY_ACKNOWLEDGES.matches(reply.trim().lowercase().replace(Regex("^sure\\b(?! thing)"), "ok"))
+
 /** The user asks for a timer or an alarm somewhere in [message]. */
 internal fun asksForClock(message: String): Boolean =
     message.split(SENTENCE_BOUNDARY).map(::plainClause).any { CLOCK_REQUEST.containsMatchIn(it) && !CLOCK_QUESTION.containsMatchIn(it) }
@@ -1967,8 +1972,6 @@ internal fun looksLikeToolCallShape(response: String): Boolean {
 private val UNAMBIGUOUS_TOOL_CALL_REGEX = Regex(
     "<\\|?(?:tool_call|function_call)>\\s*(?:call:)?$BOUNDED_TOOL_NAME[({]" +
         "|\\bcall:[a-z][a-z_]*\\{" +
-        // #3208: "… run_intent(run_intent: 'set_alarm'" and "Run intent(run_intent, {intent_name:" are calls, also in a sentence.
-        "|(?i:\\brun[_ ]?intent)\\(\\s*(?:\\{|[\"']?(?:run_intent|intent_name)\\b)" +
         "|^[ \\t]*(?:call:)?$BOUNDED_TOOL_NAME(?:\\([^\\n]*\\)|\\{[^\\n]*\\}|[ \\t]*(?:\\.{3}|…))[ \\t]*$",
     RegexOption.MULTILINE,
 )
