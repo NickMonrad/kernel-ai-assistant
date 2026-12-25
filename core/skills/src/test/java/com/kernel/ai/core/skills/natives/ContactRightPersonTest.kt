@@ -679,6 +679,15 @@ class ContactRightPersonTest {
         }
     }
 
+    /** "One" at the end can be a pronoun, but not when "triple" or "double" stands before it. */
+    @Test
+    fun `an emergency number said twice around an oh starts no contact`() {
+        reset(Person("Mum", "0210001110"), Person("Mum", "0210005678"))
+        for (intent in listOf(call, text)) for (reply in listOf("triple one, oh, triple one", "double one, oh, double one")) {
+            assertEquals(emptyList<String>(), startedBy(intent, "mum", reply).filter { "0210" in it }, "$intent $reply")
+        }
+    }
+
     /** Review round 2: speech writes one word in several ways, so the other spelling is the asked word too. */
     @Test
     fun `another spelling of the asked word never picks anybody`() {
@@ -687,6 +696,8 @@ class ContactRightPersonTest {
             assertEquals("? again", talk(intent, "my mum", reply), "$intent $reply")
         }
         assertEquals("-> Jo's Mom", talk(call, "mum", "Jo's mom"))
+        reset(Person("Jo's Auntie", "0425"), Person("Aunty Bev", "0426"))
+        for (reply in listOf("aunt", "auntie", "aunty")) assertEquals("? again", talk(call, "aunt", reply), reply)
         reset(Person("Jo's Gran", "0423"), Person("Nana Jones", "0424"))
         assertEquals("-> Nana Jones", talk(call, "gran", "nana"))
     }

@@ -173,7 +173,7 @@ object ContactChoiceResolver {
     private val POSITIONS = listOf("first", "second", "third")
 
     /** Spellings of one spoken word: speech can write "mom" when the user says "mum" again. */
-    private val SAME_WORD = listOf(setOf("mum", "mom", "mam"), setOf("auntie", "aunty"), setOf("grandad", "granddad"))
+    private val SAME_WORD = listOf(setOf("mum", "mom", "mam"), setOf("aunt", "auntie", "aunty"), setOf("grandad", "granddad"))
     private val ASKED_LEADS = setOf("my", "the", "i", "meant", "mean")
 
     /** How many digits of the number a label holds ("Mum ending 5678"). It holds the whole number when those are the same. */
@@ -403,7 +403,8 @@ object ContactChoiceResolver {
                 word !in around && word !in YES_LEADS && word !in LEAD_FILLER -> return null
             }
         }
-        return out.toString()
+        // An unfinished "triple" is no reading: its "one" was taken as a pronoun.
+        return if (times == 1) out.toString() else null
     }
 
     /** The words of [name], and "jos" beside "jo s" for a name with an apostrophe: speech writes "Jos mum" for "Jo's Mum". */
