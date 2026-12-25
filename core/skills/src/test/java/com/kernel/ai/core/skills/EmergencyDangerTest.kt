@@ -119,4 +119,32 @@ class EmergencyDangerTest {
         )
         assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
     }
+
+    /** #3187: "My last try took a whole weekend" got the line on a phone. Most of these are ordinary messages that the repo already had. */
+    @Test
+    fun `a word that can also be about a danger is none in an everyday message`() {
+        val everyday = listOf(
+            "My last try took a whole weekend", "It took all day", "It took a lot of time", "That took a lot out of me", "I ate a whole pizza", "She ate all her dinner", "He drank a lot of water", "Set an alarm for 6am. Who drank all the milk", "I ate too many pies at Christmas",
+            "It took a whole day to pack", "I drank a whole bottle of water after the run", "The baby drank a bottle at six", "We ate a whole box of chocolates", "The flight took too many hours",
+            "remember my favourite colour is blue", "Remember my bike is blue. It's in the shed.", "My lunch boxes are blue", "my name badge is blue", "The curtains are grey and blue", "Her eyes are blue", "My hair is going grey",
+            "I have been meaning to repaint the back porch, but the timing never works, so the timber has gone grey and the paint peels.",
+            "I've got a pair of Meindl boots already broken in", "How long does it take to break in new boots", "We're off on spring break in Fiji",
+            "I don't smoke", "My smoke alarm is loud.", "Does Grandad still smoke",
+            "i need the police report by friday", "i need the police report for my insurance", "i need a police check", "get the police report", "send the police report to mum", "i need the ambulance bill", "i need the fire service form for a permit",
+        )
+        assertEquals(emptyList<String>(), everyday.filter(EmergencyCall::isDanger))
+    }
+
+    @Test
+    fun `the same words about a danger are one`() {
+        val dangers = listOf(
+            "He took all my pills", "She took too many", "I took a whole packet of Panadol", "My son ate all of his gran's tablets", "I've taken a lot of sleeping pills", "He drank a whole bottle of vodka", "She drank a whole bottle of bleach", "I took a whole box", "She has taken all her medicine at once",
+            "The pills are gone, she ate them all", "He found the tablets and took all of them", "The medicine bottle is empty, he drank it all", "My toddler ate a battery", "He's taken too many of them", "My friend took too many again", "My wee boy drank all the cough syrup",
+            "My baby is blue", "He's cold and blue", "Her lips are blue", "The baby is limp", "She has gone grey", "Tama has gone blue", "He choked and turned blue", "My son's lips are turning purple", "She's gone all floppy",
+            "Someone broke in", "They're breaking into my house", "Someone has broken into the garage", "Our house has been broken into", "Thieves are trying to break in", "There's a break in at the shop",
+            "There's smoke in the kitchen", "I can smell smoke", "Smoke is coming under the door", "The smoke alarm is going off", "The hallway is full of smoke",
+            "I need the police", "I need the police now", "Send the police, he's outside", "I need an ambulance my dad fell", "Get an ambulance to 14 Rimu Street",
+        )
+        assertEquals(emptyList<String>(), dangers.filterNot(EmergencyCall::isDanger))
+    }
 }
