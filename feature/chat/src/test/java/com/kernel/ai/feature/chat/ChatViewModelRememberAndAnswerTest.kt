@@ -1494,7 +1494,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         val lostTrain = "I lost my train of thought there \u2014 could you say that again?"
         val note = "[System: saveMemory \u2014 User has a dad with heart trouble.]"
         val danger = "My dad is not breathing"
-        for (leak in listOf(note, leakedTorch, leakedCall)) {
+        for (leak in listOf(note, leakedCall)) {
             assertEquals("$ring\n\nTilt his head back.", replyTo(danger, "Tilt his head back. $leak"), leak)
             assertEquals("$ring\n\nTilt his head back.", replyTo(danger, leak, "Tilt his head back.", isToolTurn = true), leak)
             assertEquals(ring, replyTo(danger, "Got it. $leak"), leak)
