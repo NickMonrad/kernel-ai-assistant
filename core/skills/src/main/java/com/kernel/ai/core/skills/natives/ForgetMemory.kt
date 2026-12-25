@@ -1007,11 +1007,11 @@ object ForgetMemoryReplies {
     fun isYesToDelete(text: String): Boolean = '?' !in text && !isNoToDelete(text) &&
         (ForgetUndoWords.isYesAndDelete(text) || (isYes(text) && "forget" !in normalised(text)))
 
-    /** A no anywhere in the answer, or a word that holds it back in front, keeps the messages. */
+    /** A message that is nothing but an answer, with a word that keeps the messages in it. A command with a "no" in it is none. */
     fun isNoToDelete(text: String): Boolean {
-        val words = normalised(text)
-        return isNegation(text) || words in setOf("forget it", "never mind", "nevermind", "cancel", "stop") ||
-            words.split(" ").any { it in setOf("no", "nope", "nah") } || HOLDS_BACK.containsMatchIn(words)
+        val words = normalised(text).split(" ")
+        return isNegation(text) || words.joinToString(" ") in setOf("forget it", "never mind", "nevermind", "cancel", "stop") ||
+            (words.any { it in KEEP_WORDS } && words.all { it in KEEP_WORDS || it in ANSWER_WORDS })
     }
 
     /** "Yes?" or the words without a yes: near a yes, so [deleteQuestion] stays open and Jandal says how to answer. */
@@ -1087,7 +1087,11 @@ object ForgetMemoryReplies {
         if (items.size == 1) items[0] else items.dropLast(1).joinToString(", ") + " and " + items.last()
 
     private const val MAX_QUOTES = 3
-    private val HOLDS_BACK = Regex("^(?:don ?t|do not|wait|keep|leave|hold on|hang on)\\b")
+    private val KEEP_WORDS = setOf("no", "nope", "nah", "don", "dont", "not", "wait", "keep", "leave")
+    private val ANSWER_WORDS = (
+        "t do delete remove erase it them that those these this the message messages chat from in all both of alone " +
+            "please thanks thank you oh ok okay yes yeah yep sure sorry actually now yet"
+        ).split(" ").toSet()
 
     /** The fixed reply to "no" on a forget question: the memories are kept and nothing goes to the model. */
     fun keepReply(memoryCount: Int): String = if (memoryCount > 1) "Okay, I'll keep them." else "Okay, I'll keep it."

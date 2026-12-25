@@ -1167,15 +1167,38 @@ class ChatViewModelForgetMemoryTest {
     }
 
     @Test
-    fun `a no that also says something else stays in the chat (#2939)`() = runTest(dispatcher) {
-        val vm = chatAfterForget()
-        say(vm, "delete those messages")
-        say(vm, "no, the vet is on Friday")
-        val kept = vm.messagesSnapshot.last { it.role == ChatMessage.Role.USER }.id
-        say(vm, "delete those messages")
-        say(vm, "yes")
-        assertEquals(1, deleteCalls.size)
-        assertFalse(kept in deleteCalls.single().let { it.second + it.third })
+    fun `a command with a no in it runs, and the messages stay (#2939)`() = runTest(dispatcher) {
+        for ((command, intent) in listOf("set a timer for 5 minutes, no rush" to "set_timer", "no, set a timer for 5 minutes" to "set_timer")) {
+            val vm = chatAfterForget()
+            say(vm, "delete those messages")
+            intentCalls.clear()
+            say(vm, command)
+            advanceUntilIdle()
+            assertTrue(intentCalls.any { it["intent_name"] == intent }, "$command: $intentCalls")
+            assertFalse(vm.getConversationAsText().contains(ForgetMemoryReplies.DELETE_KEPT), command)
+            say(vm, "yes")
+            advanceUntilIdle()
+            assertEquals(emptyList<Any>(), deleteCalls, command)
+        }
+    }
+
+    @Test
+    fun `an emergency call is never an answer to the question (#3031)`() = runTest(dispatcher) {
+        for (call in listOf("call 111", "no, call 111", "yes, call an ambulance")) {
+            val vm = chatAfterForget()
+            say(vm, "delete those messages")
+            advanceUntilIdle()
+            // Not kept out by a turn that is still running.
+            @Suppress("UNCHECKED_CAST")
+            (vm.javaClass.getDeclaredField("_isPreparingResponse").apply { isAccessible = true }.get(vm) as MutableStateFlow<Boolean>).value = false
+            intentCalls.clear()
+            say(vm, call)
+            advanceUntilIdle()
+            assertTrue(intentCalls.any { it["intent_name"] == "make_call" }, "$call: $intentCalls")
+            say(vm, "yes")
+            advanceUntilIdle()
+            assertEquals(emptyList<Any>(), deleteCalls, call)
+        }
     }
 
     @Test

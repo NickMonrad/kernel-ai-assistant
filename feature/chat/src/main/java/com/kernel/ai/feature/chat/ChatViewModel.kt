@@ -541,6 +541,8 @@ class ChatViewModel @Inject constructor(
         val open = pendingConfirmationIntent
         val asked = open?.takeIf { it.intentName == DELETE_MESSAGES }?.params
         if (asked != null) pendingConfirmationIntent = null else if (open != null) return false
+        // An emergency call is never an answer (#3031).
+        if (asked != null && quickIntentRouter.isEmergencyCall(text)) return false
         if (slotFillerManager.hasPendingFor(convId) || LockedActionGate.isHeldIn(convId)) return false
         val before = _messages.value.dropLast(1)
         val lastId = before.lastOrNull()?.id

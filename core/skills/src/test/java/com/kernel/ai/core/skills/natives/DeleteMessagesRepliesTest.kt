@@ -103,9 +103,16 @@ class DeleteMessagesRepliesTest {
 
     @Test
     fun `a no is told from an answer that is close to a yes`() {
-        listOf("no, delete it", "yes, actually no", "wait, delete them", "don't delete them", "keep them", "forget it", "never mind").forEach {
-            assertTrue(ForgetMemoryReplies.isNoToDelete(it), it)
-        }
+        listOf(
+            "no", "nope", "nah", "no thanks", "no, delete it", "no, delete those messages", "yes, actually no", "wait", "wait, delete them", "don't", "Don't delete them",
+            "do not delete the messages", "keep them", "leave them", "leave them in the chat", "no, keep it please", "not now", "forget it", "never mind",
+        ).forEach { assertTrue(ForgetMemoryReplies.isNoToDelete(it), it) }
+        // A message with something else in it is not an answer. It drops the question and is handled like any other.
+        listOf(
+            "set a timer for 5 minutes, no rush", "leave a note for Sam", "don't let me forget to call Mum at 5", "what does no mean", "no, set a timer for 5 minutes",
+            "no, the vet is on Friday", "keep the lights on", "wait for my timer", "don't turn on the torch", "no worries, what's the weather", "is there no milk on the list",
+            "remember that I have no allergies", "call 111", "no, call 111", "leave me a message from Sam", "do I have no alarms",
+        ).forEach { assertFalse(ForgetMemoryReplies.isNoToDelete(it) || ForgetMemoryReplies.isYesToDelete(it) || ForgetMemoryReplies.isUnsureToDelete(it), it) }
         listOf("yes?", "sure?", "OK?", "delete it", "delete those messages", "oops, delete it", "yes, delete them?").forEach {
             assertTrue(ForgetMemoryReplies.isUnsureToDelete(it) && !ForgetMemoryReplies.isNoToDelete(it), it)
         }
