@@ -7,6 +7,7 @@ import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
+import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
@@ -236,6 +237,19 @@ class SaveMemoryGroundingSkillTest {
         coEvery { messages.modelFacingTextsWith("Teague", "chat", any()) } returns listOf("I had lunch with Teague today")
 
         assertInstanceOf(SkillResult.Failure::class.java, save("Teague sleeps on the sofa"))
+    }
+
+    /** #1828: the model is never shown an archived memory, so its names say nothing about where the model got one. */
+    @Test
+    fun `an active summary counts as an older text and an archived one does not`() = runTest {
+        fun summary(status: String) = flowOf(
+            listOf(EpisodicMemoryEntity(id = "e", conversationId = "old", content = "Nick's brother is called Teague.", createdAt = 0L, status = status)),
+        )
+        every { memory.observeEpisodicMemories() } returns summary("active")
+        assertInstanceOf(SkillResult.Failure::class.java, save("Teague sleeps on the sofa"))
+
+        every { memory.observeEpisodicMemories() } returns summary("archived")
+        assertInstanceOf(SkillResult.Success::class.java, save("Teague sleeps on the sofa"))
     }
 
     @Test

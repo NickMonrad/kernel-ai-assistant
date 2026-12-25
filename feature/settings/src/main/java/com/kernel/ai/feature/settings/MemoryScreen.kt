@@ -59,6 +59,7 @@ import com.kernel.ai.core.ui.CollapsibleSectionHeader
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
+import com.kernel.ai.core.memory.repository.MemoryStatus
 import java.time.Instant
 import java.time.ZoneId
 
@@ -225,7 +226,7 @@ fun MemoryScreen(
             if (MemorySection.EPISODIC in uiState.expandedSections || uiState.isInEpisodicSelectionMode) {
                 item {
                     Text(
-                        text = "Short-term memories from past conversations. Pruned automatically after 30 days.",
+                        text = EPISODIC_SECTION_TEXT,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -260,7 +261,7 @@ fun MemoryScreen(
                         val oldest = uiState.episodicMemories.lastOrNull()?.createdAt
                         val oldestLabel = if (oldest != null) formatEpisodicDate(oldest) else "—"
                         Text(
-                            text = "${uiState.episodicMemories.size} memories · Oldest: $oldestLabel",
+                            text = episodicSummary(uiState.episodicMemories, oldestLabel),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -587,6 +588,13 @@ fun MemoryScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (memory.isArchived) {
+                    Text(
+                        text = ARCHIVED_MEMORY_TEXT,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -645,6 +653,23 @@ fun MemoryScreen(
 internal fun deleteMemoryText(what: String): String =
     "$what will be permanently removed. Jandal also stops using the chat messages linked to this, along with anything " +
         "else they say. Those messages stay visible in the chat. This cannot be undone."
+
+/** What the app does with episodic memories over time (#1828). Must agree with PRIVACY.md. */
+internal const val EPISODIC_SECTION_TEXT =
+    "Memories from past conversations. Jandal archives a memory after 30 days without use, or when there are more than 500. " +
+        "It keeps archived memories here but doesn't use them in answers. They stay until you delete them or their conversation is deleted."
+
+internal const val ARCHIVED_MEMORY_TEXT = "Archived: Jandal keeps this memory but doesn't use it in answers."
+
+private val EpisodicMemoryEntity.isArchived: Boolean get() = status == MemoryStatus.ARCHIVED
+
+internal fun archivedMark(memory: EpisodicMemoryEntity): String = if (memory.isArchived) " · Archived" else ""
+
+/** "12 memories, 3 archived · Oldest: 4 Nov 2026". The first number counts the archived ones too, as the list does. */
+internal fun episodicSummary(memories: List<EpisodicMemoryEntity>, oldest: String): String {
+    val archived = memories.count { it.isArchived }
+    return "${memories.size} memories${if (archived > 0) ", $archived archived" else ""} · Oldest: $oldest"
+}
 
 @Composable
 private fun SectionHeader(title: String) {
@@ -839,7 +864,7 @@ private fun EpisodicMemoryItem(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${formatEpisodicDate(memory.createdAt)} · accessed ${memory.accessCount}×",
+                    text = "${formatEpisodicDate(memory.createdAt)} · accessed ${memory.accessCount}×${archivedMark(memory)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

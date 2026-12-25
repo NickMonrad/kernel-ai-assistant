@@ -49,13 +49,19 @@ interface MemoryRepository {
     fun observeCoreMemories(): Flow<List<CoreMemoryEntity>>
     /** Snapshot of all core memories ordered by most-recently-accessed first. */
     suspend fun getAllCoreMemories(): List<CoreMemoryEntity>
-    /** Observe episodic memory count (for UI). */
+    /** Observe the count of stored episodic memories, archived ones included (for UI). */
     fun observeEpisodicCount(): Flow<Int>
     /** Record that core memories with the given [ids] were accessed (increments accessCount). */
     suspend fun recordCoreMemoryAccess(ids: List<String>)
-    /** Observe all episodic memories ordered by most recent first (for UI). */
+    /**
+     * Observe all episodic memories, archived ones included, ordered by most recent first. For the Memory screen and for
+     * forgetting, which must reach every stored memory. Anything that feeds an answer must take only active ones (#1828).
+     */
     fun observeEpisodicMemories(): Flow<List<EpisodicMemoryEntity>>
-    /** Prune: episodic older than 30 days or count > 500; core capped at 200. */
+    /**
+     * Archives episodic memories not saved or recalled in the last 30 days, and those beyond the 500 used last (#1828).
+     * Deletes only episodic memories whose chat is gone. Core memories are never touched.
+     */
     suspend fun prune()
     /** The user edited a core memory: saves the text, drops the source links of the old text (#1828), optionally updates its vector. */
     suspend fun updateCoreMemory(id: String, newContent: String, newVector: FloatArray? = null)
