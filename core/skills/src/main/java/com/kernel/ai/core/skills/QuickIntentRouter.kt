@@ -6171,7 +6171,8 @@ class QuickIntentRouter(
             else -> false
         }
         if ((!isSaved && !isIdle) || input.length > RouterClauses.PASTE_CHARS) return null
-        val texts = RememberTurn.sentences(input).flatMap { withStops(it.text) }
+        val sentences = RememberTurn.sentences(input).map { it.text }
+        val texts = sentences.flatMap(::withStops)
         val refused = if (isIdle) null else RouteResult.FallThrough(input, frame = FallThroughFrame.UnsafeClauses)
         val back = texts.indices.drop(1).filter { isFactTakenBack(texts, it) }.singleOrNull()
             ?: return refused.takeIf { texts.size > 1 && texts.indices.any { isUnclearTakeBack(texts, it) } }
@@ -6179,8 +6180,8 @@ class QuickIntentRouter(
         // After "Scrap that." it is not clear that a later command was meant, so such a turn stays as it is.
         if (route is RouteResult.Clauses && route.takenBack != null && !RememberTurn.isExplicitTakeBack(texts[back])) return null
         val content = keptBy(routeTurn(texts[save])) ?: keptBy(routeTurn(withoutStop(texts[save]))) ?: return null
-        // "Delete all my alarms. Remember my sister is vegan. Never mind." may mean both (#3007).
-        val isAboutOne = RememberTurn.isExplicitTakeBack(texts[back]) || RememberTurn.commandTakeBack(texts[back])?.lastOnly == true
+        // "Delete all my alarms. Remember my sister is vegan. Actually no, don't." may mean both (#3007), unless it ends the sentence of the fact.
+        val isAboutOne = RememberTurn.isExplicitTakeBack(texts[back]) || texts[back] !in sentences
         if (!isAboutOne && texts.take(save).any { isOtherCommand(routeTurn(it)) }) return refused
         // "… Set a timer for 6 minutes. Actually.": the timer may be what is taken back.
         if (texts.drop(back + 1).any(::isSpent)) return refused
@@ -6208,7 +6209,7 @@ class QuickIntentRouter(
     /** True for a route that stores something, or asks for what is missing to store it. "Don't forget X. Set an alarm for 7am." is a reminder. */
     private fun keeps(route: RouteResult): Boolean = keptBy(route) != null || when (route) {
         is RouteResult.RegexMatch -> route.intent.intentName == "add_reminder"
-        is RouteResult.NeedsSlot -> route.intent.intentName == "add_reminder" || route.intent.intentName == "save_important_date"
+        is RouteResult.NeedsSlot -> route.intent.intentName in setOf("add_reminder", "save_important_date", "add_to_list")
         else -> false
     }
 
@@ -6227,7 +6228,8 @@ class QuickIntentRouter(
      * "Remember to tell Mum I'm late, no, don't save that." may tell Mum all of it.
      */
     private fun isUnclearTakeBack(texts: List<String>, at: Int): Boolean =
-        (at in 1 until texts.lastIndex && RememberTurn.isExplicitTakeBack(texts[at]) && !asksToSave(texts[at - 1]) && keeps(routeTurn(texts[at - 1]))) ||
+        (at in 1 until texts.lastIndex && RememberTurn.isExplicitTakeBack(texts[at]) && !asksToSave(texts[at - 1]) &&
+            (keeps(routeTurn(texts[at - 1])) || keeps(routeTurn(withoutStop(texts[at - 1]))))) ||
             (asksToSave(texts[at]) && texts[at].indices.any { texts[at][it] == ',' && RememberTurn.isExplicitTakeBack(texts[at].substring(it + 1).trim()) })
 
     private fun isFactTakenBack(texts: List<String>, at: Int): Boolean {

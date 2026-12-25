@@ -79,6 +79,7 @@ class RouterSpokenTakeBackTest {
         for (said in listOf(
             "Delete all my alarms. Remember my sister is vegan. Never mind.", "Call Mum. Note that my sister is vegan. Scrap that.", "Egg timer, 6 minutes. Remember my sister is vegan. Never mind.",
             "Remember my sister is vegan, actually don't save that. Egg timer, 6 minutes. Never mind.", "Note that my sister is vegan, actually don't save that. Text Sarah I'm late. Don't bother.",
+            "Delete all my alarms. Remember my gate code is 7719. Actually no, don't.", "Add milk to my list. Don't save that. Egg timer, 6 minutes.",
             "Remind me to call mum at 5pm. Don't save that. Egg timer, 6 minutes.", "Remember to tell mum I'm late, no don't save that. Egg timer, 6 minutes.",
         )) assertTrue(router.route(said) is RouteResult.FallThrough, said)
     }
