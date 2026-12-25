@@ -508,7 +508,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     fun `a spoken turn is one speech, the answer and then the save`() = runTest(dispatcher) {
         model(advice)
         send(remember, voice = true)
-        assertEquals(listOf("$advice I've saved that."), spoken)
+        assertEquals(listOf("${adviceWithLine.replace("\n\n", " ")} I've saved that."), spoken)
     }
 
     /** #2956: the card was only shown, so by voice nobody heard whether the fact was kept. */
@@ -517,7 +517,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         model(advice)
         send("Remember my gate code is 7719. Don't save that. I've fallen.", voice = true)
         assertEquals(emptyList<String>(), contents)
-        assertEquals(listOf("$advice I won't save that."), spoken)
+        assertEquals(listOf("${adviceWithLine.replace("\n\n", " ")} I won't save that."), spoken)
     }
 
     @Test
