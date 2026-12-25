@@ -2,7 +2,6 @@ package com.kernel.ai.core.voice
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
@@ -49,6 +48,8 @@ internal fun playbackWatchdogDelayMs(textLength: Int): Long =
     minOf(PLAYBACK_TIMEOUT_MS + textLength * PLAYBACK_TIMEOUT_MS_PER_CHAR, PLAYBACK_TIMEOUT_MAX_MS)
 
 private const val TAG = "KernelAI"
+/** The sentinel a refused chunk returns from the speak lock; the engine returns only SUCCESS or ERROR (#2372). */
+private const val FOCUS_REFUSED = -2
 
 /**
  * Test seam for [AndroidTextToSpeechController]: creates a [TextToSpeech] instance using
@@ -101,6 +102,8 @@ class AndroidTextToSpeechController @Inject constructor(
         var firstChunkText: String? = null,
         var finalChunkQueued: Boolean = false,
         var startLogged: Boolean = false,
+        /** Audio focus was refused for this reply: none of its chunks play, and it ends at its final chunk (#2372). */
+        var focusRefused: Boolean = false,
         /**
          * Completed when this playback leaves [activePlayback], after its SpeakingStopped has been emitted (#2313).
          * Awaited by speak(awaitPlayback = true) (#2295).
@@ -189,8 +192,8 @@ class AndroidTextToSpeechController @Inject constructor(
     @Volatile
     private var activePlayback: ActivePlayback? = null
 
-    @Volatile
-    private var audioFocusRequest: AudioFocusRequest? = null
+    /** Audio focus for speech; a refused request plays nothing (#2372). */
+    private val audioFocus by lazy { VoiceOutputAudioFocus({ audioManager }, TAG, "Android TTS") }
 
     override suspend fun warmUp(): VoiceOutputResult {
         return if (ensureReady() != null) {
@@ -310,7 +313,7 @@ class AndroidTextToSpeechController @Inject constructor(
             }
             // Under engineLock, so a speak() cannot record and enqueue its reply between this decision and the stop.
             textToSpeech?.stop()
-            releaseAudioFocus()
+            audioFocus.release()
         }
         deliverPendingEvents()
     }
@@ -365,7 +368,7 @@ class AndroidTextToSpeechController @Inject constructor(
         // Checked, focused, recorded and spoken under engineLock: a stop decided before this point ends the reply (#2325).
         val result = synchronized(engineLock) {
             if (isStopped(playbackToken)) return VoiceOutputResult.Spoken
-            requestAudioFocus()
+            if (!chunkMayPlay(playbackToken, isFinal)) return@synchronized FOCUS_REFUSED
             synchronized(playbackLock) {
                 val playback = activePlayback?.takeIf { it.token == playbackToken }
                     ?: ActivePlayback(token = playbackToken).also { activePlayback = it }
@@ -388,6 +391,11 @@ class AndroidTextToSpeechController @Inject constructor(
                 resolvedUtteranceId,
             )
         }
+        if (result == FOCUS_REFUSED) {
+            // Nothing was spoken, so the reply ends now if this was its last chunk; the text stays in chat (#2372).
+            completePlaybackIfDrained(playbackToken)
+            return VoiceOutputResult.Spoken
+        }
         if (result != TextToSpeech.ERROR) return VoiceOutputResult.Spoken
 
         synchronized(playbackLock) {
@@ -398,7 +406,7 @@ class AndroidTextToSpeechController @Inject constructor(
                 ?.remove(resolvedUtteranceId)
         }
         Log.w(TAG, "AndroidTextToSpeechController: speak failed with ERROR; attempting bounded engine recovery.")
-        releaseAudioFocus()
+        audioFocus.release()
         if (allowRecovery) {
             val recovered = reinitializeAfterFailure(engine, "speak_error")
             if (recovered != null) {
@@ -664,17 +672,32 @@ class AndroidTextToSpeechController @Inject constructor(
         schedulePlaybackTimeoutFor(playbackToken)
     }
 
+    /**
+     * Whether a chunk of this reply may play. Focus is requested once per reply, and a refusal holds for the rest of it:
+     * a refused chunk records that, and a final one also marks the reply's final chunk queued, so the reply can end
+     * (#2372). Caller holds [engineLock], so the decision and the speak that follows cannot be separated by a stop.
+     */
+    private fun chunkMayPlay(playbackToken: Long, isFinal: Boolean): Boolean = synchronized(playbackLock) {
+        val existing = activePlayback?.takeIf { it.token == playbackToken }
+        if (existing?.focusRefused != true && audioFocus.request()) return@synchronized true
+        val playback = existing ?: ActivePlayback(token = playbackToken).also { activePlayback = it }
+        playback.focusRefused = true
+        if (isFinal) playback.finalChunkQueued = true
+        false
+    }
+
     private fun completePlaybackIfDrained(playbackToken: Long) {
         synchronized(playbackLock) {
             val playback = activePlayback?.takeIf { it.token == playbackToken } ?: return@synchronized null
             if (!playback.finalChunkQueued || playback.utteranceIds.isNotEmpty()) return@synchronized null
             activePlayback = null
             cancelPlaybackTimeout()
+            if (playback.focusRefused) pendingEvents += PendingEvent(VoiceOutputEvent.SpeakingRefused)
             VoiceOutputTrace.logSpeakingStopped("android_tts")
             pendingEvents += PendingEvent(VoiceOutputEvent.SpeakingStopped, playback.finished)
             playback
         } ?: return
-        releaseAudioFocus()
+        audioFocus.release()
         deliverPendingEvents()
         JandalEvents.record("tts", "speak_end")
     }
@@ -713,31 +736,6 @@ class AndroidTextToSpeechController @Inject constructor(
             synchronized(playbackLock) { draining = false }
             throw t
         }
-    }
-
-    private fun requestAudioFocus() {
-        if (audioFocusRequest != null) return
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            .setAcceptsDelayedFocusGain(false)
-            .setWillPauseWhenDucked(false)
-            .setOnAudioFocusChangeListener { }
-            .build()
-        audioFocusRequest = request
-        val result = audioManager.requestAudioFocus(request)
-        if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            Log.w(TAG, "AndroidTextToSpeechController: audio focus request not granted: $result")
-        }
-    }
-
-    private fun releaseAudioFocus() {
-        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        audioFocusRequest = null
     }
 
     /**
@@ -789,7 +787,7 @@ class AndroidTextToSpeechController @Inject constructor(
                 }
             }
             if (timedOut) {
-                releaseAudioFocus()
+                audioFocus.release()
                 deliverPendingEvents()
             }
         }

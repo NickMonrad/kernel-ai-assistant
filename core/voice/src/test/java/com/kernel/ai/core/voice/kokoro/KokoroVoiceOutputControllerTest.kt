@@ -9,6 +9,7 @@ import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.download.localFile
 import com.kernel.ai.core.voice.PronunciationLexicon
 import com.kernel.ai.core.voice.VoiceOutputPreferences
+import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
 import com.kernel.ai.core.voice.VoicePcmSink
@@ -27,7 +28,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -504,15 +507,58 @@ class KokoroVoiceOutputControllerTest {
     }
 
     @Test
-    fun `a denied audio focus request is logged as a warning and playback still starts`() = runBlocking {
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_FAILED
+    fun `refused audio focus plays nothing, logs a warning and ends the reply with SpeakingStopped (#2372)`() =
+        runBlocking {
+            every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_FAILED
+            val sink = FakeSink()
+            val controller = controller(sink)
+            val events = Channel<VoiceOutputEvent>(Channel.UNLIMITED)
+            val collector = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { controller.events.collect { events.send(it) } }
+    
+            val session = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there."))
+            session.append("Hello there.", isFinal = true)
+
+            assertEquals(VoiceOutputEvent.SpeakingRefused, withTimeout(5_000) { events.receive() })
+            assertEquals(VoiceOutputEvent.SpeakingStopped, withTimeout(5_000) { events.receive() })
+            assertFalse(sink.opened.await(0, TimeUnit.SECONDS), "a refused reply must not open a track")
+            assertEquals(0, sink.writes.get())
+            verify { Log.w("KernelAI", "Kokoro audio focus request not granted: failed") }
+            verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
+            collector.cancel()
+            controller.stop()
+        }
+
+    @Test
+    fun `delayed audio focus is not treated as granted and plays nothing (#2372)`() = runBlocking {
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_DELAYED
         val sink = FakeSink()
         val controller = controller(sink)
-        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there."))
-        session.append("Hello there.", isFinal = false)
-        assertTrue(sink.opened.await(5, TimeUnit.SECONDS), "playback did not start")
+        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there.")) as KokoroReplySession
+        session.append("Hello there.", isFinal = true)
+        withTimeout(5_000) { session.awaitPlayback() }
 
-        verify { Log.w("KernelAI", "Kokoro audio focus request not granted: failed") }
+        assertEquals(1L, sink.opened.count, "a delayed grant must not open a track")
+        assertEquals(0, sink.writes.get())
+        verify(exactly = 0) { audioManager.abandonAudioFocusRequest(any()) }
+        controller.stop()
+    }
+
+    @Test
+    fun `the caller can speak again after a refused reply (#2372)`() = runBlocking {
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returnsMany listOf(
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED,
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED,
+        )
+        val sink = FakeSink()
+        val controller = controller(sink)
+        val refused = controller.openStreamingSession(VoiceSpeakRequest(text = "Refused reply.")) as KokoroReplySession
+        refused.append("Refused reply.", isFinal = true)
+        withTimeout(5_000) { refused.awaitPlayback() }
+        assertEquals(1L, sink.opened.count)
+
+        val granted = controller.openStreamingSession(VoiceSpeakRequest(text = "Granted reply."))
+        granted.append("Granted reply.", isFinal = false)
+        assertTrue(sink.opened.await(5, TimeUnit.SECONDS), "a later reply with focus granted must play")
         controller.stop()
     }
 
