@@ -1606,8 +1606,8 @@ internal class OwnLines(reply: String, lines: Collection<String>) {
             if (checked == said.words) return reply
             val new = OwnLines(checked, lines)
             // One line about a refused call is enough, and "I haven't done anything else." says the rest too.
-            val hasRefusal = said.all.any { it in RefusedCallReply.LINES }
-            val isAllDenied = FramedTurnGate.NOTHING_ELSE_DONE in said.all + new.all
+            val hasRefusal = said.all.any { it in RefusedCallReply.LINES || it in RefusedCallReply.emergencyLines() }
+            val isAllDenied = FramedTurnGate.NOTHING_ELSE_DONE in if (hasRefusal) said.all else new.all
             fun stays(line: String) = !(hasRefusal && line in RefusedCallReply.LINES && line !in said.all) && !(isAllDenied && line in SAID_BY_NOTHING_ELSE)
             val offer = CalendarEventRequest.OFFER_TO_ADD.takeIf { it in said.all + new.all }
             val again = FramedTurnGate.SAY_THE_REST_AGAIN.takeIf { it in said.all + new.all }

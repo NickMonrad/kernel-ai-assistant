@@ -6253,8 +6253,10 @@ class QuickIntentRouter(
         // "Remember my gate code is 7719. Don't save the code." alone goes to the model beside the save.
         val isBesideMore = (route as? RouteResult.Clauses)?.let { it.clauses.size > 1 } == true
         val open = texts.indices.count { at ->
-            (if (isBesideMore) RememberTurn.isSaveTakeBack(texts[at]) else RememberTurn.isExplicitTakeBack(texts[at])) &&
-                texts.take(at).lastOrNull { storedBy(routeTurn(it)).isNotEmpty() || storedBy(routeTurn(withoutStop(it))).isNotEmpty() }?.let { !SpokenTakeBack.mayQuote(it) } == true
+            val isExplicit = RememberTurn.isExplicitTakeBack(texts[at])
+            if (!isExplicit && !(isBesideMore && RememberTurn.isSaveTakeBack(texts[at], fact = texts.take(at).joinToString(" ")))) return@count false
+            val saves = texts.take(at).filter { storedBy(routeTurn(it)).isNotEmpty() || storedBy(routeTurn(withoutStop(it))).isNotEmpty() }
+            (if (isExplicit) saves.takeLast(1) else saves).any { !SpokenTakeBack.mayQuote(it) && RememberTurn.isSaveTakeBack(texts[at], fact = it) }
         }
         return open > if ((route as? RouteResult.Clauses)?.takenBack != null) 1 else 0
     }
