@@ -810,6 +810,14 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             Case("$visit Set an alarm for 2 pm on Tuesday. How long do eggs take?", "All locked in.", "Alarm set for 2 pm.\n\n$notAdded\n\n$again\n\nDo you want me to?", tools = { refusedCall(); alarm2() }),
             // A question that points back to the event is a question too.
             *listOf("Will my phone buzz before it?", "What should I do after that?", "Will you nudge me before then?", "Can I eat before the dentist?", "Will it hurt?", "Can you ping me that morning?").map { Case("$visit $it", "You'll get a ping that morning.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall) }.toTypedArray(),
+            // Without a stop before it, as in speech. One line too many does no harm: the place after the time brings it too.
+            *listOf(
+                " should I eat first", ", any tips for staying calm?", " and need a dinner idea", " can I eat at 2", " thanks what should I bring", ". How do I remember what to bring?", " at the clinic in town",
+            ).map { Case("I have a dentist visit on Tuesday at 3$it", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall) }.toTypedArray(),
+            Case("My exam is coming up, any tips for staying calm?", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
+            *listOf(", thanks", " thanks Jandal", ". Thank you so much!", " how do I remember it", ". How can I make sure I don't forget it?").map { Case("I have a dentist visit on Tuesday at 3$it", "All locked in.", offered, tools = refusedCall) }.toTypedArray(),
+            *listOf("I start a late shift on Mondays", "I have a dentist visit on Tuesday the 5th at 3:30 pm", "I have a dentist visit on Tuesday, at half past two", "I have a dentist visit at 3 pm next Tuesday.")
+                .map { Case(it, "All locked in.", offered, tools = refusedCall) }.toTypedArray(),
             Case("$visit Is it going to rain?", "All locked in.", "$notAdded\n\n$again\n\nDo you want me to?", tools = refusedCall),
             // Two claims in one sentence.
             Case("My shed code is 4471. How long do eggs take?", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nEggs take ten minutes."),
