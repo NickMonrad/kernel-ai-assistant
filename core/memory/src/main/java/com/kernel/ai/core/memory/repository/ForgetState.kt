@@ -54,6 +54,16 @@ object ForgetState {
         forgets.incrementAndGet()
     }
 
+    private val removed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** The ids of the messages deleted after a forget (#2939), so that every open chat drops them. */
+    internal fun remove(messageIds: Collection<String>) {
+        removed += messageIds
+        changed()
+    }
+
+    fun isRemoved(messageId: String): Boolean = messageId in removed
+
     /** Called after a forget state is written, in the same process. */
     fun changed() {
         version.incrementAndGet()

@@ -4867,7 +4867,8 @@ class NativeIntentHandler @Inject constructor(
                     dates = deletion.dates,
                     datesFailed = datesFailed,
                     profileRemoved = deletion.profile,
-                ) + notSaved + ForgetMemoryReplies.CAN_UNDO,
+                ) + notSaved + ForgetMemoryReplies.CAN_UNDO +
+                    (if (LockedActionGate.isLockedNow()) "" else ForgetMemoryReplies.canDelete(deletion.messages.size)),
             )
         } catch (e: Exception) {
             forgetMemoryPending.clear()

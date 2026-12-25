@@ -21,6 +21,7 @@ import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -447,6 +448,23 @@ class ForgetMemoryHandlerTest {
         )
     }
 
+    /** #2939: the offer to delete the messages is not made on a locked phone, nor when no message was found. */
+    @Test
+    fun theOfferToDeleteTheMessagesNeedsAMessageAndAnUnlockedPhone() {
+        var isLocked = false
+        LockedActionGate.install(locked = { isLocked }, optIn = { true })
+        try {
+            fishChat()
+            forget("my fish is called Bubbles")
+            assertTrue(assertInstanceOf(SkillResult.DirectReply::class.java, confirm()).content.endsWith(UNDO + DELETE))
+            forget("my fish is called Bubbles")
+            isLocked = true
+            assertTrue(assertInstanceOf(SkillResult.DirectReply::class.java, confirm()).content.endsWith(UNDO))
+        } finally {
+            LockedActionGate.install(locked = { false }, optIn = { false })
+        }
+    }
+
     @Test
     fun theBubblesSummaryIsOfferedWithItsChatMessageAndOneYesDeletesBoth() {
         // The fault in #2954 run 3: the summary "The user has a fish named Bubbles." survived a forget of the fish.
@@ -463,7 +481,7 @@ class ForgetMemoryHandlerTest {
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
 
-        assertEquals("Okay, I deleted 1 chat summary and stopped using the chat message I found that mentions it; it stays visible in the chat.$UNDO", reply.content)
+        assertEquals("Okay, I deleted 1 chat summary and stopped using the chat message I found that mentions it; it stays visible in the chat.$UNDO$DELETE", reply.content)
         coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("ep-fish"), listOf("m1"), undo = any()) }
     }
 
@@ -948,7 +966,7 @@ class ForgetMemoryHandlerTest {
         )
         assertEquals(
             "Forgotten: \"Nick's fish is called Bubbles\". I also deleted 2 chat summaries. " +
-                "I also stopped using the chat message I found that mentions it; it stays visible in the chat.$UNDO",
+                "I also stopped using the chat message I found that mentions it; it stays visible in the chat.$UNDO$DELETE",
             answer("yes"),
         )
     }
@@ -1937,6 +1955,7 @@ class ForgetMemoryHandlerTest {
 
     private companion object {
         /** Ends every reply after a forget that ran (#2960). */
+        const val DELETE = " To remove it from the chat too, say \"delete that message\" next."
         const val UNDO = " Say \"undo the forget\" soon if you want it back."
     }
 }

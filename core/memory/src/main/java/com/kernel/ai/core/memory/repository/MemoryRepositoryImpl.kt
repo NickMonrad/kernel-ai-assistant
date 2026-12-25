@@ -9,10 +9,12 @@ import com.kernel.ai.core.memory.dao.KiwiMemoryDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.dao.SourceMessage
 import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
+import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import com.kernel.ai.core.memory.entity.MemorySourceEntity
+import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.profile.ProfileRemovals
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
@@ -44,6 +46,7 @@ class MemoryRepositoryImpl @Inject constructor(
     companion object {
         private const val TAG = "KernelAI"
         private const val EPISODIC_VEC_TABLE = "episodic_memories_vec"
+        private val TITLE_WORD = Regex("\\p{L}{4,}|\\d+")
         private const val CORE_VEC_TABLE = "core_memories_vec"
         private const val KIWI_VEC_TABLE = "kiwi_memories_vec"
         /** Active episodic memories. Those beyond it are archived. */
@@ -623,6 +626,51 @@ class MemoryRepositoryImpl @Inject constructor(
             replacement = held.note.replacement,
         )
     }
+
+    override suspend fun messagesHiddenBy(replyId: String): List<MessageEntity> =
+        messageDao.getByIds(ForgetUndo.hiddenMessages(replyId)).filter { it.forgetState == ForgetState.FORGOTTEN }.sortedBy { it.timestamp }
+
+    override suspend fun deleteHiddenMessages(replyId: String, messageIds: List<String>, talkIds: List<String>) = withContext(NonCancellable) {
+        val slot = ForgetUndo.take(replyId) ?: return@withContext null
+        var vectorRows = emptyList<Long>()
+        val gone = try {
+            db.withTransaction {
+                if (ForgetState.forgets() != slot.held.forgets) return@withTransaction null
+                val rows = messageDao.getByIds(messageIds.filter { it in slot.held.messageIds } + talkIds).filter {
+                    it.forgetState == (if (it.id in slot.held.messageIds) ForgetState.FORGOTTEN else ForgetState.COMMAND)
+                }
+                val ids = rows.map { it.id }
+                // The forget dropped their index rows and vectors already. This also gets a vector that it failed to drop.
+                vectorRows = messageEmbeddingDao.getRowIdsForMessages(ids) + slot.held.indexRows.filter { it.messageId in ids }.map { it.rowId }
+                messageDao.deleteByIds(ids)
+                val chats = rows.map { it.conversationId }.distinct().mapNotNull { db.conversationDao().getById(it) }
+                val (untitled, titled) = chats.filter { it.title != null }.partition { chat -> rows.any { it.isTitleOf(chat) } }
+                untitled.forEach { db.conversationDao().clearTitle(it.id) }
+                val words = rows.flatMapTo(HashSet()) { titleWords(it.content) }
+                rows to DeletedMessages(
+                    count = ids.count { it in slot.held.messageIds },
+                    canUndo = slot.held.without(ids.toSet()) != null,
+                    untitledChats = untitled.map { it.id }.toSet(),
+                    mayBeInTitle = titled.any { chat -> titleWords(chat.title.orEmpty()).any { it in words } },
+                )
+            }
+        } catch (e: Throwable) {
+            ForgetUndo.putBack(slot)
+            throw e
+        } ?: return@withContext null
+        val (rows, result) = gone
+        val ids = rows.map { it.id }.toSet()
+        slot.held.without(ids)?.let { ForgetUndo.putBackRest(slot, it) }
+        ForgetState.remove(ids)
+        vectorRows.distinct().forEach { runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, it) } }
+        Log.i(TAG, "Deleted ${result.count} forgotten messages and ${ids.size - result.count} about forgetting them")
+        result
+    }
+
+    /** The chat named itself after its first message: see the placeholder title in ChatViewModel. */
+    private fun MessageEntity.isTitleOf(chat: ConversationEntity) = chat.title == content.trim().replace('\n', ' ').take(40) + "…"
+
+    private fun titleWords(text: String): List<String> = TITLE_WORD.findAll(text.lowercase()).map { it.value }.toList()
 
     /** In the forget's transaction, so it throws before anything else is written (#3009). */
     private suspend fun removeFromProfile(edit: ForgetProfileEdit) {

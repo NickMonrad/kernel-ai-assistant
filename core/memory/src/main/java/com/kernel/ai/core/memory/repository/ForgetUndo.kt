@@ -41,7 +41,13 @@ object ForgetUndo {
         val note: ForgetUndoNote,
         /** [ForgetState.forgets] when this forget committed. Another number means that a later forget ran. */
         val forgets: Long,
-    )
+    ) {
+        /** What an undo can still bring back once the messages [ids] are deleted (#2939), or null when that is nothing. */
+        fun without(ids: Set<String>): Held? = Held(
+            core, episodic, links, linkedText, messageIds.filter { it !in ids }, indexRows.filter { it.messageId !in ids },
+            profile, profileAfter, profileSentences, note, forgets,
+        ).takeIf { core.isNotEmpty() || episodic.isNotEmpty() || profile != null || note.dates.isNotEmpty() || it.messageIds.isNotEmpty() }
+    }
 
     internal class Slot(val held: Held, val until: Long, val generation: Long) {
         var replyId: String? = null
@@ -101,6 +107,11 @@ object ForgetUndo {
     @Synchronized
     fun isReply(messageId: String): Boolean = slot?.replyId == messageId
 
+    /** The messages that the forget with the reply [messageId] hid, while it can be undone (#2939). */
+    @Synchronized
+    internal fun hiddenMessages(messageId: String): List<String> =
+        slot?.takeIf { it.replyId == messageId && elapsedMs() < it.until && ForgetState.forgets() == it.held.forgets }?.held?.messageIds.orEmpty()
+
     /** Takes what is held out, so it is used once. [replyId]: only when that is the reply to this forget; null for any. */
     @Synchronized
     internal fun take(replyId: String?): Slot? {
@@ -122,6 +133,10 @@ object ForgetUndo {
         if (slot == null && kept.generation == generation && elapsedMs() < kept.until) hold(kept)
     }
 
+    /** Some of its messages were deleted (#2939): only [rest] can still be undone, for the rest of the time. */
+    internal fun putBackRest(kept: Slot, rest: Held) =
+        putBack(Slot(rest, kept.until, kept.generation).also { it.replyId = kept.replyId })
+
     /** Ends the undo and drops what was held. */
     @Synchronized
     fun clear() {
@@ -142,6 +157,17 @@ class ForgetUndoNote(
     val summaryIds: Set<String> = emptySet(),
     val dates: List<ImportantDateEntity> = emptyList(),
     val replacement: String? = null,
+)
+
+/** The messages that were deleted after a forget (#2939). */
+class DeletedMessages(
+    val count: Int,
+    /** The forget can still be undone, without these messages. */
+    val canUndo: Boolean,
+    /** Chats whose title was the start of a deleted message. They have no title now. */
+    val untitledChats: Set<String>,
+    /** Another title has a word of a deleted message in it, so it may still tell the fact. */
+    val mayBeInTitle: Boolean,
 )
 
 /** What an undo brought back, and what it could not (#2960). [dates] are still to be saved by the caller. */

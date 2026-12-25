@@ -53,6 +53,7 @@ import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
 import com.kernel.ai.core.memory.turn.LiveTurnRegistry
 import com.kernel.ai.core.memory.turn.ProcessToken
+import com.kernel.ai.core.memory.repository.ForgetState
 import com.kernel.ai.core.memory.repository.ForgetUndo
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
@@ -246,6 +247,10 @@ internal const val THERMAL_CRITICAL_NOTICE = "Your phone is too hot, so Jandal h
 private const val SAFE_RUN_INTENT_TEST_PREFIX = "__orchtest:safe_run_intent:"
 /** Router intents that save something the user said. When one fails, the user's message is the only copy (#2988). */
 private val SAVE_INTENTS = setOf("save_memory", "save_important_date")
+
+/** The question before the messages of a forget are deleted (#2939). Only this chat answers it; it is not a skill's intent. */
+private const val DELETE_MESSAGES = "delete_forgotten_messages"
+private const val DELETE_ASKED_AT = "asked_at"
 
 /** #2939: the forget intents. Their replies are forget commands, and a confirm refreshes the chat's forget state. */
 private val FORGET_INTENTS = setOf("forget_memory", "confirm_forget_memory", "undo_forget")
@@ -522,14 +527,87 @@ class ChatViewModel @Inject constructor(
         return QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("undo_forget", params, source = "conversation"))
     }
 
+    /**
+     * #2939: "delete those messages" after the reply to a forget, or after a no to its question, asks about them. Only a yes
+     * to that question, as the next message in this chat, deletes them. Nothing on a locked phone. Returns true when it answered [text].
+     */
+    private suspend fun handleMessageDelete(convId: String, text: String, userMsgId: String): Boolean {
+        val asked = pendingConfirmationIntent?.takeIf { it.intentName == DELETE_MESSAGES }
+        val replyId = _messages.value.dropLast(1).takeLastWhile { it.forgetState == ForgetState.COMMAND }.lastOrNull { ForgetUndo.isReply(it.id) }?.id
+        val now = forgetMemoryPending?.nowMs?.invoke() ?: return false
+        if (asked != null) {
+            pendingConfirmationIntent = null
+            if (ForgetMemoryReplies.isNoToDelete(text)) return replyAboutDelete(convId, userMsgId, ForgetMemoryReplies.DELETE_KEPT)
+            if (!ForgetMemoryReplies.isYesToDelete(text)) return false
+        } else if (replyId == null || !ForgetUndoWords.isDeleteMessages(text)) {
+            return false
+        }
+        if (LockedActionGate.isLockedNow()) return replyAboutDelete(convId, userMsgId, LockedActionPolicy.UNLOCK_TO_DO)
+        if (asked != null) {
+            deleteAskedMessages(convId, userMsgId, asked.params, now)
+            return true
+        }
+        val messages = memoryRepository.messagesHiddenBy(replyId!!)
+        if (messages.isEmpty()) return replyAboutDelete(convId, userMsgId, ForgetMemoryReplies.NO_MESSAGES)
+        val quoted = messages.map { (it.role == "assistant") to it.content }
+        replyAboutDelete(convId, userMsgId, ForgetMemoryReplies.deleteQuestion(quoted, spoken = false), ForgetMemoryReplies.deleteQuestion(quoted, spoken = true)) {
+            pendingConfirmationIntent = QuickIntentRouter.MatchedIntent(
+                DELETE_MESSAGES,
+                mapOf(
+                    ForgetMemoryPending.PARAM_REPLY_ID to replyId,
+                    ForgetMemoryPending.PARAM_IDS to messages.joinToString(",") { it.id },
+                    DELETE_ASKED_AT to now.toString(),
+                ),
+                source = "conversation",
+            )
+        }
+        return true
+    }
+
+    /** The yes: deletes the messages that the question showed, and the talk about forgetting them, which repeats them. */
+    private suspend fun deleteAskedMessages(convId: String, userMsgId: String, asked: Map<String, String>, now: Long) = withContext(NonCancellable) {
+        val replyId = asked.getValue(ForgetMemoryPending.PARAM_REPLY_ID)
+        val isLate = now - asked.getValue(DELETE_ASKED_AT).toLong() > ForgetMemoryPending.TIMEOUT_MS
+        val done = try {
+            if (isLate) null else memoryRepository.deleteHiddenMessages(
+                replyId, asked.getValue(ForgetMemoryPending.PARAM_IDS).split(","), forgetTalk(_messages.value.dropLast(1), replyId),
+            )
+        } catch (e: Exception) {
+            Log.w("KernelAI", "Deleting forgotten messages failed: ${e.javaClass.simpleName}")
+            replyAboutDelete(convId, userMsgId, ForgetMemoryReplies.DELETE_FAILED)
+            return@withContext
+        }
+        if (done != null) {
+            requestHistoryReplay("forgotten")
+            if (convId in done.untitledChats) _conversationTitle.value = null
+        }
+        replyAboutDelete(convId, userMsgId, done?.let(ForgetMemoryReplies::messagesDeleted) ?: ForgetMemoryReplies.DELETE_TOO_LATE) { savedId ->
+            if (done?.canUndo == true) ForgetUndo.repliedWith(savedId)
+        }
+    }
+
+    /** A turn about deleting messages is a forget-flow turn: it is never indexed, replayed or summarised. Returns true. */
+    private suspend fun replyAboutDelete(convId: String, userMsgId: String, content: String, spoken: String? = null, onSaved: (String) -> Unit = {}): Boolean {
+        val savedId = appendAssistantMessage(convId, content, shouldIndex = false, spokenSummary = spoken)
+        conversationRepository.markForgetCommand(listOfNotNull(userMsgId, savedId))
+        syncForgetStateInChat()
+        savedId?.let(onSaved)
+        return true
+    }
+
+    /** The Delete button under the reply [messageId] to a forget (#2939). It asks first, like the words. */
+    fun deleteForgottenMessages(messageId: String) = sendForButton(messageId, "Delete those messages")
+
     /** The reply that shows an Undo button, or null (#2960). */
     val undoableForgetReply: StateFlow<String?> = ForgetUndo.undoableReply
 
     /** The Undo button under the reply [messageId] to a forget (#2960). What the user has typed stays in the box. */
-    fun undoForget(messageId: String) {
+    fun undoForget(messageId: String) = sendForButton(messageId, "Undo")
+
+    private fun sendForButton(messageId: String, words: String) {
         if (!ForgetUndo.tapped(messageId)) return
         val draft = _inputText.value
-        replaceInputText("Undo")
+        replaceInputText(words)
         sendMessage()
         replaceInputText(draft)
     }
@@ -790,6 +868,8 @@ class ChatViewModel @Inject constructor(
         if (pending.intentName == "confirm_forget_memory") {
             return ForgetMemoryReplies.isYes(text) || ForgetMemoryReplies.isNegation(text) || ForgetMemoryReplies.choice(text) != null
         }
+        // #2939: a cut-off "yes, but not the second one" must not delete messages for good.
+        if (pending.intentName == DELETE_MESSAGES) return ForgetMemoryReplies.isNoToDelete(text)
         return LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
     }
 
@@ -3487,7 +3567,7 @@ class ChatViewModel @Inject constructor(
     private suspend fun syncForgetStateInChat() {
         val convId = conversationId ?: return
         val stored = conversationRepository.getMessagesOnce(convId).associate { it.id to it.forgetState }
-        _messages.update { list -> list.map { if (stored[it.id] == it.forgetState) it else it.copy(forgetState = stored[it.id]) } }
+        _messages.update { list -> list.filterNot { ForgetState.isRemoved(it.id) }.map { if (stored[it.id] == it.forgetState) it else it.copy(forgetState = stored[it.id]) } }
     }
 
     /**
@@ -4642,7 +4722,7 @@ class ChatViewModel @Inject constructor(
                 syncForgetStateInChat()
                 // The native conversation still holds a message that was forgotten from another screen (#3050), or lacks one that
                 // an undo there brought back (#2960).
-                if (_messages.value.any { it.id in before && (it.forgetState == null) != (before[it.id] == null) }) requestHistoryReplay("forgotten")
+                if (_messages.value.size != before.size || _messages.value.any { it.id in before && (it.forgetState == null) != (before[it.id] == null) }) requestHistoryReplay("forgotten")
             }
             forgetCountAtTurnStart = conversationRepository.forgetCount()
             activeReplyIsMemorySearchAnswer = false
@@ -4711,6 +4791,7 @@ class ChatViewModel @Inject constructor(
             // Keep the exact DEBUG recovery follow-up on ordinary model generation, not QIR actions.
             // A joined request (Clauses) runs below through the clause runner. The meal planner reads it as a route, so an
             // active plan takes a joined input the same as a single one (owner, 18 Dec 2026, PR #2725 review).
+            if (!safeRunIntentTest && handleMessageDelete(convId, text, userMsgId)) return@launch
             val undoRoute = undoOfLastReply(text)
             val routerRoute = when {
                 safeRunIntentTest || isLoadSkillAbortProbeFollowUp -> null
@@ -9305,6 +9386,19 @@ internal fun priorHistory(messages: List<ChatMessage>, userMsgId: String): List<
 /** #2939: the user message of the turn a forget flow handled: the last user message in the chat. */
 internal fun forgetTurnUserMessageId(messages: List<ChatMessage>): String? =
     messages.lastOrNull { it.role == ChatMessage.Role.USER }?.id
+
+/**
+ * #2939: what was said about the forget with the reply [replyId], from its request to the end of [messages]. The question of
+ * the forget and its reply quote the fact. It ends at the first message that is not marked as part of a forget.
+ */
+internal fun forgetTalk(messages: List<ChatMessage>, replyId: String): List<String> {
+    val end = messages.indexOfFirst { it.id == replyId }
+    if (end < 0) return emptyList()
+    var start = end
+    while (start > 0 && messages[start - 1].forgetState == ForgetState.COMMAND && messages[start].toolCall?.skillName != "forget_memory") start--
+    if (start > 0 && messages[start].toolCall?.skillName == "forget_memory") start--
+    return messages.drop(start).map { it.id }
+}
 
 /**
  * #2939: an exchange (a user message and the replies after it) is dropped from the replay when any of its messages is

@@ -1,7 +1,9 @@
 package com.kernel.ai.core.skills.natives
 
+import com.kernel.ai.core.memory.repository.DeletedMessages
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import com.kernel.ai.core.memory.repository.ForgetUndone
+import com.kernel.ai.core.skills.ForgetUndoWords
 import com.kernel.ai.core.skills.QuickIntentRouter
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -963,6 +965,48 @@ object ForgetMemoryReplies {
 
     /** Added once to the reply after a forget, not to its questions (#2960). It gives no time: the app can end sooner. */
     const val CAN_UNDO = " Say \"undo the forget\" soon if you want it back."
+
+    private const val DELETE_THAT = " To remove it from the chat too, say \"delete that message\" next."
+    private const val DELETE_THOSE = " To remove them from the chat too, say \"delete those messages\" next."
+
+    /** The one line that offers to delete the [count] messages that a forget stopped using (#2939). Never on a locked phone. */
+    fun canDelete(count: Int): String = when (count) { 0 -> ""; 1 -> DELETE_THAT; else -> DELETE_THOSE }
+
+    /** This reply to a forget offers it, so it shows the button. */
+    fun offersDelete(reply: String): Boolean = reply.endsWith(DELETE_THAT) || reply.endsWith(DELETE_THOSE)
+
+    const val NO_MESSAGES = "There are no chat messages from that forget to delete."
+    const val DELETE_TOO_LATE = "That's expired, so I didn't delete anything."
+    const val DELETE_FAILED = "I couldn't delete them. Nothing was deleted."
+    const val DELETE_KEPT = "Okay, I'll leave them in the chat."
+
+    /**
+     * Asks before [messages] (each: is it Jandal's, and its text) are deleted (#2939). On screen each is there in full, as all
+     * of it goes. [spoken]: short quotes of up to [MAX_QUOTES].
+     */
+    fun deleteQuestion(messages: List<Pair<Boolean, String>>, spoken: Boolean): String {
+        val isOne = messages.size == 1
+        val shown = if (spoken) messages.take(MAX_QUOTES) else messages
+        val list = shown.mapIndexed { i, (isJandal, text) ->
+            (if (isOne) "" else "${i + 1}. ") + (if (isJandal) "Jandal" else "You") + ": \"${if (spoken) ForgetMessageMatcher.shorten(text) else text}\""
+        }
+        val rest = messages.size - shown.size
+        val sep = if (spoken) " " else "\n"
+        return "Delete ${if (isOne) "this message" else "these ${messages.size} messages"} from your chats?$sep" +
+            list.joinToString(sep) + (if (rest == 0) sep else "$sep$rest more on the screen. ") +
+            "What we just said about forgetting ${if (isOne) "it" else "them"} goes too. This can't be undone. Yes or no?"
+    }
+
+    fun messagesDeleted(done: DeletedMessages): String =
+        "Okay, I deleted ${if (done.count == 1) "1 message" else "${done.count} messages"} and what we said about forgetting ${if (done.count == 1) "it" else "them"}." +
+            (if (done.mayBeInTitle) " A chat's title may still mention it. You can rename or delete that chat." else "") +
+            (if (done.canUndo) " You can still say \"undo the forget\" soon to bring back the rest." else "")
+
+    /** A yes to [deleteQuestion]. "Yes, forget it" can mean "never mind", so it deletes nothing. */
+    fun isYesToDelete(text: String): Boolean =
+        (isYes(text) || ForgetUndoWords.isDeleteMessages(text)) && !normalised(text).contains("forget")
+
+    fun isNoToDelete(text: String): Boolean = isNegation(text) || normalised(text) in setOf("forget it", "never mind", "nevermind")
 
     /** Nothing was forgotten, the time is over, it was undone already, or the app was closed since. */
     const val NOTHING_TO_UNDO = "There's nothing I can bring back now."
