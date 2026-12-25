@@ -127,6 +127,9 @@ private const val CAPTURE_UI_DEADLINE_MS = 40_000L
 /** Spoken and shown after a silent or unrecognised command capture (#790). */
 private const val COMMAND_RETRY_PROMPT = "Sorry, I didn't catch that. Please try again."
 
+/** Answered in chat: a forget asks for a yes there, and an undo belongs to it (#2581, #2960). */
+private val FORGET_CHAT_INTENTS = setOf("forget_memory", "undo_forget")
+
 /** The error a re-ask capture reports when the reopened mic heard only Jandal's own prompt (#2508). */
 private const val ECHO_CAPTURE_MESSAGE = "No speech heard. Try again."
 /** Spoken for a voice hand-off to chat when Speak replies to voice questions is off; the answer then stays in chat (#2290). */
@@ -1964,7 +1967,7 @@ class ActionsViewModel @Inject constructor(
                     is QuickIntentRouter.RouteResult.RegexMatch -> {
                         if (routeResult.intent.intentName == "start_meal_planner") {
                             handoffMealPlannerToChat(normalizedQuery, inputMode, holdSeq)
-                        } else if (routeResult.intent.intentName == "forget_memory") {
+                        } else if (routeResult.intent.intentName in FORGET_CHAT_INTENTS) {
                             handoffForgetMemoryToChat(normalizedQuery, inputMode, holdSeq)
                         } else if (!primeInPlaceSlotIfNeeded(normalizedQuery, routeResult.intent, inputMode)) {
                             holdPassedOn = executeRoutedIntent(
@@ -2848,7 +2851,7 @@ class ActionsViewModel @Inject constructor(
         is QuickIntentRouter.RouteResult.FallThrough -> true
         is QuickIntentRouter.RouteResult.Clauses -> replyOnly == null
         is QuickIntentRouter.RouteResult.NeedsSlot -> false
-        is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "start_meal_planner" || intent.intentName == "forget_memory"
+        is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "start_meal_planner" || intent.intentName in FORGET_CHAT_INTENTS
         is QuickIntentRouter.RouteResult.ClassifierMatch -> needsConfirmation || intent.intentName == "start_meal_planner"
     }
 
@@ -2902,10 +2905,13 @@ class ActionsViewModel @Inject constructor(
         _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
     }
 
-    /** #2581 — a forget request is answered in chat, so the yes that deletes the memory reaches the turn that asked. */
+    /**
+     * #2581 — a forget request is answered in chat, so the yes that deletes the memory reaches the turn that asked. The history
+     * does not keep the request: it names what must be forgotten (#2960).
+     */
     private suspend fun handoffForgetMemoryToChat(query: String, inputMode: InputMode, holdSeq: Int) {
         val entity = QuickActionEntity(
-            userQuery = query,
+            userQuery = "Forget a memory",
             skillName = "forget_memory_handoff",
             resultText = "Opening Jandal to find that memory…",
             isSuccess = true,

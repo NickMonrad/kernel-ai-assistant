@@ -53,6 +53,7 @@ import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
 import com.kernel.ai.core.memory.turn.LiveTurnRegistry
 import com.kernel.ai.core.memory.turn.ProcessToken
+import com.kernel.ai.core.memory.repository.ForgetUndo
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
@@ -65,6 +66,7 @@ import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.AppLaunchIntents
 import com.kernel.ai.core.skills.CalendarEventRequest
 import com.kernel.ai.core.skills.ClockRequest
+import com.kernel.ai.core.skills.ForgetUndoWords
 import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.KernelAIToolSet
@@ -246,7 +248,7 @@ private const val SAFE_RUN_INTENT_TEST_PREFIX = "__orchtest:safe_run_intent:"
 private val SAVE_INTENTS = setOf("save_memory", "save_important_date")
 
 /** #2939: the forget intents. Their replies are forget commands, and a confirm refreshes the chat's forget state. */
-private val FORGET_INTENTS = setOf("forget_memory", "confirm_forget_memory")
+private val FORGET_INTENTS = setOf("forget_memory", "confirm_forget_memory", "undo_forget")
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_COMMAND = "__orchtest:load_skill_abort_replay"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_COMMAND = "__orchtest:load_skill_native_continuation"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_USER_TEXT =
@@ -506,6 +508,26 @@ class ChatViewModel @Inject constructor(
         conversationRepository.markForgetCommand(listOfNotNull(noId, keepId))
         syncForgetStateInChat()
         return true
+    }
+
+    /**
+     * #2960: a bare "undo" straight after the reply to a forget, or to its undo, means that forget. After anything else it
+     * routes as it always did.
+     */
+    private fun bareForgetUndo(text: String): QuickIntentRouter.RouteResult? {
+        val reply = _messages.value.dropLast(1).lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT } ?: return null
+        val isAfterForget = reply.canUndoForget || reply.toolCall?.skillName in setOf("confirm_forget_memory", "undo_forget")
+        if (!isAfterForget || !ForgetUndoWords.isBare(text)) return null
+        val params = mapOf(ForgetMemoryPending.PARAM_REPLY_ID to reply.id)
+        return QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("undo_forget", params, source = "conversation"))
+    }
+
+    /** The Undo button under the reply to a forget (#2960). What the user has typed stays in the box. */
+    fun undoForget() {
+        val draft = _inputText.value
+        replaceInputText("Undo")
+        sendMessage()
+        replaceInputText(draft)
     }
 
     /** Debug-only recovery test: "__orchtest:intent:input" forces that intent (non-sandboxed). Other input is unchanged. */
@@ -3407,7 +3429,7 @@ class ChatViewModel @Inject constructor(
                 toolCallJson = toolCall.toJsonString(),
                 messageId = msgId,
             )
-            if (skillName in FORGET_INTENTS) recordForgetTurn(skillName, savedId)
+            if (skillName in FORGET_INTENTS) recordForgetTurn(skillName, savedId, isFailedUndo = content == ForgetMemoryReplies.UNDO_FAILED)
             if (indexed && shouldIndexToolCallResult(skillName)) indexForRag(savedId, convId, content) else leaveOutOfIndex(savedId)
         }
         if (speak) {
@@ -3420,19 +3442,22 @@ class ChatViewModel @Inject constructor(
      * statement (#3006), the reply, and for a confirm the yes or choice turn. The message that
      * stated the fact is marked only when a forget runs, in the repository, so a "no" leaves the fact replayable.
      */
-    private suspend fun recordForgetTurn(skillName: String, savedId: String?) {
+    private suspend fun recordForgetTurn(skillName: String, savedId: String?, isFailedUndo: Boolean = false) {
         val pending = forgetMemoryPending ?: return
         val turnId = pending.requestMessageId
         val ids = when (skillName) {
-            "forget_memory", "confirm_forget_memory" -> listOfNotNull(savedId, turnId)
+            in FORGET_INTENTS -> listOfNotNull(savedId, turnId)
             else -> emptyList()
         }
         conversationRepository.markForgetCommand(ids)
-        if (skillName == "confirm_forget_memory" && pending.lastOutcome == ForgetOutcome.FORGOTTEN) {
-            syncForgetStateInChat()
-            requestHistoryReplay("forgotten")
-        }
+        val hasForgotten = skillName == "confirm_forget_memory" && pending.lastOutcome == ForgetOutcome.FORGOTTEN
+        if (hasForgotten || (skillName == "undo_forget" && pending.lastOutcome == ForgetOutcome.UNDONE)) requestHistoryReplay("forgotten")
         syncForgetStateInChat()
+        // #2960: "undo" and the button mean the forget of this reply, also when an undo failed and can be tried again.
+        if (savedId != null && (hasForgotten || isFailedUndo)) {
+            ForgetUndo.repliedWith(savedId)
+            _messages.update { list -> list.map { it.copy(canUndoForget = it.id == savedId) } }
+        }
     }
 
     /**
@@ -4614,8 +4639,9 @@ class ChatViewModel @Inject constructor(
             if (forgetMarksChangedSinceSync()) {
                 val before = _messages.value.associate { it.id to it.forgetState }
                 syncForgetStateInChat()
-                // The native conversation still holds a message that was forgotten from another screen (#3050).
-                if (_messages.value.any { it.forgetState != null && before[it.id] == null }) requestHistoryReplay("forgotten")
+                // The native conversation still holds a message that was forgotten from another screen (#3050), or lacks one that
+                // an undo there brought back (#2960).
+                if (_messages.value.any { it.id in before && (it.forgetState == null) != (before[it.id] == null) }) requestHistoryReplay("forgotten")
             }
             forgetCountAtTurnStart = conversationRepository.forgetCount()
             activeReplyIsMemorySearchAnswer = false
@@ -4919,7 +4945,7 @@ class ChatViewModel @Inject constructor(
             val (routeAfterOverride, effectiveText) = if (safeRunIntentTest) {
                 mealPlannerRoute to text
             } else {
-                applyOrchTestOverride(text, mealPlannerRoute)
+                applyOrchTestOverride(text, bareForgetUndo(text) ?: mealPlannerRoute)
             }
             // ADR 0023 step 2 (D1): a joined request runs its clauses in order here, one card each. Only its hand-off, if
             // any, goes on to the model below. A stop (slot, hold, permission, app launch) ends the turn here.
@@ -8287,7 +8313,8 @@ class ChatViewModel @Inject constructor(
             is SkillResult.Failure -> held.error
             else -> LockedActionReplies.FAILED
         }
-        appendAssistantMessage(convId, reply, shouldIndex = false, spokenSummary = spokenSummaryFrom(held))
+        val savedId = appendAssistantMessage(convId, reply, shouldIndex = false, spokenSummary = spokenSummaryFrom(held))
+        confirmed.arguments["intent_name"]?.takeIf { it in FORGET_INTENTS }?.let { recordForgetTurn(it, savedId, reply == ForgetMemoryReplies.UNDO_FAILED) }
         return true
     }
 
@@ -9148,7 +9175,7 @@ private fun shouldIndexToolCallResult(skillName: String): Boolean {
     // Recovered intents are device actions (transient) — never indexable.
     if (skillName.startsWith("Recovered: ")) return false
     return when (skillName) {
-        "forget_memory", "confirm_forget_memory",  // #2939: forget replies quote the fact they act on
+        "forget_memory", "confirm_forget_memory", "undo_forget",  // #2939: forget replies quote the fact they act on
         "run_intent",       // device actions — transient state, not facts
         "get_weather",      // ephemeral — must always call live
         "get_system_info",  // ephemeral — time/date always stale

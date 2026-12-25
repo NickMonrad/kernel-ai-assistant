@@ -38,6 +38,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -280,6 +281,9 @@ class ActionsViewModelTest {
         advanceUntilIdle()
 
         assertEquals("forget_memory_handoff", insertedActions.single().skillName)
+        // #2960: the history must not keep what is to be forgotten.
+        assertEquals("Forget a memory", insertedActions.single().userQuery)
+        assertFalse(insertedActions.single().toString().contains("nuts"))
         assertEquals(emptyList<Any?>(), runIntentSkill.calls)
         assertEquals(
             listOf(ActionsViewModel.UiEvent.NavigateToChat(input, speakResponse = false)),

@@ -106,7 +106,7 @@ class ForgetDateHandlerTest {
     }
 
     private fun nothingDeleted() {
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
         coVerify(exactly = 0) { dates.deleteByLabel(any()) }
     }
 
@@ -126,7 +126,7 @@ class ForgetDateHandlerTest {
         val done = yes()
 
         assertTrue(done.contains("I also deleted the saved date my birthday"), done)
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), listOf("ep-0"), listOf("m0", "m2")) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), listOf("ep-0"), listOf("m0", "m2"), undo = any()) }
         coVerify(exactly = 1) { dates.deleteByLabel(any()) }
         coVerify(exactly = 1) { dates.deleteByLabel("my birthday") }
     }
@@ -147,7 +147,7 @@ class ForgetDateHandlerTest {
         val question = forget("my birthday")
         assertTrue(question.contains("My birthday is 5 May"), question)
         yes()
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), emptyList(), listOf("m0")) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), emptyList(), listOf("m0"), undo = any()) }
     }
 
     @Test
@@ -216,7 +216,7 @@ class ForgetDateHandlerTest {
             assertFalse(question.contains("5 May") || question.contains("7 July"), "$query: $question")
             yes()
         }
-        coVerify(exactly = 4) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), listOf("ep-1"), listOf("m0")) }
+        coVerify(exactly = 4) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), listOf("ep-1"), listOf("m0"), undo = any()) }
     }
 
     @Test
@@ -225,7 +225,7 @@ class ForgetDateHandlerTest {
         memories(*texts); messages(*texts); summaries(*texts)
         assertFalse(forget("Dave Smith's birthday").contains("Sarah"))
         yes()
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), listOf("ep-0"), listOf("m0")) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), listOf("ep-0"), listOf("m0"), undo = any()) }
         assertFalse(forget("dave smith's birthday").contains("Sarah"))
     }
 
@@ -254,12 +254,12 @@ class ForgetDateHandlerTest {
         memories("Dave's birthday is 3 June", "Dave's birthday is 9 August")
         messages("Dave's birthday is 3 June", "Dave's birthday is 9 August")
         val question = forget("Dave's birthday")
-        assertTrue(question.contains("1. \"Dave's birthday, 3 June\" (1 memory, 1 chat message)"), question)
+        assertTrue(question.contains("1. \"Dave's birthday, 3 June\" (1 memory, 1 chat message: "), question)
         assertTrue(yes().contains("Which one should I forget?"))
         nothingDeleted()
         yes(ForgetMemoryPending.PARAM_CHOICE to "2")
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-1"), emptyList(), listOf("m1")) }
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-1"), emptyList(), listOf("m1"), undo = any()) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
     }
 
     @Test
@@ -269,7 +269,7 @@ class ForgetDateHandlerTest {
         messages("Dave Jones's birthday is 9 August")
         assertTrue(forget("Dave's birthday").contains("2. \"Dave Jones's birthday, 9 August\""))
         yes(ForgetMemoryPending.PARAM_CHOICE to "1")
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), emptyList(), emptyList()) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), emptyList(), emptyList(), undo = any()) }
         coVerify(exactly = 1) { dates.deleteByLabel("Dave Smith's birthday") }
         val question = forget("Dave's birthday is 9 August")
         assertTrue(question.contains("Dave Jones") && !question.contains("Dave Smith"), question)
@@ -280,7 +280,7 @@ class ForgetDateHandlerTest {
         memories("Dave's birthday is 3 June", "Dave's birthday is 9 August")
         forget("Dave's birthday")
         yes(ForgetMemoryPending.PARAM_CHOICE to "all")
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0", "core-1"), any(), any()) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0", "core-1"), any(), any(), undo = any()) }
     }
 
     @Test
@@ -292,7 +292,7 @@ class ForgetDateHandlerTest {
             assertTrue(question.contains("3 June") && question.contains("9 August") && !question.contains("Rex"), "$query: $question")
             yes()
         }
-        coVerify(exactly = 4) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0", "core-1"), any(), any()) }
+        coVerify(exactly = 4) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0", "core-1"), any(), any(), undo = any()) }
         coVerify(exactly = 4) { dates.deleteByLabel("Kate's birthday") }
     }
 
@@ -361,7 +361,7 @@ class ForgetDateHandlerTest {
         val question = forget("my mum's birthday")
         assertTrue(question.contains("5 chat messages"), question)
         yes()
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), emptyList(), listOf("m0", "m1", "m2", "m3", "m4")) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), emptyList(), listOf("m0", "m1", "m2", "m3", "m4"), undo = any()) }
     }
 
     @Test
@@ -374,11 +374,11 @@ class ForgetDateHandlerTest {
             "assistant" to "Sarah Smith turns 40 on 3 June.",
         )
         val question = forget("Dave's birthday")
-        assertTrue(question.contains("1. \"Dave Smith's birthday, 3 June\" (1 memory, 2 chat messages)"), question)
-        assertTrue(question.contains("2. \"Dave Jones's birthday, 9 August\" (1 memory, 1 chat message)"), question)
+        assertTrue(question.contains("1. \"Dave Smith's birthday, 3 June\" (1 memory, 2 chat messages: "), question)
+        assertTrue(question.contains("2. \"Dave Jones's birthday, 9 August\" (1 memory, 1 chat message: "), question)
         yes(ForgetMemoryPending.PARAM_CHOICE to "1")
         yes()
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), emptyList(), listOf("m0", "m2")) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), emptyList(), listOf("m0", "m2"), undo = any()) }
     }
 
     @Test
@@ -391,7 +391,7 @@ class ForgetDateHandlerTest {
         assertTrue(quoted.contains("Dave turns 40 on 9 August"), quoted)
         nothingDeleted()
         yes()
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-1"), emptyList(), listOf("m0")) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-1"), emptyList(), listOf("m0"), undo = any()) }
     }
 
     @Test
@@ -405,6 +405,54 @@ class ForgetDateHandlerTest {
         )
         forget("my birthday")
         yes()
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), emptyList(), listOf("m0", "m1")) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-0"), emptyList(), listOf("m0", "m1"), undo = any()) }
+    }
+
+    // ── #2960: undo ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+    private fun undone(dates: List<ImportantDateEntity>) =
+        com.kernel.ai.core.memory.repository.ForgetUndone(listOf("Dave's birthday is 3 June"), 0, 0, 1, 0, emptyList(), false, dates, null)
+
+    @Test
+    fun `the forget hands over the saved date and the names of the memories, and the reply offers the undo once`() {
+        saved(Triple("Dave's birthday", 3, 6))
+        memories("Dave's birthday is 3 June")
+        val row = ImportantDateEntity(id = 1L, label = "Dave's birthday", normalizedLabel = "dave's birthday", month = 6, day = 3)
+        coEvery { dates.findByLabel("Dave's birthday") } returns row
+        val note = io.mockk.slot<com.kernel.ai.core.memory.repository.ForgetUndoNote>()
+        coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), any(), capture(note)) } returns Unit
+
+        val question = say("forget_memory", mapOf("query" to "Dave's birthday"))
+        assertFalse("undo" in question, question)
+        val reply = yes()
+
+        assertTrue(reply.endsWith(" Say \"undo\" soon if you want it back."), reply)
+        assertEquals(listOf(row), note.captured.dates)
+        assertEquals(setOf("core-0"), note.captured.memoryIds)
+    }
+
+    @Test
+    fun `an undo saves the date again, and says so when it cannot`() {
+        val row = ImportantDateEntity(id = 1L, label = "Dave's birthday", normalizedLabel = "dave's birthday", month = 6, day = 3)
+        coEvery { memoryRepository.undoForget("reply") } returns undone(listOf(row))
+        coEvery { dates.restore(row) } returns true
+        val ok = say("undo_forget", mapOf(ForgetMemoryPending.PARAM_REPLY_ID to "reply"))
+        assertTrue(ok.startsWith("Okay, I've brought back the memory \"Dave's birthday is 3 June\" and "), ok)
+        assertFalse("couldn't" in ok, ok)
+        assertEquals(ForgetOutcome.UNDONE, pending.lastOutcome)
+
+        coEvery { dates.restore(row) } throws IllegalStateException("Dave")
+        val lost = say("undo_forget", mapOf(ForgetMemoryPending.PARAM_REPLY_ID to "reply"))
+        assertTrue("I couldn't bring back" in lost && "Important dates" in lost, lost)
+    }
+
+    @Test
+    fun `an undo with nothing held says so, and a failed one asks to try again`() {
+        coEvery { memoryRepository.undoForget(null) } returns null
+        assertEquals(ForgetMemoryReplies.NOTHING_TO_UNDO, say("undo_forget", emptyMap()))
+        assertEquals(ForgetOutcome.NOT_ACTED, pending.lastOutcome)
+        coEvery { memoryRepository.undoForget(null) } throws IllegalStateException("disk")
+        assertEquals(ForgetMemoryReplies.UNDO_FAILED, say("undo_forget", emptyMap()))
+        assertEquals(ForgetOutcome.NOT_ACTED, pending.lastOutcome)
     }
 }

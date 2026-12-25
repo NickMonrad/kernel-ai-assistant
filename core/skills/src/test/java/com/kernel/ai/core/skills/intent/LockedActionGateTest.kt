@@ -279,6 +279,19 @@ class LockedActionGateTest {
     }
 
     @Test
+    fun `the undo of a forget waits for a yes like the forget, and is refused with the setting off (#2960)`() {
+        locked = true
+        val undo = FakeSkill("undo_forget")
+        assertEquals(LockedActionPolicy.UNLOCK_TO_DO, (run(undo) as SkillResult.Failure).error)
+        optIn = true
+        LockedActionGate.beginTurn("c1")
+        assertEquals("locked_voice_yes", (run(undo) as SkillResult.Failure).technicalDetail)
+        assertEquals(0, undo.runs)
+        assertEquals("Bring back what I just forgot? Say yes to bring it back.", LockedActionGate.turnHoldText())
+        assertNotNull(confirmedRunOf("c1", "yes"))
+    }
+
+    @Test
     fun `forget with the setting off is refused as a personal read`() {
         locked = true
         val forget = FakeSkill("forget_memory")

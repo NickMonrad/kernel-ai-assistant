@@ -277,7 +277,7 @@ class RunIntentSkillTest {
         val unavailableStubs = setOf("smart_home_on", "smart_home_off")
 
         assertEquals(callable.size, callableSet.size, "The model action definition must not contain duplicates")
-        val chatOnly = setOf("forget_memory", "confirm_forget_memory")
+        val chatOnly = setOf("forget_memory", "confirm_forget_memory", "undo_forget")
         assertEquals(dedicatedTools + unavailableStubs + chatOnly, exclusions.keys)
         assertEquals(NativeIntentHandler.KNOWN_INTENTS, callableSet + exclusions.keys)
         assertTrue(callableSet.intersect(exclusions.keys).isEmpty())
@@ -296,7 +296,7 @@ class RunIntentSkillTest {
             assertTrue("$intent(" in instructions.substringBefore("Excluded:"), "$intent missing from compact catalogue")
         }
         assertTrue(RunIntentSkill.GET_DATE_DIFF_PARAMETER_HELP in instructions)
-        exclusions.filterKeys { it !in setOf("forget_memory", "confirm_forget_memory") }.forEach { (intent, reason) ->
+        exclusions.filterKeys { it !in setOf("forget_memory", "confirm_forget_memory", "undo_forget") }.forEach { (intent, reason) ->
             assertTrue("$intent: $reason" in instructions, "$intent exclusion missing from discovery")
         }
         assertEquals(callable, skill.schema.parameters.getValue("intent_name").enum)

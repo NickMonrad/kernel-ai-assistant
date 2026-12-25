@@ -673,6 +673,7 @@ fun ChatScreen(
                 onNavigateToSettings = onNavigateToSettings,
                 onOpenVoiceSettings = onOpenVoiceSettings,
                 onOpenUserProfile = onOpenUserProfile,
+                onUndoForget = viewModel::undoForget,
                 showModelSettings = showModelSettings,
                 onShowModelSettingsChange = { showModelSettings = it },
             )
@@ -947,6 +948,7 @@ private fun ChatContent(
     onNavigateToSettings: () -> Unit,
     onOpenVoiceSettings: () -> Unit,
     onOpenUserProfile: () -> Unit,
+    onUndoForget: () -> Unit,
     onCopyAll: () -> Unit,
     showModelSettings: Boolean,
     activeModelName: String,
@@ -1089,6 +1091,7 @@ private fun ChatContent(
                         items(state.messages, key = { it.id }) { message ->
                             MessageBubble(
                                 onOpenUserProfile = onOpenUserProfile,
+                                onUndoForget = onUndoForget.takeIf { message.canUndoForget && message.id == state.messages.last().id },
                                 message = message,
                                 onCopy = { content -> onCopyMessage(content) },
                                 onReport = { content ->
@@ -1333,6 +1336,7 @@ internal fun MessageBubble(
     onFirstThinkingTextVisible: () -> Unit = {},
     onFirstAnswerTokenVisible: () -> Unit = {},
     onOpenUserProfile: () -> Unit = {},
+    onUndoForget: (() -> Unit)? = null,
 ) {
     // ---- Visual customisation (#906) ----
     val fontSizeStyle = when (fontSize) {
@@ -1565,6 +1569,11 @@ internal fun MessageBubble(
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("intro_view_profile"),
                                 ) {
                                     Text("View profile")
+                                }
+                            }
+                            if (onUndoForget != null) {
+                                TextButton(onClick = onUndoForget, modifier = Modifier.heightIn(min = 48.dp).testTag("undo_forget")) {
+                                    Text("Undo")
                                 }
                             }
                             if (message.isStreaming) {

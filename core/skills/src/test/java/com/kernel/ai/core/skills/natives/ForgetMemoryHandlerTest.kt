@@ -99,7 +99,7 @@ class ForgetMemoryHandlerTest {
             runBlocking { handler.handle("confirm_forget_memory", ids) },
         )
         assertEquals(ForgetMemoryReplies.EXPIRED, result.content)
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
     }
 
     private fun twoOf(a: String, b: String) {
@@ -120,7 +120,7 @@ class ForgetMemoryHandlerTest {
 
         assertTrue(reply.content.contains("Which one should I forget?"))
         assertTrue(pending.isAwaitingConfirmation())
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
     }
 
     @Test
@@ -136,7 +136,7 @@ class ForgetMemoryHandlerTest {
         )
 
         assertTrue(result.content.startsWith("Forgotten: \"Nick likes coffee\"."), result.content)
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-4"), emptyList(), listOf("m1")) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-4"), emptyList(), listOf("m1"), undo = any()) }
         assertFalse(pending.isAwaitingConfirmation())
     }
 
@@ -147,7 +147,7 @@ class ForgetMemoryHandlerTest {
 
         runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "all")) }
 
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-3", "core-4"), emptyList(), emptyList()) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-3", "core-4"), emptyList(), emptyList(), undo = any()) }
     }
 
     @Test
@@ -157,8 +157,8 @@ class ForgetMemoryHandlerTest {
 
         val result = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
 
-        assertEquals("Forgotten 2 memories.", result.content)
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-3", "core-4"), emptyList(), emptyList()) }
+        assertEquals("Forgotten 2 memories.$UNDO", result.content)
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-3", "core-4"), emptyList(), emptyList(), undo = any()) }
     }
 
     @Test
@@ -172,7 +172,7 @@ class ForgetMemoryHandlerTest {
         )
 
         assertTrue(result.content.contains("Which one should I forget?"))
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
     }
 
     @Test
@@ -194,7 +194,7 @@ class ForgetMemoryHandlerTest {
         )
 
         assertEquals(ForgetMemoryReplies.NOTHING_PENDING, result.content)
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
         assertFalse(pending.isAwaitingConfirmation())
     }
 
@@ -205,8 +205,8 @@ class ForgetMemoryHandlerTest {
         assertTrue(result.content.contains("Nick is allergic to peanuts and tree nuts"))
         assertTrue(result.content.contains("Say yes to delete it"))
         assertTrue(pending.isAwaitingConfirmation())
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
     }
 
     @Test
@@ -216,7 +216,7 @@ class ForgetMemoryHandlerTest {
         val result = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
 
         assertTrue(result.content.startsWith("Forgotten:"))
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-1"), emptyList(), emptyList()) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(listOf("core-1"), emptyList(), emptyList(), undo = any()) }
         assertFalse(pending.isAwaitingConfirmation())
     }
 
@@ -233,7 +233,7 @@ class ForgetMemoryHandlerTest {
         forget("dentist visit Friday")
         confirm()
 
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("episodic-1"), emptyList()) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("episodic-1"), emptyList(), undo = any()) }
     }
 
     /** #1828: an archived memory is no longer recalled, but "forget X" still finds it and removes it. */
@@ -251,7 +251,7 @@ class ForgetMemoryHandlerTest {
         forget("dentist visit Friday")
         confirm()
 
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("archived-1"), emptyList()) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("archived-1"), emptyList(), undo = any()) }
     }
 
     @Test
@@ -268,7 +268,7 @@ class ForgetMemoryHandlerTest {
         val result = assertInstanceOf(SkillResult.DirectReply::class.java, forget("NZ snack"))
 
         assertEquals(ForgetMemoryReplies.NO_MATCH, result.content)
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
     }
 
     @Test
@@ -276,7 +276,7 @@ class ForgetMemoryHandlerTest {
         val result = assertInstanceOf(SkillResult.DirectReply::class.java, forget("the"))
 
         assertEquals(ForgetMemoryReplies.NO_QUERY, result.content)
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
     }
 
     @Test
@@ -284,7 +284,7 @@ class ForgetMemoryHandlerTest {
         val result = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
 
         assertEquals(ForgetMemoryReplies.NOTHING_PENDING, result.content)
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
     }
 
     private fun coreMemory(id: String, content: String, category: String = "user") = CoreMemoryEntity(
@@ -374,13 +374,16 @@ class ForgetMemoryHandlerTest {
     }
 
     @Test
-    fun aQuestionQuotesUpToThreeMessagesThatSayTheSameAndCountsTheRest() {
+    fun aQuestionShowsEveryMessageThatGoesAndSaysThreeOfThem() {
         coEvery { memoryRepository.getAllCoreMemories() } returns emptyList()
         chatMessages("My dog is Biscuit.", "Biscuit is my dog.", "My dog, Biscuit.", "Biscuit the dog.")
 
         val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my dog Biscuit"))
 
-        assertTrue(asked.content.contains("\"My dog is Biscuit\", \"Biscuit is my dog\", \"My dog, Biscuit\" and 1 more"), asked.content)
+        assertTrue(asked.content.contains("\"My dog is Biscuit\", \"Biscuit is my dog\", \"My dog, Biscuit\" and \"Biscuit the dog\"."), asked.content)
+        // #2960: the user can see all of them before the yes; aloud it stays short.
+        val spoken = asked.spokenSummary.orEmpty()
+        assertTrue(spoken.contains("\"My dog is Biscuit\", \"Biscuit is my dog\", \"My dog, Biscuit\" and 1 more on the screen."), spoken)
         assertTrue(asked.content.contains("mention it"), asked.content)
         assertFalse(asked.content.contains("(0 chat messages)"), asked.content)
     }
@@ -444,8 +447,8 @@ class ForgetMemoryHandlerTest {
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
 
-        assertEquals("Okay, I deleted 1 chat summary and stopped using the chat message I found that mentions it; it stays visible in the chat.", reply.content)
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("ep-fish"), listOf("m1")) }
+        assertEquals("Okay, I deleted 1 chat summary and stopped using the chat message I found that mentions it; it stays visible in the chat.$UNDO", reply.content)
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("ep-fish"), listOf("m1"), undo = any()) }
     }
 
     @Test
@@ -472,7 +475,7 @@ class ForgetMemoryHandlerTest {
         assertTrue(asked.content.contains("1 chat summary"), asked.content)
         assertTrue(asked.content.contains("Shall I"), asked.content)
         confirm()
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("ep-shoe"), emptyList()) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("ep-shoe"), emptyList(), undo = any()) }
     }
 
     @Test
@@ -489,7 +492,7 @@ class ForgetMemoryHandlerTest {
         confirm()
 
         coVerify(exactly = 1) {
-            memoryRepository.forgetMemoriesAndMessages(listOf("core-f"), listOf("ep-fish"), listOf("m1"))
+            memoryRepository.forgetMemoriesAndMessages(listOf("core-f"), listOf("ep-fish"), listOf("m1"), undo = any())
         }
     }
 
@@ -518,7 +521,7 @@ class ForgetMemoryHandlerTest {
     private fun row(id: String, conversationId: String, content: String) = episodic(id, conversationId, content)
 
     private fun deleted(core: List<String>, episodic: List<String>, messages: List<String>) =
-        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(core, episodic, messages) }
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(core, episodic, messages, undo = any()) }
 
     @Test
     fun fourRowsThatSayMoreAreAllQuotedInFull() {
@@ -569,7 +572,7 @@ class ForgetMemoryHandlerTest {
         runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "2")) }
 
         deleted(listOf("core-4"), listOf("row-coffee"), emptyList())
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(listOf("core-3"), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(listOf("core-3"), any(), any(), undo = any()) }
     }
 
     @Test
@@ -582,12 +585,12 @@ class ForgetMemoryHandlerTest {
             runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "2")) },
         )
         assertTrue(again.content.contains("\"Nick likes coffee at breakfast with friends.\""), again.content)
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
 
         confirm()
 
         deleted(listOf("core-4"), listOf("row-coffee"), emptyList())
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(listOf("core-3"), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(listOf("core-3"), any(), any(), undo = any()) }
     }
 
     @Test
@@ -633,7 +636,7 @@ class ForgetMemoryHandlerTest {
         val asked = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
 
         assertTrue(asked.content.contains("\"The user has a fish named Bubbles and shops on Saturdays.\""), asked.content)
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
         assertTrue(pending.isAwaitingConfirmation())
 
         confirm()
@@ -658,7 +661,7 @@ class ForgetMemoryHandlerTest {
         )
 
         assertEquals(ForgetMemoryReplies.NOTHING_PENDING, reply.content)
-        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) }
     }
 
     @Test
@@ -743,7 +746,7 @@ class ForgetMemoryHandlerTest {
             every { memoryRepository.observeEpisodicMemories() } answers {
                 flowOf(this@Store.summaries.map { (id, t) -> episodic(id, chatOf(t), textOf(t)) })
             }
-            coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), any()) } answers {
+            coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), any(), undo = any()) } answers {
                 arg<ForgetProfileEdit?>(3)?.let { edit ->
                     if (profileFails) throw ForgetProfileChangedException()
                     assertEquals(this@Store.profile, edit.expectedText)
@@ -929,7 +932,7 @@ class ForgetMemoryHandlerTest {
         )
         assertEquals(
             "Forgotten: \"Nick's fish is called Bubbles\". I also deleted 2 chat summaries. " +
-                "I also stopped using the chat message I found that mentions it; it stays visible in the chat.",
+                "I also stopped using the chat message I found that mentions it; it stays visible in the chat.$UNDO",
             answer("yes"),
         )
     }
@@ -1223,7 +1226,7 @@ class ForgetMemoryHandlerTest {
 
         // Behind four messages that say the same, it is still quoted, and first.
         val many = Store(messages = List(4) { "I'm allergic to peanuts." } + "She's allergic to peanuts." + "Dave is allergic to peanuts.")
-        assertHas(ask("I'm allergic to peanuts"), ": \"She's allergic to peanuts\", \"Dave is allergic to peanuts\", \"I'm allergic to peanuts\" and 3 more")
+        assertHas(ask("I'm allergic to peanuts"), ": \"She's allergic to peanuts\", \"Dave is allergic to peanuts\", \"I'm allergic to peanuts\", \"I'm allergic to peanuts\"")
         answer("yes")
         assertEquals(6, many.calls.single().third.size)
     }
@@ -1287,7 +1290,7 @@ class ForgetMemoryHandlerTest {
         val turnBegan = ForgetState.forgets()
         // Saved after the messages were read and before the transaction, which is when the count goes up (#3050).
         var isMarkedInTheGap: Boolean? = null
-        coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any()) } answers {
+        coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), undo = any()) } answers {
             store.messages["late"] = "How's Biscuit today?"
             isMarkedInTheGap = ForgetState.forgotSince(turnBegan)
         }
@@ -1319,7 +1322,7 @@ class ForgetMemoryHandlerTest {
         )
         val (one, two) = longPeanuts
         assertEquals(
-            "I found 2 memories about that: 1. \"$one\" (2 chat messages like \"Dave is allergic to peanuts\", 1 chat summary). 2. \"$two\". " +
+            "I found 2 memories about that: 1. \"$one\" (2 chat messages: \"Dave is allergic to peanuts\" and \"I'm allergic to peanuts\", 1 chat summary). 2. \"$two\". " +
                 "Which one should I forget? Say the number, or say all of them.",
             ask("I'm allergic to peanuts"),
         )
@@ -1354,9 +1357,9 @@ class ForgetMemoryHandlerTest {
     fun r3m1_theReplySaysThatAnotherMemoryMentionsItAndAskingAgainFindsIt() {
         val store = Store(core = listOf("User has asthma", "User suffers from asthma"))
         assertLacks(ask("I have asthma"), "suffers", "more")
-        assertEquals("Forgotten: \"User has asthma\". There is 1 more memory that mentions it. Ask again to forget it.", answer("yes"))
+        assertEquals("Forgotten: \"User has asthma\". There is 1 more memory that mentions it. Ask again to forget it.$UNDO", answer("yes"))
         assertHas(ask("I have asthma"), "\"User suffers from asthma\"")
-        assertEquals("Forgotten: \"User suffers from asthma\".", answer("yes"))
+        assertEquals("Forgotten: \"User suffers from asthma\".$UNDO", answer("yes"))
         assertEquals(emptyMap<String, String>(), store.core)
 
         Store(core = listOf("User has asthma", "User suffers from asthma", "Nick uses an inhaler for asthma"))
@@ -1373,7 +1376,7 @@ class ForgetMemoryHandlerTest {
         )) {
             val store = Store(core = listOf(forgotten, kept))
             ask(request)
-            assertEquals("Forgotten: \"$forgotten\".", answer("yes"))
+            assertEquals("Forgotten: \"$forgotten\".$UNDO", answer("yes"))
             assertEquals(listOf(kept), store.core.values.toList())
         }
     }
@@ -1385,7 +1388,7 @@ class ForgetMemoryHandlerTest {
 
         val store = Store(core = listOf("User's name is Nick", "Nick's cat's name is Kiwi"))
         assertLacks(ask("my name is Nick"), "Kiwi")
-        assertEquals("Forgotten: \"User's name is Nick\".", answer("yes"))
+        assertEquals("Forgotten: \"User's name is Nick\".$UNDO", answer("yes"))
         assertEquals(listOf("Nick's cat's name is Kiwi"), store.core.values.toList())
     }
 
@@ -1639,7 +1642,7 @@ class ForgetMemoryHandlerTest {
             "I found no saved memory about that, but your profile says \"I have a dog called Biscuit\". Shall I remove it from your profile? Say yes.",
             ask("my dog is called Biscuit"),
         )
-        assertEquals("Okay, I removed \"I have a dog called Biscuit\" from your profile.", answer("yes"))
+        assertEquals("Okay, I removed \"I have a dog called Biscuit\" from your profile.$UNDO", answer("yes"))
         // The chat rebuilds its prompt on this outcome.
         assertEquals(ForgetOutcome.FORGOTTEN, pending.lastOutcome)
         assertEquals("I'm Nick.\nI like jazz.", store.profile)
@@ -1723,7 +1726,7 @@ class ForgetMemoryHandlerTest {
         assertEquals("I like tea.", store.profile)
 
         ask("I like tea")
-        coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), any()) } throws IllegalStateException("disk full")
+        coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), any(), undo = any()) } throws IllegalStateException("disk full")
         assertInstanceOf(SkillResult.Failure::class.java, confirm())
         assertEquals(ForgetOutcome.NOT_ACTED, pending.lastOutcome)
     }
@@ -1738,7 +1741,7 @@ class ForgetMemoryHandlerTest {
             val question = ask(request)
             assertHas(question, "Shall I forget it?")
             assertLacks(question, "haven't saved")
-            assertEquals("Forgotten: \"Nick's dog is called Biscuit\"." + notSaved, answer("yes"))
+            assertEquals("Forgotten: \"Nick's dog is called Biscuit\"." + notSaved + UNDO, answer("yes"))
         }
         coVerify(exactly = 0) { memoryRepository.addCoreMemory(any(), any(), any(), any(), any(), any()) }
     }
@@ -1747,7 +1750,7 @@ class ForgetMemoryHandlerTest {
     fun aRequestWithNothingNewGetsNoExtraLine() {
         Store(core = listOf("Nick's dog is called Biscuit"))
         ask("my dog is called Biscuit, that's wrong")
-        assertEquals("Forgotten: \"Nick's dog is called Biscuit\".", answer("yes"))
+        assertEquals("Forgotten: \"Nick's dog is called Biscuit\".$UNDO", answer("yes"))
     }
 
     @Test
@@ -1842,7 +1845,7 @@ class ForgetMemoryHandlerTest {
             assertEquals(listOf(new), saved, request)
             assertTrue(question.startsWith("I've saved: \"$new\". I found this memory: \"$old\". Shall I forget it?"), question)
             store.turn("yes")
-            assertEquals("Forgotten: \"$old\".", answer("yes"), request)
+            assertEquals("Forgotten: \"$old\".$UNDO", answer("yes"), request)
             assertEquals(listOf(new), store.core.values.toList(), request)
         }
     }
@@ -1914,5 +1917,10 @@ class ForgetMemoryHandlerTest {
             assertLacks(ask(request), "I've saved")
         }
         assertEquals(emptyList<String>(), saved)
+    }
+
+    private companion object {
+        /** Ends every reply after a forget that ran (#2960). */
+        const val UNDO = " Say \"undo\" soon if you want it back."
     }
 }
