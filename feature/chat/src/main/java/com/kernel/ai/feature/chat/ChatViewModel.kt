@@ -120,6 +120,7 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerActivity
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.mealplan.MealPlannerReply
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
 import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
@@ -8268,7 +8269,9 @@ class ChatViewModel @Inject constructor(
             // with that value pinned, so the gate cannot decide differently a moment later. Unlocked: the normal
             // did-you-mean question opens, and only its yes calls. Either way the bound call needs a yes that names Mary.
             val lockedAtRerun = LockedActionGate.isLockedNow()
-            if (lockedAtRerun) {
+            // #3054: a question with several names has no bound contact for the gate to hold. It opens as the slot question, and
+            // the contact its answer picks goes through the gate, which asks "Call Mum Jane? Say yes to call.".
+            if (lockedAtRerun && CONTACT_CHOICE_ID in first.request.existingParams) {
                 LockedActionGate.beginTurn(convId)
                 LockedActionGate.check(
                     SkillCall(skillName = confirmed.skillName, arguments = rerunArgs, route = IntentRoute.OTHER),

@@ -1,7 +1,11 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.intent.LockedActionPolicy
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.Normalizer
 import java.time.Duration
 import java.time.LocalDateTime
@@ -25,6 +29,15 @@ const val CONTACT_CHOICE_ASKED_NANOS = "contact_choice_asked_nanos"
  */
 const val CONTACT_CHOICE_NUMBER = "contact_choice_number"
 
+/** Several contacts fit (#3054): all of them as JSON ([ContactChoiceOption]). No id is bound until the reply picks one. */
+const val CONTACT_CHOICE_OPTIONS = "contact_choice_options"
+
+/** The names the question says when several contacts fit: "Mum Jane or Mum Susan" (#3054). */
+const val CONTACT_CHOICE_LIST = "contact_choice_list"
+
+/** How many names one question says. A reply may still name a contact that was not said. */
+const val CONTACT_CHOICE_SPOKEN = 3
+
 /**
  * Every did-you-mean key. A model call never carries one, so the handler and the lock gate both strip this set from
  * a model call before anything reads it (review r4 item 2).
@@ -33,6 +46,8 @@ val CONTACT_CHOICE_KEYS: Set<String> = setOf(
     CONTACT_CHOICE_ID,
     CONTACT_CHOICE_NAME,
     CONTACT_CHOICE_NUMBER,
+    CONTACT_CHOICE_OPTIONS,
+    CONTACT_CHOICE_LIST,
     CONTACT_CHOICE_CONFIRM,
     CONTACT_CHOICE_REFUSED,
     CONTACT_CHOICE_ASKED_AT,
@@ -50,6 +65,40 @@ const val CONTACT_CHOICE_CONFIRM = "contact_choice_confirm"
 
 val CONTACT_CHOICE_EXPIRY: Duration = Duration.ofMinutes(2)
 
+/** One contact of a question that names several (#3054). [label] is what the question says; [name] is the saved name. */
+data class ContactChoiceOption(val id: String, val name: String, val label: String, val number: String? = null) {
+
+    /** The params of a single did-you-mean choice, so a picked contact runs exactly as a yes to that contact does. */
+    fun params(): Map<String, String> =
+        mapOf(CONTACT_CHOICE_ID to id, CONTACT_CHOICE_NAME to name) +
+            number?.takeIf { it.isNotBlank() }?.let { mapOf(CONTACT_CHOICE_NUMBER to it) }.orEmpty()
+
+    companion object {
+        fun toJson(options: List<ContactChoiceOption>): String = JSONArray(
+            options.map { JSONObject().put("id", it.id).put("name", it.name).put("label", it.label).put("number", it.number.orEmpty()) },
+        ).toString()
+
+        fun fromJson(json: String?): List<ContactChoiceOption> {
+            if (json.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val array = JSONArray(json)
+                (0 until array.length()).map { i ->
+                    val item = array.getJSONObject(i)
+                    ContactChoiceOption(item.getString("id"), item.getString("name"), item.getString("label"), item.optString("number"))
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+}
+
+/** On a locked phone without personal reads, the did-you-mean question says no name (review r1 L3). */
+fun PendingSlotRequest.quietIfLocked(): PendingSlotRequest = when {
+    missingSlot.name != CONTACT_CHOICE_SLOT || LockedActionGate.personalReadsAllowed() -> this
+    CONTACT_CHOICE_OPTIONS in existingParams ->
+        copy(missingSlot = SlotSpec(name = CONTACT_CHOICE_SLOT, promptTemplate = "Which contact do you mean?"))
+    else -> copy(missingSlot = SlotSpec(name = CONTACT_CHOICE_SLOT, promptTemplate = "Did you mean that contact?"))
+}
+
 /**
  * Reads a reply to "Did you mean Mary Smith?" (#2980), and the one rule for every screen (review r2).
  *
@@ -57,6 +106,8 @@ val CONTACT_CHOICE_EXPIRY: Duration = Duration.ofMinutes(2)
  * router recognises drops the question and runs (see [isCommandRoute]). Another action's verb ("text Tom Hale" with a
  * call open) ends the question and runs as a new command. A different name is never acted on at once: it is asked
  * again with the name found. Words of the suggested name without a yes ask again. Anything else asks again.
+ *
+ * When several contacts fit (#3054), the question says their names, and a reply that fits exactly one of them picks it.
  */
 object ContactChoiceResolver {
 
@@ -69,6 +120,9 @@ object ContactChoiceResolver {
 
         /** A different name. It is asked again with the name found; nothing is called or sent yet. */
         data class NewName(val name: String) : Outcome
+
+        /** One of the contacts the question offered (#3054). */
+        data class Pick(val option: ContactChoiceOption) : Outcome
 
         /** A no: the question ends and nothing is called or sent. */
         data object End : Outcome
@@ -113,6 +167,11 @@ object ContactChoiceResolver {
     /** Words a yes or a no may carry about the person: "yes that's right", "no, her". */
     private val PERSON_WORDS = setOf("her", "him", "them", "that", "s", "is", "right", "correct", "it", "please", "one")
 
+    /** #3054: replies to a question with several names. */
+    private val NONE_PHRASES = setOf("neither", "neither one", "neither of them", "none", "none of them", "nobody")
+    private val SEVERAL_WORDS = setOf("both", "either", "any", "all", "of", "them", "or", "and", "one")
+    private val POSITIONS = listOf("first", "second", "third")
+
     private val NAME_LEAD = Regex("(?i)^(i\\s+meant|i\\s+mean|call|ring|dial|text|message|email|mail)\\s+")
 
     /** Whether a router result is a command: it drops an open did-you-mean question and runs (review r2, rule 3). */
@@ -130,6 +189,7 @@ object ContactChoiceResolver {
         suggestedName: String,
         question: String? = null,
         intentName: String = "make_call",
+        options: List<ContactChoiceOption> = emptyList(),
     ): Outcome {
         val cleaned = clean(reply)
         if (cleaned.isEmpty() || cleaned in FILLER) return Outcome.AskAgain
@@ -140,7 +200,15 @@ object ContactChoiceResolver {
         // Review r3 item 7: "don't" and "don't call Mary" are a no.
         if (words.first() == "dont" || words.take(2) == listOf("don", "t")) return Outcome.End
         if (core in NO_PHRASES) return Outcome.End
-        if (core in YES_PHRASES || (words.size == 1 && LockedActionPolicy.isYes(core))) return Outcome.UseSuggested
+        // #3054: "no, one one one" is the emergency number, not "no" and three person words. The call skill opens the dialler for it.
+        if (intentName == "make_call") {
+            val number = if (words.first() in NO_LEADS) remainderAfterFirstWord(reply) else reply
+            EmergencyCall.numberIn(number)?.let { return Outcome.NewName(it) }
+        }
+        if (core in YES_PHRASES || (words.size == 1 && LockedActionPolicy.isYes(core))) {
+            // A yes to several names picks nobody.
+            return if (options.isEmpty()) Outcome.UseSuggested else Outcome.AskAgain
+        }
         if (core in NOT_A_NAME) return Outcome.AskAgain
 
         val own = VERBS_BY_INTENT[intentName].orEmpty()
@@ -148,6 +216,8 @@ object ContactChoiceResolver {
         if (words.all { it in own || it in PERSON_WORDS }) return Outcome.AskAgain
         // Another action's verb never fills this contact: the question ends, and the reply runs as a new command.
         if (words.any { it in ALL_VERBS && it !in own }) return Outcome.NewCommand
+
+        if (options.isNotEmpty()) return resolveSeveral(words, reply, options, own)
 
         val suggestedWords = clean(suggestedName).split(" ").toSet()
         val first = words.first()
@@ -173,6 +243,46 @@ object ContactChoiceResolver {
         }
     }
 
+    /**
+     * A reply to a question with several names (#3054). It picks a contact only when it fits exactly one of [options]: its whole
+     * name, words that only its name has ("Jane"), or its place among the names that were said ("the second one").
+     */
+    private fun resolveSeveral(
+        words: List<String>,
+        reply: String,
+        options: List<ContactChoiceOption>,
+        own: Set<String>,
+    ): Outcome {
+        if (words.joinToString(" ") in NONE_PHRASES) return Outcome.End
+        val named = options.map { nameWords(it.label) }
+        if (words.first() in NO_LEADS) {
+            val rest = words.drop(1).filter { it !in own }
+            return if (rest.all { word -> word in PERSON_WORDS || named.any { word in it } }) {
+                Outcome.End
+            } else {
+                Outcome.NewName(nameOnly(remainderAfterFirstWord(reply)))
+            }
+        }
+        val name = nameOnly(if (words.first() in YES_LEADS) remainderAfterFirstWord(reply) else reply.replace(TRAILING_PLEASE, ""))
+        val said = clean(name).split(" ").filter { it.isNotEmpty() && it !in LEAD_FILLER }
+        val whole = options.filter { clean(it.label) == said.joinToString(" ") }
+        val fits = whole.ifEmpty { options.filterIndexed { i, _ -> said.isNotEmpty() && named[i].containsAll(said) } }
+        if (fits.size == 1) return Outcome.Pick(fits.single())
+        if (fits.size > 1) return Outcome.AskAgain
+        val position = POSITIONS.indexOf(said.filter { it != "the" && it != "one" }.singleOrNull())
+        if (position >= 0) {
+            return options.take(CONTACT_CHOICE_SPOKEN).getOrNull(position)?.let { Outcome.Pick(it) } ?: Outcome.AskAgain
+        }
+        if (said.all { word -> word in SEVERAL_WORDS || word in PERSON_WORDS || named.any { word in it } }) return Outcome.AskAgain
+        return Outcome.NewName(name)
+    }
+
+    /** The words of [name], and "jos" beside "jo s" for a name with an apostrophe: speech writes "Jos mum" for "Jo's Mum". */
+    private fun nameWords(name: String): Set<String> =
+        (clean(name).split(" ") + clean(name.replace(Regex("['’]"), "")).split(" ")).toSet()
+
+    private val TRAILING_PLEASE = Regex("(?i)\\bplease\\b[\\s,.!?]*$")
+
     /** The spoken name without a lead such as "call" or "I meant": "call Tom Hale" gives "Tom Hale". */
     private fun nameOnly(text: String): String {
         var out = text.trim()
@@ -184,7 +294,7 @@ object ContactChoiceResolver {
     private fun remainderAfterFirstWord(reply: String): String =
         reply.trim()
             .replaceFirst(Regex("^\\S+"), "")
-            .replace(Regex("(?i)\\bplease\\b[\\s,.!?]*$"), "")
+            .replace(TRAILING_PLEASE, "")
             .trim(' ', ',', '.', '!', '?')
 
     /**
@@ -207,10 +317,20 @@ object ContactChoiceResolver {
         now: LocalDateTime,
     ): ContactChoiceStep {
         val suggested = pending.existingParams[CONTACT_CHOICE_NAME].orEmpty()
-        val outcome = resolve(message, suggested, pending.promptMessage, pending.intentName)
+        val options = ContactChoiceOption.fromJson(pending.existingParams[CONTACT_CHOICE_OPTIONS])
+        val outcome = resolve(message, suggested, pending.promptMessage, pending.intentName, options)
         // Review r3 item 5: an expired question takes a reply other than a yes as a new message, not as an answer.
-        if (outcome != Outcome.UseSuggested && expired(pending, now)) return ContactChoiceStep.NewCommand
+        val accepts = outcome == Outcome.UseSuggested || outcome is Outcome.Pick
+        if (!accepts && expired(pending, now)) return ContactChoiceStep.NewCommand
         return when (outcome) {
+            // #3054: a picked contact is bound as a yes binds it. After the expiry the question is asked again, as for a yes.
+            is Outcome.Pick -> if (expired(pending, now)) {
+                ContactChoiceStep.Reask(restamped(pending.existingParams, now))
+            } else {
+                ContactChoiceStep.Dial(
+                    pending.existingParams - CONTACT_CHOICE_OPTIONS - CONTACT_CHOICE_LIST + outcome.option.params(),
+                )
+            }
             // A yes after the expiry asks the same question again, stamped now; nothing is dialled on the old yes.
             Outcome.UseSuggested -> if (expired(pending, now)) {
                 ContactChoiceStep.Reask(restamped(pending.existingParams, now))
@@ -221,7 +341,7 @@ object ContactChoiceResolver {
             // A different name goes through the contact validator, then is asked for, never dialled (rule 4).
             is Outcome.NewName -> {
                 val base = pending.existingParams - CONTACT_CHOICE_ID - CONTACT_CHOICE_NAME - CONTACT_CHOICE_NUMBER -
-                    CONTACT_CHOICE_ASKED_AT - CONTACT_CHOICE_ASKED_NANOS
+                    CONTACT_CHOICE_OPTIONS - CONTACT_CHOICE_LIST - CONTACT_CHOICE_ASKED_AT - CONTACT_CHOICE_ASKED_NANOS
                 val validation = validationRegistry.validate(
                     intentName = pending.intentName,
                     slotName = "contact",
@@ -273,7 +393,7 @@ object ContactChoiceResolver {
 
 /** The result of one reply to the did-you-mean question, mapped by the caller to its own state (#2980). */
 sealed interface ContactChoiceStep {
-    /** Yes: dial the bound contact by id. [params] keep the id and name. */
+    /** Yes, or one of several names picked: dial the bound contact by id. [params] keep the id and name. */
     data class Dial(val params: Map<String, String>) : ContactChoiceStep
 
     /** Yes after the expiry: ask the same question again. [params] carry the new stamps. */

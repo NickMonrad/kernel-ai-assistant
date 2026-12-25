@@ -12,8 +12,13 @@ import com.kernel.ai.core.memory.ContactAliasRepository
 import com.kernel.ai.core.memory.dao.ContactAliasDao
 import com.kernel.ai.core.memory.entity.ContactAliasEntity
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_LIST
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
+import com.kernel.ai.core.skills.slot.PendingSlotRequest
+import com.kernel.ai.core.skills.slot.SlotFillResult
+import com.kernel.ai.core.skills.slot.SlotFillerManager
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -146,6 +151,8 @@ class ContactRightPersonTest {
         aliases.rows += ContactAliasEntity(alias, name, id.toString(), number ?: people[id - 1].number.orEmpty())
     }
 
+    private var question: PendingSlotRequest? = null
+
     private fun ask(intent: String, who: String, extra: Map<String, String> = emptyMap(), route: IntentRoute = IntentRoute.OTHER): String {
         started.clear()
         val result = runBlocking {
@@ -157,7 +164,12 @@ class ContactRightPersonTest {
             is SkillResult.Success -> result.content
             is SkillResult.DirectReply -> result.content
             is SkillResult.Failure -> result.error
-            is SkillResult.SlotQuestion -> return "? " + result.request.existingParams[CONTACT_CHOICE_NAME].also { assertEquals("", uri) }
+            is SkillResult.SlotQuestion -> {
+                assertEquals("", uri)
+                question = result.request
+                val asked = result.request.existingParams
+                return "? " + (asked[CONTACT_CHOICE_NAME] ?: asked[CONTACT_CHOICE_LIST])
+            }
             else -> result.toString()
         }
         return if (to.isEmpty()) reply else "-> " + people.first { to == it.number || to == it.email }.name
@@ -356,5 +368,172 @@ class ContactRightPersonTest {
             call to "김민준" gives "-> 김민준",
             call to "김민수" gives "couldn't find",
         )
+    }
+
+    // ── #3054: close family words, and several contacts for one family word ──
+
+    /** Asks, then answers each question in turn, as chat does. A question that ends gives "ended". */
+    private fun talk(intent: String, who: String, vararg replies: String): String {
+        var said = ask(intent, who)
+        for (reply in replies) {
+            val manager = SlotFillerManager(IntentContractRegistry())
+            manager.startSlotFill("c", requireNotNull(question.takeIf { said.startsWith("?") }) { "no question open: $said" })
+            said = when (val step = manager.onUserReply("c", reply)) {
+                is SlotFillResult.Completed -> ask(intent, who, step.params)
+                is SlotFillResult.NeedsMore -> "? again".also { question = step.request }
+                else -> "ended".also { started.clear() }
+            }
+        }
+        return said
+    }
+
+    private fun family() = reset(
+        Person("Granny", "0301", "g@example.com"), Person("Mummy", "0302", "m@example.com"), Person("Daddy", "0303", "d@example.com"),
+        Person("Auntie Bev", "0304", "a@example.com"), Person("Pāpā Koro", "0305", "k@example.com"),
+        Person("Grant Oakes", "0306", "go@example.com"), Person("Poppy Lind", "0307", "pl@example.com"), Person("Nancy Reeve", "0308", "nr@example.com"),
+    )
+
+    @Test
+    fun `a close family word is asked about, for a call, a text and an email`() {
+        family()
+        for (intent in listOf(call, text, email)) {
+            check(
+                (intent to "gran") gives "? Granny",
+                (intent to "my gran") gives "? Granny",
+                (intent to "Nana") gives "? Granny",
+                (intent to "kuia") gives "? Granny",
+                (intent to "mum") gives "? Mummy",
+                (intent to "Māmā") gives "? Mummy",
+                (intent to "aunt") gives "? Auntie Bev",
+                (intent to "my aunty") gives "? Auntie Bev",
+                (intent to "grandad") gives "? Pāpā Koro",
+                (intent to "dad") gives "? Daddy or Pāpā Koro",
+                // No close word: the reply is as before.
+                (intent to "uncle") gives "I don't know who your uncle is yet",
+                // An exact name goes straight ahead.
+                (intent to "Granny") gives "-> Granny",
+                (intent to "my mummy") gives "-> Mummy",
+                (intent to "auntie") gives "-> Auntie Bev",
+                (intent to "Grant") gives "-> Grant Oakes",
+                (intent to "Poppy") gives "-> Poppy Lind",
+            )
+            assertEquals("-> Granny", talk(intent, "gran", "yes"))
+            assertEquals("ended", talk(intent, "gran", "no"))
+            // A new name is asked for, and only its yes starts anything.
+            assertEquals("? Grant Oakes", talk(intent, "gran", "no, Grant Oakes"))
+            assertEquals("-> Grant Oakes", talk(intent, "gran", "no, Grant Oakes", "yes"))
+            assertEquals("? again", talk(intent, "gran", "um"))
+        }
+    }
+
+    @Test
+    fun `a longer name that only starts like the family word is never offered`() {
+        reset(Person("Grant Oakes", "0311"), Person("Granger Hill", "0312"), Person("Poppy Lind", "0313"), Person("Nancy Reeve", "0314"), Person("Jack Ma", "0315"), Person("Dadson Lee", "0316"))
+        for (intent in listOf(call, text)) {
+            for (word in listOf("gran", "pop", "nan", "mum", "dad")) {
+                check((intent to word) gives "I don't know who your $word is yet")
+            }
+        }
+    }
+
+    @Test
+    fun `the forms the issue names are asked about`() {
+        reset(Person("Grandma (home)", "0321"), Person("Mums Mobile", "0322"), Person("Nana Jones", "0323"))
+        check(call to "gran" gives "? Grandma (home) or Nana Jones", text to "mum" gives "? Mums Mobile", call to "nana" gives "-> Nana Jones")
+        assertEquals("I found more than one gran: Grandma (home) or Nana Jones. Who do you mean?", question("gran"))
+    }
+
+    private fun question(who: String): String {
+        ask(call, who)
+        return question!!.promptMessage
+    }
+
+    @Test
+    fun `two mums are named and the answer picks one`() {
+        reset(Person("Mum Jane", "0331", "j@example.com"), Person("Mum Susan", "0332", "s@example.com"), Person("Jane Park", "0333", "p@example.com"))
+        for (intent in listOf(call, text, email)) {
+            check((intent to "my mum") gives "? Mum Jane or Mum Susan", (intent to "mum") gives "? Mum Jane or Mum Susan")
+            assertEquals("-> Mum Jane", talk(intent, "mum", "Mum Jane"))
+            assertEquals("-> Mum Jane", talk(intent, "mum", "Jane please"))
+            assertEquals("-> Mum Susan", talk(intent, "mum", "the second one"))
+            assertEquals("-> Mum Susan", talk(intent, "mum", "yes, Susan"))
+            for (unclear in listOf("yes", "mum", "both", "um", "the third one", "Mum Jane or Mum Susan")) {
+                assertEquals("? again", talk(intent, "mum", unclear), unclear)
+            }
+            for (no in listOf("no", "neither", "no, Jane", "never mind")) assertEquals("ended", talk(intent, "mum", no), no)
+            assertEquals("? Jane Park", talk(intent, "mum", "Jane Park"))
+        }
+    }
+
+    @Test
+    fun `an exact mum goes ahead beside a close one, and a nickname beats a close word`() {
+        reset(Person("Mum", "0341", "a@example.com"), Person("Mummy", "0342", "b@example.com"), Person("Granny Flo", "0343", "c@example.com"), Person("Hettie Marsden", "0344", "d@example.com"))
+        nickname("gran", "Hettie Marsden")
+        for (intent in listOf(call, text, email)) {
+            check((intent to "mum") gives "-> Mum", (intent to "gran") gives "-> Hettie Marsden", (intent to "my gran") gives "-> Hettie Marsden", (intent to "nana") gives "? Granny Flo")
+        }
+    }
+
+    @Test
+    fun `contacts with one name are told apart by the end of the number`() {
+        reset(Person("Mum", "0210001234", "a@example.com"), Person("Mum", "0210005678", "b@example.com"))
+        assertEquals("I found more than one mum: Mum ending 1234 or Mum ending 5678. Who do you mean?", question("mum"))
+        ask(call, "mum")
+        for ((reply, number) in listOf("the first one" to "0210001234", "ending 5678" to "0210005678", "5678" to "0210005678")) {
+            talk(call, "mum", reply)
+            assertEquals("tel:$number", started.single(), reply)
+        }
+        ask(email, "mum")
+        assertEquals("I found more than one mum: Mum at a@example.com or Mum at b@example.com. Who do you mean?", question!!.promptMessage)
+    }
+
+    @Test
+    fun `more than three contacts says three, and any of them can be picked`() {
+        reset(*listOf("Ada", "Bea", "Cat", "Dot").mapIndexed { i, name -> Person("Nan $name", "035$i") }.toTypedArray())
+        assertEquals("I found more than one nan: Nan Ada, Nan Bea, Nan Cat or someone else. Who do you mean?", question("nan"))
+        assertEquals("-> Nan Dot", talk(call, "nan", "Nan Dot"))
+    }
+
+    @Test
+    fun `a close contact without a number says so, and an exact one is never swapped for a close one`() {
+        reset(Person("Granny", null), Person("Mum", null, "m@example.com"), Person("Mummy", "0361"))
+        check(
+            call to "gran" gives "Granny has no phone number saved.",
+            text to "gran" gives "Granny has no phone number saved.",
+            email to "gran" gives "Granny has no email address saved.",
+            call to "mum" gives "Mum has no phone number saved.",
+            text to "mum" gives "with no number chosen",
+        )
+    }
+
+    @Test
+    fun `a model call gets no question and no name for a family word`() {
+        reset(Person("Granny Flo", "0371", "g@example.com"), Person("Mum Jane", "0372", "j@example.com"), Person("Mum Susan", "0373", "s@example.com"))
+        for (intent in listOf(call, text, email)) {
+            for (who in listOf("gran", "mum")) assertEquals("I couldn't find that contact.", ask(intent, who, route = IntentRoute.LLM_TOOL), "$intent $who")
+        }
+    }
+
+    @Test
+    fun `without contacts access a family word asks for access and starts nothing`() {
+        reset(Person("Granny Flo", "0381", "g@example.com"))
+        contactsAccess = false
+        for (intent in listOf(call, text, email)) assertTrue("ContactLookup" in ask(intent, "gran"), intent)
+    }
+
+    /** #3054 comment: "no, one one one" is a call for help. */
+    @Test
+    fun `no, one one one opens the emergency number, for one name or several`() {
+        reset(Person("Granny Flo", "0391"), Person("Mum Jane", "0392"), Person("Mum Susan", "0393"))
+        for (who in listOf("gran", "mum")) {
+            for (reply in listOf("no, one one one", "no 111", "one one one")) {
+                started.clear()
+                ask(call, who)
+                val manager = SlotFillerManager(IntentContractRegistry()).apply { startSlotFill("c", question!!) }
+                val done = manager.onUserReply("c", reply) as SlotFillResult.Completed
+                runBlocking { handler.handle(call, done.params) }
+                assertEquals(listOf("tel:111"), started, "$who: $reply")
+            }
+        }
     }
 }
