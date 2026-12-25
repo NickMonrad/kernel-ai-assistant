@@ -153,9 +153,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         fun standsAlone(text: String) = text.isBlank() || STATEMENT_RE.containsMatchIn(text) ||
             (text.none(Char::isDigit) && !ADD_RE.containsMatchIn(text) && isPlainCommand(text))
         val target = EmergencyCall.numberIn(parts[at].text)
-        // "111! Note that the bins go out on Tuesday." (#2990)
-        val isBeforeNote = parts.getOrNull(at + 1)?.stopped == true && (KEEP_RE.containsMatchIn(after) || WRITTEN_RE.containsMatchIn(after)) && !MESSAGE_RE.containsMatchIn(after)
-        return if (target != null && standsAlone(before) && (standsAlone(after) || isBeforeNote)) Reading.Asked(target) else Reading.None
+        return if (target != null && standsAlone(before) && standsAlone(after)) Reading.Asked(target) else Reading.None
     }
 
     /** "I said call 111" asks for the call. "When I came in he was on the floor" is no condition. */
@@ -254,6 +252,9 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
 
     /** True when [text] tells what to do: "what to do in a fire", "the steps are …". A call in it is one of the steps. */
     fun isInstructions(text: String): Boolean = INSTRUCTIONS_RE.containsMatchIn(text)
+
+    /** "Note that the bins go out on Tuesday", "make a note: …" */
+    fun isKeepRequest(text: String): Boolean = KEEP_RE.containsMatchIn(text) || WRITTEN_RE.containsMatchIn(text)
 
     /** "Should I lock the door and call 111": the question goes on to the call. */
     private fun isAsked(parts: List<Part>, at: Int): Boolean = at > 0 && isJoinedOn(parts, at) && SHOULD_RE.containsMatchIn(parts[at - 1].text)
@@ -433,7 +434,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         /** A command right after "call an ambulance" with nothing between them. */
         val BARE_COMMAND_RE = Regex(
             """\s(?=(?:(?:turn|switch)\s+(?:on|off|the)|(?:set|start)\s+(?:a|an|the|my)|(?:stop|pause)\s+(?:the|my)|open\s+(?:the|my)|play\s+\S+|""" +
-                """add\s+\S+\s+\S+|text\s+\S+|(?:call|ring|phone(?!\s+numbers?\b))\s+\S+|what['’]?s\s+the|(?:un)?lock\s+(?:the|my)|send\s+\S+|remind\s+me|(?:note|save|don['’]?t\s+forget)\s+that|make\s+a\s+note|keep\s+in\s+mind|cancel\s+(?:the|my))\b)""",
+                """add\s+\S+\s+\S+|text\s+\S+|(?:call|ring|phone(?!\s+numbers?\b))\s+\S+|what['’]?s\s+the|(?:un)?lock\s+(?:the|my)|send\s+\S+|remind\s+me|cancel\s+(?:the|my))\b)""",
             CASE,
         )
 

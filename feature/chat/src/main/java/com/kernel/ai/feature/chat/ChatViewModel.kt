@@ -8322,7 +8322,7 @@ class ChatViewModel @Inject constructor(
         val report = clauseTurnRunner.run(
             turnId,
             clauses,
-            chatClauseExecutor(convId, turnId, routed, hints, normaliseVoiceForRouting),
+            chatClauseExecutor(convId, turnId, routed, hints, normaliseVoiceForRouting, SavedInPlace.take(text)),
             isCancelled = { stopRequest.get() },
         ) ?: return null
         Log.d(
@@ -8506,6 +8506,7 @@ class ChatViewModel @Inject constructor(
         routed: String,
         hints: MutableList<String>,
         voice: Boolean,
+        savedInPlace: Map<QuickIntentRouter.MatchedIntent, String>,
     ): ClauseExecutor = ClauseExecutor { result ->
         when (result) {
             is QuickIntentRouter.RouteResult.NeedsSlot -> askClauseSlot(
@@ -8516,7 +8517,9 @@ class ChatViewModel @Inject constructor(
                     missingSlot = result.missingSlot,
                 ),
             )
-            is QuickIntentRouter.RouteResult.RegexMatch -> executeRegexClause(convId, userMsgId, result.intent, routed, hints, voice)
+            is QuickIntentRouter.RouteResult.RegexMatch -> savedInPlace[result.intent]
+                ?.let { reply -> clauseDone(result.intent.intentName, reply, SkillResult.Success(reply), result.intent.params) }
+                ?: executeRegexClause(convId, userMsgId, result.intent, routed, hints, voice)
             else -> ClauseOutcome.HandOff
         }
     }

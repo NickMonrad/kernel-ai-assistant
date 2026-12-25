@@ -6162,8 +6162,8 @@ class QuickIntentRouter(
         return if (result === beforeTakeBack) overheardSpeech.apply(input, result) else result
     }
 
-    /** #2990: "Note that the bins go out on Tuesday. I've fallen." is saved, and the model answers the rest. */
-    private val besideSave = BesideSave(::route, ::routeTurn, ::modelHandOff, ::isNegatedCommand, emergencyFirst)
+    /** #2990: "Note that the bins go out on Tuesday. I've fallen." is saved, and the model answers "I've fallen." */
+    private val besideSave = BesideSave(::route, ::routeTurn, emergencyFirst)
 
     /** #3167: "Turn off the torch. Wonder who's there for" turns off the torch. */
     private val overheardSpeech = OverheardSpeech(::routeTurn)

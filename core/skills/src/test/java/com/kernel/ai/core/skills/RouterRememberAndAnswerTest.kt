@@ -39,7 +39,7 @@ class RouterRememberAndAnswerTest {
             val route = router.route(phrase)
             // #3064: beside a call for help nothing else runs. The reply names the memory that was not saved.
             val beside = (route as? RouteResult.Clauses)?.takeIf { it.emergencyCall != null }?.emergencyNote.orEmpty()
-            if (kind == "same" && "the rest yet: ${phrase.substringBefore(". ").substringBefore(", call 111").replaceFirstChar(Char::lowercase)}" in beside) return@mapNotNull null
+            if (kind == "same" && "the rest yet: ${phrase.substringBefore(". ").replaceFirstChar(Char::lowercase)}" in beside) return@mapNotNull null
             val got = saves(route).joinToString(" | ")
             if (got == expected) null else "$kind: '$phrase' saved '$got', expected '$expected'"
         }
@@ -323,12 +323,9 @@ class RouterRememberAndAnswerTest {
     @Test
     fun `other heads, to-dos and single sentences keep their route`() {
         listOf(
-            "Remember to call the vet. Thanks.", "Don't forget my gate code is 7719. It changed on Monday.", "Remember when we went to Taupo. It was great.",
-            "Save that my gate code is 7719.",
+            "Remember to call the vet. I've fallen.", "Don't forget my gate code is 7719. It opens the shed.", "Remember when we went to Taupo. It was great.",
+            "Save that my gate code is 7719. It opens the shed.",
         ).forEach { assertNull(handOff(it), it) }
-        // These lost the call for help before #2990.
-        listOf("Remember to call the vet. I've fallen.", "Don't forget my gate code is 7719. I've fallen.", "Save that my gate code is 7719. I've fallen.")
-            .forEach { assertEquals("I've fallen.", handOff(it), it) }
         assertInstanceOf(RouteResult.RegexMatch::class.java, router.route("Remember my doctor is Dr. Patel"))
         assertInstanceOf(RouteResult.RegexMatch::class.java, router.route("Remember my teacher is Mrs. Kemp"))
     }

@@ -36,18 +36,14 @@ class RouterMultiClauseTest {
         for (row in RouterGolden.parse(text!!)) {
             val (result, _) = RouterGolden.routeRow(row)
             if (result !is RouteResult.Clauses) continue
-            // Beside a call for help the one clause is the whole message, and the rest is only named (#3064, #2990).
-            if (result.emergencyCall != null && result.clauses.single().text == result.input) continue
             joined++
             val clock: LocalDateTime = row.config.clock
             for (clause in result.clauses) {
-                val alone = QuickIntentRouter(clock = { clock }).route(clause.text)
+                val alone = QuickIntentRouter(clock = { clock }).route(clause.text).let { (it as? RouteResult.Clauses)?.emergencyCall ?: it }
                 // A note keeps every word of the message, also those that the model answers (#2956, #2990).
-                val saved = (clause.result as? RouteResult.RegexMatch)?.intent?.params?.get("content")
-                if (result.clauses.size == 1 && saved != null && saved.trimEnd('.', '!', '?').endsWith(result.handOff?.handOff.orEmpty().trimEnd('.', '!', '?'))) {
-                    assertTrue(saved.startsWith((alone as RouteResult.RegexMatch).intent.params["content"].orEmpty()), row.id)
-                    continue
-                }
+                val kept = (clause.result as? RouteResult.RegexMatch)?.intent?.params?.get("content").orEmpty()
+                val note = (alone as? RouteResult.RegexMatch)?.intent?.params?.get("content").orEmpty()
+                if (result.handOff != null && note.isNotEmpty() && kept.startsWith("$note. ")) continue
                 assertEquals(
                     RouterGolden.describe(alone),
                     RouterGolden.describe(clause.result),

@@ -168,6 +168,18 @@ internal object EmergencyCall {
     /** #3167: [text] may tell of a danger anywhere in it: "I think she's having a seizure", "is he breathing". Wide, because it only stops a command. */
     fun mayBeDanger(text: String): Boolean = DANGER_ANYWHERE_RE.containsMatchIn(text)
 
+    /**
+     * #2990: all of [sentence] is a call for help, and only "now", "please" or "quick" may follow it. A bare number needs a "!": "111." may
+     * be the end of the note before it.
+     */
+    fun isWholeCall(sentence: String): Boolean {
+        val text = withoutStops(withoutLeads(sentence))
+        val said = URGENT_END_RE.replace(text, "")
+        if (isBareNumber(said)) return sentence.endsWith('!') || said != text
+        val contact = (CALL_RE.matchEntire(said) ?: NEED_RE.matchEntire(said))?.groupValues?.get(1)
+        return HELP_RE.matches(text) || contact != null && WHOLE_TARGET_RE.matches(contact) && target(contact) != null
+    }
+
     /** The target that this [part] asks for, read alone. */
     fun askedIn(part: String): String? = requestAtEnd(part) ?: commandAtStart(part) ?: "emergency services".takeIf { HELP_RE.matches(withoutStops(part)) || HELP_RE.matches(withoutStops(withoutLeads(part))) }
 
@@ -425,6 +437,7 @@ internal object EmergencyCall {
             """(?:and\s+ask\s+)?for\s+(?:help|me|us|him|her|them|(?:my|our|his|her)\s+\S+|$ARTICLE(?:$SERVICE))))?[\s,.!?;:-]*$""",
         CASE,
     )
+    private val URGENT_END_RE = Regex("""(?:[\s,]{1,5}(?:now|please|quick|quickly)){1,5}$""", CASE)
     private val WHOLE_TARGET_RE = Regex(
         """^(?:(?:the\s+)?(?:emergency\s+)?number\s+|$ARTICLE(?:$SERVICE|$PIGS)\s+(?:on|at)\s+)?(?:(?:bloody|damn|fucking)\s+)?(?:""" +
             """(?:\+|plus\s)?(?:(?:(?:(?:double|triple)\s+)?(?:$DIGIT_WORD|eleven|twelve)|(?:double|triple)\s+[0-9]{1,2}|[0-9]++)(?![\w'’])[\s().,:/-]*)+|""" +

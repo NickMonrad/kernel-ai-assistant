@@ -336,6 +336,27 @@ class ActionsViewModelLockedActionTest {
             }
         }
 
+    /** #2990: before, the save left with the hand-off, and both were lost when no screen listened. */
+    @ParameterizedTest
+    @ValueSource(strings = ["Note that the bins go out on Tuesday. I've fallen.", "Make a note that the bins go out on Tuesday. I've fallen.", "Remember the bins go out on Tuesday. I've fallen."])
+    fun `a note beside words for the model is saved here, with no screen to collect the hand-off`(query: String) = runTest(dispatcher) {
+        useRealRouter()
+        locked = false
+        for (mode in InputMode.entries) for (hasScreen in listOf(true, false)) {
+            runs.clear()
+            viewModel = newViewModel()
+            val events = mutableListOf<ActionsViewModel.UiEvent>()
+            val screen = if (hasScreen) backgroundScope.launch { viewModel.events.collect { events += it } } else null
+            viewModel.executeAction(query, mode, holdSeq = 4)
+            advanceUntilIdle()
+
+            assertEquals(listOf("the bins go out on Tuesday. I've fallen"), runs.map { it.arguments["content"] }, "$mode $hasScreen")
+            assertEquals(if (hasScreen) listOf(query) else emptyList(), events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().map { it.query })
+            assertEquals(if (hasScreen) 1 else 0, SavedInPlace.take(query).size)
+            screen?.cancel()
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [

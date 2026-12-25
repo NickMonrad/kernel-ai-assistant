@@ -449,7 +449,47 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals(listOf("the bins go out on Tuesday. I've fallen"), contents)
         assertEquals(advice, shown.last())
         assertTrue(prompts.single().contains("I've fallen."), prompts.single())
-        assertTrue(prompts.single().contains("Do not save it again"), prompts.single())
+        assertTrue(prompts.single().contains("never say that you did"), prompts.single())
+    }
+
+    /** #2990: the router knows no command in these, so only the gate stops the model. */
+    @Test
+    fun `the model may only read beside a note, whatever the words are`() = runTest(dispatcher) {
+        val sent = mutableListOf<String?>()
+        every { skillRegistry.get("run_intent") } returns object : Skill {
+            override val name = "run_intent"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("Sent.").also { sent += call.arguments["intent_name"] }
+        }
+        for (said in listOf("Can Moana be told?", "Moana should know I've fallen.")) {
+            contents.clear()
+            model("Stay still. I've let Moana know.") {
+                kernelAIToolSet.runIntent("send_sms", """{"contact":"Moana","message":"hi"}""")
+                kernelAIToolSet.saveMemory("Moana was told")
+            }
+            send("Note that the bins go out on Tuesday. $said")
+            assertEquals(emptyList<String?>(), sent, said)
+            assertEquals(1, contents.size, "$contents")
+            assertEquals("I haven't done anything else.\n\nStay still.", shown.last(), said)
+        }
+    }
+
+    /** #2990: Quick Actions saved the note before it sent the words here. */
+    @Test
+    fun `a note that a quick action saved is shown and not saved again`() = runTest(dispatcher) {
+        for ((text, saved) in listOf("Note that the bins go out on Tuesday. I've fallen." to "the bins go out on Tuesday. I've fallen", remember to saved)) {
+            val route = realRouter.route(text) as RouteResult.Clauses
+            SavedInPlace.put(text, mapOf((route.clauses.single().result as RouteResult.RegexMatch).intent to "Saved: \"$saved\"."))
+            shown.clear()
+            model(advice)
+            send(text)
+            assertEquals(emptyList<String>(), contents, text)
+            assertEquals(listOf("Saved: \"$saved\".", advice), shown, text)
+        }
+        // Only once: the same words later are a new request.
+        send(remember)
+        assertEquals(listOf(saved), contents)
     }
 
     /** #2990: a recording skill stands in for the phone, so nothing dials. */
