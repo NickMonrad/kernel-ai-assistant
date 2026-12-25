@@ -46,12 +46,14 @@ class MemoryRepositoryImpl @Inject constructor(
         private const val EPISODIC_VEC_TABLE = "episodic_memories_vec"
         private const val CORE_VEC_TABLE = "core_memories_vec"
         private const val KIWI_VEC_TABLE = "kiwi_memories_vec"
-        private const val EPISODIC_MAX = 500
+        /** Active episodic memories. Those beyond it are archived. */
+        private const val EPISODIC_ACTIVE_MAX = 500
         /** Rows one search may name. Each id is a bound SQL variable, and SQLite allows 32,766. Past this the newest are kept. */
         private const val MAX_SEARCH_ROWS = 30_000
         /** Ids per SQL IN list, well below SQLite's variable limit. */
         private const val IN_LIST_CHUNK = 500
-        private const val EPISODIC_TTL_MS = 30L * 24 * 60 * 60 * 1000  // 30 days
+        /** An episodic memory is archived when it was saved, and last recalled, longer ago than this: 30 days. */
+        private const val EPISODIC_UNUSED_MS = 30L * 24 * 60 * 60 * 1000
         // Phase B cutoffs are fit per consumer on calibration queries and checked on held-out queries.
         private const val CORE_MAX_DISTANCE = 0.789f
         private const val EPISODIC_MAX_DISTANCE = 0.666f
@@ -277,7 +279,7 @@ class MemoryRepositoryImpl @Inject constructor(
                         )
                     )
                 }
-                // Update last accessed timestamp for LRU pruning (#167)
+                // A recalled memory is not archived for another 30 days (#167, #1828)
                 val now = System.currentTimeMillis()
                 entities.forEach { entity ->
                     runCatching {
@@ -537,11 +539,13 @@ class MemoryRepositoryImpl @Inject constructor(
         dao.upsert(stored.copy(profileText = edit.newText, updatedAt = System.currentTimeMillis(), structuredJson = structure?.toJson()))
     }
 
-    // Delete vec entries for pruned rows to prevent orphan accumulation. Core memories are not pruned (#2940).
+    /**
+     * Archives old and surplus episodic memories (#1828). Only memories whose chat is gone are deleted. An archived memory
+     * keeps its row, its source links and its vector, so a delete or a forget removes it like any other memory. Search passes
+     * only the active row ids, so the vector takes no place in the results.
+     */
     override suspend fun prune() {
-        val indexCurrent = indexMigration.ensureCurrent()
-        val now = System.currentTimeMillis()
-        val cutoff = now - EPISODIC_TTL_MS
+        indexMigration.ensureCurrent()
 
         // Orphan clean-up (#2941): episodic memories whose chat was deleted before chat deletes removed them. Runs on
         // every prune, so the leftovers go at the first memory saved after the update.
@@ -549,16 +553,9 @@ class MemoryRepositoryImpl @Inject constructor(
         if (orphanRowIds.isNotEmpty()) Log.i(TAG, "Removed ${orphanRowIds.size} orphaned episodic memories")
         orphanRowIds.forEach { runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, it) } }
 
-        val expiredRowIds = episodicDao.getRowIdsOlderThan(cutoff)
-        episodicDao.deleteOlderThan(cutoff)
-        expiredRowIds.forEach { runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, it) } }
-
-        val episodicCount = episodicDao.count()
-        if (episodicCount > EPISODIC_MAX) {
-            val overflow = episodicCount - EPISODIC_MAX
-            val overflowRowIds = episodicDao.getRowIdsAndDeleteByLRU(overflow)
-            overflowRowIds.forEach { runCatching { vectorStore.delete(EPISODIC_VEC_TABLE, it) } }
-        }
+        val archived = episodicDao.archiveUnusedSince(System.currentTimeMillis() - EPISODIC_UNUSED_MS) +
+            episodicDao.archiveAllButNewest(EPISODIC_ACTIVE_MAX)
+        if (archived > 0) Log.i(TAG, "Archived $archived episodic memories")
 
         // Core memories are never pruned: the user saved them, so only the user deletes them (#2940, #1828).
     }
