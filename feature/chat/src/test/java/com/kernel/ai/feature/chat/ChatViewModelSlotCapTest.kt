@@ -239,6 +239,7 @@ class ChatViewModelSlotCapTest {
         mealPlannerCoordinator = mealPlannerCoordinator,
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = PlaceQuestionOffers(),
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     /** Opens the time question for an add_reminder the user has already named, as the chat path does. */
