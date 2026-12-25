@@ -6121,7 +6121,9 @@ class QuickIntentRouter(
             routeMessage(withStop).let { if (it is RouteResult.Clauses && it.takenBack != null) return it.copy(input = rawInput.trim()) }
         }
         val route = routeMessage(rawInput)
-        if (!hasEmergencyCall(route)) SpokenTakeBack.withCall(rawInput)?.let(::routeMessage)?.takeIf(::hasEmergencyCall)?.let { return if (it is RouteResult.Clauses) it.copy(input = rawInput.trim()) else it }
+        if (!hasEmergencyCall(route)) (SpokenTakeBack.callAfter(rawInput)?.let(::routeMessage) as? RouteResult.RegexMatch)?.takeIf(::hasEmergencyCall)?.let { call ->
+            return RouteResult.Clauses(rawInput.trim(), listOf(RouteResult.Clauses.Clause(rawInput.trim(), call)), handOff = null, skipped = listOf(SAVE_DROPPED_REPLY))
+        }
         return when {
             route !is RouteResult.FallThrough || route.handOff != null -> route
             route.frame == null -> namedBirthday(rawInput) ?: route
@@ -8433,7 +8435,7 @@ class QuickIntentRouter(
          * (owner, 18 Dec 2026, PR #2730 review.)
          */
         fun wontLine(skippedClause: String): String {
-            if (skippedClause == NOTHING_DONE_REPLY || skippedClause == SECRET_NOT_SAVED || skippedClause.startsWith(NOT_DONE_START)) return skippedClause
+            if (skippedClause == NOTHING_DONE_REPLY || skippedClause == SAVE_DROPPED_REPLY || skippedClause == SECRET_NOT_SAVED || skippedClause.startsWith(NOT_DONE_START)) return skippedClause
             val rest = RouterClauses.negatedRest(skippedClause)?.replaceFirst(YOU_DARE_RE, "")?.trim()
             // Only a plain verb can follow "I won't"; "the …", "it" and the like fall back to a fixed line.
             val first = rest?.split(Regex("\\s+"))?.firstOrNull()?.lowercase()
@@ -8460,6 +8462,9 @@ class QuickIntentRouter(
 
         /** The reply when every command of the turn was taken back (#3007). */
         const val NOTHING_DONE_REPLY = "OK, I haven't done anything."
+
+        /** Beside a call for help, when the save was taken back in the same sentence (#2990). It does not repeat the fact, which may be a code. */
+        private const val SAVE_DROPPED_REPLY = "I haven't saved that."
         private const val NOT_DONE_START = "I haven't done the rest yet: "
         private const val NOT_DONE_END = ". Ask me again."
 
@@ -8468,8 +8473,9 @@ class QuickIntentRouter(
         /** The commands that a [notDoneLine] names. */
         internal fun notDoneIn(line: String): String = line.removePrefix(NOT_DONE_START).removeSuffix(NOT_DONE_END)
 
-        /** The line for commands said after a take-back (#3007) or beside a call for help (#3064), which did not run. [wontLine] keeps it as it is. */
-        internal fun notDoneLine(commands: List<String>): String = "$NOT_DONE_START${commands.joinToString(", ")}$NOT_DONE_END"
+        /** The line for commands said after a take-back (#3007) or beside a call for help (#3064), which did not run. [wontLine] keeps it as it is. It never repeats a code. */
+        internal fun notDoneLine(commands: List<String>): String =
+            "$NOT_DONE_START${commands.joinToString(", ") { if ((RememberTurn.isRememberHead(it) || RememberTurn.isOtherSaveHead(it)) && UnaskedSecrets.namesOne(it)) "remember that" else it }}$NOT_DONE_END"
 
         /** #2543 — an optional app-name lead before a command: "Jandal, ", "Hey Jandal, ", "Hey, Jandal, ". */
         private const val WAKE_NAME_LEAD = """(?:(?:hey[,\s]++)?jandal[,\s]++)?"""

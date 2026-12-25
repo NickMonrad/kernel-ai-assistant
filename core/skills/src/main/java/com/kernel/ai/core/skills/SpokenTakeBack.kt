@@ -37,33 +37,29 @@ internal object SpokenTakeBack {
     }
 
     /**
-     * #2990: "remember my gate code is 7719, never mind, call 111", with a stop before the call and without the take-back. Null when the
-     * message does not end in a call straight after a take-back, "actually" or "wait", or when the call may be part of the fact.
+     * #2990: the call that ends "remember my gate code is 7719, never mind, call 111". Null unless a take-back and nothing else stands
+     * between it and one whole plain fact. "The message was, never mind, call 111" and the steps of a procedure stay a note.
      */
-    fun withCall(input: String): String? {
+    fun callAfter(input: String): String? {
         if (input.length > MAX_CHARS || !EmergencyCall.mentions(input) || mayQuote(input)) return null
         val lead = RouterLeads.strip(RememberTurn.sentences(input).singleOrNull()?.text ?: return null).text
         if (!RememberTurn.isRememberHead(lead) || !RouterClauses.isExplicitSave(lead)) return null
-        val from = ANY_HEAD_RE.find(input)?.let { it.range.last + 1 } ?: return null
+        val from = HEAD_RE.find(input)?.let { it.range.last + 1 } ?: return null
         val starts = WORD_RE.findAll(input, from).map { it.range.first }.toList()
         val call = starts.firstOrNull { at -> input.substring(at).let { EmergencyCall.mayCall(it) && EmergencyCall.isWholeCall(it) } } ?: return null
-        val fact = starts.filter { it in from + 1 until call }.firstNotNullOfOrNull { at ->
-            val said = input.substring(at, call).trim(' ', ',', '-', '\u2013', '\u2014')
-            val isBack = RememberTurn.takeBack(said) == ""
-            val isClear = isBack && (input.substring(from, at).trimEnd().endsWith(',') || said.contains("save that", ignoreCase = true))
-            input.substring(from, at).trim(' ', ',').takeIf { isClear || (isBack || BARE_LEAD_RE.matches(said) && !TO_CALL_RE.containsMatchIn(it)) && isWholeFact(it) }
-        } ?: return null
-        return if (WHAT_TO_DO_RE.containsMatchIn(fact)) null else input.substring(0, from) + fact + ". " + input.substring(call)
+        val isTakenBack = starts.any { at ->
+            val fact = input.substring(from, maxOf(from, minOf(at, call))).trim(' ', ',')
+            at < call && RememberTurn.takeBack(input.substring(at, call)) == "" && isWholeFact(fact) && !NOT_PLAIN_RE.containsMatchIn(fact)
+        }
+        return if (isTakenBack) input.substring(call) else null
     }
 
-    private val ANY_HEAD_RE = Regex("^.{0,60}?\\bremember\\s+(?:that\\s+)?", RegexOption.IGNORE_CASE)
-    private val BARE_LEAD_RE = Regex("(?:actually|wait)(?:,?\\s+(?:actually|wait))?", RegexOption.IGNORE_CASE)
-
-    /** "The plan is to ring Dave, actually ring 111" corrects the fact. */
-    private val TO_CALL_RE = Regex("\\b(?:to|is|and|then)\\s+(?:call|ring|phone|dial)\\b", RegexOption.IGNORE_CASE)
-
-    /** The call is a step of the fact: "in a fire, never mind the cat, call 111", "the drill is stop, wait, call 111". */
-    private val WHAT_TO_DO_RE = Regex("^(?:in|on|at|for|with|during|after|before|once|you)\\b|:|\\b(?:if|when|whenever|unless|until|case|emergency|fire|drill|first aid|steps?|rules?|plan)\\b", RegexOption.IGNORE_CASE)
+    /** The fact lists steps, sets a condition or tells what someone said, so the call may be part of it. */
+    private val NOT_PLAIN_RE = Regex(
+        "[,:;\u2013\u2014]|^(?:in|on|at|for|with|during|after|before|once|you)\\b|\\b(?:if|when|whenever|unless|until|case|emergency|fire|drill|first|then|next|steps?|rules?|plan|press|push|hold|tap" +
+            "|(?:shout|yell|explain|scream|whisper|answer|warn|mention|insist|remind|text|announc|advis|repli|think)(?:s|e?d|es)?|replies|thought)\\b",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** [text] holds words that are not the user's own: a quote, a title, or what someone said. "Never mind" in it may be one of them. */
     fun mayQuote(text: String): Boolean = QUOTE_RE.containsMatchIn(text)

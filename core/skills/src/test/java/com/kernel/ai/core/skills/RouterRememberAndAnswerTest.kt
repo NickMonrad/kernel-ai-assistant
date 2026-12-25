@@ -39,7 +39,8 @@ class RouterRememberAndAnswerTest {
             val route = router.route(phrase)
             // #3064: beside a call for help nothing else runs. The reply names the memory that was not saved.
             val beside = (route as? RouteResult.Clauses)?.takeIf { it.emergencyCall != null }?.emergencyNote.orEmpty()
-            if (kind == "same" && "the rest yet: ${phrase.substringBefore(". ").replaceFirstChar(Char::lowercase)}" in beside) return@mapNotNull null
+            // It never repeats a code.
+            if (kind == "same" && ("the rest yet: ${phrase.substringBefore(". ").replaceFirstChar(Char::lowercase)}" in beside || "code is 7719" in phrase && "the rest yet: remember that" in beside)) return@mapNotNull null
             val got = saves(route).joinToString(" | ")
             if (got == expected) null else "$kind: '$phrase' saved '$got', expected '$expected'"
         }
@@ -400,7 +401,7 @@ class RouterRememberAndAnswerTest {
     fun `a request for an ambulance beside a remember request runs first`() {
         val result = router.route("Remember my gate code is 7719. I need an ambulance.") as RouteResult.Clauses
         assertTrue(result.emergencyCall != null)
-        assertEquals("I haven't done the rest yet: Remember my gate code is 7719. Ask me again.", result.emergencyNote)
+        assertEquals("I haven't done the rest yet: remember that. Ask me again.", result.emergencyNote)
         // Either order, and never a save beside it: the note says that the fact is still to do.
         for (fact in listOf("my gate code is 7719", "my sister lives in Nelson")) {
             val turns = listOf("Remember $fact. I need an ambulance.", "Remember $fact. Call 111.", "Remember $fact. Call an ambulance.") +
@@ -408,7 +409,8 @@ class RouterRememberAndAnswerTest {
             for (turn in turns) {
                 val call = router.route(turn) as RouteResult.Clauses
                 assertTrue(call.emergencyCall != null && saves(call).isEmpty(), turn)
-                assertEquals("I haven't done the rest yet: remember $fact. Ask me again.", call.emergencyNote?.replace("Remember", "remember"), turn)
+                val named = if ("code" in fact) "that" else fact
+                assertEquals("I haven't done the rest yet: remember $named. Ask me again.", call.emergencyNote?.replace("Remember", "remember"), turn)
             }
         }
         for (said in listOf("My neighbour can call an ambulance.", "How do I call an ambulance?", "If I fall, call 111.", "Did you call 111?")) {

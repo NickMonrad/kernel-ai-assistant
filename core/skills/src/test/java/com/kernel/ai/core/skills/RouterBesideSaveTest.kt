@@ -105,21 +105,102 @@ class RouterBesideSaveTest {
     @Test
     fun `a call at the end, straight after a take-back in the same sentence, is the only thing that runs`() {
         val facts = listOf("my gate code is 7719", "my sister is vegan", "that the bins go out on Tuesday")
-        val backs = listOf("never mind", "actually don't save that", "actually, don't save that", "actually", "wait", "wait, never mind", "scrap that")
+        val backs = listOf("never mind", "actually don't save that", "actually, don't save that", "wait, never mind", "scrap that", "forget it")
         val calls = mapOf("call 111" to "111", "call an ambulance now" to "an ambulance", "I need an ambulance" to "an ambulance", "ring the police" to "the police", "I need the fire brigade" to "the fire brigade")
         val turns = facts.flatMap { fact -> backs.flatMap { back -> calls.flatMap { (call, target) -> listOf("Remember $fact, $back, $call.", "remember $fact ${back.replace(",", "")} $call").map { it to target } } } } +
-            listOf("Remember to buy milk, never mind, call 111" to "111", "remember to buy milk actually don't save that call an ambulance" to "an ambulance", "Hey Jandal, remember my gate code is 7719, never mind, call 111." to "111")
+            listOf("Hey Jandal, remember my gate code is 7719, never mind, call 111." to "111")
         for ((said, target) in turns) {
             val route = router.route(said) as? RouteResult.Clauses
             assertEquals(target, called(route ?: router.route(said)), said)
             assertEquals(1, route?.clauses?.size, said)
-            assertTrue(route!!.emergencyNote.orEmpty().startsWith("I haven't done the rest yet: "), "$said: $route")
+            // The fact may be a code, so the reply does not repeat it.
+            assertEquals("I haven't saved that.", route?.emergencyNote, said)
+        }
+    }
+
+    @Test
+    fun `wait, actually, a to-do and a fact with no plain verb before the call change nothing`() {
+        for (said in listOf("my gate code is 7719, wait", "my gate code is 7719, actually", "my sister is vegan, wait, actually", "to buy milk, never mind", "the milk, don't save that", "to buy milk, actually don't save that")) {
+            for (end in listOf("call 111", "I need an ambulance")) {
+                val turn = "Remember $said, $end"
+                assertEquals(null, called(router.route(turn)), turn)
+                assertTrue(saved(router.route(turn)).orEmpty().endsWith("$said, $end".removePrefix("to ")) || (router.route(turn) as RouteResult.RegexMatch).intent.intentName == "add_to_list", turn)
+            }
+        }
+    }
+
+    @Test
+    fun `the reply to a call beside a note never repeats a code`() {
+        for (head in listOf("Remember", "Note that", "Don't forget", "Make a note that", "Save that")) {
+            val route = router.route("$head my gate code is 7719. Call 111.") as RouteResult.Clauses
+            assertEquals("I haven't done the rest yet: remember that. Ask me again.", route.emergencyNote, head)
         }
     }
 
     @Test
     fun `a call that may be part of the fact is saved whole`() {
         val notes = listOf(
+            // First aid, devices, reported speech and procedures.
+            "Remember CPR is thirty pushes and two breaths, wait, call 111",
+            "Remember CPR is 30 pushes, two breaths, never mind the ribs, call 111",
+            "Remember CPR is 30 compressions, don't forget it, call 111",
+            "Remember the first step is check he's breathing, never mind, call 111",
+            "Remember first aid for a burn is cold water, never mind the blister, call 111",
+            "Remember the recovery position is on the side, then wait, call 111",
+            "Remember a nosebleed is not serious, wait ten minutes, call an ambulance",
+            "Remember choking is five back blows, actually call an ambulance",
+            "Remember for a snake bite you wait, call 111",
+            "Remember a stroke is face, arms, speech, never mind the rest, call 111",
+            "Remember that a seizure over five minutes is serious, actually call an ambulance",
+            "Remember an EpiPen is for the thigh, never mind the jeans, call 111",
+            "Remember that Mia has an inhaler, wait four minutes, call an ambulance",
+            "Remember the defibrillator is in the hall, actually call 111",
+            "Remember that shock is cold skin, wait, I need an ambulance",
+            "Remember the first aid course is about when to stop, never mind, call 111",
+            "Remember the smoke alarm is linked, wait, ring the fire brigade",
+            "Remember the watch has an SOS button, hold it, wait, call 111",
+            "Remember the pendant is on her wrist, press it, never mind, call 111",
+            "Remember to press the red button, never mind, call 111",
+            "Remember to hold the side key, wait, call 111",
+            "Remember the lift phone is for faults, actually call 111",
+            "Remember the alarm panel is by the door, press star, never mind, ring the police",
+            "Remember the doorbell camera is off, wait, call the police",
+            "Remember the smart speaker can't call out, actually call 111",
+            "Remember the old phone has no SIM, actually it can still call 111",
+            "Remember the tablet is slow, wait, call an ambulance",
+            "Remember the car has an SOS key, never mind the light, call 111",
+            "Remember the fall detector is on, it will wait, call 111",
+            "Remember the gas meter is outside, wait, ring the fire brigade",
+            "Remember Tom shouted, never mind, call 111",
+            "Remember Tom yelled, never mind, call an ambulance",
+            "Remember Nan explained, never mind, call the police",
+            "Remember my sister is loud, she shouted never mind, call 111",
+            "Remember that Mum is bossy, she yelled, never mind, call 111",
+            "Remember the message was, never mind, call 111",
+            "Remember the voicemail was, never mind, call an ambulance",
+            "Remember the answer is, never mind, call 111",
+            "Remember the note is, scrap that, call 111",
+            "Remember the last thing I heard was, forget it, call the police",
+            "Remember he goes, never mind, call 111",
+            "Remember she was like, never mind, call an ambulance",
+            "Remember that Dad answered, forget it, call 111",
+            "Remember that Kiri texted, never mind, call 111",
+            "Remember that the nurse explained it is asthma, never mind, call 111",
+            "Remember the coach warned us the ice is thin never mind call 111",
+            "Remember that Ana screamed, scrap that, call the police",
+            "Remember Tom thought it was funny, never mind, call 111",
+            "Remember that Jo replied it is fine never mind call an ambulance",
+            "Remember the teacher announced the hall is shut, never mind, call 111",
+            "Remember to lock the door, wait, ring the police",
+            "Remember to turn off the gas, never mind, ring the fire brigade",
+            "Remember to check the pulse, never mind, call an ambulance",
+            "Remember the procedure is lock up, wait, call the police",
+            "Remember the evacuation plan is on the wall, never mind, call 111",
+            "Remember the rule at work is never mind, call 111",
+            "Remember that the school policy is wait, call 111",
+            "Remember at the pool you blow the whistle, never mind, call 111",
+            "Remember when the bell is ringing, never mind, call 111",
+            "Remember the tsunami drill is on Friday, never mind, ring the police",
             "Remember my sister said never mind, call 111 if it gets worse",
             "Remember that in a fire you call 111",
             "Remember my sister said never mind, call 111",
@@ -177,8 +258,11 @@ class RouterBesideSaveTest {
         )
         assertTrue(notes.size >= 40)
         for (note in notes) {
-            assertEquals(note.replaceFirst(Regex("^Remember (?:that )?"), "").trimEnd('!'), saved(router.route(note)), note)
-            assertEquals(null, called(router.route(note)), note)
+            for (said in listOf(note, note.replace(",", "").lowercase())) {
+                val route = router.route(said)
+                assertEquals(null, called(route), said)
+                assertEquals(said.replaceFirst(Regex("^remember (?:that )?", RegexOption.IGNORE_CASE), "").trimEnd('!'), saved(route) ?: "to ${(route as RouteResult.RegexMatch).intent.params["item"]}", said)
+            }
         }
     }
 }

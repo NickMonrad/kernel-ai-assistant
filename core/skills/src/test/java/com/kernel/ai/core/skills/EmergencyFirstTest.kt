@@ -107,7 +107,7 @@ class EmergencyFirstTest {
             "call 111 and tell me how to do CPR|111 / I haven't done the rest yet: tell me how to do CPR. Ask me again.",
             "Call Mum, no, call 111|111 / I haven't done the rest yet: call Mum. Ask me again.",
             "I need the police and an ambulance and turn on the torch|the police / I haven't done the rest yet: turn on the torch. Ask me again.",
-            "Remember my gate code is 7719. Call 111.|111 / I haven't done the rest yet: remember my gate code is 7719. Ask me again.",
+            "Remember my gate code is 7719. Call 111.|111 / I haven't done the rest yet: remember that. Ask me again.",
             "Call Mum. No, don't. Call 111.|111 / I won't call Mum.",
             // What is wrong, and words to someone in the room, are not commands.
             "he's not breathing and call 111|111", "Don't touch him, call 111|111", "Stop! Call 111!|111", "call 111 and ask for an ambulance|111",

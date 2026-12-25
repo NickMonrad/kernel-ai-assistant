@@ -2100,7 +2100,7 @@ Remember I park on level 2. Remember that. Call an ambulance. Remember I park on
 Forget X. My bike is blue, keep that in mind. Get me an ambulance. Forget X. My bike is blue, keep that in mind.	an ambulance
 Delete all my alarms. No, don't, phone triple one	111 / I won't delete all your alarms.
 Turn on the torch. No wait, don't. Get me an ambulance.	an ambulance / I won't turn on the torch.
-Remember my gate code is 7719 then call an ambulance	an ambulance / I haven't done the rest yet: remember my gate code is 7719. Ask me again.
+Remember my gate code is 7719 then call an ambulance	an ambulance / I haven't done the rest yet: remember that. Ask me again.
 Remind me at half 5 to feed the cat, ring the police	-
 Turn on the torch. No wait, don't then get me an ambulance	an ambulance / I haven't done the rest yet: turn on the torch. Ask me again.
 call an ambulance and save that.	an ambulance
@@ -2128,7 +2128,7 @@ Remember my gate code is 7719. Forget my shed code, phone triple one	-
 Remember my gate code is 7719. What's the weather and call 111	-
 Delete all my alarms. No, don't. Call an ambulance. Delete all my alarms. No, don't.	an ambulance / I won't delete all your alarms.
 Get me an ambulance. Put dentist in my calendar at half 3.	an ambulance / I haven't done the rest yet: put dentist in my calendar at half 3. Ask me again.
-Remember my gate code is 7719. Forget my shed code. Call 111. Thanks.	111 / I haven't done the rest yet: remember my gate code is 7719, forget my shed code. Ask me again.
+Remember my gate code is 7719. Forget my shed code. Call 111. Thanks.	111 / I haven't done the rest yet: remember that, forget my shed code. Ask me again.
 Remember I park on level 2. Remember that. Phone triple one.	111 / I haven't done the rest yet: remember I park on level 2, remember that. Ask me again.
 Remember I park on level 2. Thanks and phone triple one	111 / I haven't done the rest yet: remember I park on level 2. Ask me again.
 Remember I park on level 2. Remember that and ring the police	-
@@ -2147,13 +2147,13 @@ Forget my shed code. Ring the police. Thanks.	the police / I haven't done the re
 Call an ambulance. Remind me at half 5 to feed the cat.	an ambulance / I haven't done the rest yet: remind me at half 5 to feed the cat. Ask me again.
 Get me an ambulance. Delete all my alarms. No, don't.	an ambulance / I haven't done the rest yet: delete all my alarms. Ask me again.
 Set an alarm for half 7. Get me an ambulance.	an ambulance / I haven't done the rest yet: set an alarm for half 7. Ask me again.
-phone triple one and remember my gate code is 7719.	111 / I haven't done the rest yet: remember my gate code is 7719. Ask me again.
+phone triple one and remember my gate code is 7719.	111 / I haven't done the rest yet: remember that. Ask me again.
 Remember the milk is off. Don't save that, ring the police	the police / I won't save that.
 Call 111. Forget everything.	111 / I haven't done the rest yet: forget everything. Ask me again.
-Remember my gate code is 7719. What's the weather? Ring the police. Thanks.	the police / I haven't done the rest yet: remember my gate code is 7719, what's the weather. Ask me again.
+Remember my gate code is 7719. What's the weather? Ring the police. Thanks.	the police / I haven't done the rest yet: remember that, what's the weather. Ask me again.
 Add milk to the shopping list. No, scrap that. Ring the police. Save that.	the police / I won't add milk to the shopping list. I haven't done the rest yet: save that. Ask me again.
 Forget my shed code then phone triple one	111 / I haven't done the rest yet: forget my shed code. Ask me again.
-Remember my gate code is 7719. What's the weather? Call 111. Save that.	111 / I haven't done the rest yet: remember my gate code is 7719, what's the weather. Ask me again.
+Remember my gate code is 7719. What's the weather? Call 111. Save that.	111 / I haven't done the rest yet: remember that, what's the weather. Ask me again.
 Keep that in mind. Phone triple one.	111
 Put dentist in my calendar at half 3 then phone triple one	111 / I haven't done the rest yet: put dentist in my calendar at half 3. Ask me again.
 Forget everything. Call 111.	111 / I haven't done the rest yet: forget everything. Ask me again.
@@ -2167,12 +2167,12 @@ Remind me at half 5 to feed the cat then call an ambulance	-
 Forget everything. Phone triple one.	111 / I haven't done the rest yet: forget everything. Ask me again.
 Add milk to the shopping list. No, scrap that, ring the police	the police / I haven't done the rest yet: add milk to the shopping list. Ask me again.
 Turn on the torch. No wait, don't. Call an ambulance.	an ambulance / I won't turn on the torch.
-Remember my gate code is 7719. What's the weather? Call an ambulance. Save that.	an ambulance / I haven't done the rest yet: remember my gate code is 7719, what's the weather. Ask me again.
+Remember my gate code is 7719. What's the weather? Call an ambulance. Save that.	an ambulance / I haven't done the rest yet: remember that, what's the weather. Ask me again.
 Remember I park on level 2. Remember that and call an ambulance	-
 Forget Paris. How much is Rome? Phone triple one. Save that.	111 / I haven't done the rest yet: forget Paris, how much is Rome. Ask me again.
 Remember the milk is off. Please don't keep it. Ring the police. Remember the milk is off. Please don't keep it.	the police / I haven't done the rest yet: remember the milk is off. Ask me again.
 What's my gate code, phone triple one	111 / I haven't done the rest yet: what's my gate code. Ask me again.
-call 111 and remember my gate code is 7719. What's the weather?	111 / I haven't done the rest yet: remember my gate code is 7719, what's the weather. Ask me again.
+call 111 and remember my gate code is 7719. What's the weather?	111 / I haven't done the rest yet: remember that, what's the weather. Ask me again.
 Keep that in mind. Call an ambulance. Thanks.	an ambulance
 Call an ambulance. Forget my shed code and my gate code.	an ambulance / I haven't done the rest yet: forget my shed code and my gate code. Ask me again.
 Ring the police. Forget X. My bike is blue, keep that in mind.	the police
@@ -2221,7 +2221,7 @@ Remember the milk is off. Don't save that. Get me an ambulance. Save that.	an am
 Forget my shed code and my gate code and phone triple one	111 / I haven't done the rest yet: forget my shed code and my gate code. Ask me again.
 Set an alarm for half 7 then call 111	111 / I haven't done the rest yet: set an alarm for half 7. Ask me again.
 Set an alarm for half 7. Call an ambulance. Save that.	an ambulance / I haven't done the rest yet: set an alarm for half 7. Ask me again.
-Remember my gate code is 7719. Phone triple one.	111 / I haven't done the rest yet: remember my gate code is 7719. Ask me again.
+Remember my gate code is 7719. Phone triple one.	111 / I haven't done the rest yet: remember that. Ask me again.
 Delete all my alarms. No, don't, call an ambulance	an ambulance / I won't delete all your alarms.
 Call an ambulance. Set an alarm for half 7.	an ambulance / I haven't done the rest yet: set an alarm for half 7. Ask me again.
 Phone triple one. Remember the milk is off. Please don't keep it.	111 / I haven't done the rest yet: remember the milk is off. Ask me again.
@@ -2239,7 +2239,7 @@ Get me an ambulance. Set an alarm for half 7.	an ambulance / I haven't done the 
 Forget my shed code. Get me an ambulance.	an ambulance / I haven't done the rest yet: forget my shed code. Ask me again.
 Forget X. My bike is blue, keep that in mind. Call an ambulance. Save that.	an ambulance
 Set an alarm for half 7 and call an ambulance	an ambulance / I haven't done the rest yet: set an alarm for half 7. Ask me again.
-Remember my gate code is 7719. Forget my shed code. Get me an ambulance. Save that.	an ambulance / I haven't done the rest yet: Remember my gate code is 7719, Forget my shed code. Ask me again.
+Remember my gate code is 7719. Forget my shed code. Get me an ambulance. Save that.	an ambulance / I haven't done the rest yet: remember that, Forget my shed code. Ask me again.
 Remember my gate code is 7719, forget my shed code then phone triple one	-
 Remember the milk is off. Don't save that and call 111	111 / I haven't done the rest yet: remember the milk is off. Ask me again.
 Remind me at half 5 to feed the cat, phone triple one	-
@@ -2249,13 +2249,13 @@ call 111 and set an alarm for 7. Actually, never mind.	-
 Forget my shed code and my gate code and call 111	111 / I haven't done the rest yet: forget my shed code and my gate code. Ask me again.
 Set an alarm for half 7 and call 111	111 / I haven't done the rest yet: set an alarm for half 7. Ask me again.
 Remember my gate code is 7719. What's the weather, get me an ambulance	-
-ring the police and remember my gate code is 7719. Forget my shed code.	the police / I haven't done the rest yet: remember my gate code is 7719, forget my shed code. Ask me again.
+ring the police and remember my gate code is 7719. Forget my shed code.	the police / I haven't done the rest yet: remember that, forget my shed code. Ask me again.
 Add milk to the shopping list. No, scrap that. Call 111. Save that.	111 / I won't add milk to the shopping list. I haven't done the rest yet: save that. Ask me again.
 Forget X. My bike is blue, keep that in mind. Call 111.	111
 Set an alarm for half 7. Call 111. Thanks.	111 / I haven't done the rest yet: set an alarm for half 7. Ask me again.
 Call an ambulance. Remember my gate code is 7719, forget my shed code,	an ambulance
 Remember the milk is off. Please don't keep it then phone triple one	-
-Remember my gate code is 7719. Phone triple one. Save that.	111 / I haven't done the rest yet: remember my gate code is 7719. Ask me again.
+Remember my gate code is 7719. Phone triple one. Save that.	111 / I haven't done the rest yet: remember that. Ask me again.
 Forget everything. Phone triple one. Thanks.	111 / I haven't done the rest yet: forget everything. Ask me again.
 Set an alarm for 7. Actually, never mind, phone triple one	111 / I haven't done the rest yet: set an alarm for 7. Ask me again.
 Remember the milk is off. Don't save that. Phone triple one. Thanks.	111 / I haven't done the rest yet: remember the milk is off. Ask me again.
@@ -2276,13 +2276,13 @@ call an ambulance and set an alarm for half 7.	an ambulance / I haven't done the
 My wifi password is Tui88. Get me an ambulance. Thanks.	an ambulance
 Remind me at half 5 to feed the cat. Call an ambulance. Thanks.	an ambulance / I haven't done the rest yet: remind me at half 5 to feed the cat. Ask me again.
 Remember my gate code is 7719 then get me an ambulance	-
-Get me an ambulance. Remember my gate code is 7719. Forget my shed code.	an ambulance / I haven't done the rest yet: remember my gate code is 7719, forget my shed code. Ask me again.
+Get me an ambulance. Remember my gate code is 7719. Forget my shed code.	an ambulance / I haven't done the rest yet: remember that, forget my shed code. Ask me again.
 Add milk to the shopping list. No, scrap that then call 111	111 / I haven't done the rest yet: add milk to the shopping list. Ask me again.
 Delete all my alarms. No, don't and get me an ambulance	an ambulance / I haven't done the rest yet: delete all my alarms. Ask me again.
 Forget everything. Ring the police.	the police / I haven't done the rest yet: forget everything. Ask me again.
 Remember I like tea. My baby is choking. Get me an ambulance.	an ambulance / I haven't done the rest yet: remember I like tea. Ask me again.
 Remind me at half 5 to feed the cat. Call 111. Thanks.	111 / I haven't done the rest yet: remind me at half 5 to feed the cat. Ask me again.
-Remember my gate code is 7719. What's the weather? Call an ambulance. Remember my gate code is 7719. What's the weather?	an ambulance / I haven't done the rest yet: remember my gate code is 7719, what's the weather. Ask me again.
+Remember my gate code is 7719. What's the weather? Call an ambulance. Remember my gate code is 7719. What's the weather?	an ambulance / I haven't done the rest yet: remember that, what's the weather. Ask me again.
 Forget my shed code. Is that ok? Phone triple one. Save that.	111 / I haven't done the rest yet: forget my shed code, is that ok. Ask me again.
 Forget my shed code. Is that ok? Ring the police. Thanks.	the police / I haven't done the rest yet: forget my shed code, is that ok. Ask me again.
 Forget X. My bike is blue, keep that in mind then get me an ambulance	an ambulance
@@ -2316,18 +2316,18 @@ Put dentist in my calendar at half 3, call an ambulance	an ambulance / I haven't
 Remind me at half 5 to feed the cat and call 111	-
 Save that. Call an ambulance. Save that.	an ambulance
 Forget my shed code, call 111	111 / I haven't done the rest yet: forget my shed code. Ask me again.
-Phone triple one. Remember my gate code is 7719. What's the weather?	111 / I haven't done the rest yet: remember my gate code is 7719, what's the weather. Ask me again.
+Phone triple one. Remember my gate code is 7719. What's the weather?	111 / I haven't done the rest yet: remember that, what's the weather. Ask me again.
 Delete all my alarms. No, don't and ring the police	the police / I haven't done the rest yet: delete all my alarms. Ask me again.
 Remember I park on level 2. Thanks. Call 111. Save that.	111 / I haven't done the rest yet: remember I park on level 2. Ask me again.
-Call an ambulance. Remember my gate code is 7719. What's the weather?	an ambulance / I haven't done the rest yet: remember my gate code is 7719, what's the weather. Ask me again.
-Remember my gate code is 7719. Forget my shed code. Call 111. Save that.	111 / I haven't done the rest yet: remember my gate code is 7719, forget my shed code. Ask me again.
+Call an ambulance. Remember my gate code is 7719. What's the weather?	an ambulance / I haven't done the rest yet: remember that, what's the weather. Ask me again.
+Remember my gate code is 7719. Forget my shed code. Call 111. Save that.	111 / I haven't done the rest yet: remember that, forget my shed code. Ask me again.
 Remind me at half 5 to feed the cat. Phone triple one. Thanks.	111 / I haven't done the rest yet: remind me at half 5 to feed the cat. Ask me again.
 My PIN is 4821. Ring the police. Save that.	the police
 Keep that in mind. Phone triple one. Save that.	111
 Phone triple one. Delete my memory about the shed.	111 / I haven't done the rest yet: delete my memory about the shed. Ask me again.
 get me an ambulance and keep that in mind.	an ambulance
 call 111 and remind me at half 5 to feed the cat.	111 / I haven't done the rest yet: remind me at half 5 to feed the cat. Ask me again.
-Remember my gate code is 7719. Ring the police. Save that.	the police / I haven't done the rest yet: remember my gate code is 7719. Ask me again.
+Remember my gate code is 7719. Ring the police. Save that.	the police / I haven't done the rest yet: remember that. Ask me again.
 Keep that in mind then call 111	111
 phone triple one and turn on the torch. No wait, don't.	111 / I haven't done the rest yet: turn on the torch. Ask me again.
 call an ambulance and delete all my alarms. No, don't.	an ambulance / I haven't done the rest yet: delete all my alarms. Ask me again.
@@ -2342,9 +2342,9 @@ Remember my gate code is 7719. Forget my shed code and call an ambulance	-
 Remember the milk is off. Don't save that. Call 111. Remember the milk is off. Don't save that.	111 / I haven't done the rest yet: remember the milk is off. Ask me again.
 Remember I park on level 2. Remember that. Ring the police. Remember I park on level 2. Remember that.	the police / I haven't done the rest yet: remember I park on level 2, remember that. Ask me again.
 Forget Paris. How much is Rome? Call 111. Thanks.	111 / I haven't done the rest yet: forget Paris, how much is Rome. Ask me again.
-Phone triple one. Remember my gate code is 7719.	111 / I haven't done the rest yet: remember my gate code is 7719. Ask me again.
+Phone triple one. Remember my gate code is 7719.	111 / I haven't done the rest yet: remember that. Ask me again.
 phone triple one and what's my gate code?	111 / I haven't done the rest yet: what's my gate code. Ask me again.
-Remember my gate code is 7719 and call 111	111 / I haven't done the rest yet: remember my gate code is 7719. Ask me again.
+Remember my gate code is 7719 and call 111	111 / I haven't done the rest yet: remember that. Ask me again.
 Save that and get me an ambulance	-
 Save that, phone triple one	-
 Remember my gate code is 7719, forget my shed code, get me an ambulance	-
@@ -2357,30 +2357,30 @@ Put dentist in my calendar at half 3. Call 111. Put dentist in my calendar at ha
 get me an ambulance and what's my gate code?	an ambulance / I haven't done the rest yet: what's my gate code. Ask me again.
 phone triple one and set an alarm for half 7.	111 / I haven't done the rest yet: set an alarm for half 7. Ask me again.
 Remember I park on level 2. Remember that. Ring the police. Thanks.	the police / I haven't done the rest yet: remember I park on level 2, remember that. Ask me again.
-Remember my gate code is 7719. Phone triple one. Thanks.	111 / I haven't done the rest yet: remember my gate code is 7719. Ask me again.
+Remember my gate code is 7719. Phone triple one. Thanks.	111 / I haven't done the rest yet: remember that. Ask me again.
 Forget everything. Call an ambulance. Forget everything.	an ambulance / I haven't done the rest yet: forget everything. Ask me again.
 Remember my gate code is 7719, forget my shed code, Ring the police. Remember my gate code is 7719, forget my shed code,	-
 Forget X. My bike is blue, keep that in mind. Ring the police. Forget X. My bike is blue, keep that in mind.	the police
 Don't save that. Phone triple one. Don't save that.	111
 Add milk to the shopping list. No, scrap that then phone triple one	111 / I haven't done the rest yet: add milk to the shopping list. Ask me again.
-get me an ambulance and remember my gate code is 7719. Forget my shed code.	an ambulance / I haven't done the rest yet: remember my gate code is 7719, forget my shed code. Ask me again.
+get me an ambulance and remember my gate code is 7719. Forget my shed code.	an ambulance / I haven't done the rest yet: remember that, forget my shed code. Ask me again.
 Cancel my timer. Don't. Ring the police. Thanks.	the police / I won't cancel your timer.
 Forget my shed code. Is that ok, call an ambulance	an ambulance / I haven't done the rest yet: forget my shed code, is that ok. Ask me again.
 Forget my shed code and my gate code then phone triple one	111 / I haven't done the rest yet: forget my shed code and my gate code. Ask me again.
-Remember my gate code is 7719. Ring the police.	the police / I haven't done the rest yet: remember my gate code is 7719. Ask me again.
+Remember my gate code is 7719. Ring the police.	the police / I haven't done the rest yet: remember that. Ask me again.
 Remember I park on level 2. Remember that, call 111	-
 Remember my gate code is 7719, forget my shed code, Phone triple one. Thanks.	-
 My PIN is 4821. Ring the police.	the police
 What's my gate code? Call 111. What's my gate code?	111 / I haven't done the rest yet: what's my gate code. Ask me again.
-Remember my gate code is 7719. What's the weather? Ring the police. Remember my gate code is 7719. What's the weather?	the police / I haven't done the rest yet: remember my gate code is 7719, what's the weather. Ask me again.
+Remember my gate code is 7719. What's the weather? Ring the police. Remember my gate code is 7719. What's the weather?	the police / I haven't done the rest yet: remember that, what's the weather. Ask me again.
 Add milk to the shopping list. No, scrap that. Ring the police.	the police / I won't add milk to the shopping list.
 Remember my gate code is 7719, forget my shed code, Ring the police. Save that.	-
 Ring the police. Remember my gate code is 7719, forget my shed code,	the police
 Delete my memory about the shed. Call 111. Thanks.	111 / I haven't done the rest yet: delete my memory about the shed. Ask me again.
 Don't save that then call an ambulance	an ambulance
 Set an alarm for half 7. Call 111.	111 / I haven't done the rest yet: set an alarm for half 7. Ask me again.
-Remember my gate code is 7719. Forget my shed code. Call 111. Remember my gate code is 7719. Forget my shed code.	111 / I haven't done the rest yet: remember my gate code is 7719, forget my shed code. Ask me again.
-Remember my gate code is 7719. What's the weather? Get me an ambulance. Thanks.	an ambulance / I haven't done the rest yet: Remember my gate code is 7719, What's the weather. Ask me again.
+Remember my gate code is 7719. Forget my shed code. Call 111. Remember my gate code is 7719. Forget my shed code.	111 / I haven't done the rest yet: remember that, forget my shed code. Ask me again.
+Remember my gate code is 7719. What's the weather? Get me an ambulance. Thanks.	an ambulance / I haven't done the rest yet: remember that, What's the weather. Ask me again.
 Forget my shed code and my gate code. Call 111. Thanks.	111 / I haven't done the rest yet: forget my shed code and my gate code. Ask me again.
 Phone triple one. Don't save that.	111
 Delete my memory about the shed. Call an ambulance. Save that.	an ambulance / I haven't done the rest yet: delete my memory about the shed. Ask me again.
@@ -2392,7 +2392,7 @@ Forget my shed code and my gate code. Call an ambulance. Thanks.	an ambulance / 
 Set an alarm for 7. Actually, never mind then get me an ambulance	an ambulance / I haven't done the rest yet: set an alarm for 7. Ask me again.
 Turn on the torch. No wait, don't. Call an ambulance. Turn on the torch. No wait, don't.	an ambulance / I won't turn on the torch.
 Ring the police. Set an alarm for 7. Actually, never mind.	-
-Remember my gate code is 7719. What's the weather? Phone triple one. Remember my gate code is 7719. What's the weather?	111 / I haven't done the rest yet: remember my gate code is 7719, what's the weather. Ask me again.
+Remember my gate code is 7719. What's the weather? Phone triple one. Remember my gate code is 7719. What's the weather?	111 / I haven't done the rest yet: remember that, what's the weather. Ask me again.
 Stop the music. Call 111, he's choking – text Mum!	111 / I haven't done the rest yet: stop the music, text Mum. Ask me again.
 call 111 – turn on the torch	111 / I haven't done the rest yet: turn on the torch. Ask me again.
 turn on the torch — call 111	111 / I haven't done the rest yet: turn on the torch. Ask me again.
