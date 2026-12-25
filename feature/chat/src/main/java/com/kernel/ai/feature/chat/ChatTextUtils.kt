@@ -1495,16 +1495,30 @@ internal class OtherParts private constructor(private val parts: List<String>) {
     }
 
     companion object {
-        /** What stands beside the event. A question of how to remember it is about the event. */
+        /**
+         * All that is left of the [message] without the event, up to its day and time, the question of how to remember it, thanks and greetings (#3178).
+         * In doubt it is left: one line too many does no harm, and a request that is lost in silence does.
+         */
         fun besideEvent(message: String, hasCodeLine: Boolean): OtherParts {
-            val parts = partsOf(message).filterNot { hasCodeLine && !isInfoQuestion(it) && NAMES_CODE.containsMatchIn(plainClause(it)) }
-            val event = parts.sortedBy(::isQuestion).let { all -> all.firstOrNull(CalendarEventRequest::namesDayOrTime) ?: all.firstOrNull() }
-            val aboutEvent = event?.let(::contentWords).orEmpty().toSet()
-            return OtherParts(parts.filterNot { part ->
-                part === event || (REMEMBERS.containsMatchIn(plainClause(part)) &&
-                    contentWords(part).all { it in aboutEvent || REMEMBERS.containsMatchIn(it) || KEPT_FOR_LATER.containsMatchIn(it) })
-            })
+            val sentences = message.split(SENTENCE_GAP).filter { it.isNotBlank() }
+            val event = sentences.filter(EVENT_TIME::containsMatchIn).let { timed -> timed.firstOrNull { !it.trimEnd().endsWith("?") } ?: timed.firstOrNull() } ?: sentences.firstOrNull()
+            val left = sentences.flatMap { sentence ->
+                val time = EVENT_TIME.find(sentence)
+                if (sentence !== event) listOf(sentence)
+                else if (time == null) sentence.split(JOINT).drop(1)
+                else listOf(sentence.substring(0, time.range.first).split(JOINT).dropLast(1).joinToString(", "), sentence.substring(time.range.last + 1))
+            }
+            return OtherParts(
+                left.filterNot(::asksHowToRemember).flatMap { it.split(JOINT) }.map { if (hasCodeLine) it.replace(TOLD_CODE, "") else it }.filterNot { part ->
+                    val text = plainClause(part).trim(' ', ',', '.', '!', '?')
+                    text.split(' ').count { it.any(Char::isLetterOrDigit) } < 2 || ONLY_THANKS.matches(text) || ONLY_HELLO.matches(text) || ONLY_ACKNOWLEDGES.matches(text) || asksHowToRemember(part)
+                },
+            )
         }
+
+        /** "How do I remember it?", "What should I do so I don't forget?", but not "How do I remember what to bring?" */
+        private fun asksHowToRemember(part: String) = plainClause(part).let { REMEMBERS.containsMatchIn(it) && !REMEMBERS_WHAT.containsMatchIn(it) } &&
+            contentWords(part).all { REMEMBERS.containsMatchIn(it) || KEPT_FOR_LATER.containsMatchIn(it) }
 
         fun besideCode(message: String): OtherParts = OtherParts(partsOf(message).filterNot { NAMES_CODE.containsMatchIn(plainClause(it)) })
 
@@ -1512,8 +1526,6 @@ internal class OtherParts private constructor(private val parts: List<String>) {
             val text = plainClause(part)
             text.any(Char::isLetterOrDigit) && !ONLY_GREETS.matches(text) && !ONLY_HELLO.matches(text) && !ONLY_ACKNOWLEDGES.matches(text)
         }
-
-        private fun isQuestion(part: String) = part.trimEnd().endsWith("?") || ASKS.containsMatchIn(plainClause(part))
 
         private fun isInfoQuestion(part: String) = INFO_QUESTION.containsMatchIn(plainClause(part))
     }
@@ -1525,13 +1537,28 @@ private const val NEW_SUBJECT = "(?:$ASK_WORDS|i|i'm|i've|i'd|i'll|we|we're|plea
 /** A question can follow without a mark, as in speech: "I have a dentist visit on Tuesday at 3 what should I bring". */
 private val PART_START =
     Regex("(?i)(?<=[.!?])\\s+|\\n+|,?\\s+(?:and|also|but)\\s+(?=$NEW_SUBJECT\\b)|,\\s+(?=$NEW_SUBJECT\\b)|\\s+(?=(?:what|what's|whats|how|how's|who's|why)\\b)")
-private val ASKS = Regex("^$ASK_WORDS\\b")
 private val INFO_QUESTION = Regex("^(?:what|what's|whats|how|how's|who|who's|where|where's|when|when's|why|which|tell me)\\b")
 private val JOINS = Regex(",| and ")
 private val ONLY_HELLO = Regex("(?:hi|hey|hello|kia ora|morena|good (?:morning|afternoon|evening))(?: (?:there|jandal))?[ ,.!]*")
 
 /** "How do I remember it?" is about the event itself. */
 private val REMEMBERS = Regex("\\b(?:remember|forget|remind)")
+private val REMEMBERS_WHAT = Regex("\\b(?:remember|forget|remind)\\w*(?: me)? (?:what|which|who|where|when|how|why|if|whether)\\b")
+private val ONLY_THANKS = Regex("(?:thanks|thank you|cheers|ta)(?: (?:so much|very much|a lot|heaps|again|mate|jandal|for (?:that|your help|the help)))*")
+
+private val SENTENCE_GAP = Regex("(?<=[.!?])\\s+|\\n+")
+private val JOINT = Regex("(?i)[,;]\\s*|\\s+(?:and|but|also)\\s+|^\\s*(?:and|but|also)\\s+")
+
+/** The first day or time of a sentence with all that belongs to it: "on Tuesday the 5th at 3", "Mondays", "at half past two". */
+private val EVENT_TIME = run {
+    val day = "(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|today|tonight|tomorrow|(?:next|this) (?:week|month|year)|weekends?|mornings?|afternoons?|evenings?|arvo|noon|midnight|" +
+        "january|february|march|april|may|june|july|august|september|october|november|december)"
+    val number = "(?:(?:half|quarter|\\w+) (?:past|to) )?(?:\\d{1,2}(?:st|nd|rd|th|[:.]\\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: thirty| fifteen)?(?:\\s?[ap]\\.?m\\b\\.?| o'?clock)?"
+    Regex("(?i)\\b(?:$day|(?:at|on the|on) $number|\\d{1,2}(?::\\d{2})?\\s?[ap]\\.?m)\\b(?:,? (?:(?:at|on|the|of|in|around|about|from|to|till|until|next|this) ){0,3}(?:$day|$number)\\b)*")
+}
+
+/** A code that the user tells, with the words before it. The app's line speaks of it. */
+private val TOLD_CODE = Regex("(?i)^.*?(?:\\b(?:codes?|pins?|passwords?|passcodes?|numbers?|combo|combination|logins?)\\b.*?\\d{3,}|\\d{3,}.*?\\b(?:codes?|pins?|passwords?|passcodes?|numbers?|combo|combination|logins?)\\b)")
 private val KEPT_FOR_LATER = Regex("\\b(?:calendars?|diary|events?|appointments?|book(?:ed|ings?)|meetings?|remind\\w*|alarms?|timers?|schedul\\w*)\\b")
 
 /** Words that say nothing about what a question is about. */
