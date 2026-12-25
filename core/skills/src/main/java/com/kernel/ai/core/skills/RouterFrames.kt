@@ -1859,6 +1859,9 @@ internal object RouterFrames {
             "colleague|team|office|work|plumber|electrician|mechanic|doctor|dentist|vet|lawyer|accountant|landlord|" +
             "babysitter|nanny|school|teacher|coach|flatmate|housemate|neighbour|neighbor|mate|friend"
 
+    /** Recipient words that name a place as often as a person: "I'm off to work", "I'm taking the dog to the vet". */
+    private val PLACE_WORD_RE = Regex("""\b(?:work|school|office|doctor|dentist|vet|mechanic)$""", RegexOption.IGNORE_CASE)
+
     /** Assistant names: never a recipient (a body sent to one is never routed either). */
     private const val ASSISTANT_WORDS = "siri|alexa|google|cortana|bixby|gemini|chatgpt|copilot|assistant|jandal"
 
@@ -1947,6 +1950,20 @@ internal object RouterFrames {
     /** "send a message saying BODY" with no recipient named: a draft whose recipient is asked for (contact null). */
     private val SEND_BARE_BODY_RE = Regex(
         """^send\s+(?:a|an)\s+(message|text|sms|email|msg)\s+(?:saying|that)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "text saying BODY" (#2806): "saying" is the keyword, never a recipient (group 1 verb, group 2 body). */
+    private val SAYING_HEAD_RE = Regex("""^(text|sms|message|email)\s+saying(?:\s+(\S.*))?$""", RegexOption.IGNORE_CASE)
+
+    private val TO_RE = Regex("""\sto\s""", RegexOption.IGNORE_CASE)
+
+    /**
+     * "email me the notes", "email me tomorrow about the rent" (#2806): words between "me" and the subject or the body belong to no slot,
+     * so the older path would take them as the contact. The words that open a slot there ("about", "subject", "saying") are left to it.
+     */
+    private val EMAIL_ME_OTHER_RE = Regex(
+        """^email\s+(?:me|myself|us)\s+(?!(?:about|regarding|re|subject|with|that|and|body|message|saying|containing)\b)\S""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -2057,6 +2074,25 @@ internal object RouterFrames {
         MessageFrame.Draft(email = kind.equals("email", ignoreCase = true), contact = contact, body = body)
 
     /**
+     * "text saying BODY (to X)" (#2806). A family or role word at the end is the recipient. With no "to" the draft asks who. Any other
+     * "to" ("I'm outside to Hana", "I'm heading to Hamilton") may or may not name one, so the model reads the turn.
+     */
+    private fun sayingFrame(text: String): MessageFrame? {
+        val match = SAYING_HEAD_RE.matchEntire(text) ?: return null
+        val email = match.groupValues[1].equals("email", ignoreCase = true)
+        val said = match.groupValues[2].trim()
+        if (said.isEmpty() || said.startsWith("to ", ignoreCase = true)) return MessageFrame.Unframed
+        val to = TO_RE.findAll(said).lastOrNull() ?: return MessageFrame.Draft(email, contact = null, body = said)
+        val contact = said.substring(to.range.last + 1).trim()
+        val words = contact.split(' ')
+        val isPerson = isRecipientPhrase(contact) && RECIPIENT_WORD_RE.matches(words.last()) && !PLACE_WORD_RE.containsMatchIn(contact)
+        // "listen to mum" and "give the dog to mum" do not start like a clause, so that "to" may belong to the message: the
+        // model reads them, as before. An email always asked for something, so it has no such rule.
+        if (!isPerson || (!email && bodyChecked(contact, said) == null)) return MessageFrame.Unframed
+        return MessageFrame.Draft(email, contact, body = said.substring(0, to.range.first).trimEnd(' ', ','))
+    }
+
+    /**
      * The frame 9 verdict of [clause], or null when the older path keeps it. Keyword heads draft when the recipient parses,
      * and are framed otherwise. A bare head drafts only when a recipient parses ("text mum I'm late", "tell Sam happy
      * birthday"); a "tell / ask" body must also start like a clause. "tell me", "ask Jandal", "tell stories about dogs",
@@ -2064,6 +2100,7 @@ internal object RouterFrames {
      */
     fun messageFrame(clause: String): MessageFrame? {
         val text = normalisedApostrophes(clause).trimEnd('.', '!', '?').trim()
+        sayingFrame(text)?.let { return it }
         MESSAGE_BODY_RE.matchEntire(text)?.let { match ->
             val contact = match.groupValues[2].trim()
             return if (isRecipientPhrase(contact)) {
@@ -2117,7 +2154,17 @@ internal object RouterFrames {
         }
         // A message head with a body keyword that no rule drafted: the body is framed, so no command in it runs.
         if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) return MessageFrame.Unframed
+        if (EMAIL_ME_OTHER_RE.containsMatchIn(text) && conditional(text) == null) return MessageFrame.Unframed
         return null
+    }
+
+    /**
+     * True for a message request that only the model can read (#2806): "text me when it's done", "email me the notes", "text saying I'm
+     * outside to Hana". Beside a command ("set a timer for 5 minutes and text me when it's done") the command still runs.
+     */
+    fun isMessageForModel(clause: String): Boolean {
+        val text = RouterLeads.strip(normalisedApostrophes(clause)).text.trimEnd('.', '!', '?').trim()
+        return TEXT_ME_WHEN_RE.matches(text) || EMAIL_ME_OTHER_RE.containsMatchIn(text) || sayingFrame(text) == MessageFrame.Unframed
     }
 
     // ── Frames 10a and 10b: notes and list adds (ADR 0023, #2637) ───────────────────────────────────────────────
@@ -2241,6 +2288,15 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * "text me when the timer ends", "email me once it's done" (#2806): the words after "me" say when, they are not the message. "text me
+     * if …" is read by [CONDITIONAL_TAIL_RE]. "message me when …" drafts nothing on the older path, so it stays there.
+     */
+    private val TEXT_ME_WHEN_RE = Regex(
+        """^((?:text|sms|email)\s+(?:me|myself|us))\s+(?:when|once|as\s+soon\s+as)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     /** A frame 11 conditional: the condition C and the action X, kept apart. X is never run. */
     class Conditional(val condition: String, val action: String)
 
@@ -2255,7 +2311,7 @@ internal object RouterFrames {
             val condition = match.groupValues[2].trim()
             if (isConditionSubject(condition)) return Conditional(condition, match.groupValues[1].trim())
         }
-        return null
+        return TEXT_ME_WHEN_RE.matchEntire(text)?.let { Conditional(condition = it.groupValues[2].trim(), action = it.groupValues[1]) }
     }
 
     private fun normalisedApostrophes(text: String): String = text.replace('’', '\'').replace('‘', '\'').trim()

@@ -636,6 +636,10 @@ Answered, 13 Dec 2026:
   one-word "on" or "off" body is not a clause: "text reminders on", "message again running late" fall through to the model.
 - **Frame 9, no draft.** A text head whose recipient does not parse ("text size bigger", "text the group chat") is an
   unframed fall-through, so the older path does not ask for a message. "text my boss" and "text me …" keep the older path.
+- **Frame 9, "saying" and "me" (#2806).** "text saying BODY" never names a recipient called "saying": a family or role word
+  after the last "to" is the recipient, no "to" asks who, and any other "to" is an unframed fall-through. "text me when …" is
+  a Conditional fall-through, and "email me the notes" an unframed one. Beside a command such a clause goes to the model and
+  the command still runs, as for "remind me that …".
 - **Frame 10b (list add).** An item that starts with a command verb is held verbatim. A bare "my list" or "the list" gives
   `NeedsSlot(add_to_list, list_name)`. Any other item keeps the older path (quantities, pronouns). A named list keeps its
   list name and the creation name ("to-do list", "to-do").

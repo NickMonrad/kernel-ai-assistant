@@ -7023,7 +7023,7 @@ class QuickIntentRouter(
         }
         val commandKept = parts.indices.any { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }
         if (commandKept && parts.indices.any { !RouterClauses.hasNegation(parts[it]) && results[it] is RouteResult.FallThrough &&
-                !RouterFrames.isRemindThat(parts[it]) && !SELF_CORRECTION_CLAUSE_RE.containsMatchIn(parts[it]) &&
+                !leftToModel(parts[it]) && !SELF_CORRECTION_CLAUSE_RE.containsMatchIn(parts[it]) &&
                 parts[it].trim().split(Regex("""\s+""")).count { w -> w.any { c -> c.isLetterOrDigit() } } > 1 &&
                 !(!RouterClauses.hasHead(parts[it]) && STATEMENT_CLAUSE_RE.containsMatchIn(parts[it])) }
         ) {
@@ -7039,11 +7039,12 @@ class QuickIntentRouter(
         // A "remind me that <statement>" clause (#2744) is not run and not dropped (#2634 review round 2): it stays as a
         // fall-through clause, so ClauseTurnRunner hands its text to the model, as it hands any clause the router cannot
         // route. Its embedded command never routes (the clause result is a fall-through with no intent).
-        val remindThat = parts.indices.filter { RouterFrames.isRemindThat(parts[it]) }.toSet()
+        // "Set a timer and text me when it's done" (#2806) does the same: the timer runs, and the model answers the rest.
+        val forModel = parts.indices.filter { leftToModel(parts[it]) }.toSet()
         val kept = parts.indices.filter { (results[it] as? RouteResult.FallThrough)?.frame != FallThroughFrame.Negation }
         // A part that is not a command (a statement, a conditional, a question) keeps main's routing: the request routes as
         // one request, exactly as before. Only joined commands join.
-        if (kept.any { it !in remindThat && results[it] is RouteResult.FallThrough }) return null
+        if (kept.any { it !in forModel && results[it] is RouteResult.FallThrough }) return null
         if (kept.none { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }) return null
         // A single kept clause routes as it would alone, unless a negated part was dropped: then it is a Clauses, so the
         // skipped part is said in the reply.
@@ -7055,6 +7056,9 @@ class QuickIntentRouter(
         // answerBesideRemember sets it, for words that are in no fall-through clause (#2956).
         return RouteResult.Clauses(input = text, clauses = clauses, handOff = null, skipped = skipped)
     }
+
+    /** A clause that the router reads but can't run, so the model answers it beside the commands that run. */
+    private fun leftToModel(part: String): Boolean = RouterFrames.isRemindThat(part) || RouterFrames.isMessageForModel(part)
 
     /**
      * "Remember my gate code is 7719. My shed code is 3302. My dog is called Max.": alone, "My shed code is 3302." is no request to save
