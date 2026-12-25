@@ -633,4 +633,71 @@ class ContactRightPersonTest {
         )
         assertEquals(expected, expected.mapValues { (reply, _) -> ContactChoiceResolver.resolve(reply, "", null, call, options, "mum") })
     }
+
+    /** Review round 2, M3: "Oh! 111!" is the emergency number, never the contact whose number ends in 0111. */
+    @Test
+    fun `an emergency number with filler around it wins over a contact with that ending`() {
+        val said = mapOf(
+            "0111" to ("111" to listOf("111", "one one one", "triple one", "double one one", "double 1:01")),
+            "0112" to ("112" to listOf("112", "one one two", "double one two")),
+            "0911" to ("911" to listOf("911", "nine one one", "nine double one", "nine eleven")),
+            "0000" to ("000" to listOf("000", "zero zero zero", "triple zero", "triple oh", "double 00")),
+            "1110" to ("111" to listOf("111", "one one one", "triple one", "double one one", "double 1:01")),
+        )
+        val around = listOf<(String) -> String>(
+            { "Oh! $it!" }, { "oh $it" }, { "o $it" }, { "oh, um, $it please" }, { "Yes, oh, $it" }, { "it's oh $it" }, { "wait, oh, $it" }, { "wait, $it, oh" },
+            { "$it oh" }, { "$it, oh." }, { "$it oh please" }, { "$it um" }, { "oh $it oh" }, { "oh $it, thanks" },
+            { "no, oh, $it" }, { "no oh $it" }, { "oh no, oh, $it" }, { "no, $it, oh" }, { "no no, um, $it" }, { "oh, the one $it" },
+        )
+        val wrong = mutableListOf<String>()
+        for ((ending, emergency) in said) {
+            reset(Person("Mum", "021000$ending"), Person("Mum", "0210005678"))
+            val (number, ways) = emergency
+            for (way in ways) for (reply in around.map { it(way) }) {
+                startedBy(call, "mum", reply).let { if (it != listOf("tel:$number")) wrong += "$ending: $reply gives $it" }
+                startedBy(text, "mum", reply).let { if (it.isNotEmpty()) wrong += "text $ending: $reply gives $it" }
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+        // The question about one contact reads it in the same way.
+        reset(Person("Granny Flo", "0411"))
+        for (reply in listOf("Oh! 111!", "111, oh", "triple one oh", "no, oh, one one one")) assertEquals(listOf("tel:111"), startedBy(call, "gran", reply), reply)
+    }
+
+    @Test
+    fun `an ending that is said as digits still picks beside an emergency number`() {
+        val said = mapOf(
+            "0111" to listOf("0111", "zero one one one", "ending oh one one one", "the one ending 0111", "oh, 0111", "um, zero triple one please"),
+            "0911" to listOf("0911", "zero nine one one", "the one ending oh nine one one"),
+            "0000" to listOf("0000", "ending double oh double oh"),
+            "1110" to listOf("1110", "one one one zero", "ending one one one oh", "oh, 1110"),
+            "1112" to listOf("oh, the one one one two", "one one one two, um"),
+        )
+        for ((ending, replies) in said) {
+            reset(Person("Mum", "021000$ending"), Person("Mum", "0210005678"))
+            for (reply in replies) assertEquals(listOf("tel:021000$ending"), startedBy(call, "mum", reply), "$ending: $reply")
+        }
+    }
+
+    /** Review round 2: speech writes one word in several ways, so the other spelling is the asked word too. */
+    @Test
+    fun `another spelling of the asked word never picks anybody`() {
+        reset(Person("Jo's Mom", "0421", "a@example.com"), Person("Mummy", "0422", "b@example.com"))
+        for (intent in listOf(call, text, email)) for (reply in listOf("mom", "mum", "mam", "yes mom", "mom please", "mom's")) {
+            assertEquals("? again", talk(intent, "my mum", reply), "$intent $reply")
+        }
+        assertEquals("-> Jo's Mom", talk(call, "mum", "Jo's mom"))
+        reset(Person("Jo's Gran", "0423"), Person("Nana Jones", "0424"))
+        assertEquals("-> Nana Jones", talk(call, "gran", "nana"))
+    }
+
+    @Test
+    fun `no said more than once ends the question`() {
+        reset(Person("Granny Flo", "0431"), Person("Mum Jane", "0432"), Person("Mum Susan", "0433"), Person("Grant Oakes", "0434"))
+        for (who in listOf("gran", "mum")) {
+            for (reply in listOf("no no", "No, no!", "no no no", "oh no no", "nope, nah")) assertEquals("ended", talk(call, who, reply), "$who $reply")
+            assertEquals("? Grant Oakes", talk(call, who, "no no, Grant Oakes"))
+        }
+        assertEquals("ended", talk(call, "mum", "no no, Susan"))
+    }
 }
