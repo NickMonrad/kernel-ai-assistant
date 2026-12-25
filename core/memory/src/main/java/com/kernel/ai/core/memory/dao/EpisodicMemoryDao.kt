@@ -9,18 +9,21 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface EpisodicMemoryDao {
 
+    /** Every stored memory, archived ones too: a forget must find them all. */
     @Query("SELECT * FROM episodic_memories ORDER BY createdAt DESC")
     suspend fun getAll(): List<EpisodicMemoryEntity>
 
     @Query("SELECT * FROM episodic_memories WHERE conversationId = :conversationId ORDER BY createdAt DESC")
     suspend fun getByConversation(conversationId: String): List<EpisodicMemoryEntity>
 
+    /** Active memories only: an archived one is not recalled, so the same text must be saved again to be known (#1828). */
     @Query(
         """
         SELECT EXISTS(
             SELECT 1 FROM episodic_memories
             WHERE conversationId = :conversationId
               AND content = :content
+              AND status = 'active'
         )
         """,
     )
@@ -35,36 +38,29 @@ interface EpisodicMemoryDao {
     @Query("SELECT COUNT(*) FROM episodic_memories")
     fun observeCount(): Flow<Int>
 
-    @Query("SELECT rowId FROM episodic_memories WHERE createdAt < :cutoffMs AND lastAccessedAt < :cutoffMs")
-    suspend fun getRowIdsOlderThan(cutoffMs: Long): List<Long>
+    /**
+     * Archives the active memories saved before [cutoffMs] and not recalled since (#1828). Nothing is deleted. Returns how
+     * many were archived.
+     */
+    @Query(
+        "UPDATE episodic_memories SET status = 'archived' " +
+            "WHERE status = 'active' AND createdAt < :cutoffMs AND lastAccessedAt < :cutoffMs",
+    )
+    suspend fun archiveUnusedSince(cutoffMs: Long): Int
 
-    @Query("DELETE FROM episodic_memories WHERE createdAt < :cutoffMs AND lastAccessedAt < :cutoffMs")
-    suspend fun deleteOlderThan(cutoffMs: Long)
+    /**
+     * Archives all but the [keep] active memories that were saved or recalled last (#1828). A memory never recalled has
+     * `lastAccessedAt` 0, so the time it was saved counts too: a new memory is not the first to go. Returns how many.
+     */
+    @Query(
+        "UPDATE episodic_memories SET status = 'archived' WHERE status = 'active' AND rowId NOT IN (" +
+            "SELECT rowId FROM episodic_memories WHERE status = 'active' " +
+            "ORDER BY MAX(createdAt, lastAccessedAt) DESC, rowId DESC LIMIT :keep)",
+    )
+    suspend fun archiveAllButNewest(keep: Int): Int
 
-    @Query("SELECT rowId FROM episodic_memories ORDER BY createdAt ASC LIMIT :count")
-    suspend fun getOldestRowIds(count: Int): List<Long>
-
-    @Query("""
-        DELETE FROM episodic_memories WHERE rowId IN (
-            SELECT rowId FROM episodic_memories ORDER BY createdAt ASC LIMIT :count
-        )
-    """)
-    suspend fun deleteOldestBeyondLimit(count: Int)
-
-    @Query("SELECT rowId FROM episodic_memories ORDER BY lastAccessedAt ASC LIMIT :count")
-    suspend fun getOldestRowIdsByLRU(count: Int): List<Long>
-
-    @Query("DELETE FROM episodic_memories WHERE rowId IN (:rowIds)")
-    suspend fun deleteByRowIds(rowIds: List<Long>)
-
-    @Transaction
-    suspend fun getRowIdsAndDeleteByLRU(count: Int): List<Long> {
-        val rowIds = getOldestRowIdsByLRU(count)
-        if (rowIds.isNotEmpty()) deleteByRowIds(rowIds)
-        return rowIds
-    }
-
-    @Query("UPDATE episodic_memories SET lastAccessedAt = :timestamp WHERE id = :id")
+    /** A search returned this memory. If it was archived while the search ran, it is active again (#1828). */
+    @Query("UPDATE episodic_memories SET lastAccessedAt = :timestamp, status = REPLACE(status, 'archived', 'active') WHERE id = :id")
     suspend fun updateLastAccessedAt(id: String, timestamp: Long)
 
     @Query("SELECT * FROM episodic_memories ORDER BY createdAt DESC")
@@ -118,12 +114,13 @@ interface EpisodicMemoryDao {
     suspend fun getByConversationIds(conversationIds: List<String>): List<EpisodicMemoryEntity>
 
     /**
-     * Rows among [rowIds] whose conversation still exists (#2941). Recall reads through this, so a memory left behind by a
-     * deleted chat is never returned, even before the orphan clean-up in [deleteOrphansReturningRowIds] has run.
+     * Active rows among [rowIds] whose conversation still exists (#2941). Recall reads through this, so a memory left behind
+     * by a deleted chat is never returned, even before the orphan clean-up in [deleteOrphansReturningRowIds] has run. Nor is
+     * one that was archived while the search ran (#1828).
      * Caller must ensure list is non-empty.
      */
     @Query(
-        "SELECT * FROM episodic_memories WHERE rowId IN (:rowIds) " +
+        "SELECT * FROM episodic_memories WHERE rowId IN (:rowIds) AND status = 'active' " +
             "AND conversationId IN (SELECT id FROM conversations) ORDER BY createdAt DESC",
     )
     suspend fun getLiveByRowIds(rowIds: List<Long>): List<EpisodicMemoryEntity>

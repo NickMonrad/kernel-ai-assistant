@@ -322,4 +322,20 @@ class MemoryViewModelTest {
             deleteMemoryText("This memory"),
         )
     }
+
+    @Test
+    fun `archived memories are listed, counted and marked`() {
+        val active = episodicMemory("a", "content one")
+        val archived = episodicMemory("b", "content two").copy(status = "archived")
+
+        assertEquals("2 memories, 1 archived · Oldest: 4 Nov", episodicSummary(listOf(active, archived), "4 Nov"))
+        assertEquals("1 memories · Oldest: 4 Nov", episodicSummary(listOf(active), "4 Nov"))
+        assertEquals(listOf("", " · Archived"), listOf(archivedMark(active), archivedMark(archived)))
+    }
+
+    @Test
+    fun `the episodic text says memories are archived and kept, not deleted by age`() {
+        assertTrue("archives a memory after 30 days without use" in EPISODIC_SECTION_TEXT)
+        assertTrue("stay until you delete them or their conversation is deleted" in EPISODIC_SECTION_TEXT)
+    }
 }
