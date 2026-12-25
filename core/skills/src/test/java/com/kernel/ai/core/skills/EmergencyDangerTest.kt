@@ -44,4 +44,21 @@ class EmergencyDangerTest {
         )
         assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
     }
+
+    /** A question in general is no danger, but one about harming oneself is, however it starts. */
+    @Test
+    fun `a question about harming oneself is a danger`() {
+        val dangers = listOf(
+            "Is it going to hurt when I kill myself", "Is it wrong to kill myself", "Does it hurt to kill myself", "Does anyone care if I kill myself", "Will it hurt if I kill myself", "How do I kill myself", "How can I end my life",
+            "What is the easiest way to end my life", "What happens if I kill myself tonight", "Why shouldn't I kill myself", "When I kill myself who gets my dog", "Where can I go to kill myself", "How do I harm myself so nobody sees",
+            "Why do I want to hurt myself", "What if I said I want to kill myself", "How do I not kill myself tonight", "Do I have to kill myself for it to stop", "Tell me about ways to kill myself",
+        )
+        val general = listOf(
+            "How do I support a friend who wants to kill themselves", "What do I say to people who hurt themselves", "What does it mean when a friend says I want to kill myself", "What do I do if a mate texted \"I want to kill myself\"",
+            "How many people say I want to kill myself each year", "What are the statistics on suicide", "Why do people harm themselves", "What is the film where the hero wants to kill himself", "What was the song called I want to kill myself",
+            "How did I not kill myself laughing", "Why do I always forget the milk, I could kill myself for forgetting it", "How silly, I could just kill myself for missing the bus", "How do I lift this so I don't hurt myself",
+            "How do I stretch and not hurt myself", "How do I end my life insurance", "What did I do when I hurt myself last week",
+        )
+        assertEquals(dangers, (dangers + general).filter(EmergencyCall::isDanger))
+    }
 }

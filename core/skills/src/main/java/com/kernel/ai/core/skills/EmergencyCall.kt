@@ -190,7 +190,7 @@ object EmergencyCall {
             ASKS_JANDAL_RE.replace(all, " ").takeUnless { mayBeDanger(it) || DANGER_PERSON_RE.containsMatchIn(it) || HARM_RE.containsMatchIn(it) } ?: all
         }
         if (!DANGER_NOW_RE.containsMatchIn(said)) return false
-        return DANGER_PERSON_RE.containsMatchIn(said) || !(GENERAL_QUESTION_RE.containsMatchIn(said) || LONG_AGO_RE.containsMatchIn(said))
+        return DANGER_PERSON_RE.containsMatchIn(said) || !(LONG_AGO_RE.containsMatchIn(said) || (GENERAL_QUESTION_RE.containsMatchIn(said) && !HARMS_SELF_RE.containsMatchIn(said)))
     }
 
     /** The target that this [part] asks for, read alone. */
@@ -436,6 +436,12 @@ object EmergencyCall {
             """(?!\s*(?:now|quick\w*|here|hurry|fast|urgent\w*|asap)\b)""", CASE,
     )
     private val GENERAL_QUESTION_RE = Regex("""^\W*(?:how|what|which|why|who|when|where|is\s+it|are\s+there|does|do\s+(?:you|i)|can\s+you\s+(?:explain|tell)|tell\s+me\s+about|explain|should\s+(?:i|you)\s+(?:learn|buy|get))\b""", CASE)
+
+    /** Of the words of [DANGER_NOW_RE], those about oneself: never a question in general. Not a friend's "I want to", "I could kill myself for forgetting it" or "so I don't hurt myself". */
+    private val HARMS_SELF_RE = Regex(
+        """^(?!.*(?:(?<!\bi\s)\b(?:says?|said|texted|wrote)\s+(?:that\s+)?["\u201C]?i\b|\bcould\s+(?:just\s+)?kill\s+myself\s+(?:for\s+\w+ing|over)\b|\bmyself\s+laughing\b|(?:n't|\bnot|\bnever)\s+hurt\s+myself\b))""" +
+            """.*\b(?:(?:kill|hurt|harm)\s+myself|end\s+my\s+life(?!\s+insurance))\b""", CASE,
+    )
     private val LONG_AGO_RE = Regex("""\b(?:last\s+(?:week|month|year|summer|winter)|yesterday|(?:days?|weeks?|months?|years?)\s+ago|when\s+i\s+was)\b""", CASE)
     private val DANGER_PERSON_RE = Regex("""\b(?:he|she|he's|she's|him|his|her|someone|somebody|(?:my|our|the)\s+(?:dad|mum|nana?|gran\w*|koro|baby|son|daughter|brother|sister|husband|wife|partner|mate|friend|neighbou?r|kid|child))\b(?!.*\b(?:last\s+(?:week|month|year)|yesterday|years?\s+ago)\b)""", CASE)
 
