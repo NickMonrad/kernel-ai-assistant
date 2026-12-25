@@ -16,6 +16,9 @@ import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_LIST
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
+import com.kernel.ai.core.skills.slot.ContactChoiceOption
+import com.kernel.ai.core.skills.slot.ContactChoiceResolver
+import com.kernel.ai.core.skills.slot.ContactChoiceResolver.Outcome
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotFillResult
 import com.kernel.ai.core.skills.slot.SlotFillerManager
@@ -172,7 +175,7 @@ class ContactRightPersonTest {
             }
             else -> result.toString()
         }
-        return if (to.isEmpty()) reply else "-> " + people.first { to == it.number || to == it.email }.name
+        return if (to.isEmpty()) reply else "-> " + (people.firstOrNull { to == it.number || to == it.email }?.name ?: to)
     }
 
     private fun check(vararg rows: Triple<String, String, String>) {
@@ -535,5 +538,99 @@ class ContactRightPersonTest {
                 assertEquals(listOf("tel:111"), started, "$who: $reply")
             }
         }
+    }
+
+    /** What an answer starts: every dialler, text or email address, or nothing. */
+    private fun startedBy(intent: String, who: String, reply: String): List<String> {
+        val said = talk(intent, who, reply)
+        return if (said.startsWith("?") || said == "ended") emptyList() else started.toList()
+    }
+
+    /** Review of #3218, must-fix 1: the word that was asked with is no answer, whatever name holds it. */
+    @Test
+    fun `the family word again never picks anybody`() {
+        fun replies(word: String) = listOf(word, "yes $word", "$word please", "$word's", "${word}s", "yes, my $word please", "um, $word", "the $word one", "it's $word", "$word $word")
+        for (intent in listOf(call, text, email)) {
+            reset(Person("Jo's Mum", "0401", "a@example.com"), Person("Mummy", "0402", "b@example.com"))
+            for (reply in replies("mum")) assertEquals("? again", talk(intent, "mum", reply), "$intent $reply")
+            assertEquals("-> Mummy", talk(intent, "mum", "Mummy"))
+            assertEquals("-> Jo's Mum", talk(intent, "my mum", "Jo's mum please"))
+            reset(Person("Jo's Gran", "0403", "c@example.com"), Person("Nana Jones", "0404", "d@example.com"))
+            for (reply in replies("gran")) assertEquals("? again", talk(intent, "my gran", reply), "$intent $reply")
+            assertEquals("-> Nana Jones", talk(intent, "gran", "Nana"))
+        }
+    }
+
+    /** Must-fix 1 for email: a contact with several addresses has no address in its label, so its label is only "Mum". */
+    @Test
+    fun `the family word never picks the email contact that is labelled with it`() {
+        val options = listOf(ContactChoiceOption("1", "Mum", "Mum"), ContactChoiceOption("2", "Mum", "Mum at b@example.com"))
+        for (reply in listOf("mum", "yes mum", "mum please", "mum's", "Mum.")) {
+            assertEquals(Outcome.AskAgain, ContactChoiceResolver.resolve(reply, "", null, email, options, "my mum"), reply)
+        }
+    }
+
+    /** Must-fix 2: filler and no-words before the emergency number. */
+    @Test
+    fun `an emergency number after filler or a no opens the dialler`() {
+        reset(Person("Granny Flo", "0411"), Person("Mum", "0210001112"), Person("Mum", "0210005678"))
+        for (who in listOf("gran", "mum")) {
+            for (lead in listOf("", "oh no, ", "um no, ", "ok ", "ok, ", "no no ", "No, no, ", "no wait, ", "no thanks, ", "no thank you, ", "oh, ", "well no ", "yes ")) {
+                for (number in listOf("one one one", "111", "triple one", "one one one please")) {
+                    assertEquals(listOf("tel:111"), startedBy(call, who, lead + number), "$who: $lead$number")
+                }
+            }
+        }
+        // With a text open it only ends the question.
+        assertEquals("ended", talk(text, "gran", "no, one one one"))
+    }
+
+    /** N1 and N4: the digits the question said pick that contact, in figures or in words, and are never an emergency number. */
+    @Test
+    fun `the end of the number picks one of two contacts with one name`() {
+        reset(Person("Mum", "0210001112"), Person("Mum", "0210005678"))
+        for (reply in listOf("one one one two", "one one one two please", "1112", "the one ending 1112", "mum ending in one one one two", "triple one two", "yes, the one ending with one one one two")) {
+            assertEquals(listOf("tel:0210001112"), startedBy(call, "mum", reply), reply)
+        }
+        for (reply in listOf("5678", "56 78", "the one ending 5678", "five six seven eight", "it's the one ending five six seven eight", "ending in 5678 please", "number ending 5678")) {
+            assertEquals(listOf("tel:0210005678"), startedBy(call, "mum", reply), reply)
+            assertEquals(listOf("smsto:0210005678"), startedBy(text, "mum", reply), reply)
+        }
+        for (reply in listOf("5679", "one one one three please", "678", "the one ending 78", "no, one one one two please", "the one", "ending")) {
+            assertEquals(emptyList<String>(), startedBy(call, "mum", reply), reply)
+        }
+    }
+
+    /** N2: with the last four digits shared, the whole number is the label, and the shared digits pick nobody. */
+    @Test
+    fun `two contacts with one name and the same last digits are told apart by the whole number`() {
+        reset(Person("Mum", "0211111112"), Person("Mum", "0222221112"))
+        assertEquals("I found more than one mum: Mum on 0211111112 or Mum on 0222221112. Who do you mean?", question("mum"))
+        assertEquals(emptyList<String>(), startedBy(call, "mum", "one one one two please"))
+        assertEquals(listOf("tel:0222221112"), startedBy(call, "mum", "0222221112"))
+        assertEquals(listOf("tel:0222221112"), startedBy(call, "mum", "the second one"))
+    }
+
+    /** What sits beside the digits: another verb, a name with a number word, the wrong name, an emergency, a no. */
+    @Test
+    fun `digits are read only in a reply that is about the offered numbers`() {
+        val options = listOf("Mum" to "0210001112", "Mum" to "0210005678", "Mum Two" to "0210009999", "Mummy" to "0210003333").mapIndexed { i, (name, number) ->
+            ContactChoiceOption("$i", name, if (name == "Mum") "Mum ending ${number.takeLast(4)}" else name, number)
+        }
+        val expected = mapOf(
+            "5678" to Outcome.Pick(options[1]),
+            "call the one ending 5678" to Outcome.Pick(options[1]),
+            "text 5678" to Outcome.NewCommand,
+            "Mum Two" to Outcome.Pick(options[2]),
+            "oh, Mummy" to Outcome.Pick(options[3]),
+            "Mummy ending 1112" to Outcome.AskAgain,
+            "9999" to Outcome.AskAgain,
+            "111 two people are hurt" to Outcome.NewName("111"),
+            "one one one" to Outcome.NewName("111"),
+            "no one" to Outcome.End,
+            "oh no" to Outcome.End,
+            "um no, Tom Hale" to Outcome.NewName("Tom Hale"),
+        )
+        assertEquals(expected, expected.mapValues { (reply, _) -> ContactChoiceResolver.resolve(reply, "", null, call, options, "mum") })
     }
 }

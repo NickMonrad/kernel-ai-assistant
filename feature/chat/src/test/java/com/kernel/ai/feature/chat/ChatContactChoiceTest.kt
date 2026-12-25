@@ -980,6 +980,10 @@ class ChatContactChoiceTest {
                 advanceUntilIdle()
             }
             assertTrue(vm.getConversationAsText().contains("I found more than one mum: Mum Jane or Mum Susan."), vm.getConversationAsText())
+            // The stored request is what was asked, never the contacts' ids and numbers (review of #3218, N3).
+            val requests = vm.messagesSnapshot.mapNotNull { it.toolCall?.requestJson }
+            assertTrue(requests.any { "mum" in it }, requests.toString())
+            assertFalse(requests.any { "0210" in it || CONTACT_CHOICE_OPTIONS in it }, requests.toString())
             send(vm, "Susan")
             advanceUntilIdle()
             assertTrue(vm.getConversationAsText().contains("Call Mum Susan? Say yes to call."), vm.getConversationAsText())

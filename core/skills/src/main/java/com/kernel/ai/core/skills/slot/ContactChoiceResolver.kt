@@ -172,6 +172,27 @@ object ContactChoiceResolver {
     private val SEVERAL_WORDS = setOf("both", "either", "any", "all", "of", "them", "or", "and", "one")
     private val POSITIONS = listOf("first", "second", "third")
 
+    private val ASKED_LEADS = setOf("my", "the", "i", "meant", "mean")
+
+    /** How many digits of the number a label holds ("Mum ending 5678"). It holds the whole number when those are the same. */
+    private const val LABEL_DIGITS = 4
+    private val DIGIT_WORDS = mapOf(
+        "zero" to "0", "oh" to "0", "o" to "0", "one" to "1", "two" to "2", "three" to "3", "four" to "4",
+        "five" to "5", "six" to "6", "seven" to "7", "eight" to "8", "nine" to "9",
+    )
+    private val REPEATS = mapOf("double" to 2, "triple" to 3, "treble" to 3)
+    private val AROUND_DIGITS = setOf(
+        "the", "that", "it", "s", "is", "ending", "ends", "end", "in", "with", "on", "number", "please",
+        "i", "meant", "mean",
+    )
+    private val THE_ONE = Regex("\\b(?:the|that) one\\b")
+
+    /** What may come before an emergency number in a reply: filler, a no or a yes ("oh no, wait, one one one"). */
+    private val ANSWER_LEAD = Regex(
+        "(?i)^[\\s,.!?…-]*(?:(?:no thanks|no thank you|no|nope|nah|not (?:her|him|them)|wrong|ok|okay|oh|um|uh|hmm|well|wait|hang on|hold on|" +
+            "sorry|actually|please|thanks|thank you|yes|yep|yeah|yup)\\b[\\s,.!?…-]*)+",
+    )
+
     private val NAME_LEAD = Regex("(?i)^(i\\s+meant|i\\s+mean|call|ring|dial|text|message|email|mail)\\s+")
 
     /** Whether a router result is a command: it drops an open did-you-mean question and runs (review r2, rule 3). */
@@ -182,7 +203,8 @@ object ContactChoiceResolver {
 
     /**
      * [reply] is what the user said. [suggestedName] is the name in the question. [question] is the spoken question,
-     * so an echo of it is not an answer. [intentName] is the open action, which decides its own verbs.
+     * so an echo of it is not an answer. [intentName] is the open action, which decides its own verbs. [asked] is the contact
+     * the request named ("my mum"), which is no answer to a question with several names.
      */
     fun resolve(
         reply: String,
@@ -190,6 +212,7 @@ object ContactChoiceResolver {
         question: String? = null,
         intentName: String = "make_call",
         options: List<ContactChoiceOption> = emptyList(),
+        asked: String = "",
     ): Outcome {
         val cleaned = clean(reply)
         if (cleaned.isEmpty() || cleaned in FILLER) return Outcome.AskAgain
@@ -200,10 +223,11 @@ object ContactChoiceResolver {
         // Review r3 item 7: "don't" and "don't call Mary" are a no.
         if (words.first() == "dont" || words.take(2) == listOf("don", "t")) return Outcome.End
         if (core in NO_PHRASES) return Outcome.End
-        // #3054: "no, one one one" is the emergency number, not "no" and three person words. The call skill opens the dialler for it.
+        // #3054: the end of a number that the question said ("one one one two please") comes before an emergency number.
+        if (intentName != "send_email") digitsOutcome(cleaned, words, options, VERBS_BY_INTENT[intentName].orEmpty())?.let { return it }
+        // "No, one one one" is the emergency number, not "no" and three person words. The call skill opens the dialler for it.
         if (intentName == "make_call") {
-            val number = if (words.first() in NO_LEADS) remainderAfterFirstWord(reply) else reply
-            EmergencyCall.numberIn(number)?.let { return Outcome.NewName(it) }
+            EmergencyCall.numberIn(ANSWER_LEAD.replaceFirst(reply, ""))?.let { return Outcome.NewName(it) }
         }
         if (core in YES_PHRASES || (words.size == 1 && LockedActionPolicy.isYes(core))) {
             // A yes to several names picks nobody.
@@ -217,7 +241,7 @@ object ContactChoiceResolver {
         // Another action's verb never fills this contact: the question ends, and the reply runs as a new command.
         if (words.any { it in ALL_VERBS && it !in own }) return Outcome.NewCommand
 
-        if (options.isNotEmpty()) return resolveSeveral(words, reply, options, own)
+        if (options.isNotEmpty()) return resolveSeveral(words, reply, options, own, asked)
 
         val suggestedWords = clean(suggestedName).split(" ").toSet()
         val first = words.first()
@@ -252,8 +276,13 @@ object ContactChoiceResolver {
         reply: String,
         options: List<ContactChoiceOption>,
         own: Set<String>,
+        asked: String,
     ): Outcome {
         if (words.joinToString(" ") in NONE_PHRASES) return Outcome.End
+        // The word that was asked with ("mum", "yes mum", "mum's") fits every name in the question, whatever the labels hold.
+        val askedWords = clean(asked).split(" ").filter { it !in ASKED_LEADS }.toSet()
+        val meant = words.filter { it !in YES_LEADS && it !in PERSON_WORDS && it !in LEAD_FILLER && it !in ASKED_LEADS && it !in own }
+        if (meant.isNotEmpty() && meant.all { it in askedWords || it.removeSuffix("s") in askedWords }) return Outcome.AskAgain
         val named = options.map { nameWords(it.label) }
         if (words.first() in NO_LEADS) {
             val rest = words.drop(1).filter { it !in own }
@@ -277,10 +306,64 @@ object ContactChoiceResolver {
         return Outcome.NewName(name)
     }
 
+    /**
+     * A reply that says the digits a label holds ("5678", "the one ending five six seven eight"), or null when it is no such
+     * reply. Only an exact match with one label picks; other digits of that length ask again.
+     */
+    private fun digitsOutcome(
+        cleaned: String,
+        words: List<String>,
+        options: List<ContactChoiceOption>,
+        own: Set<String>,
+    ): Outcome? {
+        val offered = options.mapNotNull { option ->
+            val digits = clean(option.label).removePrefix(clean(option.name)).filter { it in '0'..'9' }
+            (option to digits).takeIf { digits.length >= LABEL_DIGITS }
+        }
+        if (offered.isEmpty()) return null
+        val names = options.map { nameWords(it.name) }
+        val refused = words.first() in NO_LEADS
+        val said = if (refused) words.dropWhile { it in NO_LEADS } else words
+        // A name with a number word in it ("Mum Two") is a name.
+        if (said.all { word -> names.any { word in it } }) return null
+        val around = AROUND_DIGITS + own + names.flatten()
+        // "One" can be a digit or a pronoun ("the one ending 5678"), so each way to read it is tried.
+        fun read(text: String): List<String> = listOf(text, THE_ONE.replace(text, " "), text.removeSuffix(" one"))
+            .mapNotNull { digitsIn(it.split(" ").filter(String::isNotEmpty), around) }.filter { it.isNotEmpty() }
+        val readings = read(said.joinToString(" "))
+        // "Oh" can be the digit too, but only a match says so.
+        val fits = offered.filter { (_, digits) -> digits in readings || (!refused && digits in read(cleaned)) }.map { it.first }
+        if (fits.isNotEmpty()) {
+            val otherName = said.any { word -> names.any { word in it } && word !in nameWords(fits.first().name) }
+            return if (fits.size == 1 && !refused && !otherName) Outcome.Pick(fits.single()) else Outcome.AskAgain
+        }
+        if (readings.any { EmergencyCall.numberIn(it) != null }) return null
+        return Outcome.AskAgain.takeIf { readings.any { it.length == LABEL_DIGITS || (!refused && it.length < LABEL_DIGITS) } }
+    }
+
+    /** The digits in [words], as figures or as words, or null when a word is neither a digit nor said around one. */
+    private fun digitsIn(words: List<String>, around: Set<String>): String? {
+        val out = StringBuilder()
+        var times = 1
+        for (word in words) {
+            val digits = DIGIT_WORDS[word] ?: word.takeIf { w -> w.all { it in '0'..'9' } }
+            when {
+                digits != null -> {
+                    out.append(digits.repeat(times))
+                    times = 1
+                }
+                word in REPEATS -> times = REPEATS.getValue(word)
+                word !in around && word !in YES_LEADS && word !in LEAD_FILLER -> return null
+            }
+        }
+        return out.toString()
+    }
+
     /** The words of [name], and "jos" beside "jo s" for a name with an apostrophe: speech writes "Jos mum" for "Jo's Mum". */
     private fun nameWords(name: String): Set<String> =
         (clean(name).split(" ") + clean(name.replace(Regex("['’]"), "")).split(" ")).toSet()
 
+    private val FILLER_LEAD = Regex("(?i)^(?:(?:${LEAD_FILLER.joinToString("|")})\\b[\\s,.!?…-]*)+")
     private val TRAILING_PLEASE = Regex("(?i)\\bplease\\b[\\s,.!?]*$")
 
     /** The spoken name without a lead such as "call" or "I meant": "call Tom Hale" gives "Tom Hale". */
@@ -290,9 +373,10 @@ object ContactChoiceResolver {
         return out.trim(' ', ',', '.', '!', '?')
     }
 
-    /** The reply without its first word, its trailing "please", and the punctuation around them. */
+    /** The reply without its opening filler, its first real word, its trailing "please", and the punctuation around them. */
     private fun remainderAfterFirstWord(reply: String): String =
         reply.trim()
+            .replaceFirst(FILLER_LEAD, "")
             .replaceFirst(Regex("^\\S+"), "")
             .replace(TRAILING_PLEASE, "")
             .trim(' ', ',', '.', '!', '?')
@@ -318,7 +402,7 @@ object ContactChoiceResolver {
     ): ContactChoiceStep {
         val suggested = pending.existingParams[CONTACT_CHOICE_NAME].orEmpty()
         val options = ContactChoiceOption.fromJson(pending.existingParams[CONTACT_CHOICE_OPTIONS])
-        val outcome = resolve(message, suggested, pending.promptMessage, pending.intentName, options)
+        val outcome = resolve(message, suggested, pending.promptMessage, pending.intentName, options, pending.existingParams["contact"].orEmpty())
         // Review r3 item 5: an expired question takes a reply other than a yes as a new message, not as an answer.
         val accepts = outcome == Outcome.UseSuggested || outcome is Outcome.Pick
         if (!accepts && expired(pending, now)) return ContactChoiceStep.NewCommand

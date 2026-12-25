@@ -8278,7 +8278,8 @@ class ChatViewModel @Inject constructor(
                     lockedNowOverride = true,
                 ) ?: SkillOutcomeEvents.execute(heldSkill, rerunArgs, IntentRoute.OTHER)
             } else {
-                openSkillQuestion(convId, first.request.intentName, rerunArgs, first.request)
+                // The chat shows these params as the request, so they are what was asked, without the contacts' ids and numbers.
+                openSkillQuestion(convId, first.request.intentName, confirmed.arguments, first.request)
                 return true
             }
         } else {
