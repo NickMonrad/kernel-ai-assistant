@@ -177,7 +177,7 @@ internal object EmergencyCall {
         val said = URGENT_END_RE.replace(text, "")
         if (isBareNumber(said)) return sentence.endsWith('!') || said != text
         val contact = (CALL_RE.matchEntire(said) ?: NEED_RE.matchEntire(said))?.groupValues?.get(1)
-        return HELP_RE.matches(text) || contact != null && WHOLE_TARGET_RE.matches(contact) && target(contact) != null
+        return HELP_RE.matches(text) || HELP_RE.matches(withoutStops(sentence)) || contact != null && WHOLE_TARGET_RE.matches(contact) && target(contact) != null
     }
 
     /** The target that this [part] asks for, read alone. */

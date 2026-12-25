@@ -35,23 +35,24 @@ internal class BesideSave(
         }
         // What another clause runs or answers is not answered twice.
         val (saves, rest) = clauses.partition { isSave(it.result) }
-        val asked = others.filter { said -> (said.endsWith('?') || EmergencyCall.mayBeDanger(said)) && RememberTurn.needsAnswer(said) && rest.none { said in it.text } }
+        val asked = others.filter { said -> (said.endsWith('?') || EmergencyCall.mayBeDanger(said)) && RememberTurn.needsAnswer(said) && rest.none { said.trimEnd('.', '!', '?') in it.text } }
         if (saves.isEmpty() || asked.isEmpty()) return routed
         val text = asked.joinToString(" ")
         val handOff = RouteResult.FallThrough(text, frame = FallThroughFrame.BesideCommand, handOff = text)
         return (routed as? RouteResult.Clauses)?.copy(handOff = handOff) ?: RouteResult.Clauses(input.trim(), clauses, handOff)
     }
 
-    /** The call in [others], unless the note is about what to do or the call is taken back. */
+    /** The call in [others], unless the note is about what to do, the call is taken back, or it is text to work on ("Translate this: Help! Call 111!"). */
     private fun callIn(sentences: List<String>, others: List<String>): RouteResult? {
         val call = others.lastOrNull(EmergencyCall::isWholeCall) ?: return null
         val isTakenBack = sentences.drop(sentences.lastIndexOf(call) + 1).any { RememberTurn.isClearTakeBack(it) || emergencyFirst.isNoCall(it) }
-        if (isTakenBack || sentences.any(emergencyFirst::isInstructions)) return null
+        val isTextWork = others.any { EmergencyCall.isTextWork(it) && !emergencyFirst.isKeepRequest(it) }
+        if (isTakenBack || isTextWork || sentences.any(emergencyFirst::isInstructions)) return null
         return (route(call) as? RouteResult.RegexMatch)?.takeIf { QuickIntentRouter.isEmergencyCall(it.intent) }
     }
 
     /** A request to save, with its words in the same sentence. */
-    private fun isNote(sentence: String): Boolean = emergencyFirst.isKeepRequest(RouterLeads.strip(sentence).text) && isSave(routeTurn(sentence))
+    private fun isNote(sentence: String): Boolean = emergencyFirst.isKeepRequest(RouterLeads.strip(sentence).text) && isSave(routeTurn(sentence.trimEnd('.', '!')))
 
     private fun isSave(result: RouteResult): Boolean = (result as? RouteResult.RegexMatch)?.intent?.intentName in SAVES
 

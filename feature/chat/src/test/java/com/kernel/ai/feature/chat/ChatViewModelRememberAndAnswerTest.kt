@@ -490,7 +490,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             send("Note that the bins go out on Tuesday. $said")
             assertEquals(emptyList<String?>(), sent, said)
             assertEquals(1, contents.size, "$contents")
-            assertEquals("I haven't done anything else.\n\nStay still.", shown.last(), said)
+            assertEquals("I haven't sent anything.\n\nStay still.", shown.last(), said)
         }
     }
 

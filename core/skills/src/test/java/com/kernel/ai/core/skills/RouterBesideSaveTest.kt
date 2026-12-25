@@ -50,7 +50,7 @@ class RouterBesideSaveTest {
     fun `a whole sentence that calls for help is the only thing that runs, and the reply names the note`() {
         val calls = mapOf(
             "Call 111." to "111", "I need an ambulance." to "an ambulance", "Get me an ambulance now!" to "an ambulance", "111!" to "111",
-            "Quick, call 111." to "111", "Send help!" to "emergency services",
+            "Quick, call 111." to "111", "Send help!" to "emergency services", "Emergency!" to "emergency services",
         )
         for (note in notes.keys) for ((said, contact) in calls) {
             val route = router.route("$note $said")
@@ -65,12 +65,17 @@ class RouterBesideSaveTest {
             "Note that Mia has asthma, call 111 if the inhaler doesn't work", "Note that the alarm is loud, call 111", "Note that if there's a fire, call 111",
             "Note that the bins go out on Tuesday. I need an ambulance for the school fair.", "Note that the bins go out on Tuesday. I need the police to sign a form.",
             "Note that the bins go out on Tuesday. We need an ambulance at the show on Friday.", "Note that Tom rang. The message was, I need an ambulance.",
-            "Note that our bus has changed. 111.", "Note that the bins go out on Tuesday. I need an ambulance. No, don't.",
+            "Note that our bus has changed. 111.", "Note that the gate is locked. Translate this: Help! Call an ambulance!", "Note that the bins go out on Tuesday. I need an ambulance. No, don't.",
             "Note what to do in a fire. Get out. I need an ambulance.", "Note that the bins go out on Tuesday. I need an ambulance. Don't call them.",
         )) {
             assertEquals(null, called(router.route(said)), said)
             assertTrue(saved(router.route(said)) != null, said)
         }
+    }
+
+    @Test
+    fun `a question that another clause answers is not answered twice`() {
+        assertEquals(null, (router.route("What's the weather? Note that the bins go out on Tuesday.") as RouteResult.Clauses).handOff)
     }
 
     @Test
@@ -87,7 +92,7 @@ class RouterBesideSaveTest {
     /** The other forms with "remember" belong to #2951. */
     @Test
     fun `a call beside remember is a call and no navigation, and the rest is not changed`() {
-        for (note in listOf("Remember the bins go out on Tuesday.", "Remember that my car is a Mazda.", "Remember to put the bins out.")) {
+        for (note in listOf("Remember the bins go out on Tuesday.", "Remember that my car is a Mazda.", "Remember to put the bins out.", "Remember Mum's birthday is 3 March.")) {
             val route = router.route("$note Get me an ambulance.") as RouteResult.Clauses
             assertEquals("an ambulance", called(route), note)
             assertEquals(1, route.clauses.size, note)
