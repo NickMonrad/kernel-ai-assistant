@@ -115,8 +115,6 @@ internal object KeepRequest {
 
     private val THAT_FIRST = Regex("^ $OBJECT\\b")
 
-    fun mayAsk(text: String): Boolean = clauses(text).any { of(it) != Target.OTHER }
-
     /** What the user asks Jandal to keep in [clause]. */
     fun of(clause: String): Target = VERB.findAll(clause).filter { isRequest(clause.substring(0, it.range.first), it.value) }
         .map { target(clause.substring(it.range.last + 1).take(NEAR), it.value) }.firstOrNull { it != Target.OTHER } ?: Target.OTHER

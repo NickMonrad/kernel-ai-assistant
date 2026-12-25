@@ -126,6 +126,7 @@ abstract class ChatViewModelTestFixture {
     protected val skillExecutor: SkillExecutor = mockk(relaxed = true)
     protected open val slotFillerManager: SlotFillerManager = mockk(relaxed = true)
     protected val slotValidationRegistry: SlotValidationRegistry = mockk(relaxed = true)
+    protected open val clockRepository: com.kernel.ai.core.memory.clock.ClockRepository? = null
     protected open val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
     protected val toolProvider: ToolProvider = mockk(relaxed = true)
     protected val embeddingEngine: EmbeddingEngine = mockk(relaxed = true)
@@ -291,5 +292,6 @@ abstract class ChatViewModelTestFixture {
         startListeningCuePlayer = startListeningCuePlayer,
         mealPlanSessionRepository = mealPlanSessionRepository,
         mealPlannerCoordinator = mealPlannerCoordinator,
+        clockRepository = clockRepository,
     )
 }

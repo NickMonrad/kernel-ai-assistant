@@ -5,6 +5,7 @@ import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.google.ai.edge.litertlm.Tool
 import com.google.ai.edge.litertlm.ToolParam
 import dagger.Lazy
+import io.mockk.CapturingSlot
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -853,4 +854,28 @@ class KernelAIToolSetTest {
         assertTrue(line.contains("success=true"), line)
     }
 
+    private fun callOf(name: String): CapturingSlot<SkillCall> {
+        val call = slot<SkillCall>()
+        val skill = mockk<Skill>()
+        coEvery { skill.execute(capture(call)) } returns SkillResult.Success("ok")
+        every { registry.get(name) } returns skill
+        return call
+    }
+
+    @Test
+    fun `runIntent leaves out an argument that is a JSON null`() = runTest {
+        val call = callOf("run_intent")
+        toolSet.runIntent("set_alarm", """{"hour":"7","label":null}""")
+
+        assertEquals(mapOf("intent_name" to "set_alarm", "hour" to "7"), call.captured.arguments)
+    }
+
+    @Test
+    fun `searchMemory gives the skill the user's own question beside the model's query`() = runTest {
+        val call = callOf("search_memory")
+        toolSet.resetTurnState(userMessage = "What music do I like?")
+        toolSet.searchMemory("music taste")
+
+        assertEquals(mapOf("query" to "music taste", "question" to "What music do I like?"), call.captured.arguments)
+    }
 }
