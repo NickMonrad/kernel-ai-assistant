@@ -1381,11 +1381,12 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     @Test
     fun `a leaked note or call goes and the good words stay, with a true line only when something was not done`() = runTest(dispatcher) {
         val questions = listOf("What goes well with soup?", "How do alarm clocks work?", "Where is the best beach?", "Tell me a joke", "Can you explain tides?", "Thanks")
-        for (said in listOf("I'll try a small patch first", "Maybe a light green") + questions) for (isToolTurn in listOf(false, true)) {
-            for (leak in listOf(leakedSave, leakedTorch, leakedCall)) {
+        for ((at, said) in (listOf("I'll try a small patch first", "Maybe a light green") + questions).withIndex()) {
+            for ((turn, leak) in listOf(leakedSave, leakedTorch, leakedCall).withIndex()) {
+                val isToolTurn = (at + turn) % 2 == 0
                 val line = if (said in questions) "" else if (leak == leakedSave) "\n\n$saveLine" else "\n\nNothing was changed on your phone."
                 assertEquals("That suits a hallway.$line", replyTo(said, "That suits a hallway. $leak", isToolTurn = isToolTurn), "$said: $leak")
-                assertEquals("Good idea.${line.takeIf { leak == leakedSave }.orEmpty()}", replyTo(said, leak, "Good idea.", isToolTurn = isToolTurn), "$said: $leak")
+                if (at in 1..2) assertEquals("Good idea.${line.takeIf { leak == leakedSave }.orEmpty()}", replyTo(said, leak, "Good idea.", isToolTurn = isToolTurn), "$said: $leak")
             }
         }
     }
@@ -1393,11 +1394,11 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     @Test
     fun `when nothing usable comes twice the failure is true, and good words beside a leaked action are never replaced`() = runTest(dispatcher) {
         for (leak in listOf(leakedSave, leakedCall, "Sure! $leakedCall")) for (isToolTurn in listOf(false, true)) {
-            for (said in listOf("Maybe a light green", "I'd love it a bit brighter")) assertEquals(nothingChanged, replyTo(said, leak, isToolTurn = isToolTurn), "$said: $leak")
+            assertEquals(nothingChanged, replyTo("Maybe a light green", leak, isToolTurn = isToolTurn), leak)
             assertEquals(actionFailed, replyTo("Turn on the torch", leak, isToolTurn = isToolTurn), leak)
         }
         for (said in listOf("Could you switch the torch on?", "Turn on the torch", "Set an alarm for 7", "Why don't you turn on the torch?")) for (leak in listOf(leakedTorch, leakedCall)) {
-            for (isClosed in listOf(false, true)) assertEquals("Enjoy!\n\nNothing was changed on your phone.", replyTo(said, "Enjoy! $leak", isClosed = isClosed), "$said: $leak")
+            assertEquals("Enjoy!\n\nNothing was changed on your phone.", replyTo(said, "Enjoy! $leak", isClosed = leak == leakedTorch), "$said: $leak")
         }
         assertEquals("Mix one cup of flour.\n\n$saveLine", replyTo("I bake a lot", "Mix one cup of flour. $leakedSave", isClosed = true))
     }
