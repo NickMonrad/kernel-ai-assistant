@@ -63,6 +63,9 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.coroutines.test)
     testImplementation("org.json:json:20240303")
+    // Real Room and SQLite for JVM tests that run a skill on the memory DAO queries (#1828), as in :core:memory.
+    testImplementation(libs.room.runtime)
+    testImplementation("androidx.sqlite:sqlite-bundled-jvm:2.5.0")
     // #2706: ICU4J parses the Unicode property names the router regexes use (see RouterIcuCompatTest).
     testImplementation("com.ibm.icu:icu4j:79.1")
 

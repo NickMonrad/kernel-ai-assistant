@@ -42,7 +42,7 @@ class DeleteMemoriesUseCase @Inject constructor(
         }
     }
 
-    /** Every episodic memory, whatever the screen's search shows. */
+    /** Every episodic memory, whatever the screen's search shows, archived ones too. */
     suspend fun deleteAllEpisodic() = forget(emptyList()) { _, _ -> memoryRepository.observeEpisodicMemories().first().map { it.id } }
 
     private suspend fun forget(
