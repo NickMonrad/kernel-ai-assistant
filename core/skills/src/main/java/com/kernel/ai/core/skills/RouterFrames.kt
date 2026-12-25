@@ -309,6 +309,8 @@ internal object RouterFrames {
             val task = m.groupValues[1].trim()
             if (TASK_DATE_OR_JOIN_RE.containsMatchIn(task)) return null
             val raw = m.groupValues[3].trim()
+            // "6:30 a.m." is a whole clock, not a tail "a.m." on 6:30 (#3035).
+            if (raw.startsWith("a.m", ignoreCase = true) || raw.startsWith("p.m", ignoreCase = true)) return null
             if (CLOCK_FILLER_TAIL_RE.matchEntire(raw) != null) return CleanHead(task, m.groupValues[2])
             // #2819: "o'clock" or "sharp" right after the clock is part of the clock: "at 9 o'clock about the report" keeps
             // "about the report" as the item tail.

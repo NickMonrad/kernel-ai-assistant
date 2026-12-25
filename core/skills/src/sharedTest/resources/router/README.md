@@ -110,6 +110,7 @@ the pass rate per pattern, split tuned vs hold-out. The full catalogue and expec
 | `pattern:daypart` | a day-part word (arvo, morning, afternoon, …) |
 | `pattern:clock_idiom` | an idiomatic clock time (half six, half seven, …) |
 | `pattern:slang_noun` | a slang noun (chilly bin, esky, togs, dairy, ute, brolly, …) |
+| `pattern:item_time` | a time at the end of a reminder that belongs to something in the item ("the shop shuts at 5:30") is asked about (#3035) |
 | `pattern:colloquial_verb` | a colloquial verb (chuck, pop to, ring, buzz, stick on, …) |
 | `pattern:slot_boundary` | the expected slot value tests where the slot ends (a trailing sign-off dropped, label vs time, message body, list name) |
 | `pattern:list_alarms` | the user references alarm state and expects the alarms set to be read back; only a `decision` row carries it, so it is unscored and does not appear in the summary |

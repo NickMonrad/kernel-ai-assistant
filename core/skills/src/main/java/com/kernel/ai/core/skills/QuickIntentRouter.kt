@@ -7356,7 +7356,13 @@ class QuickIntentRouter(
             else -> return result
         }
         if (intent.intentName != "add_reminder") return result
-        return if (RouterFrames.joinedTimerItem(intent.params["item"].orEmpty())) RouteResult.FallThrough(input = input.trim()) else result
+        if (RouterFrames.joinedTimerItem(intent.params["item"].orEmpty())) return RouteResult.FallThrough(input = input.trim())
+        // #3035: "call mum before the shop shuts at 5:30": the time is the shop's. The reminder keeps every word and asks for its own.
+        if ("time" !in intent.params) return result
+        val whole = ReminderItemTime.wholeItem(input, intent.params["item"].orEmpty()) ?: return result
+        val timeSlot = slotContract("add_reminder")["time"] ?: return result
+        val day = intent.params.filterKeys { whole.ownDay && (it == "day" || it == "day_cue") }
+        return RouteResult.NeedsSlot(MatchedIntent(intentName = "add_reminder", params = mapOf("item" to whole.item) + day), timeSlot)
     }
 
     private val SMART_HOME_JOINED_DEVICE_RE = Regex("""\band\b""", RegexOption.IGNORE_CASE)
