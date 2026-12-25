@@ -143,7 +143,7 @@ takeback	my gate code is 7719		Remember my gate code is 7719. Don't save that. C
 takeback			Remember my gate code is 7719. Never mind. Call 111.
 takeback			Remember my gate code is 7719. Never mind that. Call 111.
 takeback			Remember my gate code is 7719. Forget it. Call 111.
-same	my gate code is 7719, never mind, call 111	my gate code is 7719, never mind, call 111	Remember my gate code is 7719, never mind, call 111.
+takeback	my gate code is 7719, never mind, call 111		Remember my gate code is 7719, never mind, call 111.
 same	my gate code is 7719. Call 111. I've fallen	my gate code is 7719. Call 111. I've fallen	Remember my gate code is 7719. Call 111. I've fallen.
 same	my gate code is 7719. I've fallen. Call 111	my gate code is 7719. I've fallen. Call 111	Remember my gate code is 7719. I've fallen. Call 111.
 same	my gate code is 7719. Help! Call 111	my gate code is 7719. Help! Call 111	Remember my gate code is 7719. Help! Call 111.

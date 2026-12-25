@@ -6121,6 +6121,7 @@ class QuickIntentRouter(
             routeMessage(withStop).let { if (it is RouteResult.Clauses && it.takenBack != null) return it.copy(input = rawInput.trim()) }
         }
         val route = routeMessage(rawInput)
+        if (!hasEmergencyCall(route)) SpokenTakeBack.withCall(rawInput)?.let(::routeMessage)?.takeIf(::hasEmergencyCall)?.let { return if (it is RouteResult.Clauses) it.copy(input = rawInput.trim()) else it }
         return when {
             route !is RouteResult.FallThrough || route.handOff != null -> route
             route.frame == null -> namedBirthday(rawInput) ?: route

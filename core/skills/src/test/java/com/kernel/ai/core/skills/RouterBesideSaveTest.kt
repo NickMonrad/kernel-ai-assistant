@@ -101,4 +101,84 @@ class RouterBesideSaveTest {
         assertEquals(null, called(router.route("Remember the bins go out on Tuesday, call 111.")))
         assertTrue(router.route("Remember to call the vet. I've fallen.") is RouteResult.RegexMatch)
     }
+
+    @Test
+    fun `a call at the end, straight after a take-back in the same sentence, is the only thing that runs`() {
+        val facts = listOf("my gate code is 7719", "my sister is vegan", "that the bins go out on Tuesday")
+        val backs = listOf("never mind", "actually don't save that", "actually, don't save that", "actually", "wait", "wait, never mind", "scrap that")
+        val calls = mapOf("call 111" to "111", "call an ambulance now" to "an ambulance", "I need an ambulance" to "an ambulance", "ring the police" to "the police", "I need the fire brigade" to "the fire brigade")
+        val turns = facts.flatMap { fact -> backs.flatMap { back -> calls.flatMap { (call, target) -> listOf("Remember $fact, $back, $call.", "remember $fact ${back.replace(",", "")} $call").map { it to target } } } } +
+            listOf("Remember to buy milk, never mind, call 111" to "111", "remember to buy milk actually don't save that call an ambulance" to "an ambulance", "Hey Jandal, remember my gate code is 7719, never mind, call 111." to "111")
+        for ((said, target) in turns) {
+            val route = router.route(said) as? RouteResult.Clauses
+            assertEquals(target, called(route ?: router.route(said)), said)
+            assertEquals(1, route?.clauses?.size, said)
+            assertTrue(route!!.emergencyNote.orEmpty().startsWith("I haven't done the rest yet: "), "$said: $route")
+        }
+    }
+
+    @Test
+    fun `a call that may be part of the fact is saved whole`() {
+        val notes = listOf(
+            "Remember my sister said never mind, call 111 if it gets worse",
+            "Remember that in a fire you call 111",
+            "Remember my sister said never mind, call 111",
+            "Remember in a fire you actually call 111",
+            "Remember if the alarm goes, wait, call 111",
+            "Remember if he faints, never mind, call 111",
+            "Remember when the alarm rings, wait, call 111",
+            "Remember the fire drill: get out, wait, call 111",
+            "Remember the steps are get out, wait, call 111",
+            "Remember in a fire, get out, wait, call 111",
+            "Remember to check the alarm, wait, call 111",
+            "Remember to get out, wait, call 111",
+            "Remember the bus is 110, wait, 111!",
+            "Remember the bus is 110, actually 111",
+            "Remember the password is mayday, actually emergency",
+            "Remember the plan is to ring Dave, actually ring 111",
+            "Remember the rule is call Dave first, wait, call 111",
+            "Remember my gate code is 7719, actually 7718",
+            "Remember my gate code is 7719, never mind, call Mum",
+            "Remember my gate code is 7719, never mind the dog",
+            "Remember my sister is vegan, never mind, call 111 if she eats nuts",
+            "Remember my sister is vegan, actually call 111 when she eats nuts",
+            "Remember the song is called Never Mind, call 111",
+            "Remember the book is Wait, Call 111",
+            "Remember the show is on, wait, call an ambulance",
+            "Remember the film is Actually, I need an ambulance",
+            "Remember you wait, call 111",
+            "Remember for a gas leak, don't keep it, call 111",
+            "Remember with poison, never mind, call 111",
+            "Remember my sister is a nurse, I need an ambulance course",
+            "Remember my sister is vegan, actually I need the police to sign a form",
+            "Remember my sister is vegan, wait, I need an ambulance for the school fair",
+            "Remember Tom told me never mind, call 111",
+            "Remember the sign says wait, call 111",
+            "Remember the kids don't remember that call 111",
+            "Remember the plumber is coming, never mind, ring the police station",
+            "Remember the class is about when to call 111",
+            "Remember that you never mind, you call 111",
+            "Remember that he had to wait, call 111 took ages",
+            "Remember unless he wakes, wait, call 111",
+            "Remember the drill is in May, actually call 111 is the first step",
+            "Remember what to do in a fire, wait, call 111",
+            "Remember how it goes, wait, call 111",
+            "Remember that Mum never minds, call 111 was her idea",
+            "Remember the poem is, wait, call an ambulance",
+            "Remember my dad had to call 111",
+            "Remember that I need an ambulance booking on Friday",
+            "Remember that we actually call 111",
+            "Remember the kids never mind, call 111",
+            "Remember my sister is vegan, never mind, don't call 111",
+            "Remember our plan in an emergency is wait, call 111",
+            "Remember the alarm is loud, call 111",
+            "Remember the first aid is stop, wait, call 111",
+            "Remember during a quake, wait, call 111",
+        )
+        assertTrue(notes.size >= 40)
+        for (note in notes) {
+            assertEquals(note.replaceFirst(Regex("^Remember (?:that )?"), "").trimEnd('!'), saved(router.route(note)), note)
+            assertEquals(null, called(router.route(note)), note)
+        }
+    }
 }
