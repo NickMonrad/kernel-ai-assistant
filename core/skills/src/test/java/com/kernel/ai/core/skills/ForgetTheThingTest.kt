@@ -53,4 +53,14 @@ Forget the pottery class please | the pottery class | I go to a pottery class
         "the washing, I do washing on Mondays", "the boat, I have a car", "the red boat, I have a blue boat", "the rugby, I play rugby",
     )
     fun `a memory that only has the word in it is not about the thing`(thing: String, memory: String) = assertFalse(ForgetMemoryMatcher.isAbout(thing, memory))
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Forget the milk", "Forget the bread", "Forget the pasta", "Forget the washing", "Forget the lights", "Forget the traffic", "Forget the rain", "Forget the dishes",
+            "Forget the movie", "Forget the gym", "Forget the bus", "Forget the rubbish", "Forget the coffee", "Forget the news", "Forget the football", "Forget the dessert",
+            "Forget the timer", "Forget the meeting", "Forget the shopping list", "Forget it",
+        ],
+    )
+    fun `everyday words keep their route`(message: String) = assertTrue(QuickIntentRouter().route(message) is QuickIntentRouter.RouteResult.FallThrough)
 }
