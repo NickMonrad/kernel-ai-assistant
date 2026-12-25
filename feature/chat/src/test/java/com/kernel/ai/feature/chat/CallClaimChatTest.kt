@@ -212,6 +212,35 @@ class CallClaimChatTest : ChatViewModelTestFixture() {
         assertEquals(listOf("I haven't called anyone. Ring 111 yourself.\n\nLift her feet."), shown)
     }
 
+    /** The user is told of both: nobody was called, and the entry that was refused isn't there. */
+    @Test
+    fun `in a danger a refused calendar entry is told too, with and without a false claim`() = runTest(dispatcher) {
+        val event = """{"title":"Hospital","date":"2026-12-28","time":"15:00"}"""
+        val help = "I haven't called anyone. Ring 111 yourself."
+        val wrong = mutableListOf<String>()
+        for (reply in listOf("An ambulance has been called. Keep him warm.", "Keep him warm.", "I've called 111 and added it to your calendar.", "An ambulance has been called.", "I've texted Mum. Keep him warm.", "Done!")) {
+            for (said in listOf("Dad collapsed", "Turn off the torch. I think he had a stroke")) {
+                shown.clear()
+                spoken.clear()
+                voiceInput = MutableSharedFlow(extraBufferCapacity = 8)
+                every { inferenceEngine.generate(any()) } answers {
+                    flow {
+                        kernelAIToolSet.runIntent("create_calendar_event", event)
+                        emit(GenerationResult.Token(reply))
+                        emit(GenerationResult.Complete(durationMs = 1L))
+                    }
+                }
+                say(said)
+                listOf(shown.last(), spoken.last()).filterNot { text ->
+                    // Beside a command the general line covers the entry.
+                    val told = listOf("I haven't added anything to your calendar.", "I haven't done anything else.").map { text.split(it).size - 1 }
+                    text.startsWith(help) && told.sum() == 1 && listOf("called 111", "been called", "texted", "added it", "Done").none { it in text } && ("Keep him warm" in text || "Keep" !in reply || said == "Dad collapsed")
+                }.mapTo(wrong) { "$said | $reply | $it" }
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
     @Test
     fun `a text that waits in its app is ready to send, also one turn later`() = runTest(dispatcher) {
         model("I've texted Sam.") { kernelAIToolSet.runIntent("send_sms", """{"contact":"Sam","message":"late"}""") }

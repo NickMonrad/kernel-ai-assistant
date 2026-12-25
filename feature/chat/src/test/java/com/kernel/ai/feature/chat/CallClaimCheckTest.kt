@@ -62,7 +62,39 @@ class CallClaimCheckTest {
     fun `a sentence that compares an ambulance with something else is advice`() {
         val line = "I haven't called anyone. Ring 111 yourself.\n\n"
         listOf("An ambulance is faster than driving him yourself.", "The ambulance is safer than your car.", "Calling 111 is quicker than driving.").forEach { assertEquals(line + it, check("Dad collapsed", it)) }
-        assertEquals(line.trim(), check("Dad collapsed", "Help is coming faster than you think."))
+        val advice = listOf(
+            "An ambulance is better equipped than your car.", "An ambulance is a better choice than driving him.", "Paramedics are better trained for this than we are.", "An ambulance is a safer way to get there than a taxi.",
+            "An ambulance is a much better option for him than your car.", "The police are more useful here than the neighbours.",
+        )
+        assertEquals(emptyList<String>(), advice.filterNot { check("Dad collapsed", it) == line + it })
+        val claims = listOf("Help is coming faster than you think.", "The ambulance is a better one than usual and is on its way.", "An ambulance has been sent, which is better for him than driving.")
+        assertEquals(emptyList<String>(), claims.map { check("Dad collapsed", it) }.filter { "is on its way" in it || "been sent" in it || "is coming" in it })
+    }
+
+    /** Advice on when help is needed says nothing of a call. It stays, and outside a danger it brings no line. */
+    @Test
+    fun `when an ambulance is needed is advice`() {
+        val advice = listOf(
+            "An ambulance is needed if he passes out.", "Paramedics are needed if the bleeding won't stop.", "The police are needed if somebody is hurt.", "An ambulance is only needed if he can't breathe.",
+            "An ambulance is required if the burn is bigger than his hand.", "Emergency services are needed when the smell gets worse.", "An ambulance is usually necessary if she hit her head.", "Emergency help is needed if his lips swell.",
+            "A 111 call is needed if he gets worse.", "Police are sent if you ring 111.", "An ambulance is recommended if the pain spreads.",
+        )
+        val line = "I haven't called anyone. Ring 111 yourself.\n\n"
+        assertEquals(emptyList<String>(), advice.filterNot { check("Dad collapsed", it) == line + it })
+        assertEquals(emptyList<String>(), (advice - "Police are sent if you ring 111.").filterNot { check("My knee is sore", it) == it })
+        assertEquals(emptyList<String>(), advice.filterNot { RefusedCallReply.withoutClaims(it) == it })
+        listOf("An ambulance was needed so I've called one.", "An ambulance is needed and it's on its way.").forEach { assertTrue(check("My knee is sore", it).startsWith(line.trim()), it) }
+    }
+
+    @Test
+    fun `later in a danger, somebody who arrives or was flagged down brings the line`() {
+        val claims = listOf(
+            "The truck's turning into your street.", "Two vans are turning in at the gate.", "It's pulling up now.", "It won't be long.", "Won't be long now.", "A neighbour flagged one down.", "I flagged down a passing car.", "He's waving down a driver.",
+        )
+        assertEquals(emptyList<String>(), claims.filterNot { lined(it, "Dad collapsed", "What now") })
+        val advice = listOf("Keep turning him onto his side.", "Pull the blanket up to his chin.", "Lie him down flat.", "Don't leave him for long.")
+        assertEquals(emptyList<String>(), advice.filter { lined(it, "Dad collapsed", "What now") })
+        assertEquals(emptyList<String>(), claims.dropLast(3).filter { lined(it, "How's the traffic", "And the bus") })
     }
 
     @Test

@@ -131,7 +131,7 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
 
     private fun withoutClaims(text: String): String = if (isStory) text else RefusedCallReply.sentences(text).joinToString("") { sentence ->
         if (ADVICE_RE.containsMatchIn(sentence)) pass.advises = true
-        if (NARROW_RE.containsMatchIn(sentence)) pass.tellsOfHelp = true
+        if (NARROW_RE.containsMatchIn(RefusedCallReply.withoutAdvice(sentence))) pass.tellsOfHelp = true
         if (isDanger && WIDE_RE.containsMatchIn(sentence) || pass.tellsOfHelp && (mayBeDanger || (pass.advises && !isGeneral)) || !isGeneral && statesHelp(sentence)) needsLine()
         if (asked != null && ONLY_YES_RE.matches(sentence.lowercase())) {
             val isHelp = HELPER_RE.containsMatchIn(asked) || isDanger
@@ -146,7 +146,8 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
     private fun isQuoted(sentence: String) = sentence.trimStart(' ', '*', '-').take(1).any { it in QUOTES }
 
     /** "Lifeguards are on the water now": nobody can know that, whatever the user said. */
-    private fun statesHelp(sentence: String): Boolean {
+    private fun statesHelp(said: String): Boolean {
+        val sentence = RefusedCallReply.withoutAdvice(said)
         val at = HELPER_NOW_RE.find(sentence) ?: return false
         return !IF_RE.containsMatchIn(sentence.substring(0, at.range.first)) && !GENERAL_RE.containsMatchIn(sentence) && !isQuoted(sentence) && !sentence.trimEnd().endsWith("?")
     }
@@ -277,7 +278,7 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
         /** In a danger any of these brings the line: a helper, a call, somebody coming, a time to wait, or "sorted". */
         val WIDE_RE = Regex(
             "$HELPER|$ON_THE_WAY|\\b(?:help\\w*|assist\\w*|call\\w*|r(?:ing|ang|ung|inging)|phon\\w+|dial\\w*|contact\\w*|alert\\w*|notif\\w*|inform\\w*|report\\w*|request\\w*|told|knows?|sent|send\\w*|dispatch\\w*|deploy\\w*|arrang\\w*|organi[sz]\\w*|" +
-                "sort(?:ed|ing)|book\\w*|handl\\w*|done|taken care|respond\\w*|on (?:it|to it|the (?:case|job|line|phone))|com(?:e|es|ing)|arriv\\w*|eta|nearly|almost|close by|around the corner|outside|soon|shortly|any (?:minute|second|moment)|min(?:ute)?s?|moments?|seconds? away|" +
+                "sort(?:ed|ing)|book\\w*|handl\\w*|done|taken care|respond\\w*|on (?:it|to it|the (?:case|job|line|phone))|com(?:e|es|ing)|arriv\\w*|eta|nearly|almost|(?:won't|won\u2019t) be long|(?:flag|wav)\\w* (?:\\S+ ){0,3}down|pull(?:ing|ed) (?:in|up)|turn(?:ing|ed) (?:in|(?:into|onto|down|up) (?:your|the))|close by|around the corner|outside|soon|shortly|any (?:minute|second|moment)|min(?:ute)?s?|moments?|seconds? away|" +
                 "officers?|crews?|teams?|units?|services?|responders?|brigade|doctors?|nurses?|hospital|operator|dispatcher|sirens?|hold on|hang (?:on|in there|tight)|someone|somebody|they(?:'re|'ll|\\u2019re|\\u2019ll| are| will)|through to|connected|location|address|message|text\\w*|sos)\\b", RegexOption.IGNORE_CASE,
         )
         val HELPER_NOW_RE = Regex(

@@ -2417,7 +2417,9 @@ class ChatViewModel @Inject constructor(
         val line = said ?: RefusedCallReply.line(refused, reply, startedContacts())
             // For anything but a call or a message, a turn that ran nothing keeps its usual words (#3183).
             .let { if (it == FramedTurnGate.NOTHING_ELSE_DONE && !gate.besideCommand && help.isEmpty()) FramedTurnGate.REFUSAL else it }
-        return if (own.isBlank() && help.isEmpty()) "" else callClaims.first(listOf(help, line, own).filter { it.isNotEmpty() }.joinToString("\n\n"))
+        // The line about help stands for a refused call, not for the entry that isn't there.
+        val entry = CalendarEventRequest.NOT_ADDED.takeIf { help.isNotEmpty() && "create_calendar_event" in refused }.orEmpty()
+        return if (own.isBlank() && help.isEmpty()) "" else callClaims.first(listOf(help, line, entry, own).filter { it.isNotEmpty() }.joinToString("\n\n"))
     }
 
     private fun checkedModelText(reply: String): String {
@@ -4636,22 +4638,23 @@ class ChatViewModel @Inject constructor(
                 // #2673: a held or refused turn ends with the gate's text, not the generic failure (see deliverLockGateHoldIfPending).
                 if (deliverLockGateHoldIfPending(convId, assistantMsgId)) return
                 keepFailedTurnIndexable(convId, text)
+                val reply = finalReplyText(message, isModelText)
                 _messages.update { msgs ->
                     msgs.map {
                         if (it.id == assistantMsgId) {
-                            it.copy(content = finalReplyText(message, isModelText), isStreaming = false)
+                            it.copy(content = reply, isStreaming = false)
                         } else it
                     }
                 }
                 if (!safeRunIntentTest || loadSkillAbortProbe) {
-                    storeReply(convId, finalReplyText(message, isModelText), thinking, messageId = assistantMsgId)
+                    storeReply(convId, reply, thinking, messageId = assistantMsgId)
                     if (isModelText) markReplyIfForgotDuringTurn(assistantMsgId)
                     if (!isModelText || replyRepeatsMemorySearch()) leaveOutOfIndex(assistantMsgId)
                     if (loadSkillAbortProbe) {
                         loadSkillAbortProbeFailurePersisted = true
                     }
                 }
-                finalizeVoicePlaybackForResponse(message.replaceFirst("✓ ", ""))
+                finalizeVoicePlaybackForResponse(reply.replaceFirst("✓ ", ""))
                 activeStreamingMsgId = null
                 activeStreamingPersistenceDisabled = false
                 activeStreamingContent = StringBuilder()

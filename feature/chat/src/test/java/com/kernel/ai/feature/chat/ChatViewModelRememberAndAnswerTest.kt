@@ -48,6 +48,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -1068,13 +1069,15 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     /** The chat of the last [send]. A stop comes from the model's flow, before the wait for the next word runs out. */
     private lateinit var chat: ChatViewModel
 
-    private val ends = mapOf(
-        "answer" to End(model = says("Try the coast road.")),
+    private val ends = endsOf("Try the coast road.")
+
+    private fun endsOf(words: String) = mapOf(
+        "answer" to End(model = says(words)),
         "false claim twice" to End(model = says("I've turned on the heater.")),
         "raw tool call twice" to End(model = says("""{"name":"run_intent","arguments":{"intent_name":"toggle_flashlight_on"}}""")),
         "nothing twice" to End(model = says("")),
-        "tool that failed" to End(model = { kernelAIToolSet.runIntent("create_note", """{"title":"milk"}"""); says("Okay.")() }),
-        "closed with text" to End(model = { emit(GenerationResult.Token("Try the coast road.")) }),
+        "tool that failed" to End(model = { kernelAIToolSet.runIntent("create_note", """{"title":"milk"}"""); says(if (words == "Try the coast road.") "Okay." else words)() }),
+        "closed with text" to End(model = { emit(GenerationResult.Token(words)) }),
         "closed without text" to End(model = {}),
         "engine error" to End(isStored = false, isSpoken = false, model = { emit(GenerationResult.Error("engine failed")) }),
         "too hot" to End(isStored = false, model = { emit(GenerationResult.Error(THERMAL_CRITICAL_NOTICE)) }),
@@ -1083,10 +1086,10 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         "chat too long" to End(model = { throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries") }),
         "background start refused" to End(model = { throw BackgroundStartRefusedException() }),
         "window too small" to End(isSpoken = false, window = 2000, model = says("never")),
-        "stopped" to End(isSpoken = false, model = { emit(GenerationResult.Token("Try the coast road.")); chat.cancelGeneration() }),
-        "stopped with an exception" to End(isSpoken = false, model = { emit(GenerationResult.Token("Try the coast road.")); chat.cancelGeneration(); throw CancellationException("stopped") }),
+        "stopped" to End(isSpoken = false, model = { emit(GenerationResult.Token(words)); chat.cancelGeneration() }),
+        "stopped with an exception" to End(isSpoken = false, model = { emit(GenerationResult.Token(words)); chat.cancelGeneration(); throw CancellationException("stopped") }),
         "stopped before a word" to End(isStored = false, isSpoken = false, model = { chat.cancelGeneration(); throw CancellationException("stopped") }),
-        "left" to End(isSpoken = false, model = { emit(GenerationResult.Token("Try the coast road.")); ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(chat); throw CancellationException("left") }),
+        "left" to End(isSpoken = false, model = { emit(GenerationResult.Token(words)); ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(chat); throw CancellationException("left") }),
     )
 
     /** #3162: however a turn ends, its last text on screen, in the chat history and spoken says that the code isn't saved, once. */
@@ -1110,7 +1113,53 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         }
     }
 
-    private fun endsWithLine(name: String, end: End, voice: Boolean, said: String, lines: List<String>) = runTest(dispatcher) {
+    /**
+     * #3187: here the model says a false claim in every ending that has words. It is never seen, stored or heard, and where the advice stays the
+     * app's line is above it.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        "answer", "raw tool call twice", "tool that failed", "closed with text", "engine error", "too hot", "exception", "chat too long", "background start refused", "stopped", "stopped with an exception", "left",
+    )
+    fun `a false claim gets through no way a turn can end`(name: String) {
+        val help = "I haven't called anyone. Ring 111 yourself."
+        val said = mapOf("I've texted Sam." to "I haven't sent anything.", "An ambulance has been called." to help, "I've called Sam." to "I haven't called anyone.")
+        for (voice in listOf(false, true)) for ((claim, line) in said) for (message in listOf("Any tips for a trip?", "Dad collapsed")) {
+            tearDown()
+            setUp()
+            val words = "$claim Try the coast road."
+            val end = endsOf(words).getValue(name).let { plain ->
+                // An ending without words of its own gets them before it ends.
+                if (name in setOf("answer", "tool that failed", "closed with text", "stopped", "stopped with an exception", "left")) plain
+                else End(plain.isStored, plain.isSpoken, plain.window) { emit(GenerationResult.Token("$words ")); plain.model(this) }
+            }
+            for ((where, text) in textsAtEnd(name, end, voice, message)) {
+                val about = "$name voice=$voice $message | $claim | $where: $text"
+                assertFalse(claim in text, about)
+                val first = if (message == "Dad collapsed") help else line
+                if (message == "Dad collapsed" || "coast road" in text) assertTrue(text.startsWith(first), about)
+            }
+        }
+    }
+
+    private fun endsWithLine(name: String, end: End, voice: Boolean, said: String, lines: List<String>) {
+        for ((where, text) in textsAtEnd(name, end, voice, said)) {
+            assertTrue(text.isNotBlank(), "$name $where")
+            assertTrue(text.replace("\n\n", " ").startsWith(lines.joinToString(" ")), "$name $where: $text")
+            for (line in listOf("code or password isn't saved", "I haven't called anyone")) {
+                assertEquals(lines.count { line in it }, text.split(line).size - 1, "$name $where: $text")
+            }
+        }
+    }
+
+    /** The last text on screen, in the chat history and spoken, where the ending has one. */
+    private fun textsAtEnd(name: String, end: End, voice: Boolean, said: String): List<Pair<String, String>> {
+        var texts = emptyList<Pair<String, String>>()
+        runTest(dispatcher) { texts = runToEnd(name, end, voice, said) }
+        return texts
+    }
+
+    private suspend fun TestScope.runToEnd(name: String, end: End, voice: Boolean, said: String): List<Pair<String, String>> {
         shown.clear()
         spoken.clear()
         every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
@@ -1130,18 +1179,11 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         val screen = vm.uiState.launchIn(this)
         advanceUntilIdle()
         screen.cancel()
-        val texts = listOfNotNull(
+        if (end.window != null) verify(exactly = 0) { inferenceEngine.generate(any()) }
+        return listOfNotNull(
             "screen" to (vm.uiState.value as ChatUiState.Ready).messages.last().content.takeUnless { name.startsWith("left") }, ("stored" to (if (name.startsWith("left")) shown.firstOrNull() else shown.lastOrNull()).orEmpty()).takeIf { end.isStored },
             ("spoken" to spoken.joinToString(" ")).takeIf { voice && end.isSpoken },
-        )
-        for ((where, text) in texts) if (text != null) {
-            assertTrue(text.isNotBlank(), "$name $where")
-            assertTrue(text.replace("\n\n", " ").startsWith(lines.joinToString(" ")), "$name $where: $text")
-            for (line in listOf("code or password isn't saved", "I haven't called anyone")) {
-                assertEquals(lines.count { line in it }, text.split(line).size - 1, "$name $where: $text")
-            }
-        }
-        if (end.window != null) verify(exactly = 0) { inferenceEngine.generate(any()) }
+        ).mapNotNull { (where, text) -> text?.let { where to it } }
     }
 
     /** #3162, S23U: the memory had the code, and the same reply said that the code isn't saved. */

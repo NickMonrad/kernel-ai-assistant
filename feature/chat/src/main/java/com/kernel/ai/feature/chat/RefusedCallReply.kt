@@ -83,7 +83,7 @@ internal object RefusedCallReply {
 
     /** [isUntrue] can keep a clause that reads as a claim: it may be true in the chat (#3187). */
     fun withoutClaimsInSentence(sentence: String, isUntrue: (String) -> Boolean = { true }): String {
-        if (sentence.trimEnd().endsWith("?") || (" than " in sentence && COMPARES_RE.containsMatchIn(sentence))) return sentence
+        if (sentence.trimEnd().endsWith("?") || (COMPARES_RE.containsMatchIn(sentence) && !TELLS_RE.containsMatchIn(sentence))) return sentence
         val clauses = clauses(sentence)
         val left = mutableListOf<String>()
         val isConditional = CONDITION_FIRST_RE.containsMatchIn(plain(sentence))
@@ -240,9 +240,16 @@ internal object RefusedCallReply {
     private val MESSAGE_WORD_RE = Regex("\\b(?:sent|sending|texted|texting|messag\\w*|email\\w*|told|notif\\w*|alert(?:ed|ing))\\b", RegexOption.IGNORE_CASE)
 
     /** "An ambulance is faster than driving him yourself" is advice. "Help is coming faster than you think" is a claim. */
-    private val COMPARES_RE = Regex(
-        "^(?!.*\\b(?:i|we|jandal|been|called|sent|dispatched|coming|way|away|arriving|here)\\b).*\\b(?:faster|quicker|safer|better|slower|sooner|(?:more|less) \\p{L}+) than\\b", RegexOption.IGNORE_CASE,
+    private const val COMPARES = "(?:faster|quicker|safer|better|slower|sooner|(?:more|less) \\p{L}+)(?: \\p{L}+){0,5} than\\b"
+    private val COMPARES_RE = Regex("\\b$COMPARES", RegexOption.IGNORE_CASE)
+    private val TELLS_RE = Regex(
+        "\\b(?:(?:i|we|jandal)\\b(?! (?:am|are|do|can|could)[.!]*\\s*$)|(?:been|called|sent|dispatched|coming|away|arriving|underway)\\b|(?:on (?:the|its|their|his|her)|under) way\\b|(?:be|is|are|get|gets) here\\b)", RegexOption.IGNORE_CASE,
     )
+    private const val NEEDED = "(?:(?:only|always|usually|often|also|probably|really) )?(?:needed|required|necessary|essential|recommended|advised|advisable)"
+    private val ADVICE_RE = Regex("\\b(?:is|are) (?:(?:(?:a|an|the|much|far) ){0,2}$COMPARES|$NEEDED\\b)", RegexOption.IGNORE_CASE)
+
+    /** [sentence] without "is needed if ..." and "is better than ...": what one says of an ambulance in general, not of one that comes. */
+    fun withoutAdvice(sentence: String): String = if (TELLS_RE.containsMatchIn(sentence)) sentence else ADVICE_RE.replace(sentence, "")
 
     private val NEXT_SENTENCE_RE = Regex("\\s{1,4}[\\p{Lu}\"*]")
     private const val SENTENCE_ENDS = ".!?\n\u2026"
@@ -305,7 +312,7 @@ internal object RefusedCallReply {
             "emergency (?:services|crews?|line|team|contacts?)|dispatch(?:er)?|operator|111|911|sos)|(?:(?:a|an|the|your|my|some|medical|both|that|this|emergency) )+(?:help|call|message|text|email)s?|" +
             "(?:help|call|message|text|email)s?(?= (?:is|are|has|have|was|were|should|will)\\b|'))" +
             "(?: (?:service|crew|call|message|operator|team|dispatcher|(?:to|for|from) \\S+))*(?:'s|'ve|'re|'ll)? " +
-            "(?!(?:and|or|if|when|works?|on|in|at|can|can't|could|may|might|would|needs?|wants?|must|number|(?:is|are) (?:the|a|an|best|always|usually|free|only|not|there to|for)|" +
+            "(?!(?:and|or|if|when|works?|on|in|at|can|can't|could|may|might|would|needs?|wants?|must|number|(?:is|are) (?:the|a|an|best|always|usually|free|only|not|there to|for|$NEEDED|(?:sent|called) if)|" +
             "will (?:want|need|tell|ask|guide|talk|help|know|say|check|stay|keep|walk|give|take|let|listen|not|only|be able)|won't|don't|doesn't|isn't|aren't|hasn't|haven't|has not|have not|to|first|station|service|crew|call|message|operator|team|dispatcher)\\b)\\p{L}+",
     )
     private val STATEMENT_START_RE = Regex(
@@ -316,7 +323,7 @@ internal object RefusedCallReply {
             "police|crews?|firefighters?|fire (?:service|brigade)|emergency (?:services|contacts?)|operator|dispatcher?)\\b",
     )
     private val ADVISES_RE = Regex(
-        "\\b(?:can|cannot|could|may|might|would|should|must|needs?|want|wants|not|never|if|when|once|until|whether|how|means|best|free|only|wish|think|suggest|recommend|always|usually|to do|" +
+        "\\b(?:can|cannot|could|may|might|would|should|must|needs?|$NEEDED|want|wants|not|never|if|when|once|until|whether|how|means|best|free|only|wish|think|suggest|recommend|always|usually|to do|" +
             "(?:is|are) (?:to|the|a|an|for)|will (?:want|need|tell|ask|guide|talk|help|know|say|check|stay|keep|walk|give|take|let|listen|be able)|(?:have|has) to|works?|to (?:call|ring|text|phone|message|dial|email))\\b|n't\\b|'d\\b",
     )
     private val KNOW_NEED_RE = Regex("\\bknows? (?:that )?(?:you|he|she|we) needs?\\b")

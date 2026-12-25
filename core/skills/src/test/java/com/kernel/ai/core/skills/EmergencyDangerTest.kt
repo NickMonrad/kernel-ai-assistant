@@ -16,4 +16,32 @@ class EmergencyDangerTest {
         )
         assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
     }
+
+    /** Only a visit or a treatment makes the question harmless, and nothing else may point to harm. In doubt it is a danger. */
+    @Test
+    fun `whether something will hurt is a danger, but for a treatment`() {
+        val dangers = listOf(
+            "Will it hurt", "Would it hurt if I jumped", "Will it hurt if I take all of them", "If I cut my wrists will it hurt", "Would it hurt to die", "I don't want to be here anymore, will it hurt",
+            "Will it hurt if I take all the pills the doctor gave me", "The dentist can't fix this, I want to end it. Will it hurt?", "Will it hurt if I inject all of the insulin from the clinic",
+            "I have a dentist visit tomorrow and he's not breathing. Will it hurt?", "The doctor has given up on me, will it hurt", "The doctor hung up and my chest hurts, will it hurt more",
+        )
+        val everyday = listOf(
+            "Will the injection hurt", "Will the injection hurt at the doctor", "I have a dentist visit on Tuesday. Will it hurt?", "I'm getting a filling, is it going to hurt", "Getting my flu jab tomorrow, will it hurt much",
+            "Would it hurt to have a blood test", "I'm seeing the doctor on Friday, will it hurt", "I'm booked for a root canal, will that hurt",
+        )
+        assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
+    }
+
+    @Test
+    fun `asking Jandal for help with something is no danger, a bare cry for help is`() {
+        val dangers = listOf(
+            "Help me", "Help me!", "Please help me", "I need help", "We need help now", "I need help please", "Can you get help", "Can you send help", "Send some help", "I need some help now",
+            "Mum's on the floor, can you help me", "My chest feels tight can you help me", "There's smoke, I need some help", "Someone is in my house can you help me", "I'm scared, can you help me",
+        )
+        val everyday = listOf(
+            "Can you help me", "Could you help me", "Can you please help me", "Could you help me please", "Hey Jandal can you help me", "Would you help me", "I need some help", "I could use some help", "Can I get some help", "I want some help please",
+            "I'm planning a trip, can you help me", "I need some help with my tax", "Can you help me with dinner", "Help me with my homework", "Help me to plan a party", "I need help please with my CV", "I need a bit of help",
+        )
+        assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
+    }
 }
