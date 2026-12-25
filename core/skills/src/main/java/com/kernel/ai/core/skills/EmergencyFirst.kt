@@ -341,7 +341,8 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         val clauses = (routed as? RouteResult.Clauses) ?: return only(input, target, commandsIn(withoutParts(input, cut(input)) { EmergencyCall.namedIn(it.text) != null }))
         val others = clauses.clauses.filter { callIn(it.result) == null }.flatMap { commandsIn(listOf(it.text)) }
         val (named, lines) = clauses.skipped.partition { QuickIntentRouter.isNotDoneLine(it) }
-        return only(input, target, others + named.map(QuickIntentRouter::notDoneIn), lines)
+        // "Remember this. I need an ambulance.": there is nothing to name, so the reply is only the call.
+        return only(input, target, (others + named.map(QuickIntentRouter::notDoneIn)).filter { it.isNotBlank() }, lines)
     }
 
     private fun callIn(route: RouteResult): String? =

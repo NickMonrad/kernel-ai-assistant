@@ -6485,8 +6485,6 @@ class QuickIntentRouter(
         val at = others.firstOrNull { ',' !in own(texts[it]) && !JOINING_WORD_RE.containsMatchIn(texts[it]) && !OTHER_PERSON_RE.containsMatchIn(texts[it]) && hasEmergencyCall(routeTurn(own(texts[it]))) } ?: return null
         val call = routeTurn(own(texts[at])) as? RouteResult.RegexMatch ?: return null
         val rest = texts.filterIndexed { i, text -> i != at && !RememberTurn.isThanks(text) && !RememberTurn.isAgain(text) }.map { it.trimEnd('.', '!', '?', ' ') }
-        // "Remember this. I need an ambulance.": there is nothing to name.
-        if (rest.isEmpty()) return call
         return RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(texts[at], call)), handOff = null, skipped = listOf(notDoneLine(rest)))
     }
 
