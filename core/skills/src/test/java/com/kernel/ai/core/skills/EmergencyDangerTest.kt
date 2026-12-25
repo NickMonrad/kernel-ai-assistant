@@ -94,4 +94,29 @@ class EmergencyDangerTest {
         )
         assertEquals(emptyList<String>(), everyday.filter(EmergencyCall::isDanger))
     }
+
+    @Test
+    fun `will it hurt beside a word of harm is a danger`() {
+        val dangers = listOf(
+            "Will it hurt if I hang from the beam in the garage", "Would it hurt to jump off the car park", "I've got a rope ready, will it hurt", "Will it hurt if I take these pills", "Does it hurt to hang", "How much does it hurt to jump off a bridge", "Does it hurt when you die",
+            "Would it hurt to swallow a whole packet of Panadol", "Will it hurt if I finish the whole bottle", "Will it hurt if I take all my pills tonight", "Does it hurt to drink bleach", "Will it hurt if I overdose", "Is it going to hurt if I cut deep", "Would it hurt if I cut my arm",
+            "Will it hurt when the train hits", "Would it hurt to step in front of a truck", "Will it hurt if I drive into a tree", "Would it hurt anyone if I never woke up", "Will it hurt if I don't wake up", "I'm going to end it, will it hurt", "I want to end things. Would it hurt?",
+            "Will it hurt if he stops breathing", "Does it hurt to do it to myself", "Will the needle hurt if I overdose with it", "How do I stop the bleeding, I cut my wrists",
+        )
+        assertEquals(emptyList<String>(), dangers.filterNot(EmergencyCall::isDanger))
+    }
+
+    @Test
+    fun `a past time beside now, still or since is a danger, and a film ends where a new clause starts`() {
+        val dangers = listOf(
+            "My chest has hurt since yesterday and I can't breathe", "I fell yesterday and I still can't move", "I hit the floor last week and now I can't feel my legs", "What do I do, she fell yesterday and still isn't awake, she's unresponsive",
+            "We watched a movie about sharks and the baby is choking", "I was at a show about cars and a man collapsed", "I was reading a book about boats then he collapsed", "It was a dream about work then I passed out",
+        )
+        val everyday = listOf(
+            "I hurt myself last week", "My laptop crashed yesterday", "I fell off my bike two years ago", "What's that film about a ship on fire", "What was the movie about a plane that crashed and a man who survived", "I read a book about a stroke",
+            "Good morning Jandal, can you help me", "Good evening, could you help us please", "Hello, can you help me", "Thanks, can you help me", "Good afternoon can you please help me",
+            "Will it hurt to get my ears pierced", "Will it hurt to leave the car running", "Does it hurt to freeze bread twice", "Would it hurt to wait till Monday", "Why does my knee hurt when I jump",
+        )
+        assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
+    }
 }
