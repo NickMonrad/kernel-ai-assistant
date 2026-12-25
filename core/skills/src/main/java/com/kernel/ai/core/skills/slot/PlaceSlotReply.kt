@@ -151,6 +151,8 @@ fun placeReplyRunsOtherCommandWithoutLookup(
     if (makesEmergencyCall(route)) return true
     // #3007: "delete all my alarms, no don't" was taken back. The router's own line answers it; it is no place.
     if ((route as? QuickIntentRouter.RouteResult.Clauses)?.replyOnly != null) return true
+    // #2703: "after lunch set a timer" is a command too. The chat asks whether to run it now.
+    if ((route as? QuickIntentRouter.RouteResult.FallThrough)?.later != null) return true
     val matched = matchedIntent(route) ?: return false
     val intent = matched.intentName
     if (intent == pendingIntent && intent != "get_weather") return false

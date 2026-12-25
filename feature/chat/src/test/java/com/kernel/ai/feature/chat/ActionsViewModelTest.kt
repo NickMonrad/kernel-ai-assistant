@@ -265,6 +265,26 @@ class ActionsViewModelTest {
     }
 
     @Test
+    fun `a command for later from Quick Actions goes to chat, which asks, and runs nothing here (#2703)`() = runTest(dispatcher) {
+        val input = "after lunch set a timer for 10 minutes"
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            if (firstArg<String>() == "run_intent") runIntentSkill else null
+        }
+        every { quickIntentRouter.route(input) } returns QuickIntentRouter().route(input)
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.events.collect { events += it }
+        }
+
+        viewModel.executeAction(input)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Any?>(), runIntentSkill.calls)
+        assertEquals(listOf(ActionsViewModel.UiEvent.NavigateToChat(input, speakResponse = false)), events)
+    }
+
+    @Test
     fun `a forget request from Quick Actions hands off to chat and runs nothing here (#2581)`() = runTest(dispatcher) {
         val input = "forget that I'm allergic to nuts"
         val runIntentSkill = CapturingRunIntentSkill()
