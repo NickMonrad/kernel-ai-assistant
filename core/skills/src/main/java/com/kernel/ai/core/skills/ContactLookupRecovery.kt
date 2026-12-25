@@ -44,13 +44,15 @@ object ContactLookupRecovery {
 
     private const val GUIDANCE = "Add them in Tools, People and Contacts."
 
-    private val RELATIONSHIP_WORDS = setOf(
+    /** Relationship and family words. Also the family words a call, text or email reads as a command (SavedNameCheck). */
+    val RELATIONSHIP_WORDS: Set<String> = setOf(
+        "koro", "kuia", "whaea", "nonna", "nanna", "poppa", "granddad", "ma", "pa",
         "wife", "husband", "partner", "girlfriend", "boyfriend", "fiance", "fiancee",
         "mum", "mom", "mother", "mam", "mama", "mummy", "mumma",
         "dad", "father", "pop", "papa", "daddy",
         "son", "daughter", "brother", "sister", "bro", "sis",
         "boss", "manager", "colleague",
-        "nan", "nana", "nanny", "grandma", "grandmother", "granny", "grandad", "grandpa", "grandfather",
+        "nan", "nana", "nanny", "gran", "grandma", "grandmother", "granny", "grandad", "grandpa", "grandfather",
         "aunt", "auntie", "uncle", "cousin", "nephew", "niece",
         "flatmate", "roommate",
     )
@@ -60,10 +62,18 @@ object ContactLookupRecovery {
 
     /**
      * Returns the relationship word for [query] ("my wife" -> "wife"), or null if [query] is not a
-     * relationship word.
+     * relationship word. Case and macrons are ignored ("Grān" -> "gran").
      */
     fun relationshipWordOf(query: String): String? =
-        normaliseQuery(query).takeIf { it in RELATIONSHIP_WORDS }
+        stripMarks(normaliseQuery(query)).takeIf { it in RELATIONSHIP_WORDS }
+
+    /**
+     * The whole-word rule for relationship words (#3048). True when one whole word of [displayName]
+     * equals [word], ignoring case and macrons: "gran" matches "Gran Smith", never "Grant Jones" or "Granger".
+     * Every contact lookup (calls, texts, emails, did-you-mean) uses this one rule.
+     */
+    fun hasWholeWord(word: String, displayName: String): Boolean =
+        tokenise(displayName).contains(stripMarks(word.trim().lowercase()))
 
     /**
      * Sound-alike key for one word. Approximates Double Metaphone for English-ish names:
@@ -210,8 +220,9 @@ object ContactLookupRecovery {
         return text
     }
 
+    /** Words of letters. A letter that is not a-z stays, so "Pał" is not "pa". */
     private fun tokenise(text: String): List<String> =
-        stripMarks(text.lowercase()).split(Regex("[^a-z]+")).filter { it.isNotEmpty() }
+        stripMarks(text.lowercase()).split(Regex("[^\\p{L}\\p{M}]+")).filter { it.isNotEmpty() }
 
     private fun stripMarks(text: String): String =
         Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")

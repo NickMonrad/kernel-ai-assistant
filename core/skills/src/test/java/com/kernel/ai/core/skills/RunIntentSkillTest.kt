@@ -28,6 +28,19 @@ class RunIntentSkillTest {
     }
 
     @Test
+    fun `a model tool call with a refused destination returns the question and runs nothing (#2979)`() = runTest {
+        val tooLong = "one two three four five six seven eight nine ten eleven twelve thirteen"
+        val result = skill.execute(
+            SkillCall("run_intent", mapOf("intent_name" to "navigate_to", "destination" to tooLong)),
+        )
+
+        val failure = result as? SkillResult.Failure
+        assertNotNull(failure) { "Expected Failure, got $result" }
+        assertTrue(failure.toString().contains("Where would you like to go?"), failure.toString())
+        coVerify(inverse = true) { handler.handle(any(), any()) }
+    }
+
+    @Test
     fun `set timer zero seconds is rejected`() = runTest {
         val result = skill.execute(
             SkillCall("run_intent", mapOf(

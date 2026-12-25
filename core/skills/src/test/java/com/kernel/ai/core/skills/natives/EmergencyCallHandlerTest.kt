@@ -10,7 +10,10 @@ import android.net.Uri
 import android.provider.ContactsContract
 import android.telephony.TelephonyManager
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
+import com.kernel.ai.core.memory.AliasLookup
 import com.kernel.ai.core.memory.ContactAliasRepository
+import com.kernel.ai.core.memory.entity.ContactAliasEntity
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
@@ -90,6 +93,7 @@ class EmergencyCallHandlerTest {
         every { telephony.networkCountryIso } returns "nz"
         every { telephony.simCountryIso } returns "nz"
         coEvery { aliases.getByAlias(any()) } returns null
+        coEvery { aliases.lookup(any()) } returns AliasLookup.None
         every { resolver.query(any(), any(), any(), any(), any()) } answers { cursorFor(secondArg(), thirdArg(), arg(3)) }
         LockedActionGate.install(locked = { locked }, optIn = { false })
     }
@@ -102,11 +106,15 @@ class EmergencyCallHandlerTest {
         unmockkStatic(Uri::class)
     }
 
-    /** SQLite's `=` (NOCASE) and `LIKE '%term%'` joined with AND or OR, as the lookups build them. */
+    /** SQLite's `=` (NOCASE), `LIKE '%term%'` and `GLOB` joined with AND or OR, as the lookups build them. */
     private fun cursorFor(projection: Array<String>, selection: String?, args: Array<String>?): Cursor {
         val rows = contacts.filter { (name, _) ->
             val hits = args.orEmpty().map { arg ->
-                if (selection.orEmpty().contains("LIKE")) name.contains(arg.trim('%'), ignoreCase = true) else name.equals(arg, ignoreCase = true)
+                when {
+                    selection.orEmpty().contains("GLOB") -> globRegex(arg).matches(name)
+                    selection.orEmpty().contains("LIKE") -> name.contains(arg.trim('%'), ignoreCase = true)
+                    else -> name.equals(arg, ignoreCase = true)
+                }
             }
             if (selection.orEmpty().contains(" OR ")) hits.any { it } else hits.all { it }
         }
@@ -125,6 +133,27 @@ class EmergencyCallHandlerTest {
             every { getInt(any()) } returns 0
             every { close() } returns Unit
         }
+    }
+
+    /** Regex for the GLOB subset ContactNameGlob writes: `*`, `?` and `[...]` classes (a `[` inside a class is literal). */
+    private fun globRegex(glob: String): Regex {
+        val out = StringBuilder()
+        var i = 0
+        while (i < glob.length) {
+            val c = glob[i]
+            when (c) {
+                '*' -> out.append(".*")
+                '?' -> out.append(".")
+                '[' -> {
+                    val end = glob.indexOf(']', i + 1)
+                    out.append('[').append(glob.substring(i + 1, end).replace("\\", "\\\\").replace("[", "\\[")).append(']')
+                    i = end
+                }
+                else -> out.append(Regex.escape(c.toString()))
+            }
+            i++
+        }
+        return Regex(out.toString())
     }
 
     private val handler by lazy {
@@ -250,6 +279,44 @@ class EmergencyCallHandlerTest {
         assertInstanceOf(SkillResult.Success::class.java, result)
     }
 
+    /** #3013 beside #3125: only a nickname spelled exactly like the service comes before the dialler. */
+    @Test
+    fun `a nickname that is like the service only without its accents does not take the call`() {
+        allPermissions()
+        contacts = listOf("Police Pal" to "0210000002")
+        coEvery { aliases.lookup("police") } returns
+            AliasLookup.Folded(ContactAliasEntity(alias = "pólice", displayName = "Ann Ray", contactId = "9", phoneNumber = "0210000001"))
+        assertDiallerOnly(call("the police"), "111")
+        contacts = emptyList()
+        started.clear()
+        assertDiallerOnly(call("the police"), "111")
+    }
+
+    /** #3001 beside #3125: "Did you mean Pólice?" is never asked about a call for help. */
+    @Test
+    fun `an accent twin of a contact named like the service opens the dialler and asks nothing`() {
+        allPermissions()
+        contacts = listOf("Police" to "0210000001", "Pólice" to "0210000001")
+        assertDiallerOnly(call("the police"), "111")
+    }
+
+    /** #2994 beside #3125: two copies with one number are one person for an ordinary call. For a call for help it stays a doubt. */
+    @ParameterizedTest
+    @ValueSource(strings = ["police", "the police", "the police now", "the police please", "the cops", "the coppers", "the police, he's got a knife"])
+    fun `a contact named like the service and saved twice does not take the call`(words: String) {
+        allPermissions()
+        contacts = listOf("Police" to "0210000001", "Police" to "0210000001")
+        assertDiallerOnly(call(words), "111")
+    }
+
+    @Test
+    fun `an ordinary contact saved twice with one number is still called`() {
+        allPermissions()
+        contacts = listOf("Ambo Dave" to "0210000001", "Ambo Dave" to "0210000001")
+        call("Ambo Dave")
+        assertEquals(listOf(Started(Intent.ACTION_CALL, "tel:0210000001")), started)
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["Police Station Levin", "Policeman Pat", "Ambulance Bay Cafe"])
     fun `a contact whose name only contains the service is not called`(name: String) {
@@ -309,6 +376,34 @@ class EmergencyCallHandlerTest {
     @Test
     fun `an ordinary number still asks for the call permission`() {
         assertInstanceOf(SkillResult.CapabilityRequired::class.java, call("021 111 000"))
+        assertTrue(started.isEmpty())
+    }
+
+    /** A yes to "Did you mean ...?" (the confirm flag) still reaches the dialler for an emergency service. */
+    private fun confirmed(contact: String): SkillResult =
+        runBlocking { handler.handle("make_call", mapOf("contact" to contact, CONTACT_CHOICE_CONFIRM to "true")) }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["111", "ambulance", "the police"])
+    fun `a confirmed emergency service opens the dialler with contacts permission`(contact: String) {
+        allPermissions()
+        confirmed(contact)
+        assertEquals(listOf(Started(Intent.ACTION_DIAL, "tel:111")), started)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["111", "ambulance", "the police"])
+    fun `a confirmed emergency service opens the dialler without contacts permission`(contact: String) {
+        permissions = setOf(android.Manifest.permission.CALL_PHONE)
+        confirmed(contact)
+        assertEquals(listOf(Started(Intent.ACTION_DIAL, "tel:111")), started)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["5", "021 555 1234"])
+    fun `a confirmed number that is not an emergency service is still refused`(contact: String) {
+        allPermissions()
+        assertInstanceOf(SkillResult.Failure::class.java, confirmed(contact))
         assertTrue(started.isEmpty())
     }
 

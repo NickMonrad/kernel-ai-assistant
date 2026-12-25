@@ -214,6 +214,7 @@ class ChatViewModelRecoveryTest {
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         thermalGovernor = thermalGovernor,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     private fun heatGovernor(status: Int): ThermalGovernor = ThermalGovernor(

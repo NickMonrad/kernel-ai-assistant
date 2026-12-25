@@ -296,6 +296,36 @@ class IntentContractRegistry {
                 mutates = true,
                 kind = IntentKind.CONTENT,
             ),
+
+            // ── LOW RISK (#2979: a refused destination or place opens its question, as any contracted slot does) ──
+            IntentContract(
+                intentName = "navigate_to",
+                capability = "Navigate To",
+                requiredSlots = mapOf(
+                    "destination" to SlotSpec(
+                        name = "destination",
+                        promptTemplate = "Where would you like to go?",
+                    ),
+                ),
+                riskLevel = IntentRiskLevel.LOW,
+                mutates = true,
+                kind = IntentKind.DEVICE,
+            ),
+            // The location is optional: "what's the weather" with no place still runs. Only a refused place asks.
+            IntentContract(
+                intentName = "get_weather",
+                capability = "Get Weather",
+                requiredSlots = emptyMap(),
+                optionalSlots = mapOf(
+                    "location" to SlotSpec(
+                        name = "location",
+                        promptTemplate = "Which city or area would you like the weather for?",
+                    ),
+                ),
+                riskLevel = IntentRiskLevel.LOW,
+                mutates = true,
+                kind = IntentKind.INFO,
+            ),
         ) + POLICY_CONTRACTS
     }
 
