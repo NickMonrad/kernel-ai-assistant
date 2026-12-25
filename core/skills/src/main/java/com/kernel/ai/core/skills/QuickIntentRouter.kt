@@ -6868,7 +6868,8 @@ class QuickIntentRouter(
         val main = guardReminderItem(input, guardSmartHomeTarget(input, playDeviceTitle(input, playJoinedQuery(input, routeWithValues(input)))))
         // #2742: a joined object list ("turn on the torch and the lights") names two devices and only one would run. The
         // whole turn goes to the model, so no part of the request is dropped. Only a device or toggle route is checked.
-        if (isJoinedDeviceList(input, main)) {
+        val intent = (main as? RouteResult.NeedsSlot)?.intent ?: (main as? RouteResult.RegexMatch)?.intent
+        if (isJoinedDeviceList(input, main) || RouterFrames.isContactMeOther(intent)) {
             RouteResult.FallThrough(input = input.trim())
         } else {
             payloadCommandBlock(input, main) ?: main

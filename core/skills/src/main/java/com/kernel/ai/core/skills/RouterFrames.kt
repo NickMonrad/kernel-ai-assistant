@@ -1967,6 +1967,8 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
+    private val ME_OTHER_CONTACT_RE = Regex("""^(?:me|myself|us)\s+(?!and\b)\S""", RegexOption.IGNORE_CASE)
+
     /**
      * Pattern-level boundary for a message body (#2740). A send / text / message / email head with a body keyword
      * ("saying", "that", "to say") is a message even when no recipient parses ("send a message to aunt mary jane
@@ -2154,7 +2156,6 @@ internal object RouterFrames {
         }
         // A message head with a body keyword that no rule drafted: the body is framed, so no command in it runs.
         if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) return MessageFrame.Unframed
-        if (EMAIL_ME_OTHER_RE.containsMatchIn(text) && conditional(text) == null) return MessageFrame.Unframed
         return null
     }
 
@@ -2166,6 +2167,10 @@ internal object RouterFrames {
         val text = RouterLeads.strip(normalisedApostrophes(clause)).text.trimEnd('.', '!', '?').trim()
         return TEXT_ME_WHEN_RE.matches(text) || EMAIL_ME_OTHER_RE.containsMatchIn(text) || sayingFrame(text) == MessageFrame.Unframed
     }
+
+    /** "email me the notes" is no email to "me the notes". "email me the weather" still gives the weather. */
+    fun isContactMeOther(intent: QuickIntentRouter.MatchedIntent?): Boolean =
+        intent?.intentName == "send_email" && ME_OTHER_CONTACT_RE.containsMatchIn(intent.params["contact"].orEmpty())
 
     // ── Frames 10a and 10b: notes and list adds (ADR 0023, #2637) ───────────────────────────────────────────────
 

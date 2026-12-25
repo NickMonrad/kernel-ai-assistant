@@ -382,12 +382,21 @@ class RouterFramesMessageTest {
     }
 
     @Test
+    fun `a request the router can answer is still answered after email me`() {
+        assertDraft("email me the weather", "get_weather", emptyMap())
+        assertDraft("email me the battery level", "get_battery", emptyMap())
+        assertDraft("email me how long is left on my timer", "get_timer_remaining", emptyMap())
+    }
+
+    @Test
     fun `a self send and an email with its own slots keep their route`() {
         assertDraft("text me buy milk", "send_sms", mapOf("contact" to "myself", "message" to "buy milk"))
         assertDraft("text me saying wake up", "send_sms", mapOf("contact" to "myself", "message" to "wake up"))
         assertDraft("text mum when you get home call me", "send_sms", mapOf("contact" to "mum", "message" to "when you get home call me"))
         assertAsks("email me about the meeting", "send_email", "body", mapOf("contact" to "me", "subject" to "the meeting"))
         assertAsks("email me saying buy milk", "send_email", "subject", mapOf("contact" to "myself", "body" to "buy milk"))
+        assertAsks("email myself a note saying buy milk", "send_email", "subject", mapOf("contact" to "myself", "body" to "buy milk"))
+        assertAsks("email me and mum about the trip", "send_email", "body", mapOf("contact" to "me and mum", "subject" to "the trip"))
         assertAsks("email me", "send_email", "subject", mapOf("contact" to "me"))
         assertAsks("email dad about the car", "send_email", "body", mapOf("contact" to "dad", "subject" to "the car"))
         assertAsks("send a message saying hi", "send_sms", "contact", mapOf("message" to "hi"))
