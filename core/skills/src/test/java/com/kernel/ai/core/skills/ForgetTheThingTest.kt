@@ -51,6 +51,9 @@ Forget the pottery class please | the pottery class | I go to a pottery class
     @CsvSource(
         "the milk, I like oat milk", "the milk, I'm allergic to milk", "the bread, Nick bakes bread on Sundays", "the pasta, My favourite food is pasta",
         "the washing, I do washing on Mondays", "the boat, I have a car", "the red boat, I have a blue boat", "the rugby, I play rugby",
+        // The word is only the first part of a longer noun.
+        "the milk, I have a milk allergy", "the milk, Nick has a milk intolerance", "the egg, I have an egg allergy", "the dog, My dog allergy is bad",
+        "the coffee, I have a coffee machine", "the bus, My bus stop is on Kea Street", "the gym, My gym membership number is 4417", "the boat, My boat's trailer is red",
     )
     fun `a memory that only has the word in it is not about the thing`(thing: String, memory: String) = assertFalse(ForgetMemoryMatcher.isAbout(thing, memory))
 
