@@ -4723,7 +4723,7 @@ class NativeIntentHandler @Inject constructor(
         }
         return try {
             // Without a new value that is really stored, this is a plain forget request (#3051).
-            val new = (replacement as? ForgetReplacement.New)?.takeUnless { planForget(it.query).aboutDate }
+            val new = (replacement as? ForgetReplacement.New)?.takeUnless { ForgetDateRequest.read(it.query) is ForgetDateRequest.Reading.Asked }
             val saved = new?.let { saveReplacement(it.memory, route, sourceMessageIds) }
             val savedNote = saved?.let { ForgetMemoryReplies.replaced(it.text) }.orEmpty()
             val newStatements = if (saved == null) ForgetMemoryMatcher.newStatements(raw) else emptyList()
