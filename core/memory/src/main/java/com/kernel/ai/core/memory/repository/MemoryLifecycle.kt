@@ -7,6 +7,7 @@ object MemoryStatus {
     /** A newer memory replaced it; `superseded_by` names that memory. */
     const val SUPERSEDED = "superseded"
 
+    /** Old and unused, or beyond the limit. Kept until the user forgets it or deletes its chat, and never recalled. */
     const val ARCHIVED = "archived"
 }
 

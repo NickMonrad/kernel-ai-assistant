@@ -236,6 +236,24 @@ class ForgetMemoryHandlerTest {
         coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("episodic-1"), emptyList()) }
     }
 
+    /** #1828: an archived memory is no longer recalled, but "forget X" still finds it and removes it. */
+    @Test
+    fun yesDeletesAnArchivedMemoryToo() {
+        val archived = EpisodicMemoryEntity(
+            id = "archived-1",
+            conversationId = "conv",
+            content = "Nick mentioned a dentist visit on Friday",
+            createdAt = 0L,
+            status = "archived",
+        )
+        every { memoryRepository.observeEpisodicMemories() } returns flowOf(listOf(archived))
+
+        forget("dentist visit Friday")
+        confirm()
+
+        coVerify(exactly = 1) { memoryRepository.forgetMemoriesAndMessages(emptyList(), listOf("archived-1"), emptyList()) }
+    }
+
     @Test
     fun noMatchSaysSoAndPointsToTheMemoryScreen() {
         val result = assertInstanceOf(SkillResult.DirectReply::class.java, forget("my bank account number"))
