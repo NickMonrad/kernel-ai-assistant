@@ -111,9 +111,17 @@ internal object RouterClauses {
      *   no "please", no connector, and no comma except after the lead.
      * Anything else keeps the dev route: a missed statement is acceptable, a swallowed request is not.
      */
-    fun isStatement(clause: String): Boolean {
+    fun isStatement(clause: String): Boolean = isStatement(clause, STATEMENT_RE)
+
+    /**
+     * [isStatement], and also one whose verb is in the present: "it opens the blue shed", "her husband drives a ute", "Aroha's locker is
+     * 12" (#2951). Only for words beside a remember request, where the user asked for a save. Everywhere else it could make a save.
+     */
+    fun isStatementBesideSave(clause: String): Boolean = isStatement(clause) || isStatement(clause, PRESENT_STATEMENT_RE)
+
+    private fun isStatement(clause: String, shape: Regex): Boolean {
         val text = clause.trim()
-        if (!STATEMENT_RE.containsMatchIn(text)) return false
+        if (!shape.containsMatchIn(text)) return false
         val allowedCommas = if (LEAD_COMMA_RE.containsMatchIn(text)) 1 else 0
         if (text.count { it == ',' } > allowedCommas) return false
         return !hasHead(text) && !commandVerbUsed(text) && !QUESTION_CUE_RE.containsMatchIn(text) &&
@@ -132,6 +140,21 @@ internal object RouterClauses {
             "|(?:[a-z]{2,}ed|bought|went|saw|made|got|took|gave|came|sent|left|lost|found|kept|broke|paid|told|said|knew|thought|felt|ran|wrote))\\b)" +
             "|[a-z][a-z'\u2019-]*\\s+(?:is|are|was|were|has|have|had)\\b" +
             "|(?:i|we|it|that|he|she|they)['\u2019](?:m|re|ve|s)\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** First words that start no name: "let's see if …", "what's …". */
+    private const val NO_NAME = "(?:let|lets|what|who|where|when|how|why|which|if|please|any|some|no)(?:['\u2019]?s)?\\b"
+
+    /** Listed, because "the kitchen lights off" ends in -s too and is a command. */
+    private const val THIRD_PERSON_VERB =
+        "(?:lives|works|likes|loves|hates|prefers|goes|drives|plays|opens|closes|starts|finishes|eats|drinks|takes|speaks|uses|wears|keeps" +
+            "|sits|stays|costs|comes|runs|belongs|studies|teaches)"
+
+    private val PRESENT_STATEMENT_RE = Regex(
+        "^(?:(?:he|she|it)\\s+(?:(?:also|always|usually|often|only|still|never|just)\\s+)?[a-z]{2,}s\\b" +
+            "|(?!$NO_NAME)(?:(?:my|our|his|her|their)\\s+(?:[a-z'\u2019-]+\\s+)?)?[a-z][a-z'\u2019-]*\\s+$THIRD_PERSON_VERB\\b" +
+            "|(?!$NO_NAME)[a-z][a-z-]*['\u2019]s\\s+(?:[a-z'\u2019-]+\\s+){1,3}?(?:is|are|was|were|has|had)\\b)",
         RegexOption.IGNORE_CASE,
     )
 

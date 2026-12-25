@@ -20,6 +20,8 @@ data class ForgetStore(
     val savedDates: List<ForgetDate> = emptyList(),
     /** The user profile as the user wrote it (#3009). */
     val profile: String = "",
+    /** What was just saved in place of the thing to forget (#3051). It is not in [core]. */
+    val replacement: ForgetReplacement.Saved? = null,
 )
 
 /**
@@ -110,6 +112,8 @@ data class ForgetPlan(
     val profile: String = "",
     /** What the request said beside the forget. It is not saved, and the reply after the yes says so (#3006). */
     val newStatements: List<String> = emptyList(),
+    /** The memory saved in place of the forgotten one (#3051). No later plan for this request may find it. */
+    val replacement: ForgetReplacement.Saved? = null,
 ) {
     /** The request states a fact of its own: "I'm allergic to nuts", not "nuts" or "Nick likes". */
     val statesFact: Boolean by lazy(LazyThreadSafetyMode.NONE) {
@@ -266,7 +270,7 @@ object ForgetPlanner {
         val asked = name.shorten(query)
         fun shortened(list: List<ForgetMemoryCandidate>) = list.map { it.copy(text = name.shorten(it.text)) }
         // A vague phrase with no core memory numbers the summaries it matches; otherwise summaries are never numbered.
-        val matched = ForgetMemoryMatcher.coreMatches(asked, shortened(stored.core), name.stems)
+        val matched = ForgetMemoryMatcher.coreMatches(asked, shortened(stored.core), name.stems, stored.replacement?.value)
             .ifEmpty { if (specific) emptyList() else ForgetMemoryMatcher.allMatches(asked, shortened(stored.summaries)) }
         val current = (stored.core + stored.summaries).associateBy { it.id }
         val kept = before?.memories.orEmpty().filter { current[it.id]?.text == it.text }
@@ -286,6 +290,7 @@ object ForgetPlanner {
             changed = before?.memories.orEmpty().map { it.id }.filterTo(HashSet()) { it in current && it !in listed },
             dates = stored.dates,
             profile = stored.profile,
+            replacement = stored.replacement,
         )
         if (memories.isEmpty() && !specific) return empty.keeping(before, stored)
 
