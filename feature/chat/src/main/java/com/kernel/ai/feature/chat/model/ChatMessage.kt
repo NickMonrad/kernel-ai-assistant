@@ -1,5 +1,7 @@
 package com.kernel.ai.feature.chat.model
 
+import com.kernel.ai.core.skills.StartedContact
+
 data class ChatMessage(
     val id: String,
     val role: Role,
@@ -22,6 +24,8 @@ data class ChatMessage(
     val forgetState: String? = null,
     /** #2880: on a reply, the native tokens a replay of this exchange takes. Null when it is not known. */
     val exchangeTokens: Int? = null,
+    /** #3187: the calls, texts and emails started in the turn of this reply. Stored with it, never shown. */
+    val started: List<StartedContact> = emptyList(),
 ) {
     enum class Role { USER, ASSISTANT }
 }
