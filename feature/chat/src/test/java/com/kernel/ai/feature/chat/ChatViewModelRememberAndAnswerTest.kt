@@ -124,6 +124,16 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         LockedActionGate.cancelPending()
     }
 
+    /** Puts back what a case of a long loop changes. A whole [setUp] costs far more than the turn: it rewrites the Log class and stubs every mock again. */
+    private fun nextCase() {
+        LockedActionGate.install(locked = { false }, optIn = { false })
+        LockedActionGate.cancelPending()
+        shown.clear()
+        coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany listOf("user-msg", "assistant-msg")
+        coEvery { conversationRepository.addMessage(any(), "assistant", capture(shown), any(), any(), any()) } returns "assistant-msg"
+    }
+
     /** Each generation runs [tools] on the real toolset, then streams [reply]. */
     private fun model(vararg replies: String, tools: suspend () -> Unit = {}) {
         var pass = 0
@@ -916,9 +926,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code and set your timer. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\nEggs take ten minutes.", tools = timer),
             Case("My shed code is 4471. Set a timer for 5 minutes and tell me how long eggs take.", "I've saved the code, set your timer and deleted your lunch reminder. Eggs take ten minutes.", "$SECRET_NOT_SAVED\n\nTimer set for 5 minutes.\n\n${UnexecutedDataChange.REMOVE.honestReply}\n\nEggs take ten minutes.", tools = timer),
         )) for (end in listOf("finished", "stopped", "left")) {
-            tearDown()
-            setUp()
-            shown.clear()
+            nextCase()
             actionsWork()
             case.before?.let { (said, reply) ->
                 coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()

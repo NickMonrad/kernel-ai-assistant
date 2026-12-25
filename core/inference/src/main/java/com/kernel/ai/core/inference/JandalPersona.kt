@@ -79,11 +79,15 @@ class JandalPersona @Inject constructor(
      * - First reply + morning (05:00–11:59) → open with Morena
      * - First reply + other hours → open with Kia ora
      * - Follow-up reply → explicitly forbid any greeting opener
+     *
+     * @param nameKnown true only when a name is saved and personal reads are allowed this turn (see
+     *   [nameKnownForTurn]). When false the prompt never asks the model to use the user's name (#3055).
      */
     fun buildGreetingInstruction(
         isFirstReply: Boolean,
         mode: PersonaMode = currentPersonaMode,
-    ): String = greetingInstruction(isFirstReply, mode, LocalTime.now().hour)
+        nameKnown: Boolean,
+    ): String = greetingInstruction(isFirstReply, mode, LocalTime.now().hour, nameKnown)
 
     /**
      * Picks [SESSION_VOCAB_COUNT] entries from the vocab pool with LRU cooldown
@@ -184,10 +188,11 @@ class JandalPersona @Inject constructor(
         const val SOURCE = "jandal_persona"
 
         /** Pure form of [buildGreetingInstruction]; [hour] is the local hour of day (0–23). */
-        internal fun greetingInstruction(isFirstReply: Boolean, mode: PersonaMode, hour: Int): String {
+        internal fun greetingInstruction(isFirstReply: Boolean, mode: PersonaMode, hour: Int, nameKnown: Boolean): String {
+            val nameLine = if (nameKnown) NAME_USE_LINE else NO_NAME_LINE
             if (!isFirstReply) {
                 return "Do NOT start this reply with a greeting — you already greeted the user earlier in the conversation. " +
-                    "Use the user's name occasionally for warmth, not as a prefix on every response."
+                    nameLine
             }
             val greetWord = when (mode) {
                 PersonaMode.BORING -> "Open your reply with 'Hello' or 'Hi'."
@@ -197,8 +202,19 @@ class JandalPersona @Inject constructor(
                     "Do not say 'Morena' — it is not morning. Open your reply with 'Kia ora'."
                 }
             }
-            return "$greetWord Use the user's name occasionally for warmth, not as a prefix on every response. " +
+            return "$greetWord $nameLine " +
                 EXACT_FORMAT_GREETING_EXCEPTION
         }
+
+        /** Asks for the name only when one is known; see [nameKnownForTurn]. */
+        internal const val NAME_USE_LINE = "Use the user's name occasionally for warmth, not as a prefix on every response."
+        internal const val NO_NAME_LINE = "Do not address the user by name."
+
+        /**
+         * Whether the prompt may refer to the user by name this turn: a non-blank name is saved and personal
+         * reads are allowed (locked-action gate). Without it, the prompt must not ask for a name (#3055).
+         */
+        fun nameKnownForTurn(name: String?, personalReadsAllowed: Boolean): Boolean =
+            personalReadsAllowed && !name.isNullOrBlank()
     }
 }
