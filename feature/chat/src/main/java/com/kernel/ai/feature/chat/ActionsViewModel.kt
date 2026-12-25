@@ -1075,7 +1075,7 @@ class ActionsViewModel @Inject constructor(
                     params = pending.params,
                     inputMode = pending.inputMode,
                 )
-                if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode)) return@launch
+                if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode) != null) return@launch
                 quickActionDao.insert(result.entity)
                 speakForVoice(
                     pending.inputMode,
@@ -1252,7 +1252,7 @@ class ActionsViewModel @Inject constructor(
                     params = pending.params,
                     inputMode = pending.inputMode,
                 )
-                if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode)) return@launch
+                if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode) != null) return@launch
                 quickActionDao.insert(result.entity)
                 speakForVoice(
                     pending.inputMode,
@@ -1365,7 +1365,7 @@ class ActionsViewModel @Inject constructor(
                     params = pending.params,
                     inputMode = pending.inputMode,
                 )
-                if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode)) return@launch
+                if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode) != null) return@launch
                 quickActionDao.insert(result.entity)
                 speakForVoice(
                     pending.inputMode,
@@ -1459,7 +1459,7 @@ class ActionsViewModel @Inject constructor(
                     params = pending.params,
                     inputMode = pending.inputMode,
                 )
-                if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode)) return@launch
+                if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode) != null) return@launch
                 quickActionDao.insert(result.entity)
                 speakForVoice(
                     pending.inputMode,
@@ -1719,7 +1719,7 @@ class ActionsViewModel @Inject constructor(
                         params = pending.params,
                         inputMode = pending.inputMode,
                     )
-                    if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode)) return@launch
+                    if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode) != null) return@launch
                     quickActionDao.insert(result.entity)
                     speakForVoice(
                         pending.inputMode,
@@ -1808,7 +1808,7 @@ class ActionsViewModel @Inject constructor(
                         params = pending.params,
                         inputMode = pending.inputMode,
                     )
-                    if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode)) return@launch
+                    if (openSlotQuestionIfAsked(result, pending.query, pending.inputMode) != null) return@launch
                     quickActionDao.insert(result.entity)
                     speakForVoice(
                         pending.inputMode,
@@ -2359,7 +2359,10 @@ class ActionsViewModel @Inject constructor(
                     holdPassedOn = true
                     return@launch
                 }
-                if (openSlotQuestionIfAsked(result, pending.originalQuery, pending.inputMode)) return@launch
+                openSlotQuestionIfAsked(result, pending.originalQuery, pending.inputMode, holdSeq)?.let { passedOn ->
+                    holdPassedOn = passedOn
+                    return@launch
+                }
                 quickActionDao.insert(result.entity)
                 holdPassedOn = speakForVoice(
                     pending.inputMode,
@@ -2802,20 +2805,26 @@ class ActionsViewModel @Inject constructor(
 
     /**
      * A SlotQuestion result opens its question in the sheet, as the place question does (#2980). No history row is
-     * written until the question has an answer. Returns true when it opened one; the caller then writes nothing.
+     * written until the question has an answer. Null when it opened none. Otherwise the caller writes nothing, and the
+     * value is whether [holdSeq] passed on to the question's speech (#2372).
      */
-    private fun openSlotQuestionIfAsked(result: ExecutedAction, query: String, inputMode: InputMode): Boolean {
+    private fun openSlotQuestionIfAsked(
+        result: ExecutedAction,
+        query: String,
+        inputMode: InputMode,
+        holdSeq: Int = InferenceGenerationService.NO_HANDOFF,
+    ): Boolean? {
         // Only the did-you-mean contact question opens here; other questions keep their existing path (review r1 M3).
-        val request = result.slotQuestion?.takeIf { it.missingSlot.name == CONTACT_CHOICE_SLOT } ?: return false
+        val request = result.slotQuestion?.takeIf { it.missingSlot.name == CONTACT_CHOICE_SLOT } ?: return null
         pendingPlaceQuestion = null
-        primePendingSlot(
+        return primePendingSlot(
             intentName = request.intentName,
             existingParams = request.existingParams,
             missingSlot = request.missingSlot,
             originalQuery = query,
             inputMode = inputMode,
+            holdSeq = holdSeq,
         )
-        return true
     }
 
     /**
@@ -2864,7 +2873,7 @@ class ActionsViewModel @Inject constructor(
         placeQuestionOffers?.take()?.let { offer ->
             return offerPlaceMiss(query, offer.shapedAfter(query), inputMode, holdSeq)
         }
-        if (openSlotQuestionIfAsked(result, query, inputMode)) return false
+        openSlotQuestionIfAsked(result, query, inputMode, holdSeq)?.let { return it }
         val resultText = listOfNotNull(result.entity.resultText, note).joinToString(" ")
         quickActionDao.insert(result.entity.copy(resultText = resultText))
         return speakForVoice(

@@ -6854,6 +6854,36 @@ class ActionsViewModelVoiceTest {
         }
 
     @Test
+    fun `a voice command holds the service until its did-you-mean contact question stops (#2372, #2980)`() = runTest(dispatcher) {
+        every { InferenceGenerationService.holdForAcceptedReply() } returns 7
+        val smsSkill = mockk<Skill>()
+        every { quickIntentRouter.route("text Mark Smith hi") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(
+                QuickIntentRouter.MatchedIntent(intentName = "send_sms", params = mapOf("contact" to "Mark Smith", "message" to "hi")),
+            )
+        every { skillRegistry.get("send_sms") } returns smsSkill
+        every { smsSkill.name } returns "send_sms"
+        every { smsSkill.description } returns "Send SMS"
+        every { smsSkill.schema } returns SkillSchema()
+        coEvery { smsSkill.execute(any()) } returns SkillResult.SlotQuestion(
+            com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                intentName = "send_sms",
+                existingParams = mapOf("contact" to "Mark Smith", "message" to "hi"),
+                missingSlot = SlotSpec(com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT, "Did you mean Mary Smith?"),
+            ),
+        )
+
+        viewModel.executeAction("text Mark Smith hi", InputMode.Voice)
+        runCurrent()
+        assertEquals("send_sms", viewModel.pendingSlot.value?.request?.intentName)
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+    }
+
+    @Test
     fun `a failed voice command holds the service until its error reply stops (#2372)`() = runTest(dispatcher) {
         every { InferenceGenerationService.holdForAcceptedReply() } returns 8
         every { quickIntentRouter.route("broken command") } throws IllegalStateException("boom")
@@ -6882,6 +6912,7 @@ class ActionsViewModelVoiceTest {
                 startListeningCuePlayer = startListeningCuePlayer,
                 voiceInputPreferences = voiceInputPreferences,
                 kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
             )
             coEvery {
                 voiceInputController.startListening(VoiceCaptureMode.Command)
