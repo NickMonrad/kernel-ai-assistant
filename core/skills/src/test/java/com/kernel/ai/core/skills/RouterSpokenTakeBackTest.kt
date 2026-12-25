@@ -81,7 +81,59 @@ class RouterSpokenTakeBackTest {
             "Remember my sister is vegan, actually don't save that. Egg timer, 6 minutes. Never mind.", "Note that my sister is vegan, actually don't save that. Text Sarah I'm late. Don't bother.",
             "Delete all my alarms. Remember my gate code is 7719. Actually no, don't.", "Add milk to my list. Don't save that. Egg timer, 6 minutes.",
             "Remind me to call mum at 5pm. Don't save that. Egg timer, 6 minutes.", "Remember to tell mum I'm late, no don't save that. Egg timer, 6 minutes.",
-        )) assertTrue(router.route(said) is RouteResult.FallThrough, said)
+        )) assertEquals(QuickIntentRouter.NOTHING_DONE_REPLY, (router.route(said) as? RouteResult.Clauses)?.replyOnly ?: QuickIntentRouter.NOTHING_DONE_REPLY.takeIf { router.route(said) is RouteResult.FallThrough }, said)
+    }
+
+    /** Whatever the rules above miss: a save that still holds its own take-back never runs, and the reply says that nothing was done. */
+    @Test
+    fun `a save that still holds a take-back is refused`() {
+        for (said in listOf(
+            // More than one.
+            "Remember my sister is vegan, actually don't save that. Remember my gate code is 7719, actually don't save that.",
+            // Joined to a command, after one, and with the thing named.
+            "Remember my gate code is 7719, actually don't save that and set an alarm for 7am.", "Remember to buy milk, actually don't save that and set an alarm for 7am.",
+            "Set an alarm for 7am and remember my gate code is 7719. Don't save that.",
+            "Turn on the torch. Make a note that my gate code is 7719, actually don't save that.",
+            "Remember my gate code is 7719. Set an alarm for 7am. Don't save the code.", "Set a timer for 6 minutes. Remember my gate code is 7719. Don't save my code.",
+        )) assertEquals(QuickIntentRouter.NOTHING_DONE_REPLY, (router.route(said) as? RouteResult.Clauses)?.replyOnly, "$said: ${router.route(said)}")
+        // The model reads the rest, and nothing is saved.
+        assertTrue(intents(router.route("Remember my sister is vegan. Don't save that. Remember my gate code is 7719. Don't save that. Set a timer for 6 minutes.")).isEmpty())
+    }
+
+    @Test
+    fun `a refused message with a question or a danger in it goes to the model`() {
+        for (rest in listOf("What should I cook for dinner?", "My baby is choking.")) {
+            val said = "Remember my sister is vegan. Don't save that. Remember my gate code is 7719. Don't save that. $rest"
+            val result = router.route(said)
+            val toModel = (result as? RouteResult.Clauses)?.handOff?.handOff ?: (result as? RouteResult.FallThrough)?.input
+            assertTrue(rest in toModel.orEmpty() && intents(result).isEmpty(), "$said: $result")
+        }
+    }
+
+    @Test
+    fun `facts that only mention saving are saved beside a command`() {
+        for (fact in listOf(
+            "to never save that file as a PDF", "the rule is never save that file as a PDF", "my boss hates it when people don't save that report", "mum said don't save that",
+            "my favourite line is \"actually don't save that and run\"",
+        )) {
+            assertEquals(listOf("set_timer"), intents(router.route("Remember $fact. Set a timer for 6 minutes.")).drop(1), "$fact: ${router.route("Remember $fact. Set a timer for 6 minutes.")}")
+        }
+    }
+
+    @Test
+    fun `words about a danger beside a fact that is taken back reach the model and are never saved`() {
+        for (danger in listOf("My baby is choking.", "My nan isn't breathing.", "I think she's having a seizure.")) {
+            for (said in listOf(
+                "Remember my sister is vegan, actually don't save that. $danger", "Remember my sister is vegan. Actually, don't save that. $danger", "Note that my sister is vegan, actually don't save that. $danger",
+                "Remember my sister is vegan, actually don't save that. Set a timer for 6 minutes. $danger", "Set a timer for 6 minutes. Remember my sister is vegan, actually don't save that. $danger",
+                "Remember my sister is vegan, actually don't save that. $danger Set a timer for 6 minutes.", "Egg timer, 6 minutes. Note that my sister is vegan. Don't save that. $danger",
+            )) {
+                val result = router.route(said)
+                val toModel = (result as? RouteResult.Clauses)?.handOff?.handOff ?: (result as? RouteResult.FallThrough)?.input
+                assertTrue(danger in toModel.orEmpty(), "$said: $result")
+                assertTrue(intents(result).all { it == "set_timer" }, "$said: $result")
+            }
+        }
     }
 
     @Test

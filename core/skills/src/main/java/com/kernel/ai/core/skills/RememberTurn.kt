@@ -120,6 +120,11 @@ internal object RememberTurn {
     fun isExplicitTakeBack(sentence: String): Boolean =
         takeBack(sentence) != null && EXPLICIT_TAKE_BACK_RE.containsMatchIn(plainText(sentence))
 
+    private val CODE_BACK_RE = Regex("^$TAKE_BACK_LEAD$DONT $SAVE_VERB (?:that|this|the|my) (?:[a-z]+ )?(?:code|pin|password)$TAKE_BACK_TAIL$")
+
+    /** An [isExplicitTakeBack], or one that names the code: "don't save the code". */
+    fun isSaveTakeBack(sentence: String): Boolean = isExplicitTakeBack(sentence) || CODE_BACK_RE.containsMatchIn(plainText(sentence))
+
     private val BARE_DONT_RE = Regex("^(?:please )?(?:don't|dont)(?: bother| do (?:that|it))?(?:,? please)?$")
 
     /**

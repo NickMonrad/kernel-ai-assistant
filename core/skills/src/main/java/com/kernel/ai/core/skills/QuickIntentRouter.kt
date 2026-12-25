@@ -6141,8 +6141,9 @@ class QuickIntentRouter(
             routeMessage(withStop).let { if (it is RouteResult.Clauses && it.takenBack != null) return it.copy(input = rawInput.trim()) }
         }
         val route = routeMessage(rawInput)
-        withoutTakenBackFact(rawInput, route)?.let { return it }
-        return when {
+        val without = withoutTakenBackFact(rawInput, route)
+        if (savesTakenBack(rawInput, without ?: route)) return refusedSave(rawInput)
+        return without ?: when {
             route !is RouteResult.FallThrough || route.handOff != null -> route
             route.frame == null -> namedBirthday(rawInput) ?: route
             route.frame == FallThroughFrame.UnsafeClauses -> forgetTakenBack(rawInput) ?: route
@@ -6173,9 +6174,9 @@ class QuickIntentRouter(
         if ((!isSaved && !isIdle) || input.length > RouterClauses.PASTE_CHARS) return null
         val sentences = RememberTurn.sentences(input).map { it.text }
         val texts = sentences.flatMap(::withStops)
-        val refused = if (isIdle) null else RouteResult.FallThrough(input, frame = FallThroughFrame.UnsafeClauses)
+        val refused = if (isIdle) null else refusedSave(input)
         val back = texts.indices.drop(1).filter { isFactTakenBack(texts, it) }.singleOrNull()
-            ?: return refused.takeIf { texts.size > 1 && texts.indices.any { isUnclearTakeBack(texts, it) } }
+            ?: return refused.takeIf { texts.size > 1 && texts.any(::isUnclearTakeBack) }
         val save = factBefore(texts, back) ?: return null
         // After "Scrap that." it is not clear that a later command was meant, so such a turn stays as it is.
         if (route is RouteResult.Clauses && route.takenBack != null && !RememberTurn.isExplicitTakeBack(texts[back])) return null
@@ -6191,7 +6192,19 @@ class QuickIntentRouter(
         if (rest.all { RememberTurn.isThanks(it) || RememberTurn.isLeadWord(it) }) {
             return if (isIdle) null else RouteResult.Clauses(input.trim(), emptyList(), handOff = null, skipped = listOf(TAKEN_BACK), takenBack = content)
         }
-        val left = rest.joinToString(" ") { if (it.last() in ".!?\u2026;") it else "$it." }
+        fun joined(parts: List<String>) = parts.joinToString(" ") { if (it.last() in ".!?\u2026;") it else "$it." }
+        val left = joined(rest)
+        // "My baby is choking.": the model answers it, and it is never a memory.
+        val danger = rest.filter { EmergencyCall.mayBeDanger(it) && !asksToSave(it) && !isOtherCommand(routeTurn(it)) }
+        if (danger.isNotEmpty() && !hasEmergencyCall(routeMessage(left))) {
+            // The model has it already.
+            if (route is RouteResult.FallThrough || (isIdle && (route as? RouteResult.Clauses)?.handOff != null)) return null
+            val others = joined(rest - danger.toSet())
+            val ran = others.takeIf { it.isNotBlank() }?.let(::routeMessage)
+            val clauses = (ran as? RouteResult.Clauses)?.clauses ?: listOfNotNull(ran?.takeIf { it !is RouteResult.FallThrough }?.let { RouteResult.Clauses.Clause(others, it) })
+            val toModel = listOfNotNull(if (ran is RouteResult.FallThrough) others else (ran as? RouteResult.Clauses)?.handOff?.handOff) + danger
+            return RouteResult.Clauses(input.trim(), clauses, modelHandOff(toModel, input), listOf(TAKEN_BACK) + (ran as? RouteResult.Clauses)?.skipped.orEmpty(), takenBack = content)
+        }
         return when (val ran = routeMessage(left)) {
             is RouteResult.RegexMatch, is RouteResult.NeedsSlot -> if (route is RouteResult.RegexMatch && isIdle && ran != route) null else
                 RouteResult.Clauses(input.trim(), listOf(RouteResult.Clauses.Clause(left, ran)), handOff = null, skipped = listOf(TAKEN_BACK), takenBack = content)
@@ -6223,14 +6236,46 @@ class QuickIntentRouter(
 
     private val AND_REMEMBER_RE = Regex(",?\\s+and\\s+(?=(?:remember|note\\s+that|don['\u2019]?t\\s+forget)\\s)", RegexOption.IGNORE_CASE)
 
+    /** "Remember to tell Mum I'm late, no, don't save that." may tell Mum all of it. */
+    private fun isUnclearTakeBack(text: String): Boolean =
+        asksToSave(text) && text.indices.any { text[it] == ',' && RememberTurn.isExplicitTakeBack(text.substring(it + 1).trim()) }
+
     /**
-     * "Remind me to call Mum at 5pm. Don't save that. Set a timer for 6 minutes." would set the reminder and say that it isn't saved, and
-     * "Remember to tell Mum I'm late, no, don't save that." may tell Mum all of it.
+     * The last check, whatever the steps before it read: true when [route] stores something while the message still takes a save back. The
+     * take-back is in the words that are stored, or it is a sentence after them that no step used. Quotes, titles and what someone said are
+     * the user's to keep, and a take-back before the first save is about an earlier message.
      */
-    private fun isUnclearTakeBack(texts: List<String>, at: Int): Boolean =
-        (at in 1 until texts.lastIndex && RememberTurn.isExplicitTakeBack(texts[at]) && !asksToSave(texts[at - 1]) &&
-            (keeps(routeTurn(texts[at - 1])) || keeps(routeTurn(withoutStop(texts[at - 1]))))) ||
-            (asksToSave(texts[at]) && texts[at].indices.any { texts[at][it] == ',' && RememberTurn.isExplicitTakeBack(texts[at].substring(it + 1).trim()) })
+    private fun savesTakenBack(input: String, route: RouteResult): Boolean {
+        val stored = storedBy(route)
+        if (stored.isEmpty() || input.length > RouterClauses.PASTE_CHARS) return false
+        if (stored.any { (text, isToDo) -> SpokenTakeBack.isIn(text, isToDo) }) return true
+        val texts = RememberTurn.sentences(input).flatMap { withStops(it.text) }
+        // "Remember my gate code is 7719. Don't save the code." alone goes to the model beside the save.
+        val isBesideMore = (route as? RouteResult.Clauses)?.let { it.clauses.size > 1 } == true
+        val open = texts.indices.count { at ->
+            (if (isBesideMore) RememberTurn.isSaveTakeBack(texts[at]) else RememberTurn.isExplicitTakeBack(texts[at])) &&
+                texts.take(at).lastOrNull { storedBy(routeTurn(it)).isNotEmpty() || storedBy(routeTurn(withoutStop(it))).isNotEmpty() }?.let { !SpokenTakeBack.mayQuote(it) } == true
+        }
+        return open > if ((route as? RouteResult.Clauses)?.takenBack != null) 1 else 0
+    }
+
+    /** The words that [route] stores, or asks more about to store them, and whether they are a thing to do. */
+    private fun storedBy(route: RouteResult): List<Pair<String, Boolean>> {
+        val intent = when (route) {
+            is RouteResult.Clauses -> return route.clauses.flatMap { storedBy(it.result) }
+            is RouteResult.RegexMatch -> route.intent
+            is RouteResult.NeedsSlot -> route.intent
+            else -> return emptyList()
+        }
+        val isToDo = intent.intentName == "add_to_list" || intent.intentName == "add_reminder"
+        if (!isToDo && intent.intentName !in setOf("save_memory", "save_important_date", "create_note")) return emptyList()
+        return intent.params.values.map { it to isToDo }
+    }
+
+    /** Nothing is saved or run, and a fixed line says so. With a question or a danger in the message, the model answers instead, read-only. */
+    private fun refusedSave(input: String): RouteResult =
+        if (EmergencyCall.mayBeDanger(input) || RememberTurn.sentences(input).any { it.text.endsWith("?") }) RouteResult.FallThrough(input, frame = FallThroughFrame.UnsafeClauses)
+        else commandTakeBack.nothingDone(input)
 
     private fun isFactTakenBack(texts: List<String>, at: Int): Boolean {
         val save = factBefore(texts, at) ?: return false
