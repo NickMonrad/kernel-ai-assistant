@@ -482,4 +482,15 @@ class EmergencyCallHandlerTest {
         }
         assertEquals(emptyList<Started>(), started)
     }
+
+    @Test
+    fun `the model cannot set dialler_only`() {
+        allPermissions()
+        contacts = listOf("Ann Ray" to "0210000001")
+        val result = runBlocking {
+            handler.handle("make_call", mapOf("contact" to "Ann Ray", "dialler_only" to "true"), route = IntentRoute.LLM_TOOL)
+        }
+        assertInstanceOf(SkillResult.Success::class.java, result)
+        assertEquals(listOf(Started(Intent.ACTION_CALL, "tel:0210000001")), started)
+    }
 }

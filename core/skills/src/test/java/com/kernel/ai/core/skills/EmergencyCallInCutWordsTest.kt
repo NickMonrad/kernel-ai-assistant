@@ -81,6 +81,7 @@ class EmergencyCallInCutWordsTest {
     fun `an ordinary call cut where it is a whole call for help opens the dialler`() {
         assertEquals(listOf("call the police"), cuts("call the police station").filter(::calls))
         assertEquals(listOf("call emergency"), cuts("call emergency plumbers").filter(::calls))
+        assertTrue(calls("Text Dave call 111"))
     }
 
     @Test

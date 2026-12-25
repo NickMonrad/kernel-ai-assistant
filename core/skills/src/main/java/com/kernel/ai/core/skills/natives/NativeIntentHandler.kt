@@ -555,9 +555,12 @@ class NativeIntentHandler @Inject constructor(
 
     // ── Close-match question (#2980) ─────────────────────────────────────────
 
-    /** A model-route call never supplies the choice params: they are only set by this handler's own question. */
+    /**
+     * A model-route call never supplies the choice params: they are only set by this handler's own question. Nor does it set
+     * [QuickIntentRouter.DIALLER_ONLY], which is for half-heard calls for help (#3127).
+     */
     private fun contactChoiceParams(params: Map<String, String>, route: IntentRoute): Map<String, String> =
-        if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_KEYS else params
+        if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_KEYS - QuickIntentRouter.DIALLER_ONLY else params
 
     /** The bound contact id, honoured only together with its name (review r1 H6): an id alone never dials. */
     private fun pairedChoiceId(params: Map<String, String>): String? =
