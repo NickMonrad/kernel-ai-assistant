@@ -1651,7 +1651,10 @@ class ChatViewModel @Inject constructor(
                         awaitingVoicePlaybackCompletion = false
                         pendingVoiceReply = false
                         voicePresynthesis.discard()
+                        val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
+                        val heard = event.heardText?.takeUnless { echoedPrompt != null && isRetryPromptEcho(it, echoedPrompt) }
+                        if (heard != null && handleHeardText(heard)) return@collect
                         // #790: Retry before surfacing the error to the user. #1853: not after
                         // an asr4all hand-off; a retry would start the failing native recognizer again.
                         val handedOff = chatVoiceSessionId?.let { voiceInputController.latestNoticeFor(it) } != null
@@ -3774,6 +3777,30 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
+     * #3127: the recogniser failed after it had recognised [heard]. The words go into the text box for the user to check and
+     * send; they never run by themselves, because they may be cut off. The exception is an explicit call for help ("call 111"):
+     * it opens the dialler, never a contact or a direct call. Returns false when a question is open or the box already holds a draft: the usual re-ask follows.
+     */
+    private fun handleHeardText(heard: String): Boolean {
+        val openSlot = conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot?.name
+        val cutCall = quickIntentRouter.emergencyCallInCutWords(heard, answerTo = openSlot)
+        if (cutCall != null && emergencyCallEndsTurn(heard, SubmitMode.Voice, cutCall)) {
+            chatVoiceAwaitingFinal = false
+            return true
+        }
+        if (openSlot != null || _inputText.value.isNotBlank()) return false
+        Log.d(TAG, "ChatViewModel: no match after a partial, text kept for the user (len=${heard.length})")
+        _voiceMode.value = null
+        _voiceCaptureState.value = VoiceCaptureState.Idle
+        replaceInputText(heard)
+        _error.value = HEARD_TEXT_NOTICE
+        if (spokenResponsesEnabled) {
+            viewModelScope.launch { voiceOutputController.speak(VoiceSpeakRequest(HEARD_TEXT_NOTICE)) }
+        }
+        return true
+    }
+
+    /**
      * A capture that heard nothing usable on the chat mic: the silent re-prompt of an open question (#2413), the command
      * re-prompt (#2070), or the error. [message] is the error shown when nothing re-prompts.
      */
@@ -4302,26 +4329,32 @@ class ChatViewModel @Inject constructor(
      * #3126: a call for help never waits for the profile, the model or a reset. In the intro chat, while the model loads or answers,
      * and for a command that comes with a reset, this opens the phone app through the make_call path and returns true. Every other
      * turn returns false and routes as before. A running answer goes on (without speech). The intro question stays open, and a due
-     * reset is left for the next message.
+     * reset is left for the next message. [cutCall] is a call in words that may be cut off (#3127): it always runs here, as it is.
      */
-    private fun emergencyCallEndsTurn(text: String, submitMode: SubmitMode): Boolean {
+    private fun emergencyCallEndsTurn(
+        text: String,
+        submitMode: SubmitMode,
+        cutCall: QuickIntentRouter.MatchedIntent? = null,
+    ): Boolean {
         val busy = inferenceEngine.isGenerating.value || _isLoadingModel.value || _isPreparingResponse.value
-        if (!busy && !pendingIntro && !needsConversationReset) return false
+        if (cutCall == null && !busy && !pendingIntro && !needsConversationReset) return false
         val convId = conversationId ?: return false
         // A due reset drops the open question before routing, so the words are not an answer to it.
         val openSlot = if (needsConversationReset) null else slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name
-        if (!quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)) return false
+        if (cutCall == null && !quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)) return false
         val routed = quickIntentRouter.route(text)
-        val call = ((routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed as? QuickIntentRouter.RouteResult.RegexMatch)
-            ?.intent ?: return false
+        val call = cutCall
+            ?: ((routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed as? QuickIntentRouter.RouteResult.RegexMatch)?.intent
+            ?: return false
         // #3064: what the reply adds about the other parts of the words, which do not run.
         val note = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
         fun noted(reply: String) = listOfNotNull(reply, note).joinToString(" ")
 
         stopVoicePlayback(leaveHandoffAck = true)
         suppressVoiceOutputForCurrentResponse = false
-        if (busy) _voiceMode.value = null
-        replaceInputText("")
+        if (busy || cutCall != null) _voiceMode.value = null
+        // A cut call was never in the text box, so a draft there stays.
+        if (cutCall == null) replaceInputText("") else _voiceCaptureState.value = VoiceCaptureState.Idle
         // As in a normal turn, a call for help ends an open question and a held action, so a later "yes" runs nothing old.
         dropQuestionsForEmergencyCall(convId)
         pendingPlaceDidYouMean = null
@@ -9239,6 +9272,9 @@ internal fun chatCaptureModeFor(pendingSlot: String?, placeDidYouMeanPending: Bo
  */
 /** #2865: the error a promoted partial reports when it does not answer the open yes/no confirm. */
 internal const val PARTIAL_NOT_ANSWER_MESSAGE = "Android speech recognition stopped before returning a result."
+
+/** #3127: said and shown when the words heard before the recogniser failed are put in the text box. */
+internal const val HEARD_TEXT_NOTICE = "I may have missed part of that. Check it, then send it."
 
 /** #2865: openers a cut-off command starts with. Alone they are never an answer to a place question. */
 private val PARTIAL_BARE_OPENERS = setOf("please", "ok", "okay", "sure")

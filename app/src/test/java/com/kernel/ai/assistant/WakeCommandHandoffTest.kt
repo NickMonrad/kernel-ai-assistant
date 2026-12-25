@@ -953,6 +953,19 @@ class WakeCommandHandoffTest {
     }
 
     @Test
+    fun `#3127 error 7 after recognised words ends as other, not as no speech`() = runTest {
+        val noMatch: (Long) -> VoiceInputEvent = { id ->
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.AlertCommand,
+                message = SILENCE_MESSAGE_NATIVE_BLANK_RESULT,
+                captureSessionId = id,
+                heardText = "what time",
+            )
+        }
+        assertEquals(WakeCaptureOutcome.OTHER, captureOutcomeFor(listOf(noMatch, noMatch)))
+    }
+
+    @Test
     fun `a real recognition failure ends as other, not as silence`() = runTest {
         val outcome = captureOutcomeFor(
             listOf(

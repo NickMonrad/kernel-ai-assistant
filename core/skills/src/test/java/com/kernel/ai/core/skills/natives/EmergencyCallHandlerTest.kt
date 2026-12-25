@@ -458,4 +458,39 @@ class EmergencyCallHandlerTest {
         assertEquals("Unlock your phone to do that.", assertInstanceOf(SkillResult.Failure::class.java, gated(contact)).error)
         assertTrue(started.isEmpty())
     }
+
+    /** #3127: the words may be cut off, so not even a contact named exactly like the service may be rung. */
+    @ParameterizedTest
+    @ValueSource(strings = ["the police", "police", "111", "an ambulance"])
+    fun `with dialler_only a saved contact or nickname is never rung`(said: String) {
+        allPermissions()
+        contacts = listOf("Police" to "0210000001", "Ambulance" to "0210000002", "111" to "0210000003")
+        coEvery { aliases.lookup(any()) } returns
+            AliasLookup.Exact(ContactAliasEntity(alias = "police", displayName = "Ann Ray", contactId = "9", phoneNumber = "0210000001"))
+        val result = runBlocking { handler.handle("make_call", mapOf("contact" to said, "dialler_only" to "true")) }
+        assertDiallerOnly(result, "111")
+        verify(exactly = 0) { resolver.query(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `with dialler_only anyone else is not rung at all`() {
+        allPermissions()
+        contacts = listOf("Ann Ray" to "0210000001")
+        for (said in listOf("Ann Ray", "0210000001", "voicemail")) {
+            val result = runBlocking { handler.handle("make_call", mapOf("contact" to said, "dialler_only" to "true")) }
+            assertInstanceOf(SkillResult.Failure::class.java, result)
+        }
+        assertEquals(emptyList<Started>(), started)
+    }
+
+    @Test
+    fun `the model cannot set dialler_only`() {
+        allPermissions()
+        contacts = listOf("Ann Ray" to "0210000001")
+        val result = runBlocking {
+            handler.handle("make_call", mapOf("contact" to "Ann Ray", "dialler_only" to "true"), route = IntentRoute.LLM_TOOL)
+        }
+        assertInstanceOf(SkillResult.Success::class.java, result)
+        assertEquals(listOf(Started(Intent.ACTION_CALL, "tel:0210000001")), started)
+    }
 }

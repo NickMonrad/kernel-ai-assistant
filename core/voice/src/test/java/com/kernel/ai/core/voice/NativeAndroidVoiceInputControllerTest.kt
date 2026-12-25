@@ -192,9 +192,10 @@ class NativeAndroidVoiceInputControllerTest {
 
     // #2944: the debug-only switch that forces a native stall. Off unless the file says before or after.
     @Test
-    fun `parseDebugForcedStall reads only before or after`() {
+    fun `parseDebugForcedStall reads only before, after or nomatch`() {
         assertEquals(DebugForcedStall.BeforeSpeech, parseDebugForcedStall("before"))
         assertEquals(DebugForcedStall.AfterSpeech, parseDebugForcedStall(" after\n"))
+        assertEquals(DebugForcedStall.NoMatchAfterWords, parseDebugForcedStall("nomatch\n"))
         assertEquals(null, parseDebugForcedStall(null))
         assertEquals(null, parseDebugForcedStall(""))
         assertEquals(null, parseDebugForcedStall("maybe"))
@@ -935,6 +936,76 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
         assertTrue(events.none { it is VoiceInputEvent.Error })
         assertTrue(events.none { it is VoiceInputEvent.ListeningStopped })
         collector.cancel()
+    }
+
+    /** #3127: one capture on the on-device recognizer, [callbacks] played on it, and the events it gave. */
+    private fun kotlinx.coroutines.test.TestScope.eventsOf(mode: VoiceCaptureMode, callbacks: RecognitionListener.() -> Unit): List<VoiceInputEvent> {
+        val onDeviceRecognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns onDeviceRecognizer
+        every { onDeviceRecognizer.setRecognitionListener(capture(listener)) } just runs
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+        launch { controller.startListening(mode, allowPlatformFallback = false) }
+        runCurrent()
+        listener.captured.callbacks()
+        runCurrent()
+        collector.cancel()
+        return events
+    }
+
+    @Test
+    fun `#3127 a command partial then error 7 ends with the error and carries the last partial`() = runTest {
+        for (mode in listOf(VoiceCaptureMode.Command, VoiceCaptureMode.Dictation, VoiceCaptureMode.AlertCommand)) {
+            val events = eventsOf(mode) {
+                onPartialResults(partialBundle("Remind me"))
+                onPartialResults(partialBundle("Remind me to feed the cat"))
+                onError(SpeechRecognizer.ERROR_NO_MATCH)
+            }
+            val error = events.filterIsInstance<VoiceInputEvent.Error>().single()
+            assertEquals("Remind me to feed the cat", error.heardText, "$mode")
+            assertEquals(SILENCE_MESSAGE_NATIVE_NO_MATCH, error.message)
+            assertTrue(events.none { it is VoiceInputEvent.Transcript })
+            assertEquals(1, events.count { it is VoiceInputEvent.ListeningStopped })
+        }
+    }
+
+    @Test
+    fun `#3127 the debug switch turns recognised words into a partial and error 7, only in a debug build`(
+        @org.junit.jupiter.api.io.TempDir files: java.io.File,
+    ) = runTest {
+        java.io.File(files, DEBUG_FORCED_STALL_FILE).writeText("nomatch")
+        every { context.filesDir } returns files
+        for (debuggable in listOf(true, false)) {
+            every { context.applicationInfo } returns android.content.pm.ApplicationInfo().apply {
+                flags = if (debuggable) android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE else 0
+            }
+            val events = eventsOf(VoiceCaptureMode.Command) {
+                onBeginningOfSpeech()
+                onResults(partialBundle("Remind me to feed the cat"))
+            }
+            assertEquals(!debuggable, events.any { it is VoiceInputEvent.Transcript })
+            assertEquals(
+                if (debuggable) listOf("Remind me to feed the cat") else emptyList(),
+                events.filterIsInstance<VoiceInputEvent.Error>().map { it.heardText },
+            )
+            assertEquals(1, events.count { it is VoiceInputEvent.ListeningStopped })
+        }
+    }
+
+    @Test
+    fun `#3127 error 7 without a partial, and another error after one, carry no text`() = runTest {
+        val silent = eventsOf(VoiceCaptureMode.Command) {
+            onBeginningOfSpeech()
+            onError(SpeechRecognizer.ERROR_NO_MATCH)
+        }
+        assertEquals(null, silent.filterIsInstance<VoiceInputEvent.Error>().single().heardText)
+        val audio = eventsOf(VoiceCaptureMode.Command) {
+            onPartialResults(partialBundle("Remind me"))
+            onError(SpeechRecognizer.ERROR_AUDIO)
+        }
+        assertEquals(null, audio.filterIsInstance<VoiceInputEvent.Error>().single().heardText)
     }
 
     @Test

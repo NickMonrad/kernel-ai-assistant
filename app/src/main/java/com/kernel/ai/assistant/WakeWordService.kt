@@ -427,7 +427,8 @@ internal suspend fun runWakeAttempt(
                     "stt_recognition_failed",
                     skipRetry = wakeSkipsRetryAfterError(terminalEvent.category, handedOff),
                     errorMessage = terminalEvent.message.takeIf { it.isNotBlank() },
-                    silence = isSilenceError(terminalEvent.category, terminalEvent.message),
+                    // #3127: error 7 after recognised words is not silence.
+                    silence = terminalEvent.heardText == null && isSilenceError(terminalEvent.category, terminalEvent.message),
                 )
             } else {
                 WakeAttemptOutcome.NoTranscript(
