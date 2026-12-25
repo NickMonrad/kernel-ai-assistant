@@ -978,6 +978,7 @@ object ForgetMemoryReplies {
     const val NO_MESSAGES = "There are no chat messages from that forget to delete."
     const val DELETE_TOO_LATE = "That's expired, so I didn't delete anything."
     const val DELETE_FAILED = "I couldn't delete them. Nothing was deleted."
+    const val DELETE_UNSURE = "Say yes to delete them for good, or no to keep them."
     const val DELETE_KEPT = "Okay, I'll leave them in the chat."
 
     /**
@@ -994,19 +995,27 @@ object ForgetMemoryReplies {
         val sep = if (spoken) " " else "\n"
         return "Delete ${if (isOne) "this message" else "these ${messages.size} messages"} from your chats?$sep" +
             list.joinToString(sep) + (if (rest == 0) sep else "$sep$rest more on the screen. ") +
-            "What we just said about forgetting ${if (isOne) "it" else "them"} goes too. This can't be undone. Yes or no?"
+            "My replies about this forget go too. This can't be undone. Yes or no?"
     }
 
     fun messagesDeleted(done: DeletedMessages): String =
-        "Okay, I deleted ${if (done.count == 1) "1 message" else "${done.count} messages"} and what we said about forgetting ${if (done.count == 1) "it" else "them"}." +
-            (if (done.mayBeInTitle) " A chat's title may still mention it. You can rename or delete that chat." else "") +
+        "Okay, I deleted ${if (done.count == 1) "1 message" else "${done.count} messages"} and my replies about forgetting ${if (done.count == 1) "it" else "them"}." +
+            (if (done.hasTitleLeft) " A chat's title may still mention it. You can rename or delete that chat." else "") +
             (if (done.canUndo) " You can still say \"undo the forget\" soon to bring back the rest." else "")
 
-    /** A yes to [deleteQuestion]. "Yes, forget it" can mean "never mind", so it deletes nothing. */
-    fun isYesToDelete(text: String): Boolean =
-        (isYes(text) || ForgetUndoWords.isDeleteMessages(text)) && !normalised(text).contains("forget")
+    /** A plain yes to [deleteQuestion], or a yes and the words. "Yes, forget it" can mean "never mind", so it is none. */
+    fun isYesToDelete(text: String): Boolean = '?' !in text && !isNoToDelete(text) &&
+        (ForgetUndoWords.isYesAndDelete(text) || (isYes(text) && "forget" !in normalised(text)))
 
-    fun isNoToDelete(text: String): Boolean = isNegation(text) || normalised(text) in setOf("forget it", "never mind", "nevermind")
+    /** A no anywhere in the answer, or a word that holds it back in front, keeps the messages. */
+    fun isNoToDelete(text: String): Boolean {
+        val words = normalised(text)
+        return isNegation(text) || words in setOf("forget it", "never mind", "nevermind", "cancel", "stop") ||
+            words.split(" ").any { it in setOf("no", "nope", "nah") } || HOLDS_BACK.containsMatchIn(words)
+    }
+
+    /** "Yes?" or the words without a yes: near a yes, so [deleteQuestion] stays open and Jandal says how to answer. */
+    fun isUnsureToDelete(text: String): Boolean = isYesToDelete(text.replace("?", "")) || ForgetUndoWords.isDeleteMessages(text)
 
     /** Nothing was forgotten, the time is over, it was undone already, or the app was closed since. */
     const val NOTHING_TO_UNDO = "There's nothing I can bring back now."
@@ -1078,6 +1087,7 @@ object ForgetMemoryReplies {
         if (items.size == 1) items[0] else items.dropLast(1).joinToString(", ") + " and " + items.last()
 
     private const val MAX_QUOTES = 3
+    private val HOLDS_BACK = Regex("^(?:don ?t|do not|wait|keep|leave|hold on|hang on)\\b")
 
     /** The fixed reply to "no" on a forget question: the memories are kept and nothing goes to the model. */
     fun keepReply(memoryCount: Int): String = if (memoryCount > 1) "Okay, I'll keep them." else "Okay, I'll keep it."

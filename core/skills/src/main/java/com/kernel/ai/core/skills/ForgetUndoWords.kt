@@ -24,11 +24,11 @@ object ForgetUndoWords {
             "|bring\\s+back\\s+(?:that|it|them|those)|i\\s+want\\s+(?:that|it|them)\\s+back)" + END,
         RegexOption.IGNORE_CASE,
     )
-    private val DELETE_MESSAGES = Regex(
-        "^(?:delete|remove|erase|get\\s+rid\\s+of)\\s+(?:them|it|(?:(?:those|these|that|this|the)\\s+)?(?:(?:chat|forgotten)\\s+)?messages?)" +
-            "(?:\\s+(?:from\\s+(?:the|my|our)\\s+chats?|too|as\\s+well))*" + END,
-        RegexOption.IGNORE_CASE,
-    )
+    private const val DELETE =
+        "(?:delete|remove|erase|get\\s+rid\\s+of)\\s+(?:them|it|(?:(?:those|these|that|this|the)\\s+)?(?:(?:chat|forgotten)\\s+)?messages?)" +
+            "(?:\\s+(?:from\\s+(?:the|my|our)\\s+chats?|too|as\\s+well))*" + END
+    private val DELETE_MESSAGES = Regex("^$DELETE", RegexOption.IGNORE_CASE)
+    private val YES_DELETE = Regex("^(?:yes|yeah|yep|yup)[\\s,.!]+(?:please[\\s,]+)?$DELETE", RegexOption.IGNORE_CASE)
     private val SECOND_THOUGHT = Regex("^(?:(?:oh|no|oops|actually|wait|sorry|yes)[\\s,.!]+)+", RegexOption.IGNORE_CASE)
 
     fun isExplicit(text: String): Boolean = EXPLICIT.matches(withoutLead(text))
@@ -40,6 +40,9 @@ object ForgetUndoWords {
 
     /** "delete those messages" (#2939). It only asks the question, and the chat takes it only straight after the reply to a forget. */
     fun isDeleteMessages(text: String): Boolean = DELETE_MESSAGES.matches(withoutLead(withoutSecondThought(text)))
+
+    /** "yes, delete them": a yes and nothing before it. */
+    fun isYesAndDelete(text: String): Boolean = YES_DELETE.matches(text.trim())
 
     private fun withoutSecondThought(text: String): String = text.trim().replaceFirst(SECOND_THOUGHT, "")
 

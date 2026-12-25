@@ -1050,7 +1050,7 @@ class ChatViewModelForgetMemoryTest {
         }
         coEvery { memoryRepository.deleteHiddenMessages(any(), any(), any()) } answers {
             deleteCalls += Triple(firstArg(), secondArg(), thirdArg())
-            if (canStillUndo) DeletedMessages(2, canUndo = true, untitledChats = emptySet(), mayBeInTitle = false) else null
+            if (canStillUndo) DeletedMessages(2, canUndo = true, untitledChats = emptySet(), hasTitleLeft = false) else null
         }
     }
 
@@ -1077,11 +1077,11 @@ class ChatViewModelForgetMemoryTest {
         assertTrue("Jandal: " in question.content && "can't be undone" in question.content, question.content)
         assertEquals(emptyList<Any>(), deleteCalls)
 
-        val asking = vm.messagesSnapshot.map { it.id } - talk.toSet()
         say(vm, "yes")
 
-        // The talk is the request, its question, the yes, the reply, and the two about deleting. The last yes stays.
-        assertEquals(listOf(Triple(forgetReply, shownInQuestion.map { it.first }, talk + asking)), deleteCalls)
+        // The request is shown too. The talk is only what Jandal said: the forget's question, its reply, and the question here.
+        assertTrue("You: \"forget that I'm allergic to nuts\"" in question.content, question.content)
+        assertEquals(listOf(Triple(forgetReply, shownInQuestion.map { it.first } + talk.first(), listOf(talk[1], talk[3], question.id))), deleteCalls)
         assertEquals(lastReply(vm).id, buttonReply.value)
         assertTrue(vm.messagesSnapshot.all { it.forgetState == "command" })
         verify(exactly = 0) { inferenceEngine.generate(any()) }
@@ -1104,9 +1104,78 @@ class ChatViewModelForgetMemoryTest {
             message("b which?", jandal, "command", "confirm_forget_memory"), message("yes b", user, "command"), message("b gone", jandal, "command", "confirm_forget_memory"),
             message("delete", user, "command"), message("delete?", jandal, "command"),
         )
-        assertEquals(now.map { it.id }, forgetTalk(earlier + now, "b gone"))
-        assertEquals(emptyList<String>(), forgetTalk(earlier, "gone"))
-        assertEquals(listOf("b gone"), forgetTalk(earlier.take(2) + now[5], "b gone"))
+        val talk = forgetTalk(earlier + now, "b gone", listOf("delete?"))
+        assertEquals("forget b", talk.request?.id)
+        assertEquals(listOf("b?", "b which?", "b gone", "delete?"), talk.replies)
+        // Another forget after this one, or anything else, is not its talk.
+        val first = forgetTalk(earlier + now, "a gone", emptyList())
+        assertEquals("forget a", first.request?.id)
+        assertEquals(listOf("a?", "a gone"), first.replies)
+        assertEquals(emptyList<String>(), forgetTalk(earlier, "gone", emptyList()).replies)
+        // Its own question is not found: only the reply, never what stands before it.
+        val alone = forgetTalk(earlier.take(2) + now[4] + now[5], "b gone", emptyList())
+        assertEquals(null, alone.request)
+        assertEquals(listOf("b gone"), alone.replies)
+    }
+
+    /** A second forget after the first: found, nothing found, refused as a joined request, and a "no" (review of #3226). */
+    @Test
+    fun `after a second forget the words never mean the first one (#2939)`() = runTest(dispatcher) {
+        val seconds = listOf(
+            listOf("forget that Nick prefers tea over coffee", "yes, delete it", "yes"),
+            listOf("forget that Nick prefers tea over coffee", "delete those messages", "yes"),
+            listOf("forget that Nick prefers tea over coffee", "no", "delete those messages", "yes"),
+            listOf("forget that my boat is purple", "delete those messages", "yes"),
+            listOf("forget that Nick prefers tea over coffee and set a timer for 5 minutes", "delete those messages", "yes"),
+        )
+        for (second in seconds) {
+            forgetPending.clear()
+            deletedIds.clear()
+            val vm = chatAfterForget()
+            val isTold = second[1] == "yes, delete it"
+            // The reply to the second forget has nothing of its own to delete.
+            if (isTold) coEvery { memoryRepository.messagesHiddenBy(any()) } returns emptyList()
+            second.forEach { say(vm, it); advanceUntilIdle() }
+            assertEquals(emptyList<Any>(), deleteCalls, "$second")
+            assertFalse(vm.getConversationAsText().contains("4417"), "$second")
+            if (isTold) assertEquals(listOf("core-1", "core-2"), deletedIds)
+        }
+    }
+
+    @Test
+    fun `an answer near a yes asks again, and a no in it keeps the messages (#2939)`() = runTest(dispatcher) {
+        for (answer in listOf("yes?", "OK?", "delete it", "delete those messages")) {
+            deleteCalls.clear()
+            val vm = chatAfterForget()
+            say(vm, "delete those messages")
+            say(vm, answer)
+            assertEquals(ForgetMemoryReplies.DELETE_UNSURE, lastReply(vm).content, answer)
+            assertEquals(emptyList<Any>(), deleteCalls, answer)
+            say(vm, "yes")
+            assertEquals(1, deleteCalls.size, answer)
+        }
+        deleteCalls.clear()
+        for (answer in listOf("no, delete those messages", "wait, delete them", "yes, actually no")) {
+            val vm = chatAfterForget()
+            say(vm, "delete those messages")
+            say(vm, answer)
+            assertEquals(ForgetMemoryReplies.DELETE_KEPT, lastReply(vm).content, answer)
+            say(vm, "yes")
+            advanceUntilIdle()
+            assertEquals(emptyList<Any>(), deleteCalls, answer)
+        }
+    }
+
+    @Test
+    fun `a no that also says something else stays in the chat (#2939)`() = runTest(dispatcher) {
+        val vm = chatAfterForget()
+        say(vm, "delete those messages")
+        say(vm, "no, the vet is on Friday")
+        val kept = vm.messagesSnapshot.last { it.role == ChatMessage.Role.USER }.id
+        say(vm, "delete those messages")
+        say(vm, "yes")
+        assertEquals(1, deleteCalls.size)
+        assertFalse(kept in deleteCalls.single().let { it.second + it.third })
     }
 
     @Test
@@ -1168,7 +1237,7 @@ class ChatViewModelForgetMemoryTest {
         say(vm, "no")
         assertEquals(ForgetMemoryReplies.DELETE_KEPT, lastReply(vm).content)
         say(vm, "delete those messages")
-        assertTrue(lastReply(vm).content.startsWith("Delete these 2 messages"))
+        assertTrue(lastReply(vm).content.startsWith("Delete these 3 messages"))
 
         say(vm, "set a timer for 5 minutes")
         advanceUntilIdle()
@@ -1213,7 +1282,7 @@ class ChatViewModelForgetMemoryTest {
         say(vm, "yes")
         assertEquals(ForgetMemoryReplies.DELETE_FAILED, lastReply(vm).content)
         say(vm, "delete those messages")
-        assertTrue(lastReply(vm).content.startsWith("Delete these 2 messages"))
+        assertTrue(lastReply(vm).content.startsWith("Delete these 3 messages"))
     }
 
     @Test
@@ -1226,7 +1295,7 @@ class ChatViewModelForgetMemoryTest {
         runCurrent()
 
         assertEquals("What is for", (vm.uiState.first { it is ChatUiState.Ready } as ChatUiState.Ready).inputText)
-        assertEquals(1, vm.messagesSnapshot.count { it.content.startsWith("Delete these 2 messages") })
+        assertEquals(1, vm.messagesSnapshot.count { it.content.startsWith("Delete these 3 messages") })
         assertEquals(emptyList<Any>(), deleteCalls)
     }
 

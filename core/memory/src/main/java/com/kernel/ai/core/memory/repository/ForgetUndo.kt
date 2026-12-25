@@ -166,8 +166,8 @@ class DeletedMessages(
     val canUndo: Boolean,
     /** Chats whose title was the start of a deleted message. They have no title now. */
     val untitledChats: Set<String>,
-    /** Another title has a word of a deleted message in it, so it may still tell the fact. */
-    val mayBeInTitle: Boolean,
+    /** A chat of a deleted message still has a title, which may tell the fact. */
+    val hasTitleLeft: Boolean,
 )
 
 /** What an undo brought back, and what it could not (#2960). [dates] are still to be saved by the caller. */

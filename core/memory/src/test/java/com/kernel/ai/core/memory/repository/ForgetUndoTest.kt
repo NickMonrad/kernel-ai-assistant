@@ -359,11 +359,11 @@ class ForgetUndoTest {
         val before = tables()
         assertEquals(listOf("m1", "m2"), memory.messagesHiddenBy("reply").map { it.id })
 
-        // m3 was never hidden and x is in another chat, unmarked talk stays too.
+        // m3 was never hidden and is no talk, so it stays also when it is asked for.
         val done = memory.deleteHiddenMessages("reply", listOf("m1", "m2", "m3"), listOf("reply", "question", "m3"))!!
 
         assertEquals(2, done.count)
-        assertTrue(done.canUndo)
+        assertTrue(done.canUndo && done.hasTitleLeft)
         val after = tables()
         assertEquals(before.getValue("messages").filter { it["id"] in setOf("m3", "x") }, after.getValue("messages"))
         assertEquals(before - "messages", after - "messages")
@@ -461,23 +461,23 @@ class ForgetUndoTest {
         forgetWithReply()
         var done = memory.deleteHiddenMessages("reply", listOf("m1", "m2"), emptyList())!!
         assertEquals(setOf("chat"), done.untitledChats)
-        assertFalse(done.mayBeInTitle)
+        assertFalse(done.hasTitleLeft)
         assertNull(db.conversationDao().getById("chat")!!.title)
 
-        db.conversationDao().updateTitle("chat", "Tea for two", 1L)
+        // Any title that stays is reported: a short name such as Max or Leo has to be, too.
+        db.conversationDao().updateTitle("chat", "Leo", 1L)
         memory.forgetMemoriesAndMessages(emptyList(), emptyList(), listOf("m3"), undo = note())
         ForgetUndo.repliedWith("reply")
         done = memory.deleteHiddenMessages("reply", listOf("m3"), emptyList())!!
-        assertEquals("Tea for two", db.conversationDao().getById("chat")!!.title)
-        assertFalse(done.mayBeInTitle)
+        assertEquals("Leo", db.conversationDao().getById("chat")!!.title)
+        assertTrue(done.hasTitleLeft)
     }
 
     @Test
-    fun `a chat name that has a word of a deleted message in it is reported`() = runBlocking {
-        db.conversationDao().updateTitle("chat", "Biscuit the puppy", 1L)
-        forgetWithReply()
-        assertTrue(memory.deleteHiddenMessages("reply", listOf("m1", "m2"), emptyList())!!.mayBeInTitle)
-        assertEquals("Biscuit the puppy", db.conversationDao().getById("chat")!!.title)
+    fun `a request that the question showed counts as one of the messages`() = runBlocking {
+        forgetWithReply("request", "reply")
+        assertEquals(3, memory.deleteHiddenMessages("reply", listOf("m1", "m2", "request"), listOf("reply"))!!.count)
+        assertEquals(mapOf<String, String?>("m3" to null), states())
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -160,8 +160,8 @@ interface MemoryRepository {
     suspend fun messagesHiddenBy(replyId: String): List<MessageEntity>
 
     /**
-     * Deletes those of [messageIds] that the forget with the reply [replyId] hid, and those of [talkIds] that are marked as
-     * the talk about it: whole rows, with their index rows and vectors (#2939). They can't come back; an undo still brings
+     * Deletes [messageIds], which the question showed, and [talkIds]: only those that the forget with the reply [replyId] hid
+     * or that are marked as talk about forgetting. Whole rows, with their index rows and vectors (#2939). They can't come back; an undo still brings
      * back the rest. Null, with nothing deleted, when that forget can't be undone any more. A failure deletes nothing.
      */
     suspend fun deleteHiddenMessages(replyId: String, messageIds: List<String>, talkIds: List<String>): DeletedMessages?

@@ -46,7 +46,6 @@ class MemoryRepositoryImpl @Inject constructor(
     companion object {
         private const val TAG = "KernelAI"
         private const val EPISODIC_VEC_TABLE = "episodic_memories_vec"
-        private val TITLE_WORD = Regex("\\p{L}{4,}|\\d+")
         private const val CORE_VEC_TABLE = "core_memories_vec"
         private const val KIWI_VEC_TABLE = "kiwi_memories_vec"
         /** Active episodic memories. Those beyond it are archived. */
@@ -636,7 +635,7 @@ class MemoryRepositoryImpl @Inject constructor(
         val gone = try {
             db.withTransaction {
                 if (ForgetState.forgets() != slot.held.forgets) return@withTransaction null
-                val rows = messageDao.getByIds(messageIds.filter { it in slot.held.messageIds } + talkIds).filter {
+                val rows = messageDao.getByIds(messageIds + talkIds).filter {
                     it.forgetState == (if (it.id in slot.held.messageIds) ForgetState.FORGOTTEN else ForgetState.COMMAND)
                 }
                 val ids = rows.map { it.id }
@@ -646,12 +645,11 @@ class MemoryRepositoryImpl @Inject constructor(
                 val chats = rows.map { it.conversationId }.distinct().mapNotNull { db.conversationDao().getById(it) }
                 val (untitled, titled) = chats.filter { it.title != null }.partition { chat -> rows.any { it.isTitleOf(chat) } }
                 untitled.forEach { db.conversationDao().clearTitle(it.id) }
-                val words = rows.flatMapTo(HashSet()) { titleWords(it.content) }
                 rows to DeletedMessages(
-                    count = ids.count { it in slot.held.messageIds },
+                    count = ids.count { it in messageIds },
                     canUndo = slot.held.without(ids.toSet()) != null,
                     untitledChats = untitled.map { it.id }.toSet(),
-                    mayBeInTitle = titled.any { chat -> titleWords(chat.title.orEmpty()).any { it in words } },
+                    hasTitleLeft = titled.isNotEmpty(),
                 )
             }
         } catch (e: Throwable) {
@@ -669,8 +667,6 @@ class MemoryRepositoryImpl @Inject constructor(
 
     /** The chat named itself after its first message: see the placeholder title in ChatViewModel. */
     private fun MessageEntity.isTitleOf(chat: ConversationEntity) = chat.title == content.trim().replace('\n', ' ').take(40) + "…"
-
-    private fun titleWords(text: String): List<String> = TITLE_WORD.findAll(text.lowercase()).map { it.value }.toList()
 
     /** In the forget's transaction, so it throws before anything else is written (#3009). */
     private suspend fun removeFromProfile(edit: ForgetProfileEdit) {
