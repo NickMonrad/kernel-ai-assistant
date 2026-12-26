@@ -30,6 +30,7 @@ import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
 import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.ContactChoiceStep
+import com.kernel.ai.core.skills.slot.quietIfLocked
 import com.kernel.ai.core.skills.slot.ReminderSlotReply
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
 import com.kernel.ai.core.skills.slot.SLOT_RETRY_APOLOGY
@@ -127,6 +128,9 @@ private const val CAPTURE_UI_DEADLINE_MS = 40_000L
 /** Spoken and shown after a silent or unrecognised command capture (#790). */
 private const val COMMAND_RETRY_PROMPT = "Sorry, I didn't catch that. Please try again."
 
+/** Answered in chat: a forget asks for a yes there, and an undo belongs to it (#2581, #2960). */
+private val FORGET_CHAT_INTENTS = setOf("forget_memory", "undo_forget")
+
 /** The error a re-ask capture reports when the reopened mic heard only Jandal's own prompt (#2508). */
 private const val ECHO_CAPTURE_MESSAGE = "No speech heard. Try again."
 /** Spoken for a voice hand-off to chat when Speak replies to voice questions is off; the answer then stays in chat (#2290). */
@@ -134,8 +138,6 @@ private const val HANDOFF_ACK_AUTO_SPEAK_OFF = "Sending to Jandal. The answer wi
 /** Spoken for a voice meal-planner hand-off when Speak replies to voice questions is off; the planner continues in chat. */
 private const val HANDOFF_MEAL_PLANNER_AUTO_SPEAK_OFF = "Opening Jandal for meal planning. It will continue in chat."
 
-/** #2581 */
-private const val HANDOFF_FORGET_MEMORY_AUTO_SPEAK_OFF = "Opening Jandal to find that memory. It will continue in chat."
 /** How long a cancelled reply's text identifies its late start (#2240). Late starts arrive within seconds. */
 private const val CANCELLED_SPEECH_TTL_MS = 10_000L
 /** Shortest identifying run of speech text; a reply shorter than this is matched whole (#2240). */
@@ -1964,8 +1966,8 @@ class ActionsViewModel @Inject constructor(
                     is QuickIntentRouter.RouteResult.RegexMatch -> {
                         if (routeResult.intent.intentName == "start_meal_planner") {
                             handoffMealPlannerToChat(normalizedQuery, inputMode, holdSeq)
-                        } else if (routeResult.intent.intentName == "forget_memory") {
-                            handoffForgetMemoryToChat(normalizedQuery, inputMode, holdSeq)
+                        } else if (routeResult.intent.intentName in FORGET_CHAT_INTENTS) {
+                            handoffForgetMemoryToChat(normalizedQuery, routeResult.intent.intentName, inputMode, holdSeq)
                         } else if (!primeInPlaceSlotIfNeeded(normalizedQuery, routeResult.intent, inputMode)) {
                             holdPassedOn = executeRoutedIntent(
                                 normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_REGEX, holdSeq, emergencyNote,
@@ -2516,7 +2518,7 @@ class ActionsViewModel @Inject constructor(
                 existingParams = existingParams,
                 missingSlot = missingSlot,
                 misses = misses,
-            ),
+            ).quietIfLocked(),
             originalQuery = originalQuery,
             inputMode = inputMode,
             questionId = questionId,
@@ -2848,7 +2850,7 @@ class ActionsViewModel @Inject constructor(
         is QuickIntentRouter.RouteResult.FallThrough -> true
         is QuickIntentRouter.RouteResult.Clauses -> replyOnly == null
         is QuickIntentRouter.RouteResult.NeedsSlot -> false
-        is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "start_meal_planner" || intent.intentName == "forget_memory"
+        is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "start_meal_planner" || intent.intentName in FORGET_CHAT_INTENTS
         is QuickIntentRouter.RouteResult.ClassifierMatch -> needsConfirmation || intent.intentName == "start_meal_planner"
     }
 
@@ -2902,16 +2904,20 @@ class ActionsViewModel @Inject constructor(
         _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
     }
 
-    /** #2581 — a forget request is answered in chat, so the yes that deletes the memory reaches the turn that asked. */
-    private suspend fun handoffForgetMemoryToChat(query: String, inputMode: InputMode, holdSeq: Int) {
+    /**
+     * #2581 — a forget request is answered in chat, so the yes that deletes the memory reaches the turn that asked. The history
+     * does not keep the request: it names what must be forgotten (#2960).
+     */
+    private suspend fun handoffForgetMemoryToChat(query: String, intentName: String, inputMode: InputMode, holdSeq: Int) {
+        val isUndo = intentName == "undo_forget"
         val entity = QuickActionEntity(
-            userQuery = query,
-            skillName = "forget_memory_handoff",
-            resultText = "Opening Jandal to find that memory…",
+            userQuery = if (isUndo) "Undo a forget" else "Forget a memory",
+            skillName = "${intentName}_handoff",
+            resultText = if (isUndo) "Opening Jandal to bring that back…" else "Opening Jandal to find that memory…",
             isSuccess = true,
         )
         quickActionDao.insert(entity)
-        speakHandoffAcknowledgement(inputMode, entity.resultText, HANDOFF_FORGET_MEMORY_AUTO_SPEAK_OFF)
+        speakHandoffAcknowledgement(inputMode, entity.resultText, entity.resultText.removeSuffix("…") + ". It will continue in chat.")
         _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
     }
 

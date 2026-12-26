@@ -6149,6 +6149,8 @@ class QuickIntentRouter(
     /** [route] without the #2703 step: a command runs whatever condition stands beside it. */
     private fun routeNow(rawInput: String): RouteResult {
         if (frameBypass()) return routeMessage(rawInput)
+        // #2960: only words that name the forget. A bare "undo" is read by the chat, which knows what it follows.
+        if (ForgetUndoWords.isExplicit(rawInput)) return RouteResult.RegexMatch(MatchedIntent(intentName = "undo_forget", params = emptyMap(), source = "regex"))
         val withStop = SpokenTakeBack.withStop(rawInput)
         if (withStop != null) {
             routeMessage(withStop).let { if (it is RouteResult.Clauses && it.takenBack != null) return it.copy(input = rawInput.trim()) }

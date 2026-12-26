@@ -43,6 +43,9 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_LIST
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_OPTIONS
+import com.kernel.ai.core.skills.slot.ContactChoiceOption
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NAME
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
@@ -939,5 +942,59 @@ class ChatContactChoiceTest {
         chatPartial(vm, "turn on")
 
         assertEquals(before, smsRuns.size)
+    }
+
+    /** #3054: "call mum" with two mums, on a locked phone: a yes calls nobody, the name picks one, and the gate asks for that one. */
+    @Test
+    fun `two mums on a locked phone are asked about, and the picked one needs its own yes`() = runTest(dispatcher) {
+        LockedActionGate.cancelPending()
+        LockedActionGate.install(locked = { true }, optIn = { true })
+        try {
+            val calls = mutableListOf<SkillCall>()
+            every { skillRegistry.get("make_call") } returns object : Skill {
+                override val name = "make_call"
+                override val description = "Call"
+                override val schema = SkillSchema()
+
+                override suspend fun execute(call: SkillCall): SkillResult {
+                    calls += call
+                    call.arguments[CONTACT_CHOICE_ID]?.let { return SkillResult.DirectReply("Calling contact $it.") }
+                    val options = listOf("Mum Jane", "Mum Susan").mapIndexed { i, name -> ContactChoiceOption("${i + 1}", name, name, "021$i") }
+                    return SkillResult.SlotQuestion(
+                        PendingSlotRequest(
+                            intentName = "make_call",
+                            existingParams = call.arguments + mapOf(
+                                CONTACT_CHOICE_OPTIONS to ContactChoiceOption.toJson(options),
+                                CONTACT_CHOICE_LIST to "Mum Jane or Mum Susan",
+                                CONTACT_CHOICE_ASKED_AT to java.time.LocalDateTime.now().toString(),
+                            ),
+                            missingSlot = SlotSpec(CONTACT_CHOICE_SLOT, "I found more than one mum: {contact_choice_list}. Who do you mean?"),
+                        ),
+                    )
+                }
+            }
+            val vm = createViewModel()
+            advanceUntilIdle()
+            for (said in listOf("call mum", "yes")) {
+                send(vm, said)
+                advanceUntilIdle()
+            }
+            assertTrue(vm.getConversationAsText().contains("I found more than one mum: Mum Jane or Mum Susan."), vm.getConversationAsText())
+            // The stored request is what was asked, never the contacts' ids and numbers (review of #3218, N3).
+            val requests = vm.messagesSnapshot.mapNotNull { it.toolCall?.requestJson }
+            assertTrue(requests.any { "mum" in it }, requests.toString())
+            assertFalse(requests.any { "0210" in it || CONTACT_CHOICE_OPTIONS in it }, requests.toString())
+            send(vm, "Susan")
+            advanceUntilIdle()
+            assertTrue(vm.getConversationAsText().contains("Call Mum Susan? Say yes to call."), vm.getConversationAsText())
+            assertFalse(vm.getConversationAsText().contains("Calling contact"), vm.getConversationAsText())
+            send(vm, "yes")
+            advanceUntilIdle()
+            assertTrue(vm.getConversationAsText().contains("Calling contact 2."), vm.getConversationAsText())
+            assertEquals(1, calls.count { CONTACT_CHOICE_ID in it.arguments })
+        } finally {
+            LockedActionGate.cancelPending()
+            LockedActionGate.install(locked = { false }, optIn = { false })
+        }
     }
 }

@@ -72,6 +72,28 @@ class ImportantDateRepository @Inject constructor(
     }
 
     /**
+     * Puts a deleted date back as it was, with its reminder (#2960). A date saved under the same label since then stays:
+     * returns false, unless it is this one, which was never deleted.
+     */
+    suspend fun restore(date: ImportantDateEntity): Boolean {
+        dao.findByNormalizedLabel(date.normalizedLabel)?.let { return it == date }
+        dao.insert(date)
+        if (date.notificationEnabled) {
+            val (globalHour, globalMinute) = notificationPreferences.getNotificationTime()
+            notificationScheduler.schedule(
+                dateId = date.id,
+                label = date.label,
+                month = date.month,
+                day = date.day,
+                year = date.year,
+                notificationHour = date.notificationHour ?: globalHour,
+                notificationMinute = date.notificationMinute ?: globalMinute,
+            )
+        }
+        return true
+    }
+
+    /**
      * Updates the stored notification time and reschedules all existing important-date alarms
      * to use the new time. Called from the settings screen when the user changes the reminder time.
      */
