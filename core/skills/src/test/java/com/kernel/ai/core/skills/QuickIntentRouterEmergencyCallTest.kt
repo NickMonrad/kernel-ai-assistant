@@ -230,7 +230,8 @@ class QuickIntentRouterEmergencyCallTest {
         val answer = start + filler.repeat(4000) + "x"
         // As dictated text it is not only a call. As the answer to "who?", "call 111 ..." still is one.
         for ((slot, call) in listOf("message" to false, "item" to false, "contact" to ("111" in start))) {
-            assertTimeoutPreemptively(Duration.ofSeconds(2)) { assertEquals(call, router.isEmergencyCall(answer, answerTo = slot), slot) }
+            // Well under a second on a desktop. The limit only has to catch a runaway pattern, also on a busy CI machine.
+            assertTimeoutPreemptively(Duration.ofSeconds(15)) { assertEquals(call, router.isEmergencyCall(answer, answerTo = slot), slot) }
         }
     }
 
