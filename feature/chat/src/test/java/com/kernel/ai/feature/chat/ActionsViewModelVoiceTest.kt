@@ -24,6 +24,7 @@ import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
+import com.kernel.ai.core.voice.ASR4ALL_STALL_NOTICE
 import com.kernel.ai.core.voice.CAPTURE_DEADLINE_CATEGORY
 import com.kernel.ai.core.voice.VoiceCaptureAdmissionController
 import com.kernel.ai.core.voice.VoiceInputStartResult
@@ -4911,6 +4912,32 @@ class ActionsViewModelVoiceTest {
         assertEquals("I didn't catch anything", viewModel.error.value)
         assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
         coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+    }
+
+    @Test
+    fun `#2944 room noise that ends in a silent offline listen gets the usual re-prompt`() = runTest(dispatcher) {
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns VoiceInputStartResult.Started(1L)
+        viewModel.startVoiceCommand()
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        voiceInputNotices.emit(VoiceNotice(1L, ASR4ALL_STALL_NOTICE))
+        runCurrent()
+
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                VoiceCaptureMode.Command, "No speech heard. Try again.", captureSessionId = 1L, category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            voiceOutputController.speak(match { it.text.startsWith("Sorry, I didn't catch that") })
+        }
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
     }
 
     @Test

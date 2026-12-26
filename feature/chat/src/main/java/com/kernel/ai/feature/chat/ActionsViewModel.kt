@@ -90,7 +90,7 @@ import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
 import com.kernel.ai.core.voice.isRetryPromptEcho
 import com.kernel.ai.core.voice.slotSkipsEchoGuard
-import com.kernel.ai.core.voice.latestNoticeFor
+import com.kernel.ai.core.voice.handOffBlocksRetry
 import com.kernel.ai.core.voice.noticesFor
 import com.kernel.ai.core.voice.stopListening
 import com.kernel.ai.core.voice.cancelListening
@@ -674,8 +674,7 @@ class ActionsViewModel @Inject constructor(
                         // #790: Auto-retry with reprompt on voice errors during slot-fill or idle command.
                         // #1853: a capture that already handed off to asr4all is not retried; a retry
                         // would start the failing Android native recognizer again.
-                        val handedOff = actionsVoiceSessionId
-                            ?.let { voiceInputController.latestNoticeFor(it) } != null
+                        val handedOff = voiceInputController.handOffBlocksRetry(event)
                         // A deadline-ended capture is not re-prompted: a timeout is not silence (#2078).
                         val retryable = !handedOff && event.category != CAPTURE_DEADLINE_CATEGORY
                         onVoiceCaptureSilence(

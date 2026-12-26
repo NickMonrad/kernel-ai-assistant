@@ -310,6 +310,14 @@ fun VoiceInputController.latestNoticeFor(captureSessionId: Long): String? =
     notices.replayCache.lastOrNull { it.captureSessionId == captureSessionId && it.message.isNotBlank() }?.message
 
 /**
+ * Whether [error] ends a capture that must not be retried because it had moved to the offline model. The exception is
+ * a capture in which the offline model heard nothing: that is plain silence (room noise can stall Android's recognizer),
+ * so it gets the usual "Sorry, I didn't catch that" (#2944).
+ */
+fun VoiceInputController.handOffBlocksRetry(error: VoiceInputEvent.Error): Boolean =
+    !isSilenceError(error.category, error.message) && latestNoticeFor(error.captureSessionId) != null
+
+/**
  * Event flow for a controller's recognizer callbacks. The buffer is unbounded, so `tryEmit`
  * never fails and never suspends, and every collector receives every event in emission order,
  * however slow it is. Events emitted while no collector is subscribed are not replayed.
