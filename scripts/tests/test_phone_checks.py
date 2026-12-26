@@ -22,7 +22,7 @@ import phone_checks as pc  # noqa: E402
 
 SHIPPED = sorted((HERE.parent / "device" / "checks").glob("*.json"))
 SCHEMA = """
-create table conversations (id text, pendingReplyUserMsgId text);
+create table conversations (id text, pendingReplyUserMsgId text, title text);
 create table messages (id text, conversationId text, role text, content text, timestamp integer, forget_state text, toolCallJson text);
 create table core_memories (content text, createdAt integer, origin text, status text);
 create table important_dates (label text, month integer, day integer, created_at integer);
@@ -89,7 +89,7 @@ class FakePhone:
         mid = f"m{self.count}"
         if conv is None:
             conv = self.conv = f"c{self.count}"
-            self.db.execute("insert into conversations values (?, null)", (conv,))
+            self.db.execute("insert into conversations (id) values (?)", (conv,))
         self.db.execute("update conversations set pendingReplyUserMsgId = ? where id = ?", (mid, conv))
         self.db.execute("insert into messages values (?,?,?,?,?,null,null)", (mid, conv, "user", text, self.ms()))
         self.write(f"ADB_INTENT_TRACE commandId=x-{self.count} input=redacted submitMode=Text")
