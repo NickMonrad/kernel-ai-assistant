@@ -208,9 +208,9 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         initJob.join()
 
         assertTrue(initJob.isCancelled)
-        // M1: a cancel is not a kill, but the active guard must survive it.
+        // M1: the active guard survives a cancelled caller. The load itself ran to READY (#3264), so it counts as a clean launch.
         assertEquals(true, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED])
-        verify(exactly = 0) { editor.apply() }
+        assertEquals(1, killGuardStore[FLOAT32_KILL_GUARD_CLEAN_LAUNCHES])
     }
 
     @Test

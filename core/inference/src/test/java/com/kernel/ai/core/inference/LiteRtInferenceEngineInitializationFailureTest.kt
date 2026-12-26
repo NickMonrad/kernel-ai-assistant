@@ -113,7 +113,8 @@ class LiteRtInferenceEngineInitializationFailureTest {
     }
 
     @Test
-    fun `parent cancellation propagates and closes active engine candidate`() = runTest {
+    fun `a load outlives its cancelled caller and the next caller reuses it`() = runTest {
+        // #3264: a chat closed during the load. The load used to be thrown away at its end.
         val mark = mark()
         val enteredInitialize = CountDownLatch(1)
         val finishInitialize = CountDownLatch(1)
@@ -132,18 +133,21 @@ class LiteRtInferenceEngineInitializationFailureTest {
             )
         }
 
-        try {
+        val next = try {
             assertTrue(withContext(Dispatchers.IO) { enteredInitialize.await(5, TimeUnit.SECONDS) })
             initJob.cancel()
+            async { engine.initialize(testConfig()) }.also { runCurrent() }
         } finally {
             finishInitialize.countDown()
         }
         initJob.join()
+        next.await()
 
         assertTrue(initJob.isCancelled)
-        verify(exactly = 1) { anyConstructed<Engine>().close() }
+        assertTrue(engine.isReady.value)
+        verify(exactly = 0) { anyConstructed<Engine>().close() }
         verify(exactly = 1) { anyConstructed<Engine>().initialize() }
-        assertEquals(1, initStageCount(mark, "CANCELLED"))
+        assertEquals(0, initStageCount(mark, "CANCELLED"))
     }
 
     @Test

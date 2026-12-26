@@ -1397,7 +1397,10 @@ class LiteRtInferenceEngine @Inject constructor(
                 // the main thread.
                 InferenceLoadingService.start(context)
                 try {
-                    withContext(LlmDispatcher) {
+                    // #3264: a started load runs to its end, even if the caller is cancelled. The native load cannot be
+                    // interrupted, so a chat closed during it used to throw away about 16 s of loading, and the next chat
+                    // started from zero. Now the next caller waits behind the mutex and finds the engine ready.
+                    withContext(LlmDispatcher + NonCancellable) {
                         closeUnreadyNativeState()
                         // GPU hardware is suspended when the screen is off; delay init until screen is on.
                         if (!waitForScreenInteractive()) {
