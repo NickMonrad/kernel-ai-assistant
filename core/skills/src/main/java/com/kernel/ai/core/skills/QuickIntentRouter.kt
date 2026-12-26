@@ -3082,7 +3082,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "get_weather",
             regex = Regex(
-                """(?:what(?:'s|s| is)\s+the\s+weather(?:\s+like)?|how(?:'s|\s+is)\s+the\s+weather|^weather(?:\s+forecast)?)\s+""" +
+                """^(?:what(?:'s|s| is)\s+the\s+weather(?:\s+like)?|how(?:'s|\s+is)\s+the\s+weather|weather(?:\s+forecast)?)\s+""" +
                     OwnPlace.AROUND_ME + """(?:\s+(?:today|tonight|(?:right\s+)?now))?[.!?]*$""",
                 RegexOption.IGNORE_CASE,
             ),
