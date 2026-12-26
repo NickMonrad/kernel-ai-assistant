@@ -84,6 +84,22 @@ class ForgetUndoAndroidTest {
     }
 
     @Test
+    fun aDeleteOfTheMessagesThatFailsHalfwayDeletesNothingAndCanBeTriedAgain() = runBlocking {
+        val messages = listOf("My dog is called Biscuit.", "Biscuit is a good dog.").map { conversations.addMessage("chat", "user", it) }
+        memory.forgetMemoriesAndMessages(emptyList(), emptyList(), messages, undo = ForgetUndoNote(emptySet(), messagesToDelete = messages.toSet()))
+        ForgetUndo.repliedWith("reply")
+        val sql = database.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER fail_delete BEFORE DELETE ON messages WHEN OLD.id = '${messages[1]}' BEGIN SELECT RAISE(ABORT, 'no'); END")
+
+        assertTrue(runCatching { memory.deleteHiddenMessages("reply", messages, emptyList()) }.isFailure)
+        assertEquals(messages.toSet(), conversations.getMessagesOnce("chat").map { it.id }.toSet())
+
+        sql.execSQL("DROP TRIGGER fail_delete")
+        assertEquals(2, memory.deleteHiddenMessages("reply", messages, emptyList())?.count)
+        assertEquals(emptyList<String>(), conversations.getMessagesOnce("chat").map { it.id })
+    }
+
+    @Test
     fun aForgetThatFailsHoldsNothing() = runBlocking {
         val message = conversations.addMessage("chat", "user", "My dog is called Biscuit.")
         val sql = database.openHelper.writableDatabase

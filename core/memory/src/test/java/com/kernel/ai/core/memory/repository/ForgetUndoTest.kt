@@ -56,6 +56,7 @@ class ForgetUndoTest {
     fun setUp(): Unit = runBlocking {
         ForgetUndo.elapsedMs = { now }
         ForgetUndo.clear()
+        (ForgetState.javaClass.getDeclaredField("removed").apply { isAccessible = true }.get(ForgetState) as MutableSet<*>).clear()
         val context = mockk<Context>(relaxed = true)
         db = Room.inMemoryDatabaseBuilder(context, KernelDatabase::class.java)
             .setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).build()
@@ -336,9 +337,167 @@ class ForgetUndoTest {
         assertFalse(isHeld())
     }
 
+    // ── Deleting the messages too (#2939) ─────────────────────────────────────────────────────────────────────────────
+
+    private suspend fun forgetWithReply(vararg talk: String) {
+        talk.forEach { id ->
+            db.messageDao().insert(
+                MessageEntity(id = id, conversationId = "chat", role = "assistant", content = "Forgotten: \"My dog is called Biscuit\".", thinkingText = null, timestamp = 50L),
+            )
+        }
+        forget()
+        conversations.markForgetCommand(talk.toList())
+        ForgetUndo.repliedWith("reply")
+    }
+
+    @Test
+    fun `deleting takes the rows, index rows and vectors of those messages and of the talk, and nothing else`() = runBlocking {
+        forgetWithReply("reply", "question")
+        // A vector that the forget failed to drop.
+        val leftOver = 1L
+        vectors.upsert(EmbeddingIndexMigration.MESSAGE_TABLE, leftOver, floatArrayOf())
+        val before = tables()
+        assertEquals(listOf("m1", "m2"), memory.messagesToDelete("reply").map { it.id })
+
+        // m3 was never hidden and is no talk, so it stays also when it is asked for.
+        val done = memory.deleteHiddenMessages("reply", listOf("m1", "m2", "m3"), listOf("reply", "question", "m3"))!!
+
+        assertEquals(2, done.count)
+        assertTrue(done.canUndo && done.hasTitleLeft)
+        val after = tables()
+        assertEquals(before.getValue("messages").filter { it["id"] in setOf("m3", "x") }, after.getValue("messages"))
+        assertEquals(before - "messages", after - "messages")
+        assertFalse(leftOver in vectors.all().getValue(EmbeddingIndexMigration.MESSAGE_TABLE))
+        assertEquals(listOf(true, true, true, true, false), listOf("m1", "m2", "reply", "question", "m3").map(ForgetState::isRemoved))
+        // What is held for the undo has no part of them either.
+        assertEquals(emptyList<String>(), ForgetUndo.take("reply")!!.held.let { held -> held.messageIds + held.indexRows.map { it.messageId } })
+    }
+
+    @Test
+    fun `a hidden message that does not state the fact is not offered, and is not deleted when it is asked for`() = runBlocking {
+        memory.forgetMemoriesAndMessages(listOf("dog"), emptyList(), listOf("m1", "m2"), undo = note(toDelete = setOf("m1", "m3")))
+        ForgetUndo.repliedWith("reply")
+        assertEquals(listOf("m1"), memory.messagesToDelete("reply").map { it.id })
+
+        assertEquals(1, memory.deleteHiddenMessages("reply", listOf("m1", "m2", "m3"), emptyList())!!.count)
+
+        assertEquals(mapOf("m2" to ForgetState.FORGOTTEN, "m3" to null), states())
+        // An undo still brings it back, and it is not offered then either.
+        assertEquals(emptyList<Any>(), memory.messagesToDelete("reply"))
+        assertEquals(1, memory.undoForget("reply")!!.messages)
+    }
+
+    @Test
+    fun `an undo after the delete brings back the memory and promises nothing about the messages`() = runBlocking {
+        forgetWithReply("reply")
+        memory.deleteHiddenMessages("reply", listOf("m1", "m2"), listOf("reply"))
+        ForgetUndo.repliedWith("deleted")
+        assertNull(memory.undoForget("reply"))
+
+        val done = memory.undoForget("deleted")!!
+
+        assertEquals(listOf("My dog is called Biscuit"), done.memories)
+        assertEquals(listOf(1, 0, 0, 0), listOf(done.summaries, done.lostSummaries, done.messages, done.lostMessages))
+        assertEquals(mapOf<String, String?>("m3" to null), states())
+        assertEquals(1, db.messageEmbeddingDao().getAllRowIds().size)
+    }
+
+    @Test
+    fun `the time of the undo does not start again, and a forget of messages alone has nothing left to undo`() = runBlocking {
+        forgetWithReply("reply")
+        now += ForgetUndo.KEEP_MS - 1
+        memory.deleteHiddenMessages("reply", listOf("m1"), emptyList())
+        assertTrue(isHeld())
+        now += 1
+        assertNull(memory.undoForget())
+
+        memory.forgetMemoriesAndMessages(emptyList(), emptyList(), listOf("m3"), undo = note())
+        ForgetUndo.repliedWith("two")
+        assertFalse(memory.deleteHiddenMessages("two", listOf("m3"), emptyList())!!.canUndo)
+        assertFalse(isHeld())
+    }
+
+    @Test
+    fun `nothing is deleted after an undo, after the time, for another reply, or after a later forget`() = runBlocking {
+        suspend fun deletesNothing(replyId: String = "reply") {
+            val before = tables()
+            assertNull(memory.deleteHiddenMessages(replyId, listOf("m1", "m2", "m3"), emptyList()))
+            assertEquals(before, tables())
+        }
+        forgetWithReply()
+        deletesNothing("an older reply")
+        memory.undoForget("reply")
+        index.joinBackground()
+        deletesNothing()
+        assertEquals(emptyList<Any>(), memory.messagesToDelete("reply"))
+
+        forgetWithReply()
+        now += ForgetUndo.KEEP_MS
+        assertEquals(emptyList<Any>(), memory.messagesToDelete("reply"))
+        deletesNothing()
+
+        forgetWithReply()
+        memory.forgetMemoriesAndMessages(listOf("other"), emptyList(), emptyList())
+        assertEquals(emptyList<Any>(), memory.messagesToDelete("reply"))
+        deletesNothing()
+    }
+
+    @Test
+    fun `a forget that lands between the two steps of the delete wins`() = runBlocking {
+        forgetWithReply()
+        val block = slot<suspend () -> Any?>()
+        coEvery { any<KernelDatabase>().withTransaction(capture(block)) } coAnswers {
+            ForgetState.forgetRan()
+            block.captured.invoke()
+        }
+        val before = tables()
+
+        assertNull(memory.deleteHiddenMessages("reply", listOf("m1", "m2"), emptyList()))
+
+        assertEquals(before, tables())
+        assertFalse(isHeld())
+    }
+
+    @Test
+    fun `a delete that failed leaves the undo as it was`() = runBlocking {
+        forgetWithReply()
+        coEvery { any<KernelDatabase>().withTransaction(any<suspend () -> Any?>()) } throws IllegalStateException("disk")
+
+        assertTrue(runCatching { memory.deleteHiddenMessages("reply", listOf("m1", "m2"), emptyList()) }.isFailure)
+
+        assertEquals(listOf("m1", "m2"), memory.messagesToDelete("reply").map { it.id })
+        assertFalse(ForgetState.isRemoved("m1"))
+    }
+
+    @Test
+    fun `a chat named after a deleted message loses that name, and any other name stays`() = runBlocking {
+        db.conversationDao().updateTitle("chat", "My dog is called Biscuit.…", 1L)
+        forgetWithReply()
+        var done = memory.deleteHiddenMessages("reply", listOf("m1", "m2"), emptyList())!!
+        assertEquals(setOf("chat"), done.untitledChats)
+        assertFalse(done.hasTitleLeft)
+        assertNull(db.conversationDao().getById("chat")!!.title)
+
+        // Any title that stays is reported: a short name such as Max or Leo has to be, too.
+        db.conversationDao().updateTitle("chat", "Leo", 1L)
+        memory.forgetMemoriesAndMessages(emptyList(), emptyList(), listOf("m3"), undo = note())
+        ForgetUndo.repliedWith("reply")
+        done = memory.deleteHiddenMessages("reply", listOf("m3"), emptyList())!!
+        assertEquals("Leo", db.conversationDao().getById("chat")!!.title)
+        assertTrue(done.hasTitleLeft)
+    }
+
+    @Test
+    fun `a request that the question showed counts as one of the messages`() = runBlocking {
+        forgetWithReply("request", "reply")
+        assertEquals(3, memory.deleteHiddenMessages("reply", listOf("m1", "m2", "request"), listOf("reply"))!!.count)
+        assertEquals(mapOf<String, String?>("m3" to null), states())
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    private fun note() = ForgetUndoNote(memoryIds = setOf("dog"), summaryIds = setOf("summary"))
+    private fun note(toDelete: Set<String> = setOf("m1", "m2", "m3")) =
+        ForgetUndoNote(memoryIds = setOf("dog"), summaryIds = setOf("summary"), messagesToDelete = toDelete)
 
     /** Forgets the dog: a memory that replaced another, a chat summary, two messages and a sentence of the profile. */
     private suspend fun forget(core: String = "dog") = memory.forgetMemoriesAndMessages(

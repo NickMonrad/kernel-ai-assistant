@@ -9,10 +9,12 @@ import com.kernel.ai.core.memory.dao.KiwiMemoryDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.dao.SourceMessage
 import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
+import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import com.kernel.ai.core.memory.entity.MemorySourceEntity
+import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.profile.ProfileRemovals
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
@@ -630,6 +632,48 @@ class MemoryRepositoryImpl @Inject constructor(
             replacement = held.note.replacement,
         )
     }
+
+    override suspend fun messagesToDelete(replyId: String): List<MessageEntity> =
+        messageDao.getByIds(ForgetUndo.messagesToDelete(replyId)).filter { it.forgetState == ForgetState.FORGOTTEN }.sortedBy { it.timestamp }
+
+    override suspend fun deleteHiddenMessages(replyId: String, messageIds: List<String>, talkIds: List<String>) = withContext(NonCancellable) {
+        val slot = ForgetUndo.take(replyId) ?: return@withContext null
+        var vectorRows = emptyList<Long>()
+        val gone = try {
+            db.withTransaction {
+                if (ForgetState.forgets() != slot.held.forgets) return@withTransaction null
+                val rows = messageDao.getByIds(messageIds + talkIds).filter {
+                    if (it.id in slot.held.messageIds) it.forgetState == ForgetState.FORGOTTEN && it.id in slot.held.toDelete else it.forgetState == ForgetState.COMMAND
+                }
+                val ids = rows.map { it.id }
+                // The forget dropped their index rows and vectors already. This also gets a vector that it failed to drop.
+                vectorRows = messageEmbeddingDao.getRowIdsForMessages(ids) + slot.held.indexRows.filter { it.messageId in ids }.map { it.rowId }
+                messageDao.deleteByIds(ids)
+                val chats = rows.map { it.conversationId }.distinct().mapNotNull { db.conversationDao().getById(it) }
+                val (untitled, titled) = chats.filter { it.title != null }.partition { chat -> rows.any { it.isTitleOf(chat) } }
+                untitled.forEach { db.conversationDao().clearTitle(it.id) }
+                rows to DeletedMessages(
+                    count = ids.count { it in messageIds },
+                    canUndo = slot.held.without(ids.toSet()) != null,
+                    untitledChats = untitled.map { it.id }.toSet(),
+                    hasTitleLeft = titled.isNotEmpty(),
+                )
+            }
+        } catch (e: Throwable) {
+            ForgetUndo.putBack(slot)
+            throw e
+        } ?: return@withContext null
+        val (rows, result) = gone
+        val ids = rows.map { it.id }.toSet()
+        slot.held.without(ids)?.let { ForgetUndo.putBackRest(slot, it) }
+        ForgetState.remove(ids)
+        vectorRows.distinct().forEach { runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, it) } }
+        Log.i(TAG, "Deleted ${result.count} forgotten messages and ${ids.size - result.count} about forgetting them")
+        result
+    }
+
+    /** The chat named itself after its first message: see the placeholder title in ChatViewModel. */
+    private fun MessageEntity.isTitleOf(chat: ConversationEntity) = chat.title == content.trim().replace('\n', ' ').take(40) + "…"
 
     /** In the forget's transaction, so it throws before anything else is written (#3009). */
     private suspend fun removeFromProfile(edit: ForgetProfileEdit) {

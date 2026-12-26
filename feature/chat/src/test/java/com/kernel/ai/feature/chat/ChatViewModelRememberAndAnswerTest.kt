@@ -464,6 +464,81 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         verify(exactly = 0) { skillRegistry.get("run_intent") }
     }
 
+    /** #2990 */
+    @Test
+    fun `a call for help beside a note is answered, and the note is saved once`() = runTest(dispatcher) {
+        model(advice)
+        send("Note that the bins go out on Tuesday. I've fallen.")
+        assertEquals(listOf("the bins go out on Tuesday. I've fallen"), contents)
+        assertEquals(adviceWithLine, shown.last())
+        assertTrue(prompts.single().contains("I've fallen."), prompts.single())
+        assertTrue(prompts.single().contains("never say that you did"), prompts.single())
+    }
+
+    /** #2990: the router knows no command in these, so only the gate stops the model. */
+    @Test
+    fun `the model may only read beside a note, whatever the words are`() = runTest(dispatcher) {
+        val sent = mutableListOf<String?>()
+        every { skillRegistry.get("run_intent") } returns object : Skill {
+            override val name = "run_intent"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("Sent.").also { sent += call.arguments["intent_name"] }
+        }
+        for ((said, first) in listOf("Can Moana be told?" to "", "Moana should know I've fallen." to "I haven't called anyone. Ring 111 yourself.\n\n")) {
+            contents.clear()
+            model("Stay still. I've let Moana know.") {
+                kernelAIToolSet.runIntent("send_sms", """{"contact":"Moana","message":"hi"}""")
+                kernelAIToolSet.saveMemory("Moana was told")
+            }
+            send("Note that the bins go out on Tuesday. $said")
+            assertEquals(emptyList<String?>(), sent, said)
+            assertEquals(1, contents.size, "$contents")
+            assertEquals("${first}I haven't sent anything.\n\nStay still.", shown.last(), said)
+        }
+    }
+
+    /** #2990: Quick Actions saved the note before it sent the words here. */
+    @Test
+    fun `a note that a quick action saved is shown and not saved again`() = runTest(dispatcher) {
+        for ((text, saved) in listOf("Note that the bins go out on Tuesday. I've fallen." to "the bins go out on Tuesday. I've fallen", remember to saved)) {
+            val route = realRouter.route(text) as RouteResult.Clauses
+            SavedInPlace.put(text, mapOf((route.clauses.single().result as RouteResult.RegexMatch).intent to "Saved: \"$saved\"."))
+            shown.clear()
+            model(advice)
+            send(text)
+            assertEquals(emptyList<String>(), contents, text)
+            assertEquals(listOf("Saved: \"$saved\".", adviceWithLine), shown, text)
+        }
+        // Only once: the same words later are a new request.
+        send(remember)
+        assertEquals(listOf(saved), contents)
+    }
+
+    /** #2990: a recording skill stands in for the phone, so nothing dials. */
+    @Test
+    fun `a call beside a note is the only thing that runs, and the reply says that the note is not saved`() = runTest(dispatcher) {
+        val called = mutableListOf<String?>()
+        every { skillRegistry.get("make_call") } returns object : Skill {
+            override val name = "make_call"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                called += call.arguments["contact"]
+                return SkillResult.Success("Recorded.")
+            }
+        }
+        for (said in listOf("Note that the bins go out on Tuesday. I need an ambulance.", "Don't forget the bins go out on Tuesday. Get me an ambulance.")) {
+            called.clear()
+            spoken.clear()
+            send(said, voice = true)
+            assertEquals(listOf<String?>("an ambulance"), called, said)
+            assertEquals(emptyList<String>(), contents, said)
+            assertTrue("I haven't done the rest yet" in spoken.single() && "the bins go out on Tuesday" in spoken.single(), "$spoken")
+        }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
     /** #3007 */
     @Test
     fun `a call for help after a taken-back command is answered and nothing runs`() = runTest(dispatcher) {

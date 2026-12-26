@@ -68,6 +68,10 @@ interface MessageDao {
     @Query("UPDATE messages SET forget_state = NULL WHERE id IN (:ids) AND forget_state = 'forgotten'")
     suspend fun unmarkForgotten(ids: List<String>): Int
 
+    /** Whole rows (#2939). Their index rows go with them. */
+    @Query("DELETE FROM messages WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>): Int
+
     /** Records that a finished distillation run read these messages (#1828). */
     @Query("UPDATE messages SET distilled_at = :distilledAtMs WHERE id IN (:ids)")
     suspend fun markDistilled(ids: List<String>, distilledAtMs: Long)

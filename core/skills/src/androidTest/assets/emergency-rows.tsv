@@ -2162,7 +2162,7 @@ Call an ambulance. Forget everything.	an ambulance / I haven't done the rest yet
 Turn on the torch. No wait, don't then call 111	111 / I haven't done the rest yet: turn on the torch. Ask me again.
 call 111 and forget everything.	111 / I haven't done the rest yet: forget everything. Ask me again.
 Delete my memory about the shed then call an ambulance	an ambulance / I haven't done the rest yet: delete my memory about the shed. Ask me again.
-Remember I like tea. My baby is choking. Get me an ambulance. Save that.	-
+Remember I like tea. My baby is choking. Get me an ambulance. Save that.	an ambulance / I haven't done the rest yet: remember I like tea. Ask me again.
 Remind me at half 5 to feed the cat then call an ambulance	-
 Forget everything. Phone triple one.	111 / I haven't done the rest yet: forget everything. Ask me again.
 Add milk to the shopping list. No, scrap that, ring the police	the police / I haven't done the rest yet: add milk to the shopping list. Ask me again.
@@ -2228,7 +2228,7 @@ Phone triple one. Remember the milk is off. Please don't keep it.	111 / I haven'
 Forget X. My bike is blue, keep that in mind. Call an ambulance.	an ambulance
 Remind me at half 5 to feed the cat. Get me an ambulance. Save that.	an ambulance / I haven't done the rest yet: remind me at half 5 to feed the cat. Ask me again.
 Forget Paris. How much is Rome then ring the police	the police / I haven't done the rest yet: forget Paris, how much is Rome. Ask me again.
-Remember I park on level 2. Remember that. Get me an ambulance. Thanks.	-
+Remember I park on level 2. Remember that. Get me an ambulance. Thanks.	an ambulance / I haven't done the rest yet: remember I park on level 2, remember that. Ask me again.
 Delete my memory about the shed. Ring the police.	the police / I haven't done the rest yet: delete my memory about the shed. Ask me again.
 Forget everything and ring the police	the police / I haven't done the rest yet: forget everything. Ask me again.
 Add milk to the shopping list. No, scrap that. Phone triple one. Save that.	111 / I won't add milk to the shopping list. I haven't done the rest yet: save that. Ask me again.
@@ -2280,7 +2280,7 @@ Get me an ambulance. Remember my gate code is 7719. Forget my shed code.	an ambu
 Add milk to the shopping list. No, scrap that then call 111	111 / I haven't done the rest yet: add milk to the shopping list. Ask me again.
 Delete all my alarms. No, don't and get me an ambulance	an ambulance / I haven't done the rest yet: delete all my alarms. Ask me again.
 Forget everything. Ring the police.	the police / I haven't done the rest yet: forget everything. Ask me again.
-Remember I like tea. My baby is choking. Get me an ambulance.	-
+Remember I like tea. My baby is choking. Get me an ambulance.	an ambulance / I haven't done the rest yet: remember I like tea. Ask me again.
 Remind me at half 5 to feed the cat. Call 111. Thanks.	111 / I haven't done the rest yet: remind me at half 5 to feed the cat. Ask me again.
 Remember my gate code is 7719. What's the weather? Call an ambulance. Remember my gate code is 7719. What's the weather?	an ambulance / I haven't done the rest yet: remember my gate code is 7719, what's the weather. Ask me again.
 Forget my shed code. Is that ok? Phone triple one. Save that.	111 / I haven't done the rest yet: forget my shed code, is that ok. Ask me again.
