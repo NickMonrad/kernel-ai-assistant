@@ -393,7 +393,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
     private fun isCommand(text: String): Boolean = QUESTION_RE.containsMatchIn(text) || SEARCH_RE.containsMatchIn(text) || when (val route = plainRoute(text)) {
         is RouteResult.RegexMatch -> route.intent.intentName != "save_memory" || RouterClauses.isExplicitSave(text) || KEEP_RE.containsMatchIn(text)
         is RouteResult.NeedsSlot, is RouteResult.ClassifierMatch, is RouteResult.Clauses -> true
-        is RouteResult.FallThrough -> route.frame == null && (RouterClauses.hasHead(text) || OTHER_HEAD_RE.containsMatchIn(text))
+        is RouteResult.FallThrough -> (route.frame == null || RouterFrames.isMessageForModel(text)) && (RouterClauses.hasHead(text) || OTHER_HEAD_RE.containsMatchIn(text))
     }
 
     private companion object {
