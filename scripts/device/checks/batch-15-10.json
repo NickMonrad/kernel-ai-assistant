@@ -1,0 +1,10 @@
+{
+  "about": "Typed rows of batch 15-10 for #3239, #3246 and their overlap with #3244. All facts are made up. The other changes have their own files: day-after-tomorrow, calendar-named-day, my-location-3249, lead-in-words.",
+  "queries": {"new-memories": "select content from core_memories where createdAt >= :t0"},
+  "checks": [
+    {"id": "T1", "prs": [3239], "about": "\"don't save the code\" alone takes the code back (#3229)", "chats": [{"messages": [{"text": "Remember my test gate code is 7719. Don't save the code.", "expect": [{"reply": "I won't save that"}]}]}], "expect": [{"db": "@new-memories", "rows": 0}]},
+    {"id": "N1", "prs": [3246], "about": "an anniversary that is told is a date (#2844)", "chats": [{"messages": [{"text": "Our anniversary is on 3 March.", "expect": [{"log": "save_important_date"}, {"reply": "3 March|March 3"}]}]}], "expect": [{"db": "select label from important_dates where created_at >= :t0 and month = 3 and day = 3", "rows": 1}], "after": ["Remove our anniversary from my important dates"]},
+    {"id": "N2", "prs": [3246], "about": "\"remember\" with a full stop is a date too, and no plain memory (#2844)", "chats": [{"messages": [{"text": "Remember Testa's birthday is 14 May.", "expect": [{"log": "save_important_date"}, {"reply": "14 May|May 14"}]}]}], "expect": [{"db": "select label from important_dates where created_at >= :t0 and month = 5 and day = 14", "rows": 1}, {"db": "@new-memories", "rows": 0}], "after": ["Remove Testa's birthday from my important dates"]},
+    {"id": "N3", "prs": [3244, 3246], "about": "\"by the way\" in front of a reminder for the day after tomorrow: asks the time, clean item", "chats": [{"messages": [{"text": "By the way, remind me to feed the cat the day after tomorrow", "expect": [{"reply": "feed the cat\\?"}]}, "8am"]}], "expect": [{"db": "select text from list_items where createdAt >= :t0 and lower(text) = 'feed the cat' and date(notificationTime / 1000, 'unixepoch', 'localtime') = date(createdAt / 1000, 'unixepoch', 'localtime', '+2 days')", "rows": 1}], "after": ["Delete the reminder to feed the cat"]}
+  ]
+}
