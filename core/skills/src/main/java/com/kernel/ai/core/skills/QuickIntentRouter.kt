@@ -5863,7 +5863,10 @@ class QuickIntentRouter(
     /** Range/keyword params for calendar read phrasings; no range means the skill's default (today). */
     private fun calendarReadParams(raw: String, keyword: String? = null): Map<String, String> {
         val lower = raw.lowercase()
+        // #3240: the weekday two days from now. Null when the question names tomorrow too.
+        val inTwoDays = clock().plusDays(2).dayOfWeek.name
         val range = when {
+            RequestedDay.asWeekday(raw, calendarClock())?.contains(inTwoDays, ignoreCase = true) == true -> "day_after_tomorrow"
             Regex("""\bnext\s+week\b""").containsMatchIn(lower) -> "next_week"
             Regex("""\bthis\s+week\b""").containsMatchIn(lower) -> "this_week"
             Regex("""\btomorrow\b""").containsMatchIn(lower) -> "tomorrow"

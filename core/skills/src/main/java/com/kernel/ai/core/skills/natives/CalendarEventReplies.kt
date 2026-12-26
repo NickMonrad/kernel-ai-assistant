@@ -17,6 +17,7 @@ import com.kernel.ai.core.datetime.JandalDateTimeFormat
 enum class CalendarRange(val wireName: String, val phrase: String) {
     TODAY("today", "today"),
     TOMORROW("tomorrow", "tomorrow"),
+    DAY_AFTER_TOMORROW("day_after_tomorrow", "the day after tomorrow"),
     THIS_WEEK("this_week", "this week"),
     NEXT_WEEK("next_week", "next week"),
     UPCOMING("upcoming", "in the next 7 days"),
@@ -29,6 +30,7 @@ enum class CalendarRange(val wireName: String, val phrase: String) {
             return when (normalized) {
                 "today", "now" -> TODAY
                 "tomorrow" -> TOMORROW
+                "day_after_tomorrow", "the_day_after_tomorrow" -> DAY_AFTER_TOMORROW
                 "this_week", "week", "rest_of_week", "thisweek" -> THIS_WEEK
                 "next_week", "nextweek" -> NEXT_WEEK
                 "upcoming", "next_7_days", "next_seven_days", "coming_up" -> UPCOMING
@@ -75,6 +77,7 @@ object CalendarEventReplies {
             else -> when (range) {
                 CalendarRange.TODAY, null -> today to today.plusDays(1)
                 CalendarRange.TOMORROW -> today.plusDays(1) to today.plusDays(2)
+                CalendarRange.DAY_AFTER_TOMORROW -> today.plusDays(2) to today.plusDays(3)
                 CalendarRange.THIS_WEEK -> today to nextMonday(today)
                 CalendarRange.NEXT_WEEK -> nextMonday(today) to nextMonday(today).plusWeeks(1)
                 CalendarRange.UPCOMING -> today to today.plusDays(7)

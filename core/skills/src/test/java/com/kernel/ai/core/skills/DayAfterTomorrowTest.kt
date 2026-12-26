@@ -5,12 +5,16 @@ import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotFillResult
 import com.kernel.ai.core.skills.slot.SlotFillerManager
+import com.kernel.ai.core.skills.natives.CalendarEventReplies
+import com.kernel.ai.core.skills.natives.CalendarRange
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneOffset
 
 /** #3240: "the day after tomorrow" was set for tomorrow. Monday 14 December, morning and afternoon: the day is Wednesday. */
 class DayAfterTomorrowTest {
@@ -83,6 +87,32 @@ class DayAfterTomorrowTest {
     @CsvSource("three, thursday", "3, thursday", "four, friday", "five, saturday", "six, sunday")
     fun `in some days`(count: String, day: String) =
         assertEquals(day, params(route("remind me to pay the rent at 8am in $count days"))["day"])
+
+    @ParameterizedTest
+    @CsvSource(
+        "What's on my calendar the day after tomorrow?, day_after_tomorrow",
+        "what's on my calendar day after tomorrow, day_after_tomorrow",
+        "what do I have on the day after tomorrow, day_after_tomorrow",
+        "do I have anything on the day after tomorrow, day_after_tomorrow",
+        "what's on my calendar in two days, day_after_tomorrow",
+        "what's on my calendar tomorrow, tomorrow",
+        "what do I have on tomorrow and the day after tomorrow, tomorrow",
+        "what's on my calendar next week, next_week",
+        "what's on my calendar in three days,",
+    )
+    fun `a question about the calendar`(text: String, range: String?) = clocks.forEach {
+        val route = route(text, it) as RouteResult.RegexMatch
+        assertEquals("read_calendar_events" to range, route.intent.intentName to route.intent.params["range"])
+    }
+
+    @Test
+    fun `the calendar shows that day only`() {
+        val today = LocalDate.parse("2026-12-14")
+        val range = CalendarRange.parse("day_after_tomorrow")
+        val window = CalendarEventReplies.readWindow(range, false, today, ZoneOffset.UTC, today.atTime(15, 0).toInstant(ZoneOffset.UTC))
+        assertEquals(LocalDate.parse("2026-12-16") to LocalDate.parse("2026-12-17"), window.fromDate to window.toDateExclusive)
+        assertEquals("Nothing on your calendar the day after tomorrow.", CalendarEventReplies.formatRead(range, null, emptyList(), ZoneOffset.UTC))
+    }
 
     /** Words that are sent, saved or asked keep what the user said. */
     @Test
