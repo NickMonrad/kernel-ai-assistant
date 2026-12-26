@@ -74,6 +74,13 @@ class CalendarNamedDayTest {
         "what's on my calendar for January 14th, 2027-01-14, Thursday 14 January",
         "what's on my calendar on Christmas, 2026-12-25, Friday 25 December",
         "what's on my calendar on 3 December, 2027-12-03, Friday 3 December 2027",
+        "what's on my calendar on New Year's Eve?, 2026-12-31, Thursday 31 December",
+        "what's on my calendar for new years eve, 2026-12-31, Thursday 31 December",
+        "what's on my calendar on New Year’s Day, 2027-01-01, Friday 1 January",
+        "what's on my calendar on Boxing Day, 2026-12-26, Saturday 26 December",
+        "what's on my calendar on Waitangi Day, 2027-02-06, Saturday 6 February",
+        "what's on my calendar on Christmas Eve, 2026-12-24, Thursday 24 December",
+        "what's on my calendar on Christmas Day, 2026-12-25, Friday 25 December",
     )
     fun `the day that was named`(text: String, date: String, day: String) {
         assertEquals(date, range(text))
@@ -89,6 +96,8 @@ class CalendarNamedDayTest {
             "what's on my calendar next weekend", "what's on my calendar wednesday week", "what's on my calendar on 31 february",
             "what's on my calendar for wednesday and thursday", "what's on my calendar the day before christmas",
             "what's on my calendar for mum's birthday", "what's on my calendar in 10 days",
+            "What's on my calendar this month?", "what's on my calendar yesterday", "what's on my calendar last Friday",
+            "what's on my calendar last week", "what's on my calendar the day after Boxing Day",
         ],
     )
     fun `a day that can't be read never shows today`(text: String) {

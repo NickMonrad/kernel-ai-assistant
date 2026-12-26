@@ -77,6 +77,21 @@ internal sealed interface RequestedDay {
         private val NEXT_WEEKDAY = Regex("\\bnext (?=$WEEKDAY\\b)")
         private val ON_NUMBER = Regex("\\bon (?=\\d)")
 
+        /** Days with a fixed date. "New year" alone is New Year's Day. */
+        private val FIXED_DAYS = mapOf(
+            Regex("\\bnew year(?:['\u2019]?s)? eve\\b") to "31 december",
+            Regex("\\bnew year(?:['\u2019]?s)?(?: day)?\\b") to "1 january",
+            Regex("\\bchristmas eve\\b") to "24 december",
+            Regex("\\bchristmas day\\b") to "25 december",
+            Regex("\\bboxing day\\b") to "26 december",
+            Regex("\\bwaitangi day\\b") to "6 february",
+            Regex("\\banzac day\\b") to "25 april",
+        )
+
+        /** Past days and whole months: the calendar shows neither, so the reply asks which day. */
+        private val NOT_ONE_DAY =
+            Regex("\\byesterday\\b|\\bago\\b|\\b(?:this|the|last|past) (?:month|year)\\b|\\blast (?:week|weekend|night|$WEEKDAY)\\b")
+
         /**
          * The day that a question about the calendar names (#3242): "on Wednesday", "for the 3rd", "in three days". "Next Wednesday" is
          * the same day here as when an event is added.
@@ -84,8 +99,9 @@ internal sealed interface RequestedDay {
         fun inQuestion(question: String, clock: Clock): RequestedDay {
             val text = ClockRequest.normalize(question).let { asWeekday(it, clock) ?: it }
                 .replace(" for ", " on ").replace(ON_NUMBER, "on the ").replace(NEXT_WEEKDAY, "")
+                .let { FIXED_DAYS.entries.fold(it) { said, (name, date) -> said.replace(name, date) } }
                 .replace("this " + LocalDate.now(clock).dayOfWeek.name.lowercase(), "today")
-            return find(text, clock)
+            return if (NOT_ONE_DAY.containsMatchIn(text)) Unclear else find(text, clock)
         }
 
         private val SET_WITH = Regex("\\b(?:remind|reminder|alarm|wake)\\b", RegexOption.IGNORE_CASE)
