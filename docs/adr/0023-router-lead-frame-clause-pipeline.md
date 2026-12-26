@@ -413,6 +413,13 @@ run, and the classifier is never called. Because X goes through the frames, a fr
   tomorrow set an alarm for 6" becomes a scheduled conditional task) without parsing the input again. Until then the
   model answers, with no command attached.
 
+**Amendment (owner, 25 Dec 2026, #2703).** A command with a condition that is a fixed event of the day ("after lunch", "before
+bed", or "after work" at the end) can't run later, so it doesn't run. The router returns a `Conditional` fall-through with
+`FallThrough.later`: the command without its condition, and a question. The chat asks "I can't start a timer later. Do you want
+me to start it now?" and the model gets no turn. A yes straight after the question routes the command as if it had just been
+said, and a no leaves it. Reminders, alarms, events, lists, notes, questions and joined requests keep their routes, and a call for help is never
+held. This stands until Jandal has scheduled tasks. See `LaterAction`.
+
 **The `mutates` flag.**
 
 - Each intent contract in `IntentContractRegistry` gets a `mutates` flag and a `kind` (`clock`, `device`, `people`,
@@ -636,6 +643,10 @@ Answered, 13 Dec 2026:
   one-word "on" or "off" body is not a clause: "text reminders on", "message again running late" fall through to the model.
 - **Frame 9, no draft.** A text head whose recipient does not parse ("text size bigger", "text the group chat") is an
   unframed fall-through, so the older path does not ask for a message. "text my boss" and "text me …" keep the older path.
+- **Frame 9, "saying" and "me" (#2806).** "text saying BODY" never names a recipient called "saying": a family or role word
+  after the last "to" is the recipient, no "to" asks who, and any other "to" is an unframed fall-through. "text me when …" is
+  a Conditional fall-through, and "email me the notes" an unframed one ("email me the weather" still gives the weather).
+  Beside a command such a clause goes to the model and the command still runs, as for "remind me that …".
 - **Frame 10b (list add).** An item that starts with a command verb is held verbatim. A bare "my list" or "the list" gives
   `NeedsSlot(add_to_list, list_name)`. Any other item keeps the older path (quantities, pronouns). A named list keeps its
   list name and the creation name ("to-do list", "to-do").

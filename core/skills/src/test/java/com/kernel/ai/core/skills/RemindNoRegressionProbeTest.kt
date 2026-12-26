@@ -32,8 +32,8 @@ class RemindNoRegressionProbeTest {
             // 1: an intended change; 2: a known wrong main answer, a snapshot of this branch's route. Both pin the branch route.
             val expected = if (intended == "1" || intended == "2") branchRoute else mainRoute
             rows++
-            // The rows were recorded before Clauses had takenBack (#2956). Only an empty one is dropped, so a real take-back still fails.
-            val actual = router.route(phrase).toString().replace(", takenBack=null)", ")")
+            // The rows were recorded before Clauses had takenBack (#2956) and FallThrough had later (#2703). Only an empty one is dropped.
+            val actual = router.route(phrase).toString().replace(", takenBack=null)", ")").replace(", later=null)", ")")
             if (actual != expected) failures += "$phrase\n  expected: $expected\n  actual:   $actual"
         }
         assertEquals(emptyList<String>(), failures, "$rows rows; regressions or changes:\n" + failures.joinToString("\n"))

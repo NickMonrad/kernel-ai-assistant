@@ -6,8 +6,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * #2944: marks a capture start that is the retry of a request (its second listen). A retry never hands a stall to the
- * offline model: the hand-off is the request's one retry, so a request listens at most twice. A retry that stalls ends
- * with the normal error.
+ * offline model, so a request hands off at most once. A hand-off in which the offline model hears nothing still gets this
+ * retry ([handOffBlocksRetry]). A retry that stalls ends with the normal error.
  */
 class VoiceRetryAttempt : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<VoiceRetryAttempt>

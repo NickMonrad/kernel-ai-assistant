@@ -129,6 +129,21 @@ internal object RouterClauses {
             !CONNECTOR_CUE_RE.containsMatchIn(text) && !NARROW_VETO_RE.containsMatchIn(text)
     }
 
+    /**
+     * #2918: words that say what a thing is for: "that is set to cancel the alarm", "it's used to turn off the lights". They hold a
+     * command, but nobody asks for it. "It's time to …" and "it's ok to …" are not this shape. Only read beside a remember request.
+     * A request joined to it ("it's supposed to start at 9 and set an alarm for 8am") is asked for, so that sentence is none either.
+     */
+    fun isPurposeStatement(clause: String): Boolean = PURPOSE_RE.containsMatchIn(clause.trim()) &&
+        clause.split(JOINED_PART_RE).drop(1).none { hasHead(it) || QUESTION_CUE_RE.containsMatchIn(it.trim()) }
+
+    private val JOINED_PART_RE = Regex("\\b(?:and|then)\\b", RegexOption.IGNORE_CASE)
+
+    private val PURPOSE_RE = Regex(
+        "^(?:that|it|this)(?:\\s+is|['\u2019]s)\\s+(?:set|there|meant|used|supposed)\\s+to\\s+(?:${RouterFrames.COMMAND_HEAD})\\b[^,;?]*$",
+        RegexOption.IGNORE_CASE,
+    )
+
     /** A lead "sorry / no / well" with its comma, the only comma a statement may have. */
     private val LEAD_COMMA_RE = Regex("^(?:sorry|no|well)\\s*,", RegexOption.IGNORE_CASE)
 
