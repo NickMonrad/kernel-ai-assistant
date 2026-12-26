@@ -74,7 +74,7 @@ internal sealed interface RequestedDay {
             return text.takeIf { find(it.lowercase(), clock) == One(date) }
         }
 
-        private val SET_WITH = Regex("\\b(?:remind|reminder|alarm|wake)\\b", RegexOption.IGNORE_CASE)
+        val SET_WITH = Regex("\\b(?:remind|reminder|alarm|wake)\\b", RegexOption.IGNORE_CASE)
         private val LEADING_TIME = Regex(
             "\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midday|midnight|hour|tonight|morning|arvo|afternoon|evening)\\b",
             RegexOption.IGNORE_CASE,
@@ -87,7 +87,8 @@ internal sealed interface RequestedDay {
 
         /**
          * True when the "day after tomorrow" or "in two days" of [message] belongs to what is reminded of: "at 5pm to tell mum I'm back in
-         * two days". After a time and "to", "in two days" is nearly always about the item, and "the day after tomorrow" about the reminder.
+         * two days". After a time and "to", "in two days" is nearly always about the item, and "the day after tomorrow" about the reminder,
+         * unless it is "for the day after tomorrow" ("at 5pm to book a table for …").
          */
         fun isInItem(message: String): Boolean {
             val day = DAYS_AHEAD.find(message) ?: return false
@@ -95,7 +96,7 @@ internal sealed interface RequestedDay {
             val head = SET_WITH.find(before)
             val item = if (head == null) before else before.substring(head.range.last + 1).substringAfter(" to ", "")
             val hasLeadingTime = head != null && item.isNotEmpty() && LEADING_TIME.containsMatchIn(before.removeSuffix(item))
-            return CLAUSE.containsMatchIn(item) || (hasLeadingTime && day.groupValues[1].isNotEmpty())
+            return CLAUSE.containsMatchIn(item) || (hasLeadingTime && (day.groupValues[1].isNotEmpty() || item.endsWith("for ", ignoreCase = true)))
         }
 
         /** [message] with a word in place of "the day after tomorrow" that no pattern reads as a day, and the words it stands for. */

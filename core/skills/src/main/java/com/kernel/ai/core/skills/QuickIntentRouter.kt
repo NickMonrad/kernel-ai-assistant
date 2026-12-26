@@ -6886,7 +6886,9 @@ class QuickIntentRouter(
      */
     private fun routeDaysAhead(input: String): RouteResult? {
         val weekday = RequestedDay.asWeekday(input, calendarClock())
-        val hidden = weekday?.takeIf { RequestedDay.isInItem(input) }?.let { RequestedDay.hidden(input) }
+        // Only a reminder has an item. In "I want to add dentist to my calendar the day after tomorrow", "I" is who asks.
+        val hasItem = RequestedDay.SET_WITH.containsMatchIn(input) || input.contains("forget", ignoreCase = true)
+        val hidden = weekday?.takeIf { hasItem && RequestedDay.isInItem(input) }?.let { RequestedDay.hidden(input) }
         // "Tomorrow, at 5pm" is "tomorrow at 5pm": the comma kept the day in the item, and the reminder was set for today.
         val text = (hidden?.first ?: weekday ?: input).replace(DAY_COMMA_RE, "$1 ")
         if (text == input) return null

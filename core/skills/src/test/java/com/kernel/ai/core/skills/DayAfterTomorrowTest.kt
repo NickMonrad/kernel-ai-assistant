@@ -75,10 +75,46 @@ class DayAfterTomorrowTest {
         "add dentist to my calendar the day after tomorrow at 2pm, Dentist",
         "add dentist to my calendar at 2pm day after tomorrow, Dentist",
         "schedule a meeting with mum the day after tomorrow at 2pm, Meeting With Mum",
+        "I want to add dentist to my calendar the day after tomorrow at 2pm, Dentist",
         "add dentist to my calendar in two days at 2pm, Dentist",
     )
     fun `a calendar event`(text: String, title: String) = clocks.forEach {
         assertEquals(listOf("wednesday", title, "2pm"), params(route(text, it)).let { p -> listOf(p["date"], p["title"], p["time"]) })
+    }
+
+    /** Speech writes "p.m." with dots. */
+    @ParameterizedTest
+    @CsvSource(
+        "Remind me to call Mum the day after tomorrow at 5:30 p.m., 17:30",
+        "Remind me to call Mum the day after tomorrow at 8 a.m., 8:00",
+        "Remind me to call Mum at 5:30 p.m. the day after tomorrow., 17:30",
+        "Remind me the day after tomorrow at 8 a.m. to call Mum, 8:00",
+    )
+    fun `a time with dots`(text: String, time: String) = clocks.forEach {
+        assertEquals(listOf("call mum", "wednesday", time), params(route(text, it)).let { p -> listOf(p["item"]?.lowercase(), p["day"], p["time"]) })
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "I need an alarm for 7am the day after tomorrow", "I'd like an alarm for the day after tomorrow at 7am",
+            "could I have an alarm for 7am the day after tomorrow", "could I have an alarm for the day after tomorrow at 7 a.m.",
+        ],
+    )
+    fun `an alarm that I ask for`(text: String) = clocks.forEach {
+        val route = route(text, it) as RouteResult.RegexMatch
+        assertEquals(listOf("set_alarm", "wednesday", "7:00"), listOf(route.intent.intentName, route.intent.params["day"], route.intent.params["time"]))
+    }
+
+    /** With a time already said, "for the day after tomorrow" is about the item. */
+    @ParameterizedTest
+    @CsvSource(
+        "remind me at 5pm to book a table for the day after tomorrow, book a table for the day after tomorrow, 17:00",
+        "remind me at 8pm to pack for the day after tomorrow, pack for the day after tomorrow, 20:00",
+        "at 8pm remind me to pack for the day after tomorrow, pack for the day after tomorrow, 20:00",
+    )
+    fun `what is for that day stays in the item`(text: String, item: String, time: String) = clocks.forEach {
+        assertEquals(listOf(item, null, time), params(route(text, it)).let { p -> listOf(p["item"], p["day"], p["time"]) })
     }
 
     @Test
