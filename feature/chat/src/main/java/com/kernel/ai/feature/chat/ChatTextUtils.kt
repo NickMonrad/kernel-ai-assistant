@@ -883,11 +883,6 @@ internal fun toolTurnInstruction(isFirstReply: Boolean): String? =
         "Do NOT start this reply with a greeting. This is a follow-up tool turn, so answer directly with the tool result."
     }
 
-internal fun nonToolTurnInstruction(): String =
-"This looks like a normal conversational or reasoning reply. Answer directly from your own knowledge and reasoning " +
-        "when no action or external information is requested. If the user asks you to perform a supported " +
-        "device action, use the appropriate tool."
-
 /** Claims that read the same in an offer: "I set an alarm" and "I can set an alarm". */
 private val BASE_FORM_ACTION = Regex("set an alarm|put that in your calendar|put it on your calendar")
 

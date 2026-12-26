@@ -1025,10 +1025,7 @@ class ChatViewModel @Inject constructor(
     private val contextWindowManager = ContextWindowManager()
     private var activeContextWindowSize: Int = 4096
     private val fallbackNativeToolDeclarationTokenEstimate by lazy {
-        skillRegistry.buildNativeDeclarations()
-            .takeIf { it.isNotBlank() }
-            ?.let(contextWindowManager::estimateTokens)
-            ?: 0
+        FixedPromptTokenBudget.fallbackDeclarationTokens(KernelAIToolSet.nativeDeclarationText())
     }
     private var measuredToolDeclarationTokenEstimate: Int? = null
 
@@ -2936,51 +2933,7 @@ class ChatViewModel @Inject constructor(
     internal fun buildToolUsePrompt(): String {
         val skillNames = skillRegistry.buildNativeDeclarations()
         if (skillNames.isBlank()) return ""
-        return buildString {
-            append("[Tool Use]\n")
-            append("You are an AI assistant that helps users by answering questions and completing tasks using skills.\n")
-            append("Use native tools directly whenever the right tool and required arguments are obvious.\n")
-            append("Use load_skill when the user explicitly asks for a skill's instructions or needs extra guidance for a complex or gateway skill.\n\n")
-            append("Available skills:\n")
-            append(skillNames)
-            append("\n\n")
-            append("Rules:\n")
-            append("1. Choose the most relevant native tool for the user's request.\n")
-            append("2. Call that tool directly when its name and parameters are clear, unless the user explicitly asks for skill instructions first; in that case, Rule 3 takes priority.\n")
-            append("3. If the user explicitly asks for skill instructions, call load_skill as the FIRST tool call and wait for success before any action tool. Use the returned instructions to complete the request; do not reload the same skill during this request. If parameters remain unclear, ask the user. Otherwise, when parameters are unclear or gateway-specific rules are needed, load the relevant skill before acting.\n")
-            append("4. Treat load_skill results as internal instructions only. NEVER quote or paste them into the user-visible reply.\n")
-            append("5. Output ONLY the final user-facing result when successful.\n")
-            append("6. CRITICAL — Device actions and list/note requests MUST use run_intent: When the user asks you to PERFORM a device action\n")
-            append("   (create a calendar event, play music, toggle a setting, open an app, set an alarm or timer,\n")
-            append("   send a message, navigate somewhere, calculate something), or read/change a user list or note, use run_intent.\n")
-            append("   For list/note contents, do NOT use search_memory. Do NOT substitute informational tools (get_system_info,\n")
-            append("   query_wikipedia) or memory tools (save_memory) for device actions. Execute the action — do not explain or summarise it.\n")
-            append("7. Calendar creation applies when the user asks to reserve, block, book, or schedule time,\n")
-            append("   or otherwise create a calendar entry. Date/time words alone do NOT make a request\n")
-            append("   a calendar action. Use run_intent(create_calendar_event) only for calendar entries.\n")
-            append("   Parameters: title (required), date (use relative phrases like \"next friday\" as-is),\n")
-            append("   time (use HH:MM 24h format, e.g. 19:00), duration_minutes (integer minutes from start to end, e.g. 60 for 19:00\u201320:00).\n")
-            append("   Alarms, timers, reminders, and date/time queries retain their existing intents.\n")
-            append("   The word 'keep' in scheduling context ('keep Friday free', 'keep the evening open')\n")
-            append("   means RESERVE TIME, not remember a fact.\n")
-            append("8. Memory vs action: personal facts ('remember that Sarah is vegetarian') \u2192 save_memory.\n")
-            append("   Device operations with time/date context \u2192 run_intent.\n")
-            append("CRITICAL — Personal memory recall: Questions about what the user told you, their preferences, or \"what do you remember about me\" MUST call search_memory before answering.\n")
-            append("    Use only that tool's filtered results; do NOT add facts from unrelated retrieved persona/cultural context or prior knowledge.\n")
-            append("    For generic \"what do you remember about me\" requests, present the returned saved facts as a concise list.\n")
-            append("9. CRITICAL — Indirect action requests: even if the user does not use imperative language\n")
-            append("   ('open X', 'do Y'), if they mention wanting a specific app, function, or device capability\n")
-            append("   (calculator, hotspot, flashlight, timer, specific app name), treat it as an action request\n")
-            append("   and use run_intent. Do NOT say 'I don't have that tool' or 'I can't do that' \u2014\n")
-            append("   use run_intent(open_app, app_name=...) to launch apps, or the appropriate run_intent.\n")
-            append("10. CRITICAL — Music and media playback: if the user asks about, wants to hear, or mentions\n")
-            append("    a specific song, album, or artist by name, use run_intent with the appropriate media\n")
-            append("    intent (play_media for songs, play_media_album for albums, play_media_playlist for\n")
-            append("    playlists, play_youtube for YouTube). Do NOT provide lyrics, album information, or\n")
-            append("    Wikipedia summaries instead of playing the music. Requests like 'I want the entire\n")
-            append("    [album] record' or '[song] by [artist]' are media playback requests.\n")
-            append("CRITICAL: Execute all steps silently. Do NOT output intermediate reasoning, status updates, or tool call text.")
-        }
+        return toolUsePromptText(skillNames)
     }
 
     /**
@@ -6049,7 +6002,6 @@ class ChatViewModel @Inject constructor(
                 // Suppressed entirely for tool queries to keep the prompt focused.
                 if (!isToolQuery) {
                     append("[System: ${jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode, nameKnownForTurn)}]\n\n")
-                    append("[System: ${nonToolTurnInstruction()}]\n\n")
                 }
                 append((turnGate?.handOffText ?: text))
             }
@@ -6858,11 +6810,7 @@ class ChatViewModel @Inject constructor(
                                 val blankRetryPrompt = buildString {
                                     if (systemContext != null) append("$systemContext\n\n")
                                     if (kernelAIToolSet.calendarCreateRefusedThisTurn()) append("$CALENDAR_REFUSAL_RETRY_CORRECTION\n\n")
-                                    if (kernelAIToolSet.gateRefusalsInTurn().isNotEmpty()) {
-                                        append("$GATE_REFUSAL_RETRY_CORRECTION\n\n")
-                                    } else if (turnGate?.readOnly == true) {
-                                        append("[System: ${nonToolTurnInstruction()}]\n\n")
-                                    }
+                                    if (kernelAIToolSet.gateRefusalsInTurn().isNotEmpty()) append("$GATE_REFUSAL_RETRY_CORRECTION\n\n")
                                     append((turnGate?.handOffText ?: text))
                                 }
                                 // The retry runs on a conversation rebuilt with turn history (#2404), so it keeps the earlier turns.
