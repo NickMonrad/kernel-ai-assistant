@@ -316,6 +316,22 @@ class SelectableVoiceInputHandoffTest {
     }
 
     @Test
+    fun `the free-text mark reaches the native capture through the selector (#2877)`() = runTest(dispatcher) {
+        val marks = mutableListOf<Boolean>()
+        coEvery { native.startListening(any(), any(), any(), any()) } coAnswers {
+            marks += kotlin.coroutines.coroutineContext[FreeTextAnswer] != null
+            thirdArg<(Long) -> Unit>().invoke(1L)
+            VoiceInputStartResult.Started(1L)
+        }
+        val c = controller()
+
+        withFreeTextAnswer(freeText = true) { c.startListening(VoiceCaptureMode.SlotReply) }
+        withFreeTextAnswer(freeText = false) { c.startListening(VoiceCaptureMode.SlotReply) }
+
+        assertEquals(listOf(true, false), marks)
+    }
+
+    @Test
     fun `stall after speech with the offline model not ready is surfaced with no offline start (#2944)`() =
         runTest(dispatcher) {
             coEvery { asr4all.isAvailable() } returns false

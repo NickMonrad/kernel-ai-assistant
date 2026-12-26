@@ -3150,6 +3150,48 @@ class ChatViewModelVoiceTest {
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
+    // #2877: the words of an unfinished free-text answer are neither saved nor put in the text box; the question is asked again.
+    @Test
+    fun `an unfinished free-text answer re-asks the question and saves nothing (#2877)`() = runTest(dispatcher) {
+        val question = PendingSlotRequest(
+            intentName = "add_reminder",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "item", promptTemplate = "What would you like me to remind you about?"),
+        )
+        stubPendingSlotForEcho(question, VoiceCaptureMode.SlotReply)
+        val marks = mutableListOf<Boolean>()
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.SlotReply) } coAnswers {
+            marks += kotlin.coroutines.coroutineContext[com.kernel.ai.core.voice.FreeTextAnswer] != null
+            VoiceInputStartResult.Started(1L)
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.SlotReply,
+                message = "Android speech recognition stopped responding before it returned a result.",
+                captureSessionId = 1L,
+                category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH,
+                heardText = "Check the test",
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            voiceOutputController.speak(
+                match { it.text == "Sorry, I didn't catch that. What would you like me to remind you about?" },
+            )
+        }
+        assertEquals(listOf(true, true), marks)
+        assertEquals("", inputTextOf(viewModel))
+        verify(exactly = 0) { slotFillerManager.onUserReply(any(), any(), any(), any()) }
+    }
+
     @Test
     fun `a send_email body reply is never an echo, so the words reach the slot (#2526)`() = runTest(dispatcher) {
         val bodyQuestion = PendingSlotRequest(

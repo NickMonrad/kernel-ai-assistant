@@ -153,6 +153,7 @@ import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputEngine
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.speakRetryPrompt
+import com.kernel.ai.core.voice.withFreeTextAnswer
 import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
 import com.kernel.ai.core.voice.isRetryPromptEcho
@@ -3768,6 +3769,11 @@ class ChatViewModel @Inject constructor(
         placeDidYouMeanPending = pendingPlaceDidYouMean != null,
     )
 
+    /** #2877: whether this mic press answers a question with the user's own words; see [isFreeTextAnswer]. */
+    private fun chatCaptureFreeText(): Boolean =
+        conversationId?.let { slotFillerManager.pendingRequestFor(it) }
+            ?.let { isFreeTextAnswer(it.intentName, it.missingSlot.name) } == true
+
     /** #2865: whether this mic press answers a spoken yes/no confirm; see [chatCaptureShortAnswerFor]. */
     private fun chatCaptureShortAnswer(): Boolean = chatCaptureShortAnswerFor(
         pendingSlot = conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot?.name,
@@ -3851,11 +3857,13 @@ class ChatViewModel @Inject constructor(
             // #2944: a retry (the request's second listen) never hands a stall to the offline model.
             when (
                 val result = withVoiceRetryAttempt(retry) {
-                    voiceInputController.startListening(
-                        mode = chatCaptureMode(),
-                        onSessionAdmitted = { sessionId -> bindChatVoiceSession(sessionId, attemptId) },
-                        shortAnswer = chatCaptureShortAnswer(),
-                    )
+                    withFreeTextAnswer(chatCaptureFreeText()) {
+                        voiceInputController.startListening(
+                            mode = chatCaptureMode(),
+                            onSessionAdmitted = { sessionId -> bindChatVoiceSession(sessionId, attemptId) },
+                            shortAnswer = chatCaptureShortAnswer(),
+                        )
+                    }
                 }
             ) {
                 is VoiceInputStartResult.Started -> {
@@ -9432,6 +9440,19 @@ private fun formatBytes(bytes: Long): String = when {
  * the timer rules never rewrite it.
  */
 internal val TIMER_REPLY_SLOTS: Set<String> = setOf("time", "time_of_day", "duration", "duration_seconds")
+
+/**
+ * #2877: slots whose reply is saved or sent as the user's own words: reminder, note, memory and list-item text, a message, an
+ * email subject or body, a title or a label. Names to look up (a contact, a list, an app, a place) and times are not here.
+ */
+private val FREE_TEXT_SLOTS: Set<String> = setOf("item", "content", "message", "body", "subject", "title", "label")
+
+/**
+ * #2877: whether the reply to [slotName] of [intentName] is the user's own words, so a cut-off reply would be saved or sent
+ * cut off. Removing an important date names a saved one, so its label is a short answer.
+ */
+internal fun isFreeTextAnswer(intentName: String, slotName: String?): Boolean =
+    slotName in FREE_TEXT_SLOTS && intentName != "remove_important_date"
 
 /**
  * The capture mode for a chat mic press (#2167). A pending timer or duration slot is Command, a free-text slot is

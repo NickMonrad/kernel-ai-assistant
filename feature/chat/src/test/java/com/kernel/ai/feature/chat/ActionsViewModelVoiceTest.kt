@@ -4590,6 +4590,75 @@ class ActionsViewModelVoiceTest {
         assertEquals(listOf(false), retryFlags)
     }
 
+    // #2877: the first ask and every re-ask of a free-text question are marked; the shared cap ends the question aloud.
+    @Test
+    fun `an unfinished free-text answer is re-asked twice, then the question ends with a spoken line (#2877)`() =
+        runTest(dispatcher) {
+            every { quickIntentRouter.route("send a message to Bob") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+                intent = QuickIntentRouter.MatchedIntent(intentName = "send_sms", params = mapOf("contact" to "Bob")),
+                missingSlot = SlotSpec(name = "message", promptTemplate = "What would you like to say to {contact}?"),
+            )
+            val marks = mutableListOf<Boolean>()
+            coEvery { voiceInputController.startListening(VoiceCaptureMode.SlotReply) } coAnswers {
+                marks += kotlin.coroutines.coroutineContext[com.kernel.ai.core.voice.FreeTextAnswer] != null
+                VoiceInputStartResult.Started(1L)
+            }
+            val reask = "Sorry, I didn't catch that. What would you like to say to Bob?"
+
+            viewModel.executeAction("send a message to Bob", InputMode.Voice)
+            advanceTimeBy(200)
+            viewModel.startVoiceSlotReply()
+            runCurrent()
+            repeat(3) { miss ->
+                voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
+                runCurrent()
+                voiceInputEvents.emit(
+                    VoiceInputEvent.Error(
+                        VoiceCaptureMode.SlotReply,
+                        "Android speech recognition stopped responding before it returned a result.",
+                        captureSessionId = 1L,
+                        category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH,
+                        heardText = "I am running",
+                    ),
+                )
+                runCurrent()
+                if (miss < 2) {
+                    voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(reask))
+                    runCurrent()
+                    voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+                    advanceUntilIdle()
+                }
+            }
+            advanceUntilIdle()
+
+            assertEquals(listOf(true, true, true), marks)
+            coVerify(exactly = 2) { voiceOutputController.speak(match { it.text == reask }) }
+            coVerify(exactly = 1) {
+                voiceOutputController.speak(match { it.text == com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY })
+            }
+            assertEquals(null, viewModel.pendingSlot.value)
+        }
+
+    @Test
+    fun `a contact question is not marked as free text (#2877)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("send a message") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "send_sms", params = emptyMap()),
+            missingSlot = SlotSpec(name = "contact", promptTemplate = "Who do you want to send a message to?"),
+        )
+        val marks = mutableListOf<Boolean>()
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.SlotReply) } coAnswers {
+            marks += kotlin.coroutines.coroutineContext[com.kernel.ai.core.voice.FreeTextAnswer] != null
+            VoiceInputStartResult.Started(1L)
+        }
+
+        viewModel.executeAction("send a message", InputMode.Voice)
+        advanceTimeBy(200)
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+
+        assertEquals(listOf(false), marks)
+    }
+
     @Test
     fun `slot silence re-ask start is marked as the retry, the first slot start is not (#2944)`() = runTest(dispatcher) {
         every { quickIntentRouter.route("send a message to Bob") } returns

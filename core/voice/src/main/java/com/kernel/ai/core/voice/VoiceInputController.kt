@@ -135,7 +135,8 @@ sealed interface VoiceInputEvent {
         /**
          * #3127: the last partial when the native recognizer ended with no match (error 7) after it. The words may be cut
          * off, so a consumer shows them for the user to check and never runs them as a command. Null when nothing was heard,
-         * and for a capture that promotes its partial to a [Transcript] (#2865).
+         * and for a capture that promotes its partial to a [Transcript] (#2865). #2877: also set when a free-text answer
+         * ended, on error 7 or a stall, with a partial that was not repeated.
          */
         val heardText: String? = null,
     ) : VoiceInputEvent

@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -272,15 +273,17 @@ const val DEBUG_FORCED_STALL_FILE = "debug_force_stall"
 
 /**
  * What a debug build forces: a native stall before the recognizer is ready or after the user spoke, or error 7 ("no match")
- * in place of the recognised words, which then arrive as a partial (#3127).
+ * in place of the recognised words, which then arrive as a partial (#3127), or a recognizer that goes quiet after its first
+ * partial (#2877).
  */
-enum class DebugForcedStall { BeforeSpeech, AfterSpeech, NoMatchAfterWords }
+enum class DebugForcedStall { BeforeSpeech, AfterSpeech, NoMatchAfterWords, AfterFirstPartial }
 
-/** Parses the debug switch: "before", "after" or "nomatch" (surrounding whitespace ignored), anything else is off. */
+/** Parses the debug switch: "before", "after", "nomatch" or "partial" (surrounding whitespace ignored), anything else is off. */
 fun parseDebugForcedStall(text: String?): DebugForcedStall? = when (text?.trim()) {
     "before" -> DebugForcedStall.BeforeSpeech
     "after" -> DebugForcedStall.AfterSpeech
     "nomatch" -> DebugForcedStall.NoMatchAfterWords
+    "partial" -> DebugForcedStall.AfterFirstPartial
     else -> null
 }
 
@@ -350,6 +353,9 @@ class NativeAndroidVoiceInputController @Inject constructor(
     /** #2865: the active capture is a short-answer capture (a spoken yes/no confirm), so a partial may stand in for the final. */
     @Volatile
     private var activeShortAnswer = false
+
+    /** #2877: the open capture's answer is the user's own words, so only a repeated partial may stand in for it. */
+    private var activeFreeText = false
 
     @Volatile
     private var activeSessionId: Long = 0L
@@ -494,6 +500,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
                 admittedSessionId = sessionId
                 currentMode = mode
                 activeShortAnswer = shortAnswer
+                activeFreeText = currentCoroutineContext()[FreeTextAnswer] != null
                 activeSessionId = sessionId
                 activeSessionWanted = isWanted
                 noSpeechRefreshCount = 0
@@ -621,6 +628,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
         speechRecognizer = null
         currentMode = null
         activeShortAnswer = false
+        activeFreeText = false
         activeSessionWanted = null
         _inputLevel.value = 0f
         activeSessionId = 0L
@@ -941,9 +949,16 @@ class NativeAndroidVoiceInputController @Inject constructor(
         /** #2865: the latest non-blank partial, kept so a stalled or no-match session can still deliver it. */
         private var lastPartialTranscript: String? = null
 
-        /** #2865: only short-answer captures (a slot reply or a yes/no confirm) promote a partial. */
+        /** #2877: the last two non-blank partials were the same. */
+        private var lastPartialRepeated = false
+
+        /**
+         * #2865: only short-answer captures (a slot reply or a yes/no confirm) promote a partial. #2877: a free-text
+         * answer promotes it only when it was repeated, because a partial that was still growing can miss the last words.
+         */
         private val promotesPartial: Boolean
-            get() = mode == VoiceCaptureMode.SlotReply || this@NativeAndroidVoiceInputController.activeShortAnswer
+            get() = (mode == VoiceCaptureMode.SlotReply || this@NativeAndroidVoiceInputController.activeShortAnswer) &&
+                (lastPartialRepeated || !this@NativeAndroidVoiceInputController.activeFreeText)
         private var sessionWatchdogJob: Job? = null
 
         /**
@@ -1030,15 +1045,15 @@ class NativeAndroidVoiceInputController @Inject constructor(
                     return@launch
                 }
 
-                emitStallWithoutResult()
+                emitStallWithoutResult(heardText = stalledPartial.takeIf { this@NativeAndroidVoiceInputController.activeFreeText })
             }
         }
 
         /**
          * #2944: ends this session with the stall error (category from [nativeStallCategory]) and stops it. The watchdog
-         * and the debug stall switch both end a session here.
+         * and the debug stall switch both end a session here. [heardText] is a free-text partial that was not used (#2877).
          */
-        private fun emitStallWithoutResult() {
+        private fun emitStallWithoutResult(heardText: String? = null) {
             sessionCompleted = true
             Log.w(
                 TAG,
@@ -1052,11 +1067,16 @@ class NativeAndroidVoiceInputController @Inject constructor(
                     captureSessionId = sessionId,
                     message = "Android speech recognition stopped responding before it returned a result.",
                     category = nativeStallCategory(mode, heardSpeech, sawPartialTranscript, isRefreshed),
+                    heardText = heardText,
                 ),
             )
             _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId))
             stopListeningInternal(emitStopped = false, expectedSessionId = sessionId)
         }
+
+        /** #2877 debug switch: the recognizer goes quiet after its first partial, so the session stalls as a real one does. */
+        private fun debugSilentAfterPartial(): Boolean =
+            sawPartialTranscript && debugForcedStall(context) == DebugForcedStall.AfterFirstPartial
 
         private fun cancelSessionWatchdog() {
             sessionWatchdogJob?.cancel()
@@ -1141,7 +1161,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
         }
 
         override fun onError(error: Int) {
-            if (sessionCompleted || activeSessionId != sessionId) return
+            if (sessionCompleted || activeSessionId != sessionId || debugSilentAfterPartial()) return
             if (suppressSupersededWork()) return
             JandalEvents.record("voice", "stt_error", "code" to error)
             if (
@@ -1248,7 +1268,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
         }
 
         override fun onResults(results: Bundle?) {
-            if (sessionCompleted || activeSessionId != sessionId) return
+            if (sessionCompleted || activeSessionId != sessionId || debugSilentAfterPartial()) return
             val transcript = extractBestTranscript(results, mode)
             if (transcript.isNotBlank() && debugForcedStall(context) == DebugForcedStall.NoMatchAfterWords) {
                 Log.w(TAG, "Debug forced no match after words: sessionId=$sessionId")
@@ -1288,10 +1308,11 @@ class NativeAndroidVoiceInputController @Inject constructor(
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
-            if (sessionCompleted || activeSessionId != sessionId) return
+            if (sessionCompleted || activeSessionId != sessionId || debugSilentAfterPartial()) return
             val transcript = extractBestTranscript(partialResults, mode)
             if (transcript.isNotBlank()) {
                 sawPartialTranscript = true
+                lastPartialRepeated = transcript == lastPartialTranscript
                 lastPartialTranscript = transcript
                 cancelStartupFallback()
                 resetSessionWatchdog()

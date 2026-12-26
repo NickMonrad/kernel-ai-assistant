@@ -192,10 +192,11 @@ class NativeAndroidVoiceInputControllerTest {
 
     // #2944: the debug-only switch that forces a native stall. Off unless the file says before or after.
     @Test
-    fun `parseDebugForcedStall reads only before, after or nomatch`() {
+    fun `parseDebugForcedStall reads only before, after, nomatch or partial`() {
         assertEquals(DebugForcedStall.BeforeSpeech, parseDebugForcedStall("before"))
         assertEquals(DebugForcedStall.AfterSpeech, parseDebugForcedStall(" after\n"))
         assertEquals(DebugForcedStall.NoMatchAfterWords, parseDebugForcedStall("nomatch\n"))
+        assertEquals(DebugForcedStall.AfterFirstPartial, parseDebugForcedStall("partial\n"))
         assertEquals(null, parseDebugForcedStall(null))
         assertEquals(null, parseDebugForcedStall(""))
         assertEquals(null, parseDebugForcedStall("maybe"))
@@ -939,7 +940,12 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
     }
 
     /** #3127: one capture on the on-device recognizer, [callbacks] played on it, and the events it gave. */
-    private fun kotlinx.coroutines.test.TestScope.eventsOf(mode: VoiceCaptureMode, callbacks: RecognitionListener.() -> Unit): List<VoiceInputEvent> {
+    private fun kotlinx.coroutines.test.TestScope.eventsOf(
+        mode: VoiceCaptureMode,
+        freeText: Boolean = false,
+        thenWaitMs: Long = 0L,
+        callbacks: RecognitionListener.() -> Unit,
+    ): List<VoiceInputEvent> {
         val onDeviceRecognizer = mockk<SpeechRecognizer>(relaxed = true)
         val listener = slot<RecognitionListener>()
         every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns onDeviceRecognizer
@@ -947,12 +953,104 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
         val events = mutableListOf<VoiceInputEvent>()
         val collector = launch { controller.events.collect { events += it } }
         runCurrent()
-        launch { controller.startListening(mode, allowPlatformFallback = false) }
+        launch { withFreeTextAnswer(freeText) { controller.startListening(mode, allowPlatformFallback = false) } }
         runCurrent()
         listener.captured.callbacks()
+        advanceTimeBy(thenWaitMs)
         runCurrent()
         collector.cancel()
         return events
+    }
+
+    // #2877: a free-text answer (a reminder, a note, a message) uses a partial only when the last two partials were the same.
+    @Test
+    fun `#2877 a free-text answer whose partial was still growing is not used after a stall`() = runTest {
+        val events = eventsOf(VoiceCaptureMode.SlotReply, freeText = true, thenWaitMs = 60_000) {
+            onPartialResults(partialBundle("Check"))
+            onPartialResults(partialBundle("Check the test"))
+        }
+        assertTrue(events.none { it is VoiceInputEvent.Transcript })
+        val error = events.filterIsInstance<VoiceInputEvent.Error>().single()
+        assertEquals(NATIVE_STALLED_AFTER_SPEECH, error.category)
+        assertEquals("Check the test", error.heardText)
+        assertEquals(1, events.count { it is VoiceInputEvent.ListeningStopped })
+    }
+
+    @Test
+    fun `#2877 a free-text answer whose partial was still growing is not used after error 7`() = runTest {
+        val events = eventsOf(VoiceCaptureMode.SlotReply, freeText = true) {
+            onPartialResults(partialBundle("Check the test"))
+            onError(SpeechRecognizer.ERROR_NO_MATCH)
+        }
+        assertTrue(events.none { it is VoiceInputEvent.Transcript })
+        val error = events.filterIsInstance<VoiceInputEvent.Error>().single()
+        assertEquals(SILENCE_MESSAGE_NATIVE_NO_MATCH, error.message)
+        assertEquals("Check the test", error.heardText)
+        assertEquals(1, events.count { it is VoiceInputEvent.ListeningStopped })
+    }
+
+    @Test
+    fun `#2877 a free-text answer whose last two partials were the same is used after a stall or error 7`() = runTest {
+        for (stall in listOf(true, false)) {
+            val events = eventsOf(VoiceCaptureMode.SlotReply, freeText = true, thenWaitMs = if (stall) 60_000 else 0) {
+                onPartialResults(partialBundle("Check the test"))
+                onPartialResults(partialBundle("Check the test oven"))
+                onPartialResults(partialBundle("  "))
+                onPartialResults(partialBundle("Check the test oven"))
+                if (!stall) onError(SpeechRecognizer.ERROR_NO_MATCH)
+            }
+            val used = events.filterIsInstance<VoiceInputEvent.Transcript>().single()
+            assertEquals("Check the test oven", used.text)
+            assertTrue(used.fromPartial)
+            assertTrue(events.none { it is VoiceInputEvent.Error })
+        }
+    }
+
+    @Test
+    fun `#2877 a repeat that then grew again does not count`() = runTest {
+        val events = eventsOf(VoiceCaptureMode.SlotReply, freeText = true, thenWaitMs = 60_000) {
+            onPartialResults(partialBundle("Remind me to"))
+            onPartialResults(partialBundle("Remind me to"))
+            onPartialResults(partialBundle("Remind me to feed"))
+        }
+        assertTrue(events.none { it is VoiceInputEvent.Transcript })
+        assertEquals(1, events.count { it is VoiceInputEvent.Error })
+    }
+
+    @Test
+    fun `#2877 a short slot answer still uses a partial seen once`() = runTest {
+        val events = eventsOf(VoiceCaptureMode.SlotReply, thenWaitMs = 60_000) { onPartialResults(partialBundle("Sarah")) }
+        assertEquals("Sarah", events.filterIsInstance<VoiceInputEvent.Transcript>().single().text)
+    }
+
+    @Test
+    fun `#2877 the free-text mark ends with its capture`() = runTest {
+        eventsOf(VoiceCaptureMode.SlotReply, freeText = true) { onResults(partialBundle("Check the test oven")) }
+        val next = eventsOf(VoiceCaptureMode.SlotReply, thenWaitMs = 60_000) { onPartialResults(partialBundle("Sarah")) }
+        assertEquals("Sarah", next.filterIsInstance<VoiceInputEvent.Transcript>().single().text)
+    }
+
+    @Test
+    fun `#2877 the debug switch keeps the first partial and lets the capture stall, only in a debug build`(
+        @org.junit.jupiter.api.io.TempDir files: java.io.File,
+    ) = runTest {
+        java.io.File(files, DEBUG_FORCED_STALL_FILE).writeText("partial")
+        every { context.filesDir } returns files
+        for (debuggable in listOf(true, false)) {
+            every { context.applicationInfo } returns android.content.pm.ApplicationInfo().apply {
+                flags = if (debuggable) android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE else 0
+            }
+            val events = eventsOf(VoiceCaptureMode.SlotReply, freeText = true, thenWaitMs = 60_000) {
+                onPartialResults(partialBundle("Check"))
+                onPartialResults(partialBundle("Check the test oven"))
+                onResults(partialBundle("Check the test oven"))
+            }
+            assertEquals(!debuggable, events.any { it is VoiceInputEvent.Transcript })
+            assertEquals(
+                if (debuggable) listOf("Check") else emptyList(),
+                events.filterIsInstance<VoiceInputEvent.Error>().map { it.heardText },
+            )
+        }
     }
 
     @Test

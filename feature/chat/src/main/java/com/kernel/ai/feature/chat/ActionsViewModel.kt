@@ -85,6 +85,7 @@ import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.speakRetryPrompt
+import com.kernel.ai.core.voice.withFreeTextAnswer
 import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
 import com.kernel.ai.core.voice.isRetryPromptEcho
@@ -3320,11 +3321,16 @@ class ActionsViewModel @Inject constructor(
                 (_pendingSlot.value?.request?.misses ?: 0) > 0 || (pendingPlaceQuestion?.misses ?: 0) > 0
             else -> false
         }
+        // #2877: the answer is the user's own words, so a partial that was still growing never stands in for it.
+        val isFreeText = mode == VoiceCaptureMode.SlotReply &&
+            _pendingSlot.value?.request?.let { isFreeTextAnswer(it.intentName, it.missingSlot.name) } == true
         actionsVoiceStartJob = viewModelScope.launch {
             when (
                 val result = withVoiceRetryAttempt(isRetry) {
-                    voiceInputController.startListening(controllerMode) { sessionId ->
-                        bindActionsVoiceSession(sessionId, mode, attemptId)
+                    withFreeTextAnswer(isFreeText) {
+                        voiceInputController.startListening(controllerMode) { sessionId ->
+                            bindActionsVoiceSession(sessionId, mode, attemptId)
+                        }
                     }
                 }
             ) {
