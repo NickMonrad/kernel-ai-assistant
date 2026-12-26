@@ -5,6 +5,7 @@ import com.kernel.ai.core.skills.BARE_TIME_PARAM
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.DAY_PART_PARAM
+import com.kernel.ai.core.skills.DayAfterTomorrow
 import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
 import com.kernel.ai.core.skills.alarmTimeParams
 import com.kernel.ai.core.skills.dayAfterIso
@@ -13,7 +14,9 @@ import com.kernel.ai.core.skills.normalizeSpokenClock
 import com.kernel.ai.core.skills.pendingTimeOfDaySlot
 import com.kernel.ai.core.skills.reminderScheduleParams
 import com.kernel.ai.core.skills.timeOfDayParams
+import java.time.Clock
 import java.time.LocalDateTime
+import java.time.ZoneOffset
 
 /**
  * Describes a required parameter that is missing from a matched intent, together with
@@ -243,6 +246,11 @@ fun parseReminderSlotReply(
 ): ReminderSlotReply {
     val trimmed = text.trim()
     val existingDay = existingParams["day"]
+    // #3240: "ring mum the day after tomorrow at 8am" is not tomorrow.
+    DayAfterTomorrow.replaced(trimmed, clockAt(now))?.let { weekday ->
+        val isInItem = missingSlot !in REMINDER_SCHEDULE_SLOTS && DayAfterTomorrow.inItem(trimmed) != null
+        return if (isInItem) ReminderSlotReply(value = trimmed, schedule = emptyMap()) else parseReminderSlotReply(weekday, missingSlot, existingParams, now)
+    }
     if (missingSlot == TIME_OF_DAY_SLOT) {
         val schedule = timeOfDayParams(
             existingParams[BARE_TIME_PARAM],
@@ -306,6 +314,10 @@ fun bareAlarmTimeSchedule(
     now: LocalDateTime = LocalDateTime.now(),
 ): Map<String, String>? {
     if (intentName != "set_alarm" || missingSlot != "time") return null
+    // #3240: "8am the day after tomorrow" keeps its day.
+    DayAfterTomorrow.replaced(message, clockAt(now))?.let { said ->
+        return alarmTimeParams(said, now).takeIf { "time" in it || BARE_TIME_PARAM in it }
+    }
     // A lone "noon", "midday", "midnight" or "twelve" is the clock it means (#2523), so it is read as that clock.
     val trimmed = message.trim().trimEnd('.', '!', '?')
     val lone = loneNoonOrMidnightAsDigits(trimmed)
@@ -500,3 +512,5 @@ private fun normalizeDateSlotReply(trimmed: String): String {
 private val DATE_SLOT_TRAILING_VALUE = Regex(
     """(?i).*(?:\b(?:is|on|for)\b)\s+((?:\d{1,2}(?:st|nd|rd|th)?(?:\s+of)?\s+[a-zA-Z]+(?:\s+\d{4})?|[a-zA-Z]+\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|today|tomorrow|tonight|(?:this|next)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|month|year)|monday|tuesday|wednesday|thursday|friday|saturday|sunday))$""",
 )
+
+private fun clockAt(now: LocalDateTime): Clock = Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
