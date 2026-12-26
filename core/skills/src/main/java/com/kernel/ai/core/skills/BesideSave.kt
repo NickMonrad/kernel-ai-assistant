@@ -23,6 +23,8 @@ internal class BesideSave(
     fun apply(input: String, routed: RouteResult): RouteResult {
         val sentences = RememberTurn.sentences(input).map { it.text }
         if (sentences.size < 2 || routed is RouteResult.Clauses && (routed.emergencyCall != null || routed.takenBack != null)) return routed
+        // "Note that X, actually don't save that. I need an ambulance.": the router leaves the note out and reads the rest itself.
+        if (sentences.any { SpokenTakeBack.withStop(it) != null }) return routed
         val (notes, others) = sentences.partition(::isNote)
         if (notes.isEmpty()) return routed
         callIn(sentences, others)?.let { return it }

@@ -60,6 +60,15 @@ class RouterBesideSaveTest {
     }
 
     @Test
+    fun `a call beside a note that is taken back in its own sentence does not ask for the note again`() {
+        for (note in listOf("Note that the bins go out on Tuesday", "Remember my sister is vegan")) {
+            val route = router.route("$note, actually don't save that. Get me an ambulance.") as RouteResult.Clauses
+            assertEquals("an ambulance", called(route), note)
+            assertTrue(route.takenBack != null && "Ask me again" !in route.emergencyNote.orEmpty(), "$route")
+        }
+    }
+
+    @Test
     fun `any other sentence with a call in it stays in the note`() {
         for (said in listOf(
             "Note that Mia has asthma, call 111 if the inhaler doesn't work", "Note that the alarm is loud, call 111", "Note that if there's a fire, call 111",
