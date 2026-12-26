@@ -188,11 +188,16 @@ class QuickIntentRouter(
             val handOff: String? = null,
             val handOffNote: String? = null,
             val framedIntents: Set<String> = emptySet(),
+            /** #2703: a command with a condition that is not here yet. The chat asks [Later.question]; the model gets nothing. */
+            val later: Later? = null,
         ) : RouteResult() {
             init {
                 require(frame == null || bestGuess == null) { "a framed fall-through has no best guess" }
             }
         }
+
+        /** #2703: a yes to [question] routes [action], the user's command without its condition. [intent] is what it reads as. */
+        data class Later(val action: String, val question: String, val intent: MatchedIntent)
 
         /**
          * Regex matched but a required parameter is absent — pause execution and ask the user
@@ -6135,6 +6140,14 @@ class QuickIntentRouter(
      * else routes as one request ([routeSingle]).
      */
     fun route(rawInput: String): RouteResult {
+        val route = routeNow(rawInput)
+        return if (frameBypass()) route else laterAction.apply(rawInput, route)
+    }
+
+    private val laterAction by lazy { LaterAction(intentContractRegistry ?: defaultContractRegistry, ::routeNow) }
+
+    /** [route] without the #2703 step: a command runs whatever condition stands beside it. */
+    private fun routeNow(rawInput: String): RouteResult {
         if (frameBypass()) return routeMessage(rawInput)
         // #2960: only words that name the forget. A bare "undo" is read by the chat, which knows what it follows.
         if (ForgetUndoWords.isExplicit(rawInput)) return RouteResult.RegexMatch(MatchedIntent(intentName = "undo_forget", params = emptyMap(), source = "regex"))
@@ -6883,7 +6896,8 @@ class QuickIntentRouter(
         val main = guardReminderItem(input, guardSmartHomeTarget(input, playDeviceTitle(input, playJoinedQuery(input, routeWithValues(input)))))
         // #2742: a joined object list ("turn on the torch and the lights") names two devices and only one would run. The
         // whole turn goes to the model, so no part of the request is dropped. Only a device or toggle route is checked.
-        if (isJoinedDeviceList(input, main)) {
+        val intent = (main as? RouteResult.NeedsSlot)?.intent ?: (main as? RouteResult.RegexMatch)?.intent
+        if (isJoinedDeviceList(input, main) || RouterFrames.isContactMeOther(intent)) {
             RouteResult.FallThrough(input = input.trim())
         } else {
             payloadCommandBlock(input, main) ?: main
@@ -6964,10 +6978,20 @@ class QuickIntentRouter(
         null
     }
 
+    /** #2726: a request for each alarm of "set an alarm for 7am and 8pm", or null when [clause] is not that or a part has no time. */
+    private fun alarmsFor(clause: String): List<String>? = AlarmTimes.split(clause)?.takeIf { requests ->
+        requests.all { request ->
+            val route = routeSingle(request)
+            val intent = (route as? RouteResult.RegexMatch)?.intent ?: (route as? RouteResult.NeedsSlot)?.intent
+            intent?.intentName == "set_alarm" && ("time" in intent.params || BARE_TIME_PARAM in intent.params)
+        }
+    }
+
     private fun routeClausesUnchecked(input: String, allowStatementJoin: Boolean): RouteResult? {
         if (frameBypass()) return null
         val text = RouterLeads.strip(input).text.trim()
-        val parts = RouterClauses.split(text)
+        val said = withPurposes(text, RouterClauses.split(text))
+        val parts = said.flatMap { alarmsFor(it) ?: listOf(it) }.takeIf { it.size <= RouteResult.Clauses.MAX_CLAUSES } ?: said
         if (parts.size <= 1) return null
         // More than three clauses, or more than three command heads (a bare comma is not a separator, so
         // "turn on the torch, set a timer, stop the music and open the camera" would otherwise lose two commands): the
@@ -7038,7 +7062,7 @@ class QuickIntentRouter(
         }
         val commandKept = parts.indices.any { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }
         if (commandKept && parts.indices.any { !RouterClauses.hasNegation(parts[it]) && results[it] is RouteResult.FallThrough &&
-                !RouterFrames.isRemindThat(parts[it]) && !SELF_CORRECTION_CLAUSE_RE.containsMatchIn(parts[it]) &&
+                !leftToModel(parts[it]) && !SELF_CORRECTION_CLAUSE_RE.containsMatchIn(parts[it]) &&
                 parts[it].trim().split(Regex("""\s+""")).count { w -> w.any { c -> c.isLetterOrDigit() } } > 1 &&
                 !(!RouterClauses.hasHead(parts[it]) && STATEMENT_CLAUSE_RE.containsMatchIn(parts[it])) }
         ) {
@@ -7054,22 +7078,57 @@ class QuickIntentRouter(
         // A "remind me that <statement>" clause (#2744) is not run and not dropped (#2634 review round 2): it stays as a
         // fall-through clause, so ClauseTurnRunner hands its text to the model, as it hands any clause the router cannot
         // route. Its embedded command never routes (the clause result is a fall-through with no intent).
-        val remindThat = parts.indices.filter { RouterFrames.isRemindThat(parts[it]) }.toSet()
+        // "Set a timer and text me when it's done" (#2806) does the same: the timer runs, and the model answers the rest.
+        val forModel = parts.indices.filter { leftToModel(parts[it]) }.toSet()
         val kept = parts.indices.filter { (results[it] as? RouteResult.FallThrough)?.frame != FallThroughFrame.Negation }
         // A part that is not a command (a statement, a conditional, a question) keeps main's routing: the request routes as
         // one request, exactly as before. Only joined commands join.
-        if (kept.any { it !in remindThat && results[it] is RouteResult.FallThrough }) return null
+        if (kept.any { it !in forModel && results[it] is RouteResult.FallThrough }) return null
         if (kept.none { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }) return null
         // A single kept clause routes as it would alone, unless a negated part was dropped: then it is a Clauses, so the
         // skipped part is said in the reply.
         val skipped = parts.indices.filter { results[it].let { r -> r is RouteResult.FallThrough && r.frame == FallThroughFrame.Negation } }
             .map { parts[it] }
         if (kept.size == 1 && skipped.isEmpty()) return results[kept.single()]
-        val clauses = kept.map { RouteResult.Clauses.Clause(parts[it], results[it]) }
+        val clauses = kept.map { RouteResult.Clauses.Clause(parts[it], withoutSaves(parts[it], results[it])) }
         // handOff stays null here: the chat hands the fall-through clauses to the model itself (ClauseTurnRunner). Only
         // answerBesideRemember sets it, for words that are in no fall-through clause (#2956).
         return RouteResult.Clauses(input = text, clauses = clauses, handOff = null, skipped = skipped)
     }
+
+    /** A clause that the router reads but can't run, so the model answers it beside the commands that run. */
+    private fun leftToModel(part: String): Boolean = RouterFrames.isRemindThat(part) || RouterFrames.isMessageForModel(part)
+
+    /**
+     * #2918: "Remember my shed code is 4417. That is set to cancel the alarm." says what the code is for: the second sentence belongs to
+     * the save before it, and the command in it does not run. [parts] are the clauses of [text].
+     */
+    private fun withPurposes(text: String, parts: List<String>): List<String> {
+        if (parts.size < 2 || parts.none { RouterClauses.isPurposeStatement(it) }) return parts
+        val kept = mutableListOf<String>()
+        var start = 0
+        var end = 0
+        for (part in parts) {
+            val at = text.indexOf(part, end)
+            end = at + part.length
+            val whole = text.substring(start, end)
+            if (kept.isNotEmpty() && RouterClauses.isPurposeStatement(part) && isMemorySave(routeSingle(kept.last())) && isMemorySave(routeSingle(whole))) {
+                kept[kept.lastIndex] = whole
+            } else {
+                kept += part
+                start = at
+            }
+        }
+        return kept
+    }
+
+    /**
+     * #2918: "Forget about the reminder and set an alarm for 7am": only the classifier knows the first clause, so the model gets it after
+     * the alarm. It must not save what the user asks to forget. Everything else it may do stays as it was.
+     */
+    private fun withoutSaves(part: String, result: RouteResult): RouteResult =
+        if (result !is RouteResult.ClassifierMatch || !ForgetWording.opensRequest(part)) result
+        else RouteResult.FallThrough(input = part, framedIntents = setOf(FramedTurnGate.SAVE_MEMORY_SKILL))
 
     /**
      * "Remember my gate code is 7719. My shed code is 3302. My dog is called Max.": alone, "My shed code is 3302." is no request to save
@@ -7371,7 +7430,14 @@ class QuickIntentRouter(
             else -> return result
         }
         if (intent.intentName != "add_reminder") return result
-        return if (RouterFrames.joinedTimerItem(intent.params["item"].orEmpty())) RouteResult.FallThrough(input = input.trim()) else result
+        if (RouterFrames.joinedTimerItem(intent.params["item"].orEmpty())) return RouteResult.FallThrough(input = input.trim())
+        // #3035: "call mum before the shop shuts at 5:30": the time is the shop's. The reminder keeps every word and asks for its own.
+        if ("time" !in intent.params) return result
+        val whole = ReminderItemTime.wholeItem(input, intent.params["item"].orEmpty()) ?: return result
+        val day = intent.params.filterKeys { it == "day" || it == "day_cue" }.takeIf { ReminderItemTime.isDaySaid(input, it["day"]) }.orEmpty()
+        val params = mapOf("item" to whole) + day
+        val timeSlot = missingRequiredSlot(slotContract("add_reminder"), params) ?: return result
+        return RouteResult.NeedsSlot(MatchedIntent(intentName = "add_reminder", params = params), timeSlot)
     }
 
     private val SMART_HOME_JOINED_DEVICE_RE = Regex("""\band\b""", RegexOption.IGNORE_CASE)
@@ -8605,7 +8671,7 @@ class QuickIntentRouter(
         /** make_call parameter: open the dialler for an emergency number, or fail. No contact lookup and no direct call (#3127). */
         const val DIALLER_ONLY = "dialler_only"
 
-        private fun isEmergencyCall(intent: MatchedIntent): Boolean =
+        internal fun isEmergencyCall(intent: MatchedIntent): Boolean =
             intent.intentName == "make_call" && intent.params["contact"]?.let { EmergencyCall.target(it) } != null
 
         /** The default contract registry, shared by every router instance and safe to read during construction. */
