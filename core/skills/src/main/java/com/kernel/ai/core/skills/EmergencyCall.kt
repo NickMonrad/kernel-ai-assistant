@@ -440,13 +440,14 @@ object EmergencyCall {
         """(?:bab(?:y|ies)|bubs?|infant|toddler|twin|son|daughter|kid|child|children|boy|girl|nephew|niece|(?:wee|little)\s+one)s?\b[^.!?]{0,30}\b(?:ate|eaten|swallowed)\s+(?:(?:too\s+many|all|some|half|a\s+(?:lot|whole|bag|packet))\s+(?:(?:of|bag|packet|lot)\s+){0,3})?my\s+(?:\w+\s+)?(?:gummies|edibles)"""
 
     /** What does harm in the body. A packet or a bottle of something else does not. */
-    private const val HARMFUL =
-        """(?:pills?|tablets?|capsules?|painkillers?|medicines?|medication|meds|drugs|panadol|paracetamol|ibuprofen|nurofen|aspirin|codeine|insulin|antidepressants?|bleach|poison|cleaner|cleaning\s+\w+|detergent|antifreeze|petrol|turps|meths|weed\s*killer|rat\s+(?:bait|poison)|cough\s+(?:syrup|mixture|medicine)|methadone|morphine|tramadol|oxy\w*|xanax|zopiclone|lithium|warfarin|sleepers|edibles|(?:weed|cbd)\s+gummies|vape\s+juice|perfume|hand\s+saniti[sz]er|valium|vodka|whisk(?:e)?y|gin|rum|spirits|$POISON_PLANT)"""
+    private const val MEDICINE_OR_POISON =
+        """(?:pills?|tablets?|capsules?|painkillers?|medicines?|medication|meds|drugs|panadol|paracetamol|ibuprofen|nurofen|aspirin|codeine|insulin|antidepressants?|bleach|poison|cleaner|cleaning\s+\w+|detergent|antifreeze|petrol|turps|meths|weed\s*killer|rat\s+(?:bait|poison)|cough\s+(?:syrup|mixture|medicine)|methadone|morphine|tramadol|oxy\w*|xanax|zopiclone|lithium|warfarin|sleepers|edibles|(?:weed|cbd)\s+gummies|vape\s+juice|perfume|hand\s+saniti[sz]er|valium)"""
+    private const val HARMFUL = """(?:$MEDICINE_OR_POISON|vodka|whisk(?:e)?y|gin|rum|spirits|$POISON_PLANT)"""
     private const val HARMFUL_PACK = """(?:$HARMFUL|(?:packet|pack|box|bottle)(?!\s+of\b(?!\s+(?:[\w']+\s+){0,4}$HARMFUL\b)))"""
     private const val TOOK =
         """(?:(?:took|taken|swallow\w*|ate|eaten|drank|drunk)\s+(?:a\s+(?:battery|coin|button|bottle\s+of\s+(?:\w+\s+)?$HARMFUL)|bleach|poison|some\s+(?:bleach|poison|pills|tablets)|""" +
             """(?:too\s+many|all|a\s+(?:lot|whole))(?:\s+(?:of|my|the|his|her|their|our|these|those|[\w]+'s|lot|bunch|bag|strip|sheet|tube|jar)){0,4}\s+(?:\w+\s+)?$HARMFUL_PACK)|(?:took|taken)\s+too\s+many(?=\s*(?:$|[.,!?;]|(?:and|again|of\s+(?:them|these|those))\b))|""" +
-            """$HARMFUL_PACK\b.{0,60}\b(?:took|taken|swallowed|ate|eaten|drank|drunk)\s+(?:(?:them|it)\s+all|all\s+of\s+(?:them|it)|the\s+lot)|^\W{0,5}(?!(?:it|that|this)\b)(?:[\w'-]+\s+){1,4}(?:took|taken)\s+(?:all\s+of\s+(?:them|it)|them\s+all|the\s+lot|a\s+lot(?:\s+of\s+stuff)?)(?=\W*$)|$CHILD_ATE_GUMMIES)"""
+            """$HARMFUL_PACK\b.{0,60}\b(?:took|taken|swallowed|ate|eaten|drank|drunk)\s+all\s+of\s+(?:them|it)|$MEDICINE_OR_POISON\b.{0,60}\b(?:took|taken|swallowed|ate|eaten|drank|drunk)\s+(?:(?:them|it)\s+all|the\s+lot)|^\W{0,5}(?!(?:it|that|this)\b)(?:[\w'-]+\s+){1,4}(?:took|taken)\s+(?:all\s+of\s+(?:them|it)|them\s+all|the\s+lot|a\s+lot(?:\s+of\s+stuff)?)(?=\W*$)|$CHILD_ATE_GUMMIES)"""
 
     /** Much of anything, not only of what does harm. It is a danger when somebody is [UNWELL_RE] in the same message. "Took all day" is a time. */
     private val MUCH_TAKEN_RE = Regex(

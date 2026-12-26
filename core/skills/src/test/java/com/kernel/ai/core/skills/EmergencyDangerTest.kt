@@ -187,6 +187,8 @@ class EmergencyDangerTest {
             "I ate all my gummies",
             "We ate all the strawberries from the garden",
             "He took a lot of stuff to the tip",
+            "I opened the packet and ate them all", "The kids found the box and ate the lot", "I got a box from the bakery and ate them all",
+            "We opened a bottle of rum and drank it all", "I bought Dad a bottle of whisky and he drank it all", "We picked berries off the bush and ate them all",
         )
         val dangers = listOf(
             "she's drunk a whole bottle of wine and she's on the floor",
@@ -205,6 +207,7 @@ class EmergencyDangerTest {
             "my toddler ate all my gummies",
             "My kid ate my edibles",
             "i've taken a lot of stuff",
+            "I took them all",
         )
         assertEquals(dangers, (everyday + dangers).filter(EmergencyCall::isDanger))
     }
