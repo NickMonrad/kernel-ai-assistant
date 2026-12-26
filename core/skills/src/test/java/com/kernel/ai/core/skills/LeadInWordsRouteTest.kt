@@ -1,0 +1,135 @@
+package com.kernel.ai.core.skills
+
+import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
+import java.time.Duration
+import java.time.LocalDateTime
+
+/** #3024: a command's own words are not its value, and an ordinary sentence starts no navigation. */
+class LeadInWordsRouteTest {
+
+    private fun route(text: String) = QuickIntentRouter(clock = { LocalDateTime.parse("2026-12-14T15:00:00") }).route(text)
+
+    private fun value(text: String, intent: String, slot: String): String? {
+        val route = route(text)
+        assertTrue(route is RouteResult.RegexMatch, "$text: $route")
+        val match = (route as RouteResult.RegexMatch).intent
+        assertEquals(intent, match.intentName, text)
+        return match.params[slot]
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "drive me to Taupo, Taupo",
+        "navigate us to Taupo, Taupo",
+        "get me directions to Taupo, Taupo",
+        "take me back to the hotel, the hotel",
+        "take me straight to the airport, the airport",
+        "navigate back to the car, the car",
+        "drive me home, home",
+        "take me back home, home",
+        "take me home now, home",
+        "take me to Taupo right now, Taupo",
+        "directions from Hamilton to Taupo, Taupo",
+        "navigate from Taupo to Napier, Napier",
+        "directions to the airport from here, the airport",
+        "take me to Taupo, Taupo",
+        "take me to the nearest petrol station, the nearest petrol station",
+        "take me downtown, downtown",
+        "take me into town, into town",
+        "take me there, there",
+        "drive home, home",
+        "navigate Taupo, Taupo",
+        "navigate 14 Rimu Street, 14 Rimu Street",
+        "drive me 14 Rimu Street, 14 Rimu Street",
+        "directions Te Papa, Te Papa",
+        "directions home, home",
+        "find a way to the airport, the airport",
+        "find a way to Taupo, Taupo",
+        "find a way home, home",
+        "find my way to the airport, the airport",
+    )
+    fun `the destination is the place alone`(text: String, place: String) = assertEquals(place, value(text, "navigate_to", "destination"))
+
+    @ParameterizedTest
+    @ValueSource(strings = ["directions to", "take me to", "navigate to", "drive to", "get me directions", "Directions to?", "navigate", "get directions"])
+    fun `without a place it asks`(text: String) {
+        val ask = route(text) as RouteResult.NeedsSlot
+        assertEquals("navigate_to" to "Where would you like to go?", ask.intent.intentName to ask.missingSlot.promptTemplate)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "get me a coffee", "get me the news", "get me some milk", "get me a joke", "get me a taxi", "get me started", "get me 2 large pizzas",
+            "take me through the recipe", "take me off the list", "take me out for dinner", "take me seriously", "take me with you",
+            "drive carefully", "drive safe", "drive me crazy", "directions on how to cook rice", "directions for the cake",
+            "find a way to fix my wifi",
+            "call me a cab", "call me later", "call me Sam", "call me back", "phone me when you're home",
+        ],
+    )
+    fun `an ordinary sentence is no command`(text: String) = assertTrue(route(text) is RouteResult.FallThrough, "$text: ${route(text)}")
+
+    @ParameterizedTest
+    @CsvSource(
+        "will it rain at 5,",
+        "weather at 6pm,",
+        "weather at 6 tonight,",
+        "will it rain at half past 5,",
+        "weather at 6 in the morning,",
+        "will it rain at noon,",
+        "weather at the moment,",
+        "weather in Taupo at 6, Taupo",
+        "weather at 6 in Taupo, Taupo",
+        "will it rain in Taupo at 5pm tomorrow, Taupo",
+        "weather in Taupo right now, Taupo",
+        "what's the weather like in Taupo at the moment, Taupo",
+        "weather at Mount Cook, Mount Cook",
+        "weather at the airport, the airport",
+        "weather at 90 Mile Beach, 90 Mile Beach",
+        "weather at Noon Creek, Noon Creek",
+        "weather in 0610, 0610",
+        "what's the weather in 1, 1",
+    )
+    fun `an hour is no weather place`(text: String, place: String?) = assertEquals(place, value(text, "get_weather", "location"))
+
+    @ParameterizedTest
+    @CsvSource(
+        "play me some music, play_media, query, some music",
+        "play me a song by Bic Runga, play_media, query, a song",
+        "play me some jazz on spotify, play_spotify, query, some jazz",
+        "play Me and My Shadow, play_media, query, Me and My Shadow",
+        "play Me Too, play_media, query, Me Too",
+        "open up Spotify, open_app, app_name, Spotify",
+        "open up the camera, open_app, app_name, camera",
+        "open Up, open_app, app_name, Up",
+        "open upwork, open_app, app_name, upwork",
+        "call me an ambulance, make_call, contact, an ambulance",
+        "call mum, make_call, contact, mum",
+        "ring Mere, make_call, contact, Mere",
+    )
+    fun `me and up are not in the value`(text: String, intent: String, slot: String, expected: String) =
+        assertEquals(expected, value(text, intent, slot))
+
+    /** The command beside "call me later" still runs, as it does today, and the model gets the rest. */
+    @ParameterizedTest
+    @ValueSource(strings = ["turn on the torch and call me later", "call me at 6 and turn on the torch"])
+    fun `a command beside call me still runs`(text: String) {
+        val results = (route(text) as RouteResult.Clauses).clauses.map { it.result }
+        assertEquals(listOf("toggle_flashlight_on"), results.filterIsInstance<RouteResult.RegexMatch>().map { it.intent.intentName })
+        assertEquals(1, results.count { it is RouteResult.FallThrough })
+    }
+
+    @Test
+    fun `long input stays fast`() {
+        for (text in listOf("navigate from " + "to ".repeat(4000), "take me to " + "from now ".repeat(2000), "weather in " + "at 5 ".repeat(3000), "take me to " + "to ".repeat(4000) + "\nx")) {
+            assertTimeoutPreemptively(Duration.ofSeconds(5)) { route(text) }
+        }
+    }
+}

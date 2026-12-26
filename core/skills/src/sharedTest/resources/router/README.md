@@ -116,6 +116,7 @@ the pass rate per pattern, split tuned vs hold-out. The full catalogue and expec
 | `pattern:slot_boundary` | the expected slot value tests where the slot ends (a trailing sign-off dropped, label vs time, message body, list name) |
 | `pattern:later` | a command with a condition that is not here yet ("after lunch", "before bed"): it is asked about, not run (#2703) |
 | `pattern:list_alarms` | the user references alarm state and expects the alarms set to be read back; only a `decision` row carries it, so it is unscored and does not appear in the summary |
+| `pattern:lead_in` | the command's own words ("me", "back", "at 6", "right now", "up") stay out of its value, and an ordinary sentence that opens with them runs nothing (#3024) |
 
 A slang variant of a phrase is tagged `slang` plus `region:nz` or `region:au` (the region the slang term belongs
 to). It is a hold-out row like its parent.

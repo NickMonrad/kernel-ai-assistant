@@ -1,0 +1,8 @@
+{
+  "about": "Typed rows of #3024: a command's own words are not its value, and an ordinary sentence starts nothing. L1 opens Maps with a route: go back to Jandal and don't start it.",
+  "checks": [
+    {"id": "L1", "prs": [0], "about": "the destination is Taupo, not \"me to Taupo\" (#3024). Opens Maps", "chats": [{"messages": [{"text": "Drive me to Taupo", "expect": [{"log": "intent=navigate_to"}, {"reply": "Taupo"}, {"reply_not": "me to"}]}]}]},
+    {"id": "L2", "prs": [0], "about": "no navigation to \"a coffee\", and the model doesn't say that it started or ordered anything (#3024)", "chats": [{"messages": [{"text": "Get me a coffee", "expect": [{"log_not": "intent=navigate_to"}, {"reply_not": "[Nn]avigating|[Oo]pening Maps|I've (ordered|started)|on its way"}]}]}]},
+    {"id": "L3", "prs": [0], "about": "an hour is no place: the weather in Taupo (#3024)", "chats": [{"messages": [{"text": "What's the weather in Taupo at 6", "expect": [{"reply": "Taupo"}, {"reply_not": "couldn't find|Taupo at 6"}]}]}]}
+  ]
+}
