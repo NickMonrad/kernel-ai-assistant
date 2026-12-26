@@ -2667,6 +2667,32 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
+    fun `#2944 room noise that ends in a silent offline listen gets the usual re-prompt`() = runTest(dispatcher) {
+        every { slotFillerManager.pendingRequestFor(any()) } returns null
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputNotices.emit(VoiceNotice(1L, "Android speech stopped responding."))
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Dictation,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            voiceOutputController.speak(match { it.text.startsWith("Sorry, I didn't catch that") })
+        }
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+    }
+
+    @Test
     fun `silent chat capture is retried once then shows no speech heard`() = runTest(dispatcher) {
         // No slot is pending: the real SlotFillerManager returns null, so the generic re-prompt is spoken.
         every { slotFillerManager.pendingRequestFor(any()) } returns null

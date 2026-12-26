@@ -182,6 +182,7 @@ import com.kernel.ai.core.voice.recoveryFor
 import com.kernel.ai.core.voice.startListening
 import com.kernel.ai.core.voice.stopListening
 import com.kernel.ai.core.voice.cancelListening
+import com.kernel.ai.core.voice.handOffBlocksRetry
 import com.kernel.ai.core.voice.latestNoticeFor
 import com.kernel.ai.core.voice.noticesFor
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -1691,7 +1692,7 @@ class ChatViewModel @Inject constructor(
                         // #790: Retry before surfacing the error to the user. #1853: not after
                         // an asr4all hand-off; a retry would start the failing native recognizer again.
                         val handedOff = chatVoiceSessionId?.let { voiceInputController.latestNoticeFor(it) } != null
-                        onSilentChatCapture(event.message, handedOff)
+                        onSilentChatCapture(event.message, handedOff, retryBlocked = voiceInputController.handOffBlocksRetry(event))
                     }
                     is VoiceInputEvent.ListeningStopped -> {
                         if (!isChatMicEvent(event.mode) || !ownsCommandVoiceCapture(event.captureSessionId)) return@collect
@@ -3940,9 +3941,10 @@ class ChatViewModel @Inject constructor(
 
     /**
      * A capture that heard nothing usable on the chat mic: the silent re-prompt of an open question (#2413), the command
-     * re-prompt (#2070), or the error. [message] is the error shown when nothing re-prompts.
+     * re-prompt (#2070), or the error. [message] is the error shown when nothing re-prompts. [retryBlocked] is false after
+     * a hand-off in which the offline model heard nothing (#2944); a held action still never re-asks after any hand-off.
      */
-    private fun onSilentChatCapture(message: String, handedOff: Boolean) {
+    private fun onSilentChatCapture(message: String, handedOff: Boolean, retryBlocked: Boolean = handedOff) {
         // #2837: silence on a held HIGH action's question re-asks once, as a slot question does, then cancels with the
         // cancel text. A hand-off capture never re-asks (it would restart the failing recognizer, #1853).
         // A hold that lapsed during the capture counts as held here: its second silence cancels too (no re-ask after it).
@@ -3973,7 +3975,7 @@ class ChatViewModel @Inject constructor(
         if (BuildConfig.DEBUG) {
             Log.d(TAG, "ChatVoiceError handedOff=$handedOff slotPending=${slotId != null} placePending=${pendingPlaceDidYouMean != null}")
         }
-        if ((slotId != null || pendingPlaceDidYouMean != null) && !handedOff) {
+        if ((slotId != null || pendingPlaceDidYouMean != null) && !retryBlocked) {
             // #2508: free-text message bodies are never echo-guarded; the user dictates them.
             val echoGuard = slotId == null || !slotSkipsEchoGuard(slotFillerManager.pendingRequestFor(slotId)?.missingSlot?.name.orEmpty())
             val reprompt = if (slotId != null) silentSlotMiss(slotId) else silentPlaceMiss()
@@ -3989,7 +3991,7 @@ class ChatViewModel @Inject constructor(
             }
             return
         }
-        if (chatCommandVoiceRetryCount < COMMAND_MAX_VOICE_RETRIES && !handedOff) {
+        if (chatCommandVoiceRetryCount < COMMAND_MAX_VOICE_RETRIES && !retryBlocked) {
             chatCommandVoiceRetryCount++
             Log.d(TAG, "ChatViewModel: voice error — silent retry $chatCommandVoiceRetryCount/$COMMAND_MAX_VOICE_RETRIES")
             retryChatVoice("Sorry, I didn't catch that. Please try again.", message, reason = "commandRetry")

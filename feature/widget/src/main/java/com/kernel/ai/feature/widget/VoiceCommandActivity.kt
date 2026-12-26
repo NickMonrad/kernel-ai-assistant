@@ -80,6 +80,7 @@ import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.stopListening
 import com.kernel.ai.core.voice.cancelListening
 import com.kernel.ai.core.voice.startListening
+import com.kernel.ai.core.voice.handOffBlocksRetry
 import com.kernel.ai.core.voice.latestNoticeFor
 import com.kernel.ai.core.voice.logRestartCue
 import com.kernel.ai.core.voice.noticesFor
@@ -652,8 +653,7 @@ class VoiceCommandActivity : ComponentActivity() {
                 }
             }
 
-            fun mayRetry(): Boolean =
-                !lockedAnswer && !retryAttempted && ownedCaptureSessionId?.let { voiceInputController.latestNoticeFor(it) } == null
+            fun mayRetry(handedOff: Boolean): Boolean = !lockedAnswer && !retryAttempted && !handedOff
 
             /**
              * #2700: speak the re-ask prompt, then reopen the mic — the retry the overlay already used for errors
@@ -722,7 +722,7 @@ class VoiceCommandActivity : ComponentActivity() {
                                 // #2700 (MED-2): a blank final transcript is silence too — re-ask once with the prompt.
                                 lockedAnswerReasked = true
                                 reAskWithPrompt("I didn't catch anything.")
-                            } else if (mayRetry()) {
+                            } else if (mayRetry(handedOff = voiceInputController.latestNoticeFor(event.captureSessionId) != null)) {
                                 retryAttempted = true
                                 partialText = ""
                                 ownedCaptureSessionId = null
@@ -776,7 +776,7 @@ class VoiceCommandActivity : ComponentActivity() {
                                 lockedAnswerReasked = true
                                 Log.d(TAG, "VoiceCommandActivity: locked-answer silence — re-asking once")
                                 reAskWithPrompt(event.message)
-                            } else if (mayRetry()) {
+                            } else if (mayRetry(handedOff = voiceInputController.handOffBlocksRetry(event))) {
                                 retryAttempted = true
                                 Log.d(TAG, "VoiceCommandActivity: retrying after error")
                                 reAskWithPrompt(event.message)
