@@ -370,6 +370,12 @@ class FramedTurnGateTest {
         }
 
         @Test
+        fun `a refused save stays refused after another memory was saved`() {
+            val noSaves = FramedTurnGate(contracts, setOf("save_memory"), readOnly = false, savedMemories = listOf("my dog is called Max"))
+            assertEquals(FramedTurnGate.REFUSAL, noSaves.refusalForSkill("save_memory"))
+        }
+
+        @Test
         fun `an unframed hand-off may still use an ordinary tool`() {
             assertNull(gate.refusalForSkill("save_memory"))
             assertNull(gate.refusalForSkill("get_weather"))
