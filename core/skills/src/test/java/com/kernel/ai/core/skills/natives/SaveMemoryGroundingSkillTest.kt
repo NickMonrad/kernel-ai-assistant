@@ -125,6 +125,31 @@ class SaveMemoryGroundingSkillTest {
             assertInstanceOf(SkillResult.Failure::class.java, save("User has asked to forget the milk."), said)
             assertInstanceOf(SkillResult.Success::class.java, save("Nick is allergic to oats"), said)
         }
+        // Speech has no stops. A lost allergy does real harm.
+        for ((said, content) in listOf(
+            "Forget the milk I'm allergic to oats", "forget the milk im allergic to oats", "Forget the milk because I'm allergic to oats", "Forget the milk cause I am allergic to oats",
+            "Forget the milk - I'm allergic to oats", "Forget the milk \u2013 I'm allergic to oats", "Forget the milk \u2014 I'm allergic to oats", "Forget the milk: I'm allergic to oats",
+            "Can you forget the milk as I\u2019m allergic to oats please",
+        ).map { it to "Nick is allergic to oats" } + listOf(
+            "Forget the milk as I'm vegetarian" to "Nick is vegetarian", "Forget the milk since I'm vegetarian" to "Nick is vegetarian", "Forget the milk I'm coeliac" to "Nick is coeliac",
+            "Forget the milk I have diabetes" to "Nick has diabetes", "Forget the milk I can't eat gluten" to "Nick can't eat gluten", "Forget the milk my son is coeliac" to "Nick's son is coeliac",
+        )) {
+            chat("user" to said)
+            for (request in listOf("User asked to forget the milk.", "User has asked to forget the milk", "Nick wants to forget the milk")) assertInstanceOf(SkillResult.Failure::class.java, save(request), said)
+            assertInstanceOf(SkillResult.Success::class.java, save(content), said)
+        }
+        // The statement itself is what they ask to forget.
+        for (said in listOf(
+            "Forget that I'm allergic to oats", "forget I'm allergic to oats", "Forget the fact that I'm allergic to oats", "Forget the oats I'm allergic to",
+            "forget that my son is allergic to oats", "Forget my son is allergic to oats", "forget what I said about oats",
+        )) {
+            chat("user" to said)
+            for (content in listOf("Nick is allergic to oats", "User asked to forget oats", "Nick's son is allergic to oats")) assertInstanceOf(SkillResult.Failure::class.java, save(content), "$said / $content")
+        }
+        // "That" is the message before.
+        chat("user" to "My sister lives in Nelson", "assistant" to "Nice.", "user" to "Forget the running plan and remember that")
+        assertInstanceOf(SkillResult.Failure::class.java, save("User asked to forget the running plan"))
+        assertInstanceOf(SkillResult.Success::class.java, save("Nick's sister lives in Nelson"))
         for ((said, content) in listOf(
             "Don't forget I'm allergic to oats" to "Nick is allergic to oats",
             "Remember that I get tired and forget my keys" to "Nick gets tired and forgets his keys",

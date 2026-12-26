@@ -339,7 +339,30 @@ object ForgetWording {
      */
     internal fun besideForget(message: String): String? {
         val (forgets, others) = parts(message)
-        return others.joinToString(". ").takeIf { forgets.isNotEmpty() && !isHabit(message) && !isToldTo(message) }
+        return (others + forgets.mapNotNull(::factAfterThing)).joinToString(". ").takeIf { forgets.isNotEmpty() && !isHabit(message) && !isToldTo(message) }
+    }
+
+    /** "forget that I'm allergic to oats", "forget my dog is called Biscuit": the request is about the statement, so it is never cut. */
+    private val FORGETS_STATEMENT = re(
+        "^(?:about\\s+)?(?:that\\s+(?!because\\b|cos\\b|[-\u2013\u2014])|the\\s+fact\\b|(?:what|which|who|whose|where|when|how|why|if|whether|i|im|i${AP}(?:m|ve|d|ll)|we|we${AP}(?:re|ve))\\s|" +
+            "(?:my|our)\\s+(?:(?!(?:because|cause|cos|as|since|my|our|i|im|i${AP}(?:m|ve))\\s)$W\\s+){1,4}?(?:is|are|was|has|have)\\s)",
+    )
+    private const val OWN_STATEMENT =
+        "(?:(?:i${AP}m|im|i\\s+am|i\\s+have|i\\s+can(?:${AP}?t|not))\\s+\\S|i${AP}ve\\s+\\S+\\s+\\S|(?:my|our)\\s+(?:$W\\s+){1,3}?(?:is|are|has)\\s+\\S)"
+
+    /** Where a fact starts after the thing to forget, also without a stop, as speech has none: "the milk because I'm allergic to oats". */
+    private val FACT_AFTER = re(
+        "\\s+[-\u2013\u2014]+\\s+|\\s*[\u2013\u2014]\\s*|:\\s+|\\s+${AP}?(?:because|cause|cos)\\s+|\\s+(?:as|since)\\s+(?=(?:i|im|we|my|our|he|she|they|it)\\b)|\\s+(?=$OWN_STATEMENT)",
+    )
+
+    /** "the milk I'm allergic to" is one thing, with no fact beside it. */
+    private val ENDS_OPEN = re("\\s(?:to|at|on|in|with|for|about|of|from)$")
+
+    /** The fact in [part] after the thing that it asks to forget, or null when it only names the thing or a statement. */
+    private fun factAfterThing(part: String): String? {
+        val rest = afterForget(part)?.trim() ?: return null
+        if (FORGETS_STATEMENT.containsMatchIn(rest) || ENDS_OPEN.containsMatchIn(rest)) return null
+        return FACT_AFTER.find(rest)?.takeIf { it.range.first > 0 }?.let { rest.substring(it.range.last + 1).trim() }?.takeIf { it.isNotEmpty() }
     }
 
     /** The whole of [message] asks to forget something, or says "never mind": "Forget the milk". */

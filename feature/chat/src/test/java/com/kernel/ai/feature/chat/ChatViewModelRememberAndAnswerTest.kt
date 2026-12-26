@@ -1689,6 +1689,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             Triple(beside, "Kia ora.", "Kia ora.\n\n$both"),
             Triple(beside, "Good to know, sesame is in a lot of dips.", "Good to know, sesame is in a lot of dips.\n\n$both"),
             Triple(beside, "I've forgotten the trampoline.", both),
+            Triple("Forget the milk I'm allergic to oats", "Kia ora.", "Kia ora.\n\n$both"),
             Triple("Forget the trampoline", "Kia ora.", "Kia ora.\n\n$forget"),
             Triple("Forget the trampoline", "Okay.", "Okay.\n\n$forget"),
             // An answer to "never mind", and messages that ask to forget nothing.
