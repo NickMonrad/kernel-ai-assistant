@@ -908,6 +908,11 @@ class ChatViewModelForgetMemoryTest {
             spoken += firstArg<VoiceSpeakRequest>().text
             VoiceOutputResult.Spoken
         }
+        // A reply of more sentences is one session, opened with its whole text.
+        coEvery { voiceOutputController.openStreamingSession(any()) } coAnswers {
+            spoken += firstArg<VoiceSpeakRequest>().text
+            mockk(relaxed = true) { coEvery { append(any(), any()) } returns VoiceOutputResult.Spoken }
+        }
         every { inferenceEngine.generate(any()) } returns flowOf(GenerationResult.Token("Stay still."), GenerationResult.Complete(durationMs = 1L))
         val vm = createViewModel()
         advanceUntilIdle()
