@@ -6199,7 +6199,7 @@ class QuickIntentRouter(
     /** #3240: only what is set on a day takes the weekday. A text, a memory or another question keeps the user's words. */
     private fun routeDayAfterTomorrow(input: String): RouteResult? {
         val weekday = DayAfterTomorrow.replaced(input, calendarClock()) ?: return null
-        val inItem = DayAfterTomorrow.inItem(input)
+        val inItem = if (DayAfterTomorrow.SET_WITH.containsMatchIn(input)) DayAfterTomorrow.inItem(input) else null
         val text = if (inItem == null) weekday else DayAfterTomorrow.replaced(input, calendarClock(), DayAfterTomorrow.HIDDEN) ?: return null
         val routed = correctedTimeRoute(text) ?: routeSingleUncorrected(text)
         val intent = (routed as? RouteResult.RegexMatch)?.intent ?: (routed as? RouteResult.NeedsSlot)?.intent ?: return null
