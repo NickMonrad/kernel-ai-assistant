@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.EmergencyCall
+import com.kernel.ai.core.skills.OwnPlace
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.RememberTurn
 import com.kernel.ai.core.skills.RouterLeads
@@ -67,12 +68,6 @@ private val PLACE_LEAD = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-/** A weather reply that means the phone's own place: "here", "my location", "where I am". */
-private val HERE_PLACE = Regex(
-    """(?:here|my\s+(?:current\s+)?location|where\s+i\s*(?:am|'m))[\s.!?]*""",
-    RegexOption.IGNORE_CASE,
-)
-
 /** A reply that ends a destination or place question: "cancel navigation", "I changed my mind", "nowhere". */
 private val PLACE_CANCEL = Regex(
     """(?:(?:ok\s+)?(?:cancel|stop|forget|drop)\s+(?:the\s+|that\s+|it\s+)?(?:navigation|navigating|directions|route|weather|trip)""" +
@@ -105,7 +100,7 @@ fun normalizePlaceReply(text: String, slotName: String): String = when (slotName
 }
 
 /** True for a weather reply that means the phone's own place. The weather then runs without a place, as "what's the weather" does. */
-fun isHerePlaceReply(text: String): Boolean = HERE_PLACE.matches(text.trim())
+fun isHerePlaceReply(text: String): Boolean = OwnPlace.matches(text)
 
 /**
  * True for a reply that ends a destination or place question. Other slots never take this rule. So does a take-back that is
