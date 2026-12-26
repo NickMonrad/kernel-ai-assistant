@@ -317,6 +317,11 @@ The Settings → Core Memories screen provides:
   linked to the memory, or that state all of it, are marked as forgotten. They stay visible in the chat but are no longer
   summarised, searched or replayed. For an episodic memory only the messages that state all of it
   are marked. The match is strict: a message that is not plainly the same statement is left alone.
+- **Undo a forget (#2960):** For 10 minutes after "forget X" in chat, "undo" straight after the reply, the Undo button or "undo the forget"
+  brings back the memories with their links, the chat summaries, the messages, the profile sentence and the saved date. What was forgotten is
+  held in RAM only (`ForgetUndo`). After the 10 minutes it can't be brought back. The copy is removed then, or as soon as the app next runs
+  (within seconds) if the phone slept or Android froze the app. It is removed sooner on use, by a later forget or delete, by a chat delete,
+  and when the app's process ends. A delete on the Memory screen has no undo.
 - **Category filtering:** Memories are grouped and filterable by category (`user` vs `agent_identity`).
 - **Memory stats:** The screen shows total counts for core memories and episodic memories. Archived memories are counted and marked as archived.
 

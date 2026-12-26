@@ -1,6 +1,8 @@
 package com.kernel.ai.core.memory.dao
 
 import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
@@ -12,6 +14,10 @@ interface EpisodicMemoryDao {
     /** Every stored memory, archived ones too: a forget must find them all. */
     @Query("SELECT * FROM episodic_memories ORDER BY createdAt DESC")
     suspend fun getAll(): List<EpisodicMemoryEntity>
+
+    /** Puts a forgotten row back with every column (#2960). Only for a live conversation; see [insertIfConversationLive]. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun restore(entity: EpisodicMemoryEntity)
 
     @Query("SELECT * FROM episodic_memories WHERE conversationId = :conversationId ORDER BY createdAt DESC")
     suspend fun getByConversation(conversationId: String): List<EpisodicMemoryEntity>
