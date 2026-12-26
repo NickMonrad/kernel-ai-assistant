@@ -287,6 +287,26 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `#2726 two times in one alarm request set two alarms and the chat names both`() = runTest(dispatcher) {
+        val times = mutableListOf<String?>()
+        val alarm = object : Skill {
+            override val name = "set_alarm"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                times += call.arguments["time"]
+                return SkillResult.DirectReply("Alarm set for ${call.arguments["time"]}.")
+            }
+        }
+        val text = "set an alarm at 7 a.m. and 8 p.m."
+
+        val vm = sendTurn(realRouter.route(text), listOf(alarm), text = text)
+
+        assertEquals(listOf("7:00", "20:00"), times)
+        assertEquals(listOf("Alarm set for 7:00.", "Alarm set for 20:00."), vm.assistantTexts())
+    }
+
+    @Test
     fun `in voice mode a dropped negated part is in the same spoken line, after the part that ran`() = runTest(dispatcher) {
         every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
         every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)

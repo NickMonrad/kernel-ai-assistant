@@ -426,4 +426,28 @@ class RouterRememberWithStatementTest {
         }
         assertNotNull(clarificationPromptForSaveMemory("It is on the shelf. That is where I left it.", "Nick"))
     }
+
+    @Test
+    fun `words that say what the saved thing is for run no command`() {
+        assertSingleSave("Please remember my shed code is 4417. That is set to cancel the alarm.", "my shed code is 4417. That is set to cancel the alarm")
+        assertSingleSave("Remember my gate code is 7719. It's used to turn off the lights.", "my gate code is 7719. It's used to turn off the lights")
+        assertSingleSave("Remember the red remote is in the drawer. It's supposed to turn on the TV.", "the red remote is in the drawer. It's supposed to turn on the TV")
+    }
+
+    @Test
+    fun `a command after a remember request still runs`() {
+        listOf(
+            "Remember my gate code is 7719. That is set to cancel the alarm. Set a timer for 5 minutes." to "set_timer",
+            "Please remember my shed code is 4417. Cancel the alarm." to "cancel_alarm",
+            "Remember my shed code is 4417. Now turn on the torch." to "toggle_flashlight_on",
+            "Remember my dog is called Max. It's time to cancel the alarm." to "cancel_alarm",
+            "Remember my appointment is on Friday. It's supposed to start at 9 and set an alarm for 8am." to "set_alarm",
+            "Remember my appointment is on Friday. It's supposed to start at 9 and set a timer for 5 minutes." to "set_timer",
+            "Remember my gate code is 7719. It's used to open the front gate and remind me at 5pm to lock it." to "add_reminder",
+            "Remember my gate code is 7719. It's used to open the front gate and what's the weather" to "get_weather",
+        ).forEach { (input, intent) ->
+            val result = assertInstanceOf(RouteResult.Clauses::class.java, router.route(input), input)
+            assertEquals(listOf("save_memory", intent), result.clauses.map { (it.result as RouteResult.RegexMatch).intent.intentName }, input)
+        }
+    }
 }
