@@ -57,7 +57,9 @@ class GetWeatherOwnPlaceTest {
             "my area", "my local area", "this area", "the area", "my town", "my city", "my suburb", "my region",
             "my neighbourhood", "my neighborhood", "my place", "home", "my home", "work", "here", "right here", "around here",
             "near here", "near me", "around me", "nearby", "outside", "where I am", "where I'm at", "where I’m at", "where I",
-            "where I live", "where we are", " near me. ",
+            "my current city", "my current area", "our present town", "my current suburb", "current town", "user location",
+            "the user's current city", "my phone's location", "my phone’s current location", "device location", "town", "in town",
+            "where I live", "where we live", "where we are", " near me. ",
         ],
     )
     fun `words for where I am ask for the location permission and look nothing up`(place: String) = runTest {
@@ -76,7 +78,7 @@ class GetWeatherOwnPlaceTest {
     @ValueSource(
         strings = [
             "Wellington", "Near Mountain", "Home Hill", "Workington", "Hereford", "Outside Wellington", "Mexico City", "Area 51",
-            "Cape Town", "Wellington near me", "Townsville", "my home town", "The Entrance", "Nearby Island",
+            "Cape Town", "Wellington near me", "Townsville", "Town Hill", "Current River", "my home town", "my hometown", "The Entrance", "Nearby Island",
         ],
     )
     fun `a real place name is still looked up`(place: String) = runTest {
