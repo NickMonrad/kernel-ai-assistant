@@ -61,7 +61,7 @@ class NamedBirthdayRouterTest {
             for (end in listOf(".", "!")) assertEquals(saved(said), saved(said + end), said + end)
         }
         for (said in listOf(
-            "My birthday is 3 March?", "My birthday is in March.", "My birthday cake is on level 3.", "My locker is number 40.", "My flight is on 3 March.", "Remember my mum's birthday.",
+            "My birthday is 3 March?", "My birthday is in March.", "My birthday cake is on level 3.", "Remember the birthday party is on 3 March.", "My locker is number 40.", "My flight is on 3 March.", "Remember my mum's birthday.",
             "My birthday is 3 March. I'm turning forty.", "Remember my dog is Max. My birthday is 3 March.", "My birthday is 3 March. Don't save that.",
         )) assertEquals(null, saved(said), said)
     }

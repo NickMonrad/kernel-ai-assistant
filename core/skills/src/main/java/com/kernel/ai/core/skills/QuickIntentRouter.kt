@@ -6335,12 +6335,12 @@ class QuickIntentRouter(
     private fun dateBeforeStop(input: String, route: RouteResult): RouteResult? {
         val isRead = (route as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory" || (route as? RouteResult.NeedsSlot)?.intent?.intentName == "save_important_date"
         if (!isRead || input.length > RouterClauses.PASTE_CHARS || withoutStop(input) == input.trim()) return null
-        if (!DATE_NOUN_RE.containsMatchIn(input) || RememberTurn.sentences(input).size != 1) return null
+        if (RememberTurn.sentences(input).size != 1) return null
         val saved = (routeMessage(withoutStop(input)) as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_important_date" }
-        return saved?.takeIf { parseImportantDateInput(it.intent.params["date"].orEmpty()) != null }
+        return saved?.takeIf { DATE_NOUN_END_RE.containsMatchIn(it.intent.params["label"].orEmpty()) && parseImportantDateInput(it.intent.params["date"].orEmpty()) != null }
     }
 
-    private val DATE_NOUN_RE = Regex("\\b(?:birthday|anniversary)\\b", RegexOption.IGNORE_CASE)
+    private val DATE_NOUN_END_RE = Regex("\\b(?:birthday|anniversary)$", RegexOption.IGNORE_CASE)
 
     /** The words before "'s" that are no name are contractions and days, which are closed classes. */
     private val NAMED_BIRTHDAY_RE = Regex(
