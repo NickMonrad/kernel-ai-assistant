@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.nio.FloatBuffer
 import ai.onnxruntime.providers.NNAPIFlags
+import com.kernel.ai.core.inference.diagnostics.WakeDailyMeterHolder
 import java.util.EnumSet
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -174,6 +175,9 @@ internal class WakeWordEmbeddingRingState(
  */
 private const val DIAGNOSTIC_REPORT_INTERVAL_MILLIS = 15 * 60 * 1_000L
 private const val DIAGNOSTIC_REPORT_CHECK_FRAMES = 128L
+
+/** About every 10 s of 80 ms frames: the daily summary checks whether an hourly checkpoint is due (#3057). */
+private const val WAKE_DAILY_CHECK_FRAMES = 125L
 
 // ── Audio parameters ─────────────────────────────────────────────────────────
 /** openWakeWord requires 16 kHz, mono, 16-bit PCM — non-negotiable. */
@@ -690,9 +694,10 @@ class OnnxWakeWordDetector @Inject constructor(
         verifyWindow: ((ShortArray) -> Boolean)?,
         onDetected: () -> Unit,
     ) {
-        // Buffer must hold at least two frames so AudioRecord never blocks waiting for space.
-        val minBufSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
-            .coerceAtLeast(FRAME_SAMPLES * Short.SIZE_BYTES * 2)
+        // Buffer holds about 2 s, so a verifier run of about 500 ms on this thread loses no audio (#2962).
+        val minBufSize = wakeAudioBufferBytes(
+            AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT),
+        )
 
         val audioRecord = try { AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
@@ -714,6 +719,9 @@ class OnnxWakeWordDetector @Inject constructor(
             return
         }
         activeAudioRecord = audioRecord
+        if (isWakeWordDiagnosticLoggingEnabled()) {
+            Log.d(DIAGNOSTIC_TAG, "WakeWordDetector: AudioRecord bufferSizeInFrames=${audioRecord.bufferSizeInFrames}")
+        }
 
 
         // ── Closeable ORT resources (nullable vars so finally covers all paths) ──
@@ -723,7 +731,8 @@ class OnnxWakeWordDetector @Inject constructor(
         var embedSession: OrtSession? = null
         var classSession: OrtSession? = null
         val diagnosticsEnabled = isWakeWordDiagnosticLoggingEnabled()
-        val diagnostics = if (diagnosticsEnabled) WakeWordDiagnosticCounters() else null
+        // Counters always run: each is a field increment. Only the periodic log line is debug-gated (#3057).
+        val diagnostics: WakeWordDiagnosticCounters? = WakeWordDiagnosticCounters()
         val diagnosticsStartedAt = if (diagnosticsEnabled) SystemClock.elapsedRealtime() else 0L
         var lastDiagnosticReportElapsedMillis = 0L
         var nnapiStatus = "not_requested"
@@ -736,6 +745,7 @@ class OnnxWakeWordDetector @Inject constructor(
         // DEBUG-enabled; zero allocations or branches otherwise.
         val gateExitDiag = if (diagnosticsEnabled) WakeWordGateExitDiagnostics(generationId) else null
 
+        val wakeDailyRun = WakeDailyMeterHolder.runStarted(Math.round(highThreshold * 100f))
         try {
             val env = OrtEnvironment.getEnvironment()
             cpuOptions = OrtSession.SessionOptions().apply {
@@ -819,29 +829,33 @@ class OnnxWakeWordDetector @Inject constructor(
             Log.d(TAG, "WakeWordDetector: recording started")
             while (running.get() && !Thread.currentThread().isInterrupted) {
                 // Read exactly one 80ms frame; abort if AudioRecord signals an error.
-                var totalRead = 0
-                while (totalRead < FRAME_SAMPLES && running.get()) {
-                    val read = try {
-                        audioRecord.read(chunk, totalRead, FRAME_SAMPLES - totalRead)
-                    } catch (e: SecurityException) {
-                        Log.e(TAG, "WakeWordDetector: permission revoked during read", e)
-                        recordDetectorError(generationId, "audio_record_permission_revoked")
-                        running.set(false)
-                        -1
-                    }
-                    when {
-                        read > 0 -> totalRead += read
-                        read < 0 -> {
-                            Log.e(TAG, "WakeWordDetector: AudioRecord.read() error $read — stopping")
-                            recordDetectorError(generationId, "audio_record_read_failed")
+                val frameReady = readWakeFrame(
+                    frame = chunk,
+                    frameSamples = FRAME_SAMPLES,
+                    isRunning = { running.get() },
+                    read = { dst, offset, count ->
+                        try {
+                            val n = audioRecord.read(dst, offset, count)
+                            if (n < 0) {
+                                Log.e(TAG, "WakeWordDetector: AudioRecord.read() error $n — stopping")
+                                recordDetectorError(generationId, "audio_record_read_failed")
+                                running.set(false)
+                            }
+                            n
+                        } catch (e: SecurityException) {
+                            Log.e(TAG, "WakeWordDetector: permission revoked during read", e)
+                            recordDetectorError(generationId, "audio_record_permission_revoked")
                             running.set(false)
+                            -1
                         }
-                        // read == 0: no data yet, spin
-                    }
-                }
-                if (totalRead < FRAME_SAMPLES) continue
+                    },
+                )
+                if (!frameReady) continue
                 diagnostics?.recordAudioFrame()
                 chunkCount++
+                if (chunkCount % WAKE_DAILY_CHECK_FRAMES == 0L && WakeDailyMeterHolder.checkpointDue()) {
+                    diagnostics?.let { WakeDailyMeterHolder.checkpoint(wakeDailyRun, it.toWakeDailyCounts()) }
+                }
                 val rms = calculateRms(chunk)
 
 
@@ -922,7 +936,7 @@ class OnnxWakeWordDetector @Inject constructor(
                 melState.stage1(env, melsSession, melsInputName, melsOutputName, framePcm, melInputPcm)
                 if (melState.filled < MEL_RING_SIZE) continue
 
-                if (diagnostics != null && chunkCount % DIAGNOSTIC_REPORT_CHECK_FRAMES == 0L) {
+                if (diagnosticsEnabled && diagnostics != null && chunkCount % DIAGNOSTIC_REPORT_CHECK_FRAMES == 0L) {
                     val elapsedMillis = SystemClock.elapsedRealtime() - diagnosticsStartedAt
                     if (elapsedMillis - lastDiagnosticReportElapsedMillis >= DIAGNOSTIC_REPORT_INTERVAL_MILLIS) {
                         Log.d(DIAGNOSTIC_TAG, formatDiagnosticSummary(diagnostics.snapshot(elapsedMillis), nnapiStatus))
@@ -1000,7 +1014,8 @@ class OnnxWakeWordDetector @Inject constructor(
                 gateExitDiag?.onStage3Evaluation(confidence, chunkCount)
 
 
-                when (decideWakeFrame(confidence, highThreshold, lowThreshold, verifyWindow != null)) {
+                val decision = decideWakeFrame(confidence, highThreshold, lowThreshold, verifyWindow != null)
+                when (decision) {
                     // High-confidence fast path — activate immediately.
                     WakeFrameDecision.FAST_ACCEPT -> {
                         Log.i(TAG, "WakeWordDetector: detected (high confidence=$confidence)")
@@ -1013,6 +1028,7 @@ class OnnxWakeWordDetector @Inject constructor(
                         )
                         if (running.compareAndSet(true, false)) {
                             diagnostics?.recordHighConfidenceActivation()
+                            WakeDailyMeterHolder.noteActivation(generationId, confidence, decision.acceptedPath(), Math.round(highThreshold * 100f))
                             AcousticJournalBridge.record(
                                 type = AcousticEventType.VERIFIED_ACTIVATION,
                                 generationId = generationId,
@@ -1034,12 +1050,14 @@ class OnnxWakeWordDetector @Inject constructor(
                         )
                         val snapshot = extractPcmSnapshot(pcmRing, pcmRingHead, pcmFilled)
                         val verified = checkNotNull(verifyWindow) { "VERIFY decision requires a verifier" }(snapshot)
+                        WakeDailyMeterHolder.noteCheck(confidence, verified)
                         diagnostics?.recordVerifierResult(verified)
                         gateExitDiag?.onLowVerify(verified)
                         if (verified) {
                             Log.i(TAG, "WakeWordDetector: STT verification passed — activating")
                             if (running.compareAndSet(true, false)) {
                                 diagnostics?.recordVerifiedActivation()
+                                WakeDailyMeterHolder.noteActivation(generationId, confidence, decision.acceptedPath(), Math.round(highThreshold * 100f))
                                 AcousticJournalBridge.record(
                                     type = AcousticEventType.VERIFIED_ACTIVATION,
                                     generationId = generationId,
@@ -1070,7 +1088,8 @@ class OnnxWakeWordDetector @Inject constructor(
             cpuOptions?.close()
             embedOptions?.close()
             running.set(false)
-            diagnostics?.let {
+            diagnostics?.let { WakeDailyMeterHolder.runStopped(wakeDailyRun, it.toWakeDailyCounts()) }
+            diagnostics?.takeIf { diagnosticsEnabled }?.let {
                 val elapsedMillis = SystemClock.elapsedRealtime() - diagnosticsStartedAt
                 Log.d(DIAGNOSTIC_TAG, formatDiagnosticSummary(it.snapshot(elapsedMillis), nnapiStatus, final = true))
             }

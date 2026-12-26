@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -188,6 +189,38 @@ class NativeAndroidVoiceInputControllerTest {
         )
     }
 
+
+    // #2944: the debug-only switch that forces a native stall. Off unless the file says before or after.
+    @Test
+    fun `parseDebugForcedStall reads only before, after or nomatch`() {
+        assertEquals(DebugForcedStall.BeforeSpeech, parseDebugForcedStall("before"))
+        assertEquals(DebugForcedStall.AfterSpeech, parseDebugForcedStall(" after\n"))
+        assertEquals(DebugForcedStall.NoMatchAfterWords, parseDebugForcedStall("nomatch\n"))
+        assertEquals(null, parseDebugForcedStall(null))
+        assertEquals(null, parseDebugForcedStall(""))
+        assertEquals(null, parseDebugForcedStall("maybe"))
+    }
+
+    // #2944: a stall after speech is its own category, so the selectable controller can hand it to the offline model.
+    @Test
+    fun `nativeStallCategory labels a stall after speech, and keeps the pre-speech and window categories`() {
+        assertEquals(
+            NATIVE_STALLED_AFTER_SPEECH,
+            nativeStallCategory(VoiceCaptureMode.Command, heardSpeech = true, sawPartialTranscript = false, isRefreshed = false),
+        )
+        assertEquals(
+            NATIVE_STALLED_AFTER_SPEECH,
+            nativeStallCategory(VoiceCaptureMode.AlertCommand, heardSpeech = false, sawPartialTranscript = true, isRefreshed = true),
+        )
+        assertEquals(
+            NATIVE_STALLED,
+            nativeStallCategory(VoiceCaptureMode.Command, heardSpeech = false, sawPartialTranscript = false, isRefreshed = false),
+        )
+        assertEquals(
+            NO_SPEECH_WINDOW_EXHAUSTED,
+            nativeStallCategory(VoiceCaptureMode.AlertCommand, heardSpeech = false, sawPartialTranscript = false, isRefreshed = true),
+        )
+    }
 
     @Test
     fun `shouldForceRecognizerLanguage only forces verified locale`() {
@@ -905,6 +938,76 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
         collector.cancel()
     }
 
+    /** #3127: one capture on the on-device recognizer, [callbacks] played on it, and the events it gave. */
+    private fun kotlinx.coroutines.test.TestScope.eventsOf(mode: VoiceCaptureMode, callbacks: RecognitionListener.() -> Unit): List<VoiceInputEvent> {
+        val onDeviceRecognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns onDeviceRecognizer
+        every { onDeviceRecognizer.setRecognitionListener(capture(listener)) } just runs
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+        launch { controller.startListening(mode, allowPlatformFallback = false) }
+        runCurrent()
+        listener.captured.callbacks()
+        runCurrent()
+        collector.cancel()
+        return events
+    }
+
+    @Test
+    fun `#3127 a command partial then error 7 ends with the error and carries the last partial`() = runTest {
+        for (mode in listOf(VoiceCaptureMode.Command, VoiceCaptureMode.Dictation, VoiceCaptureMode.AlertCommand)) {
+            val events = eventsOf(mode) {
+                onPartialResults(partialBundle("Remind me"))
+                onPartialResults(partialBundle("Remind me to feed the cat"))
+                onError(SpeechRecognizer.ERROR_NO_MATCH)
+            }
+            val error = events.filterIsInstance<VoiceInputEvent.Error>().single()
+            assertEquals("Remind me to feed the cat", error.heardText, "$mode")
+            assertEquals(SILENCE_MESSAGE_NATIVE_NO_MATCH, error.message)
+            assertTrue(events.none { it is VoiceInputEvent.Transcript })
+            assertEquals(1, events.count { it is VoiceInputEvent.ListeningStopped })
+        }
+    }
+
+    @Test
+    fun `#3127 the debug switch turns recognised words into a partial and error 7, only in a debug build`(
+        @org.junit.jupiter.api.io.TempDir files: java.io.File,
+    ) = runTest {
+        java.io.File(files, DEBUG_FORCED_STALL_FILE).writeText("nomatch")
+        every { context.filesDir } returns files
+        for (debuggable in listOf(true, false)) {
+            every { context.applicationInfo } returns android.content.pm.ApplicationInfo().apply {
+                flags = if (debuggable) android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE else 0
+            }
+            val events = eventsOf(VoiceCaptureMode.Command) {
+                onBeginningOfSpeech()
+                onResults(partialBundle("Remind me to feed the cat"))
+            }
+            assertEquals(!debuggable, events.any { it is VoiceInputEvent.Transcript })
+            assertEquals(
+                if (debuggable) listOf("Remind me to feed the cat") else emptyList(),
+                events.filterIsInstance<VoiceInputEvent.Error>().map { it.heardText },
+            )
+            assertEquals(1, events.count { it is VoiceInputEvent.ListeningStopped })
+        }
+    }
+
+    @Test
+    fun `#3127 error 7 without a partial, and another error after one, carry no text`() = runTest {
+        val silent = eventsOf(VoiceCaptureMode.Command) {
+            onBeginningOfSpeech()
+            onError(SpeechRecognizer.ERROR_NO_MATCH)
+        }
+        assertEquals(null, silent.filterIsInstance<VoiceInputEvent.Error>().single().heardText)
+        val audio = eventsOf(VoiceCaptureMode.Command) {
+            onPartialResults(partialBundle("Remind me"))
+            onError(SpeechRecognizer.ERROR_AUDIO)
+        }
+        assertEquals(null, audio.filterIsInstance<VoiceInputEvent.Error>().single().heardText)
+    }
+
     @Test
     fun `#2865 a slot reply partial then error 7 delivers the partial as the transcript`() = runTest {
         val onDeviceRecognizer = mockk<SpeechRecognizer>(relaxed = true)
@@ -1587,36 +1690,139 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
         collector.cancel()
     }
 
-    @Test
-    fun `refreshed readiness is emitted once per capture session`() = runTest {
-        // #1433 (review 4836608504 finding 3): an in-place refresh must not re-emit
-        // ListeningStarted for the same capture session.
+    /**
+     * #3017: an alert capture on the platform recognizer. Its first recognizer has been ready and heard nothing until
+     * the platform gave up; [restartReady] brings the replacement to readiness.
+     */
+    private inner class SilentRestart(private val scope: TestScope) {
         val recognizers = (1..2).map { mockk<SpeechRecognizer>(relaxed = true) }
-        val listeners = (1..2).map { slot<RecognitionListener>() }
-        every { recognitionSupport.createPlatformSpeechRecognizer() } returnsMany recognizers
-        listeners.forEachIndexed { i, slot ->
-            every { recognizers[i].setRecognitionListener(capture(slot)) } just runs
+        private val listeners = (1..2).map { slot<RecognitionListener>() }
+        val second: RecognitionListener get() = listeners[1].captured
+        val events = mutableListOf<VoiceInputEvent>()
+        val restartCues get() = events.filterIsInstance<VoiceInputEvent.ListeningStarted>().filter { it.afterSilenceRestart }
+        var sessionId = 0L
+
+        init {
+            every { recognitionSupport.createPlatformSpeechRecognizer() } returnsMany recognizers
+            listeners.forEachIndexed { i, slot -> every { recognizers[i].setRecognitionListener(capture(slot)) } just runs }
+            scope.backgroundScope.launch { controller.events.collect { events += it } }
         }
 
+        suspend fun silenceEndsFirst() {
+            scope.runCurrent()
+            sessionId = (
+                controller.startListening(VoiceCaptureMode.AlertCommand, allowPlatformFallback = true) as
+                    VoiceInputStartResult.Started
+                ).captureSessionId
+            listeners[0].captured.onReadyForSpeech(mockk<Bundle>(relaxed = true))
+            listeners[0].captured.onError(SpeechRecognizer.ERROR_NO_MATCH)
+            scope.runCurrent()
+        }
+
+        suspend fun restartReady() {
+            silenceEndsFirst()
+            scope.advanceTimeBy(300)
+            scope.runCurrent()
+            second.onReadyForSpeech(mockk<Bundle>(relaxed = true))
+            scope.runCurrent()
+        }
+
+        fun advance(ms: Long) {
+            scope.advanceTimeBy(ms)
+            scope.runCurrent()
+        }
+    }
+
+    @Test
+    fun `a restart after silence reports readiness again exactly once and then takes the command (#3017)`() = runTest {
+        val run = SilentRestart(this)
+        run.restartReady()
+
+        run.advance(RESTART_CUE_HOLD_MS - 1)
+        assertEquals(0, run.restartCues.size, "the user may still turn out to be speaking")
+        run.advance(1)
+        assertEquals(
+            listOf(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.AlertCommand, run.sessionId, afterSilenceRestart = true)),
+            run.restartCues,
+        )
+
+        run.advance(1_000)
+        run.second.onBeginningOfSpeech()
+        run.second.onResults(
+            mockk<Bundle>(relaxed = true).apply {
+                every { getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) } returns arrayListOf("what time is it")
+            },
+        )
+        run.advance(10_000)
+
+        assertEquals("what time is it", run.events.filterIsInstance<VoiceInputEvent.Transcript>().single().text)
+        assertEquals(1, run.restartCues.size, "one cue per restart")
+        assertEquals(2, run.events.count { it is VoiceInputEvent.ListeningStarted }, "the first readiness and the restart")
+    }
+
+    @Test
+    fun `speech that began during the restart gets no cue over it (#3017)`() = runTest {
+        val run = SilentRestart(this)
+        run.restartReady()
+        // Measured on the S23U: speech already under way is reported 269 ms after the restarted recognizer is ready.
+        run.advance(269)
+        run.second.onBeginningOfSpeech()
+        run.advance(2_000)
+
+        assertTrue(run.events.any { it is VoiceInputEvent.SpeechDetected })
+        assertEquals(emptyList<VoiceInputEvent>(), run.restartCues)
+    }
+
+    @Test
+    fun `a partial during the hold counts as speech and gets no cue (#3017)`() = runTest {
+        val run = SilentRestart(this)
+        run.restartReady()
+        run.second.onPartialResults(
+            mockk<Bundle>(relaxed = true).apply {
+                every { getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) } returns arrayListOf("what")
+            },
+        )
+        run.advance(2_000)
+
+        assertEquals(emptyList<VoiceInputEvent>(), run.restartCues)
+    }
+
+    @Test
+    fun `cancel after the restarted recognizer is ready plays no cue and releases the microphone (#3017)`() = runTest {
+        val run = SilentRestart(this)
+        run.restartReady()
+        run.advance(100)
+        controller.cancelListeningForSession(run.sessionId)
+        run.advance(2_000)
+
+        assertEquals(emptyList<VoiceInputEvent>(), run.restartCues)
+        verify(exactly = 1) { run.recognizers[1].destroy() }
+        assertEquals(1, run.events.count { it is VoiceInputEvent.ListeningStopped })
+    }
+
+    @Test
+    fun `a replacement recognizer for another reason than silence reports no second readiness (#3017)`() = runTest {
+        // The on-device service disconnects after it was ready; the platform recognizer takes over the capture.
+        val onDevice = mockk<SpeechRecognizer>(relaxed = true)
+        val platform = mockk<SpeechRecognizer>(relaxed = true)
+        val first = slot<RecognitionListener>()
+        val second = slot<RecognitionListener>()
+        every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns onDevice
+        every { recognitionSupport.createPlatformSpeechRecognizer() } returns platform
+        every { onDevice.setRecognitionListener(capture(first)) } just runs
+        every { platform.setRecognitionListener(capture(second)) } just runs
         val events = mutableListOf<VoiceInputEvent>()
         val collector = launch { controller.events.collect { events += it } }
         runCurrent()
 
-        val result = controller.startListening(VoiceCaptureMode.AlertCommand, allowPlatformFallback = true) as
-            VoiceInputStartResult.Started
-        val sessionId = result.captureSessionId
-        listeners[0].captured.onReadyForSpeech(mockk<Bundle>(relaxed = true))
-        runCurrent()
-        listeners[0].captured.onError(SpeechRecognizer.ERROR_NO_MATCH)
-        runCurrent()
-        advanceTimeBy(300)
-        runCurrent()
-        listeners[1].captured.onReadyForSpeech(mockk<Bundle>(relaxed = true))
+        controller.startListening(VoiceCaptureMode.Command, allowPlatformFallback = true)
+        first.captured.onReadyForSpeech(mockk<Bundle>(relaxed = true))
+        first.captured.onError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
+        second.captured.onReadyForSpeech(mockk<Bundle>(relaxed = true))
+        advanceTimeBy(2_000)
         runCurrent()
 
-        val ready = events.filterIsInstance<VoiceInputEvent.ListeningStarted>()
-        assertEquals(1, ready.size, "one readiness per capture session")
-        assertEquals(sessionId, ready.single().captureSessionId)
+        assertEquals(1, events.count { it is VoiceInputEvent.ListeningStarted })
         collector.cancel()
     }
 

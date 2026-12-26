@@ -1,5 +1,8 @@
 package com.kernel.ai.assistant
 import com.kernel.ai.core.inference.diagnostics.WakeCategory
+import com.kernel.ai.core.inference.diagnostics.WakeCaptureOutcome
+import com.kernel.ai.core.inference.diagnostics.WakeDailyMeterHolder
+import com.kernel.ai.core.voice.isSilenceError
 
 import android.app.KeyguardManager
 import android.app.Notification
@@ -28,6 +31,7 @@ import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
 import com.kernel.ai.core.voice.NATIVE_NOT_READY
 import com.kernel.ai.core.voice.wakeVerifierKernelModels
 import com.kernel.ai.core.voice.NATIVE_STALLED
+import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.PLATFORM_NOT_READY
 import com.kernel.ai.core.voice.AcousticJournalBridge
 import com.kernel.ai.core.voice.ForegroundAppMonitor
@@ -44,6 +48,7 @@ import com.kernel.ai.core.voice.VoiceRecorderApps
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.StartListeningCueResult
 import com.kernel.ai.core.voice.StartListeningCueContext
+import com.kernel.ai.core.voice.logRestartCue
 import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceInputEvent
@@ -197,6 +202,8 @@ internal sealed interface WakeAttemptOutcome {
         val category: String,
         val skipRetry: Boolean = false,
         val errorMessage: String? = null,
+        /** True when the recogniser heard nothing usable (real silence), not a failure (#3057). */
+        val silence: Boolean = false,
     ) : WakeAttemptOutcome
 
     /** STT could not be started. */
@@ -215,6 +222,14 @@ private val NO_RETRY_ERROR_CATEGORIES = setOf(
     NATIVE_NOT_READY,
     PLATFORM_NOT_READY,
 )
+
+/**
+ * #2944: whether a wake attempt that ended in a recognition error skips the bounded second attempt. A capture that
+ * was handed to the offline model ([handedOff]) never starts another attempt. A stall after speech keeps the retry
+ * when no hand-off happened, which is today's behaviour. The total attempts never exceed the bounded two.
+ */
+internal fun wakeSkipsRetryAfterError(category: String?, handedOff: Boolean): Boolean =
+    handedOff || category in NO_RETRY_ERROR_CATEGORIES
 
 /**
  * #2944: asks the controller to refresh the on-device language answer that an Automatic wake command reads.
@@ -285,7 +300,10 @@ internal suspend fun runWakeAttempt(
                 AcousticEventType.STT_START_REQUESTED,
                 metadata = { mapOf("attempt" to attempt.toString()) },
             )
-            val startResult = voiceInputController.startListening(VoiceCaptureMode.AlertCommand)
+            // #2944: attempt 2 is the request's retry, so a stall in it ends with the error and never hands off.
+            val startResult = withVoiceRetryAttempt(retry = attempt > 1) {
+                voiceInputController.startListening(VoiceCaptureMode.AlertCommand)
+            }
             if (startResult !is VoiceInputStartResult.Started) {
                 journal.record(
                     AcousticEventType.STT_ERROR,
@@ -350,11 +368,33 @@ internal suspend fun runWakeAttempt(
                     playWakeCue(journal, cuePlayer)
                     // #1930: the overlay launches only after the mic-ready cue has played.
                     onCaptureReady()
-                    awaitEvent {
+                    // #2944: after a stall after speech the offline model takes over and reports readiness again. Its
+                    // cue plays once more, so the user knows to repeat.
+                    // #3017: a recognizer restarted after silence reports readiness again too, and its cue also plays
+                    // once more. The two are counted apart: a restarted recognizer can still stall after speech.
+                    var readyAgainCueDone = false
+                    var restartCueDone = false
+                    var terminal: VoiceInputEvent = awaitEvent {
                         it is VoiceInputEvent.Transcript ||
                             it is VoiceInputEvent.Error ||
-                            it is VoiceInputEvent.ListeningStopped
+                            it is VoiceInputEvent.ListeningStopped ||
+                            it is VoiceInputEvent.ListeningStarted
                     }
+                    while (terminal is VoiceInputEvent.ListeningStarted) {
+                        val ready = terminal
+                        val cueDone = if (ready.afterSilenceRestart) restartCueDone else readyAgainCueDone
+                        if (!cueDone) {
+                            if (ready.afterSilenceRestart) restartCueDone = true else readyAgainCueDone = true
+                            ready.logRestartCue(playWakeCue(journal, cuePlayer))
+                        }
+                        terminal = awaitEvent {
+                            it is VoiceInputEvent.Transcript ||
+                                it is VoiceInputEvent.Error ||
+                                it is VoiceInputEvent.ListeningStopped ||
+                                it is VoiceInputEvent.ListeningStarted
+                        }
+                    }
+                    terminal
                 }
                 else -> startupEvent
             }
@@ -385,13 +425,17 @@ internal suspend fun runWakeAttempt(
                 // Genuine failures (any other error) still use the bounded retry.
                 WakeAttemptOutcome.NoTranscript(
                     "stt_recognition_failed",
-                    skipRetry = handedOff || terminalEvent.category in NO_RETRY_ERROR_CATEGORIES,
+                    skipRetry = wakeSkipsRetryAfterError(terminalEvent.category, handedOff),
                     errorMessage = terminalEvent.message.takeIf { it.isNotBlank() },
+                    // #3127: error 7 after recognised words is not silence.
+                    silence = terminalEvent.heardText == null && isSilenceError(terminalEvent.category, terminalEvent.message),
                 )
             } else {
                 WakeAttemptOutcome.NoTranscript(
                     "stt_stopped_without_result",
                     skipRetry = voiceInputController.latestNoticeFor(captureSessionId) != null,
+                    // #3057: a stop the controller made itself (cancelled) is not user silence.
+                    silence = (terminalEvent as? VoiceInputEvent.ListeningStopped)?.cancelled != true,
                 )
             }
         } catch (e: WakeAttemptCollectionException) {
@@ -415,6 +459,8 @@ internal suspend fun runWakeAttempt(
 internal data class WakeSessionCaptureResult(
     val transcript: String?,
     val cancellationCategory: String,
+    /** True when the last attempt ended in silence (#3057). */
+    val silence: Boolean = false,
 )
 
 /**
@@ -434,11 +480,13 @@ internal suspend fun runWakeCaptureSession(
 ): WakeSessionCaptureResult {
     var transcript: String? = null
     var cancellationCategory = "stt_no_final_result"
+    var silence = false
     for (attempt in 1..2) {
         val outcome = try {
             runAttempt(attempt)
         } catch (e: WakeAttemptCollectionException) {
             cancellationCategory = e.category
+            silence = false
             break
         }
         when (outcome) {
@@ -448,18 +496,32 @@ internal suspend fun runWakeCaptureSession(
             }
             is WakeAttemptOutcome.NoTranscript -> {
                 cancellationCategory = outcome.category
+                silence = outcome.silence
                 if (attempt < 2 && !outcome.skipRetry) continue
                 outcome.errorMessage?.let(onFinalError)
                 break
             }
             is WakeAttemptOutcome.Unavailable -> {
                 cancellationCategory = "stt_unavailable"
+                silence = false
                 break
             }
         }
     }
-    return WakeSessionCaptureResult(transcript, cancellationCategory)
+    return WakeSessionCaptureResult(transcript, cancellationCategory, silence)
 }
+/** How a wake capture ended, for the daily summary (#3057): speech, real silence, or any other end. */
+internal fun wakeCaptureOutcome(
+    transcript: String?,
+    silence: Boolean,
+    interrupted: Boolean = false,
+): WakeCaptureOutcome = when {
+    transcript != null -> WakeCaptureOutcome.SPEECH
+    interrupted -> WakeCaptureOutcome.OTHER
+    silence -> WakeCaptureOutcome.NO_SPEECH
+    else -> WakeCaptureOutcome.OTHER
+}
+
 internal fun finalizeWakeSession(
     journal: WakeSessionJournal,
     completed: Boolean,
@@ -514,6 +576,7 @@ internal suspend fun runWakeCommandHandoff(
     onCaptureReady: () -> Unit = {},
     onCaptureStarted: (Long) -> Unit = {},
     isCancelled: () -> Boolean = { false },
+    onCaptureEnded: (Long, WakeCaptureOutcome) -> Unit = { id, outcome -> WakeDailyMeterHolder.captureEnded(id, outcome) },
 ): WakeCommandHandoffResult {
     // #1433: a confirmed wake activation must not request live STT capture until the
     // wake detector has completed microphone-resource release.
@@ -523,6 +586,8 @@ internal suspend fun runWakeCommandHandoff(
     sessionJournal.start()
     var completed = false
     var cancellationCategory = "stt_no_final_result"
+    var heard: String? = null
+    var silence = false
 
     try {
         val sessionResult = runWakeCaptureSession(onFinalError = onError) { attempt ->
@@ -549,6 +614,8 @@ internal suspend fun runWakeCommandHandoff(
 
         cancellationCategory = sessionResult.cancellationCategory
         val transcript = sessionResult.transcript
+        heard = transcript
+        silence = sessionResult.silence
 
         if (transcript != null && isCancelled()) {
             // #1930: the user closed the overlay after capture; the command must not run.
@@ -576,6 +643,10 @@ internal suspend fun runWakeCommandHandoff(
         cancellationCategory = "session_failed"
         Log.e(TAG, "WakeWordService: wake session failed", e)
     } finally {
+        // #3057: how this capture ended, for the daily Hey Jandal summary. A user cancel
+        // or a lost mic (camera or another app) is interruption, not a false wake.
+        val interrupted = isCancelled() || !capturePermitted()
+        onCaptureEnded(generationId, wakeCaptureOutcome(heard, silence, interrupted))
         finalizeWakeSession(sessionJournal, completed, cancellationCategory)
         onSessionTerminal()
     }

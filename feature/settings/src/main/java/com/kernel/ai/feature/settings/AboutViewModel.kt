@@ -16,6 +16,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
+import com.kernel.ai.core.inference.diagnostics.WakeDailyMeterHolder
 import com.kernel.ai.core.inference.setup.SetupWizardPreferences
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -260,6 +261,10 @@ class AboutViewModel @Inject constructor(
     @VisibleForTesting
     internal var jandalEventLines: () -> List<String> = { JandalEvents.exportLines() }
 
+    /** Daily Hey Jandal table lines for the export. A seam so tests control it (#3057). */
+    @VisibleForTesting
+    internal var wakeDailyLines: () -> List<String> = { WakeDailyMeterHolder.exportLines() }
+
     private suspend fun writeDiagnosticExport(buildInfo: DiagnosticBuildInfo, includeUserContent: Boolean): Uri {
         val content = buildDiagnosticExport(buildInfo, includeUserContent)
         val timestamp = LocalDateTime.now().format(TIMESTAMP_FORMATTER)
@@ -355,6 +360,11 @@ class AboutViewModel @Inject constructor(
             }
             appendLine()
             append(renderJandalEventSection(eventLines, scrub))
+            appendLine()
+            // Daily Hey Jandal numbers (#3057): numbers and fixed labels only, so they are not scrubbed.
+            appendLine("Hey Jandal daily numbers (7 days)")
+            appendLine("---------------------------------")
+            wakeDailyLines().forEach { appendLine(it) }
             appendLine()
             appendLine("Current process logcat")
             appendLine("----------------------")

@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -171,15 +172,90 @@ class WakeCommandHandoffControllerIntegrationTest {
         assertEquals(1, recorded.count { it == AcousticEventType.STT_START_REQUESTED }, "attempt 1 only")
         assertEquals(1, recorded.count { it == AcousticEventType.STT_ERROR })
         assertEquals(1, recorded.count { it == AcousticEventType.SESSION_CANCELLED })
-        assertEquals(1, recorded.count { it == AcousticEventType.CUE_REQUESTED }, "one cue for the one readiness")
+        assertEquals(2, recorded.count { it == AcousticEventType.CUE_REQUESTED }, "first readiness, then the restart (#3017)")
         assertTrue(journalEvents.all { it.second == 9L }, "capture session correlation preserved")
     }
 
+    /** #3017: a wake capture whose first recognizer heard nothing and whose replacement has just become ready. */
+    private inner class RestartedWake(private val scope: TestScope) {
+        val detector = OrderingDetector()
+        val journalEvents = mutableListOf<Pair<String, Long>>()
+        val cues get() = journalEvents.count { it.first == AcousticEventType.CUE_REQUESTED }
+        val routed = mutableListOf<String>()
+        var rearmCount = 0
+        val job = scope.launch {
+            runWakeCommandHandoff(
+                wakeWordDetector = detector,
+                voiceInputController = object : VoiceInputController by controller {
+                    override suspend fun startListening(mode: VoiceCaptureMode) =
+                        controller.startListening(mode, allowPlatformFallback = true)
+                },
+                cuePlayer = cuePlayer(),
+                generationId = 7L,
+                sessionId = 9L,
+                journal = journal(journalEvents),
+                routeTranscript = { routed += it; true },
+                onSessionTerminal = { rearmCount++ },
+            )
+        }
+
+        init {
+            scope.runCurrent()
+            listeners[0].onReadyForSpeech(mockk<Bundle>(relaxed = true))
+            scope.runCurrent()
+            listeners[0].onError(SpeechRecognizer.ERROR_NO_MATCH)
+            advance(300)
+            listeners[1].onReadyForSpeech(mockk<Bundle>(relaxed = true))
+            scope.runCurrent()
+        }
+
+        fun advance(ms: Long) {
+            scope.advanceTimeBy(ms)
+            scope.runCurrent()
+        }
+
+        suspend fun hear(text: String) {
+            listeners[1].onResults(
+                mockk<Bundle>(relaxed = true).apply {
+                    every { getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) } returns arrayListOf(text)
+                },
+            )
+            job.join()
+        }
+    }
+
     @Test
-    fun `clock-alert listening cue plays exactly once across an in-place refresh`() = runTest {
+    fun `after a silent restart the wake cue plays once more and the command is routed (#3017)`() = runTest {
+        val wake = RestartedWake(this)
+        assertEquals(1, wake.cues, "only the first cue so far")
+        wake.advance(1_000)
+        assertEquals(2, wake.cues, "the cue plays again once the restarted recognizer is ready")
+        listeners[1].onBeginningOfSpeech()
+        wake.hear("what time is it")
+
+        assertEquals(2, wake.cues)
+        assertEquals(listOf("what time is it"), wake.routed)
+        assertEquals(1, wake.rearmCount)
+        assertEquals(2, recognizers.size)
+    }
+
+    @Test
+    fun `speech during the restart is routed without a cue over it (#3017)`() = runTest {
+        val wake = RestartedWake(this)
+        wake.advance(269)
+        listeners[1].onBeginningOfSpeech()
+        wake.advance(1_000)
+        wake.hear("time is it")
+
+        assertEquals(1, wake.cues)
+        assertEquals(listOf("time is it"), wake.routed)
+    }
+
+    @Test
+    fun `clock-alert listening cue plays once more after an in-place refresh (#3017)`() = runTest {
         // The clock-alert path plays its listening cue for every owned AlertCommand
-        // readiness event; the controller must emit exactly one readiness per capture
-        // session, so an in-place refresh cannot replay the cue.
+        // readiness event; an in-place refresh on silence adds exactly one, so the user
+        // hears when the alert listens again.
         val readinessEvents = mutableListOf<VoiceInputEvent.ListeningStarted>()
 
         val job = launch {
@@ -203,14 +279,15 @@ class WakeCommandHandoffControllerIntegrationTest {
             "second recognizer must register its listener; recognizers=${recognizers.size}",
         )
         listeners[1].onReadyForSpeech(mockk<Bundle>(relaxed = true))
+        advanceTimeBy(1_000)
         runCurrent()
 
-        assertEquals(1, readinessEvents.size, "one readiness per capture session")
-        val sessionId = readinessEvents.single().captureSessionId
+        assertEquals(listOf(false, true), readinessEvents.map { it.afterSilenceRestart })
+        val sessionId = readinessEvents.map { it.captureSessionId }.distinct().single()
         val owned = readinessEvents.count {
             shouldPlayClockAlertListeningCue(it, sessionId, isVoiceListening = true)
         }
-        assertEquals(1, owned, "clock-alert plays exactly one cue across the refresh")
+        assertEquals(2, owned, "clock-alert plays the first cue and one after the refresh")
         job.cancel()
     }
 }

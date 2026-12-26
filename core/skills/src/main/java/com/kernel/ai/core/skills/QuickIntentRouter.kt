@@ -6793,6 +6793,17 @@ class QuickIntentRouter(
         }
     }
 
+    /**
+     * #3127: the call to run when speech recognition failed after [text], so the words may be cut off. Stricter than
+     * [isEmergencyCall]: a call verb must stand before the number or service. A bare "111" or "emergency" can be the start of an
+     * ordinary sentence. The call carries [DIALLER_ONLY], so it opens the dialler and never reaches a saved contact.
+     */
+    fun emergencyCallInCutWords(text: String, answerTo: String? = null): MatchedIntent? {
+        val target = EmergencyCall.calledTarget(text) ?: return null
+        if (!isEmergencyCall(text, answerTo)) return null
+        return MatchedIntent(intentName = "make_call", params = mapOf("contact" to target, DIALLER_ONLY to "true"), source = "regex")
+    }
+
     private val DICTATED_NAME_SLOTS = setOf("item", "title", "label")
 
     /**
@@ -8660,6 +8671,9 @@ class QuickIntentRouter(
     // ── Parameter parsing helpers ─────────────────────────────────────────────
 
     companion object {
+        /** make_call parameter: open the dialler for an emergency number, or fail. No contact lookup and no direct call (#3127). */
+        const val DIALLER_ONLY = "dialler_only"
+
         internal fun isEmergencyCall(intent: MatchedIntent): Boolean =
             intent.intentName == "make_call" && intent.params["contact"]?.let { EmergencyCall.target(it) } != null
 

@@ -45,6 +45,7 @@ import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.ToolPresentation
 import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.StartedContacts
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
 import com.kernel.ai.core.skills.slot.SlotFillResult
 import com.kernel.ai.core.skills.slot.SlotFillerManager
@@ -177,6 +178,7 @@ class ChatViewModelVoiceTest {
             val traceId = secondArg<String?>()
             if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
         }
+        every { quickIntentRouter.emergencyCallInCutWords(any(), any()) } returns null
         // Capped passes (#2884) share the scripted queue with generate(), as the thinking-off sends do.
         every { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) } answers {
             val traceId = thirdArg<String?>()
@@ -2667,6 +2669,32 @@ class ChatViewModelVoiceTest {
 
         coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
         assertEquals(ChatViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+    }
+
+    @Test
+    fun `#2944 room noise that ends in a silent offline listen gets the usual re-prompt`() = runTest(dispatcher) {
+        every { slotFillerManager.pendingRequestFor(any()) } returns null
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputNotices.emit(VoiceNotice(1L, "Android speech stopped responding."))
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Dictation,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            voiceOutputController.speak(match { it.text.startsWith("Sorry, I didn't catch that") })
+        }
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
     }
 
     @Test
@@ -5322,6 +5350,208 @@ class ChatViewModelVoiceTest {
 
         assertEquals(emptyList<SkillCall>(), calls)
         coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
+
+    @Test
+    fun `a refused back-and-forth reply keeps the mic closed instead of re-arming (#2372)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Hello refused") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Hello refused")
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startBackAndForthVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Hello refused", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingRefused)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.voiceCaptureState.value !is ChatViewModel.VoiceCaptureState.Listening)
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+    }
+
+    @Test
+    fun `a refused one-shot slot question does not reopen the mic (#2372)`() = runTest(dispatcher) {
+        val timerSlot = SlotSpec(name = "duration", promptTemplate = "How long would you like the timer for?")
+        var slotOpen = false
+        every { slotFillerManager.startSlotFill(any(), any()) } answers { slotOpen = true }
+        every { slotFillerManager.pendingRequestFor(any()) } answers {
+            if (slotOpen) {
+                PendingSlotRequest(intentName = "set_timer", existingParams = emptyMap(), missingSlot = timerSlot)
+            } else {
+                null
+            }
+        }
+        every { quickIntentRouter.route("Set a timer") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "set_timer", params = emptyMap()),
+            missingSlot = timerSlot,
+        )
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Set a timer", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingRefused)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        assertTrue(viewModel.voiceMode.value == null, "voice mode must end after a refused question")
+    }
+
+    /** #3127: the recogniser ends with error 7 after it recognised [heard]. */
+    private fun noMatchAfter(heard: String?, mode: VoiceCaptureMode = VoiceCaptureMode.Dictation) = VoiceInputEvent.Error(
+        mode = mode,
+        message = com.kernel.ai.core.voice.SILENCE_MESSAGE_NATIVE_NO_MATCH,
+        captureSessionId = 1L,
+        heardText = heard,
+    )
+
+    private fun inputTextOf(vm: ChatViewModel): String = (vm.uiState.value as ChatUiState.Ready).inputText
+
+    @Test
+    fun `#3127 words heard before error 7 go into the text box, nothing runs and the mic stays closed`() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(VoiceInputEvent.PartialTranscript(VoiceCaptureMode.Dictation, "Remind me to feed the cat", 1L))
+        voiceInputEvents.emit(noMatchAfter("Remind me to feed the cat"))
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Dictation, 1L))
+        advanceUntilIdle()
+
+        assertEquals("Remind me to feed the cat", inputTextOf(viewModel))
+        assertEquals(HEARD_TEXT_NOTICE, (viewModel.uiState.value as ChatUiState.Ready).error)
+        assertEquals(ChatViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+        assertEquals("", viewModel.getConversationAsText())
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+        coVerify(exactly = 1) { voiceOutputController.speak(match { it.text == HEARD_TEXT_NOTICE }) }
+        ui.cancel()
+    }
+
+    @Test
+    fun `#3127 words heard on the retry go into the text box too`() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(noMatchAfter(null))
+        advanceUntilIdle()
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+        assertEquals("", inputTextOf(viewModel))
+
+        voiceInputEvents.emit(noMatchAfter("Remind me to feed the cat"))
+        advanceUntilIdle()
+        assertEquals("Remind me to feed the cat", inputTextOf(viewModel))
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+        ui.cancel()
+    }
+
+    @Test
+    fun `#3127 the echo of the re-prompt before error 7 is silence, not words for the text box`() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(noMatchAfter(null))
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(noMatchAfter("Sorry, I didn't catch that. Please try again."))
+        advanceUntilIdle()
+        assertEquals("", inputTextOf(viewModel))
+        ui.cancel()
+    }
+
+    @Test
+    fun `#3127 a half-heard time for an open question is asked again and never used`() = runTest(dispatcher) {
+        val question = PendingSlotRequest(
+            intentName = "set_alarm",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "time", promptTemplate = "What time?"),
+        )
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns question
+        every { slotFillerManager.hasPendingFor("conv-existing") } returns true
+        every { slotFillerManager.consumesReplyOrDropsQuestion("conv-existing", any()) } returns true
+        every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(question.withMiss()!!)
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns VoiceInputStartResult.Started(1L)
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(noMatchAfter("seven", VoiceCaptureMode.Command))
+        advanceUntilIdle()
+
+        assertEquals("", inputTextOf(viewModel))
+        verify(exactly = 1) { slotFillerManager.onMissedReply(any()) }
+        ui.cancel()
+    }
+
+    @Test
+    fun `#3127 an explicit call for help heard before error 7 runs with the dialler only`() = runTest(dispatcher) {
+        every { quickIntentRouter.emergencyCallInCutWords("call the police", any()) } returns
+            QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "the police", QuickIntentRouter.DIALLER_ONLY to "true"))
+        every { quickIntentRouter.isEmergencyCall("call the police", any()) } returns true
+        every { quickIntentRouter.route("call the police") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "the police")))
+        val calls = mutableListOf<Map<String, String>>()
+        val skill = mockk<Skill>()
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } coAnswers {
+            calls += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Press call to ring 111.")
+        }
+        every { skillRegistry.get("make_call") } returns skill
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(noMatchAfter("call the police"))
+        advanceUntilIdle()
+
+        assertEquals(listOf(mapOf("contact" to "the police", "dialler_only" to "true")), calls)
+        assertTrue(viewModel.getConversationAsText().startsWith("You: call the police"))
+        assertEquals("", inputTextOf(viewModel))
+        // The last look over a reply (#3187) leaves the app's own text, and the opened dialler ends the danger.
+        coVerify(exactly = 1) {
+            conversationRepository.addMessage(
+                any(), "assistant", "Press call to ring 111.", any(),
+                match { json -> StartedContacts.of(json).single().isEmergency }, any(),
+            )
+        }
+        assertEquals("Press call to ring 111.", streamedChunks.joinToString(" ") { it.first }.trim())
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+        ui.cancel()
+    }
+
+    @Test
+    fun `#3127 words that only the wide check takes for a call for help go into the text box`() = runTest(dispatcher) {
+        every { quickIntentRouter.isEmergencyCall("emergency", any()) } returns true
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(noMatchAfter("emergency"))
+        advanceUntilIdle()
+
+        assertEquals("emergency", inputTextOf(viewModel))
+        assertEquals("", viewModel.getConversationAsText())
+        ui.cancel()
     }
 }
 
