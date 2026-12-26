@@ -108,6 +108,7 @@ the pass rate per pattern, split tuned vs hold-out. The full catalogue and expec
 |---|---|
 | `pattern:signoff` | a trailing sign-off or courtesy word (chur, cheers, ta, eh, yeah, mate, thanks, …) |
 | `pattern:daypart` | a day-part word (arvo, morning, afternoon, …) |
+| `pattern:alarm_times` | two or three plain times in one alarm request ("set an alarm for 7am and 8pm") are one alarm each (#2726) |
 | `pattern:clock_idiom` | an idiomatic clock time (half six, half seven, …) |
 | `pattern:slang_noun` | a slang noun (chilly bin, esky, togs, dairy, ute, brolly, …) |
 | `pattern:colloquial_verb` | a colloquial verb (chuck, pop to, ring, buzz, stick on, …) |
