@@ -1,1 +1,4 @@
-Fixes emergency calls. Ask Jandal to call 111, 000 or 911, an ambulance or the police, and it opens your phone app with the number ready. You press call. Before, some requests did nothing.
+• "What's the weather in my location?" now uses where you are. Before, it could show a place in another country.
+• "The day after tomorrow" sets reminders, alarms and events on the right day, not tomorrow.
+• Jandal's thinking stays closed until you tap it.
+• Calls for help work in more places, such as the welcome chat and while Jandal is busy. You press call.
