@@ -779,9 +779,12 @@ class Runner:
             self.reconnect()
         self.row_end = None
         self.keep(folder, row, verdict, why)
+        asked = None
         for text in row.get("after", []):
             try:
-                self.send(text, "actions")
+                turn = self.send(text, "actions", asked)
+                # Quick Actions opens a new chat for each text, and a new chat ends the question. The "yes" goes into the chat that asked.
+                asked = turn if "?" in turn.reply else None
             except RowEnd as end:
                 why += f"; clean-up {text!r} failed: {end.why}"
             except (StopRun, PhoneLost, KeyboardInterrupt) as err:  # the verdict of this try is already known

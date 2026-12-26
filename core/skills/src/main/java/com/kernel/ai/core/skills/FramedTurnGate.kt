@@ -42,6 +42,11 @@ class FramedTurnGate(
      * sentence, so a refusal does not tell them to.
      */
     val besideCommand: Boolean = false,
+    /**
+     * True when the whole message is a request to forget something (#3179): "Forget the milk". The model may look things up and take
+     * something away, as the milk can be on a list ([RemovalRuns.REMOVING_INTENTS]). Every other tool is refused, also a new one.
+     */
+    val onlyForgets: Boolean = false,
 ) {
     private val refusal = if (besideCommand) NOTHING_ELSE_DONE else REFUSAL
 
@@ -102,6 +107,7 @@ class FramedTurnGate(
         intentName in ranIntents -> ALREADY_DONE
         intentName in failedIntents -> refusal
         !readOnly -> if (intentName in framedIntents) refusal else null
+        onlyForgets && intentName in RemovalRuns.REMOVING_INTENTS -> null
         contracts.mutates(intentName) || intentName in framedIntents -> refusal
         else -> null
     }

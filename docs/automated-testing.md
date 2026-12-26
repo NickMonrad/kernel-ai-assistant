@@ -99,7 +99,7 @@ A check file is JSON with `needs`, `queries` (named selects) and `checks`. A row
 | `chats` | each a new chat: `messages`, `where` (`chat` or `actions`), `leave`, `wait_summary` |
 | `messages` | a text, or `text` with `expect` (checked after that answer) and `if_reply` (without this pattern in the answer before it, the row is NOT RUN) |
 | `expect` | checked at the end of the row |
-| `after` | clean-up texts, sent through Quick Actions after every try |
+| `after` | clean-up texts, sent through Quick Actions after every try; the answer to a question goes into the chat that asked |
 
 An expectation has one of `reply`, `reply_not`, `log`, `log_not` (patterns, any case) or `db` (a select, or `@name`) with `rows`, `min_rows`, `match` or `not_match`. In a select, `:t0` is the start of the row in ms and `:chat1`, `:chat2` are the ids of its chats. `setup: true` makes a miss NOT VALID instead of FAIL; `why` goes into the report.
 

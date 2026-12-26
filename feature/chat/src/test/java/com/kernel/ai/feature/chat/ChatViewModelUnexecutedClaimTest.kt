@@ -292,6 +292,17 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         assertEquals("$SAVE_NOT_SUPPORTED\n\n$answer", storedReplyTo("I don't eat meat, keep that in mind. What can I cook tonight?").first)
     }
 
+    /** Row T5 on the S21: the model tried to save "User has asked to forget the milk." (#3179). */
+    @Test
+    fun `after a refused save of a request to forget, the reply is about the forget`() = runTest(dispatcher) {
+        for (reply in listOf("", "Got it, I've saved that you want to forget the milk.", "I have made a note to forget the milk.")) {
+            modelRepliesAfterRefusedSave(reply)
+            assertEquals(UnexecutedDataChange.FORGET_REQUEST.honestReply, storedReplyTo("Forget the milk").first, reply)
+        }
+        modelRepliesAfterRefusedSave("No worries, we'll leave the milk.")
+        assertEquals("No worries, we'll leave the milk.", storedReplyTo("Forget the milk").first)
+    }
+
     @Test
     fun `a refused save with no other answer shows the refusal`() = runTest(dispatcher) {
         modelRepliesAfterRefusedSave("Lovely, I've saved that your sister sleeps on the sofa.")

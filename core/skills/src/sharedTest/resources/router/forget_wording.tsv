@@ -553,3 +553,21 @@ Forget my address and forget my shoe size	framed
 Forget my dog, forget my cat	framed
 Forget my flatmate now	forget_memory	my flatmate
 Forget that I'm vegan please	forget_memory	I'm vegan
+# #3179: "the" before something that only a person has.
+Forget the starfruit allergy	forget_memory	the starfruit allergy
+forget the peanut allergy	forget_memory	the peanut allergy
+Please forget the allergy	forget_memory	the allergy
+Forget the allergy to shellfish	forget_memory	the allergy to shellfish
+Can you forget the bee sting allergy	forget_memory	the bee sting allergy
+Forget about the lactose intolerance	forget_memory	the lactose intolerance
+Jandal, forget the gluten intolerance	forget_memory	the gluten intolerance
+Forget the spider phobia	forget_memory	the spider phobia
+forget the nickname	forget_memory	the nickname
+Forget the old nickname	forget_memory	the old nickname
+Please forget the surname	forget_memory	the surname
+forget the maiden name	forget_memory	the maiden name
+Forget the blood type	forget_memory	the blood type
+Forget the boat	model
+forget the bread	model
+Forget the allergy meeting	model
+Forget the allergy reminder	model

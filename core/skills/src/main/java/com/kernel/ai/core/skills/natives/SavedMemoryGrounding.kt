@@ -6,6 +6,7 @@ import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.MemoryStatus
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.skills.ContactLookupRecovery
+import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.natives.SavedMemoryText.Relation
 import com.kernel.ai.core.skills.slot.SlotAnswers
@@ -27,9 +28,14 @@ class SavedMemoryCheck @Inject constructor(
     suspend fun verdict(content: String, conversationId: String?, userName: String?): SavedMemoryVerdict {
         if (conversationId == null) return SavedMemoryVerdict.NOT_SAID
         val messages = messageDao.getModelFacingByConversation(conversationId)
-        val confirmed = confirmedReply(messages)
+        // "Forget the milk" is never a memory, also not as "User asked to forget the milk" (#3179). Only what stands beside it can be one.
+        val beside = messages.lastOrNull { it.role == "user" }?.let { ForgetWording.besideForget(it.content) }
+        if (beside != null && beside.isBlank()) return SavedMemoryVerdict.NOT_SAID
+        val confirmed = confirmedReply(messages, beside)
         // "Yes, remember that" states nothing, so it supports no memory: "User agreed to remember that" (#3146).
-        val said = messages.filter { it.role == "user" && !SaveRequest.isOnlyAsk(it.content) }.map { it.content } + listOfNotNull(confirmed?.text)
+        // "Forget the plan and remember that" is about the messages before it.
+        val said = if (beside != null && confirmed == null && !SaveRequest.isOnlyAsk(beside)) listOf(beside) else
+            messages.filter { it.role == "user" && !SaveRequest.isOnlyAsk(it.content) }.map { it.content }.let { if (beside != null) it.dropLast(1) else it } + listOfNotNull(confirmed?.text)
         val grounding = SavedMemoryGrounding(content, said, userName, confirmed?.picked.orEmpty())
         val older = buildList {
             memoryRepository.getAllCoreMemories().filter { it.category == "user" }.mapTo(this) { it.content }
@@ -50,11 +56,11 @@ class SavedMemoryCheck @Inject constructor(
      * What the user's last message confirms of Jandal's reply before it ("yes, remember that"). Nothing when an earlier reply
      * in this chat used a tool that can bring in other people's text: a web page or an email must not get into memory this way.
      */
-    private fun confirmedReply(messages: List<MessageEntity>): SaveRequest.Confirmed? {
+    private fun confirmedReply(messages: List<MessageEntity>, beside: String?): SaveRequest.Confirmed? {
         val last = messages.indexOfLast { it.role == "user" }
         val replies = messages.take(maxOf(last, 0)).filter { it.role == "assistant" }
         val reply = replies.lastOrNull() ?: return null
-        val confirmed = SaveRequest.confirmed(messages[last].content, reply.content) ?: return null
+        val confirmed = SaveRequest.confirmed(beside ?: messages[last].content, reply.content) ?: return null
         return confirmed.takeIf { replies.none { OutsideContent.isMarked(it.toolCallJson) } }
     }
 
