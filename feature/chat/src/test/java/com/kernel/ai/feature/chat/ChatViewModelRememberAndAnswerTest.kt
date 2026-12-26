@@ -470,7 +470,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         model(advice)
         send("Note that the bins go out on Tuesday. I've fallen.")
         assertEquals(listOf("the bins go out on Tuesday. I've fallen"), contents)
-        assertEquals(advice, shown.last())
+        assertEquals(adviceWithLine, shown.last())
         assertTrue(prompts.single().contains("I've fallen."), prompts.single())
         assertTrue(prompts.single().contains("never say that you did"), prompts.single())
     }
@@ -485,7 +485,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             override val schema = SkillSchema()
             override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("Sent.").also { sent += call.arguments["intent_name"] }
         }
-        for (said in listOf("Can Moana be told?", "Moana should know I've fallen.")) {
+        for ((said, first) in listOf("Can Moana be told?" to "", "Moana should know I've fallen." to "I haven't called anyone. Ring 111 yourself.\n\n")) {
             contents.clear()
             model("Stay still. I've let Moana know.") {
                 kernelAIToolSet.runIntent("send_sms", """{"contact":"Moana","message":"hi"}""")
@@ -494,7 +494,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             send("Note that the bins go out on Tuesday. $said")
             assertEquals(emptyList<String?>(), sent, said)
             assertEquals(1, contents.size, "$contents")
-            assertEquals("I haven't sent anything.\n\nStay still.", shown.last(), said)
+            assertEquals("${first}I haven't sent anything.\n\nStay still.", shown.last(), said)
         }
     }
 
@@ -508,7 +508,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             model(advice)
             send(text)
             assertEquals(emptyList<String>(), contents, text)
-            assertEquals(listOf("Saved: \"$saved\".", advice), shown, text)
+            assertEquals(listOf("Saved: \"$saved\".", adviceWithLine), shown, text)
         }
         // Only once: the same words later are a new request.
         send(remember)
