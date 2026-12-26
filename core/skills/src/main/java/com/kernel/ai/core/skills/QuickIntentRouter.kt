@@ -188,11 +188,16 @@ class QuickIntentRouter(
             val handOff: String? = null,
             val handOffNote: String? = null,
             val framedIntents: Set<String> = emptySet(),
+            /** #2703: a command with a condition that is not here yet. The chat asks [Later.question]; the model gets nothing. */
+            val later: Later? = null,
         ) : RouteResult() {
             init {
                 require(frame == null || bestGuess == null) { "a framed fall-through has no best guess" }
             }
         }
+
+        /** #2703: a yes to [question] routes [action], the user's command without its condition. [intent] is what it reads as. */
+        data class Later(val action: String, val question: String, val intent: MatchedIntent)
 
         /**
          * Regex matched but a required parameter is absent — pause execution and ask the user
@@ -6135,6 +6140,14 @@ class QuickIntentRouter(
      * else routes as one request ([routeSingle]).
      */
     fun route(rawInput: String): RouteResult {
+        val route = routeNow(rawInput)
+        return if (frameBypass()) route else laterAction.apply(rawInput, route)
+    }
+
+    private val laterAction by lazy { LaterAction(intentContractRegistry ?: defaultContractRegistry, ::routeNow) }
+
+    /** [route] without the #2703 step: a command runs whatever condition stands beside it. */
+    private fun routeNow(rawInput: String): RouteResult {
         if (frameBypass()) return routeMessage(rawInput)
         val withStop = SpokenTakeBack.withStop(rawInput)
         if (withStop != null) {
@@ -8635,7 +8648,7 @@ class QuickIntentRouter(
     // ── Parameter parsing helpers ─────────────────────────────────────────────
 
     companion object {
-        private fun isEmergencyCall(intent: MatchedIntent): Boolean =
+        internal fun isEmergencyCall(intent: MatchedIntent): Boolean =
             intent.intentName == "make_call" && intent.params["contact"]?.let { EmergencyCall.target(it) } != null
 
         /** The default contract registry, shared by every router instance and safe to read during construction. */

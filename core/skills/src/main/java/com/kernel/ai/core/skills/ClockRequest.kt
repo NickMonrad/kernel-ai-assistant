@@ -168,6 +168,9 @@ object ClockRequest {
     /** True when [text] is only a yes. The app runs the held call for it. */
     fun isYes(text: String): Boolean = text.length <= 80 && ONLY_YES.matches(normalize(text))
 
+    /** True when [text] is only a no. */
+    fun isNo(text: String): Boolean = text.length <= 80 && isNo(normalize(text), isAnswer = true)
+
     /** A no, or thanks with nothing to answer. Any part that says something else makes it a request: "not 7, 8". */
     private fun isNo(text: String, isAnswer: Boolean): Boolean {
         val parts = text.split(PARTS).map { it.trim() }.filter { it.isNotEmpty() }

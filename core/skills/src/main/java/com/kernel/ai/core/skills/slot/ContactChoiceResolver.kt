@@ -119,7 +119,8 @@ object ContactChoiceResolver {
     fun isCommandRoute(route: QuickIntentRouter.RouteResult?): Boolean =
         route is QuickIntentRouter.RouteResult.RegexMatch ||
             route is QuickIntentRouter.RouteResult.NeedsSlot ||
-            route is QuickIntentRouter.RouteResult.Clauses
+            route is QuickIntentRouter.RouteResult.Clauses ||
+            (route as? QuickIntentRouter.RouteResult.FallThrough)?.later != null
 
     /**
      * [reply] is what the user said. [suggestedName] is the name in the question. [question] is the spoken question,
