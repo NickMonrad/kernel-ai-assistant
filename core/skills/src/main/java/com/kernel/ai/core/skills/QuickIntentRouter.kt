@@ -6136,7 +6136,7 @@ class QuickIntentRouter(
      */
     fun route(rawInput: String): RouteResult {
         if (frameBypass()) return routeMessage(rawInput)
-        val withStop = SpokenTakeBack.withStop(rawInput)
+        val withStop = SpokenTakeBack.withStop(rawInput).let { codeTakenBack(it ?: rawInput) ?: it }
         if (withStop != null) {
             routeMessage(withStop).let { if (it is RouteResult.Clauses && it.takenBack != null) return it.copy(input = rawInput.trim()) }
         }
@@ -6149,6 +6149,14 @@ class QuickIntentRouter(
             route.frame == FallThroughFrame.UnsafeClauses -> forgetTakenBack(rawInput) ?: route
             else -> route
         }
+    }
+
+    /** #3229: "Remember my gate code is 7719. Don't save the code." with "Don't save that." in its place. Null beside a command. */
+    private fun codeTakenBack(input: String): String? {
+        val sentences = if (input.length > RouterClauses.PASTE_CHARS) return null else RememberTurn.sentences(input)
+        val (fact, back) = sentences.takeIf { it.size > 1 } ?: return null
+        if (!asksToSave(fact.text) || RememberTurn.isExplicitTakeBack(back.text) || !RememberTurn.isSaveTakeBack(back.text, fact.text)) return null
+        return if (sentences.drop(2).any { isOtherCommand(routeTurn(it.text)) }) null else input.replaceRange(back.range, "Don't save that. ")
     }
 
     /**
@@ -6250,11 +6258,9 @@ class QuickIntentRouter(
         if (stored.isEmpty() || input.length > RouterClauses.PASTE_CHARS) return false
         if (stored.any { (text, isToDo) -> SpokenTakeBack.isIn(text, isToDo) }) return true
         val texts = RememberTurn.sentences(input).flatMap { withStops(it.text) }
-        // "Remember my gate code is 7719. Don't save the code." alone goes to the model beside the save.
-        val isBesideMore = (route as? RouteResult.Clauses)?.let { it.clauses.size > 1 } == true
         val open = texts.indices.count { at ->
             val isExplicit = RememberTurn.isExplicitTakeBack(texts[at])
-            if (!isExplicit && !(isBesideMore && RememberTurn.isSaveTakeBack(texts[at], fact = texts.take(at).joinToString(" ")))) return@count false
+            if (!RememberTurn.isSaveTakeBack(texts[at], fact = texts.take(at).joinToString(" "))) return@count false
             val saves = texts.take(at).filter { storedBy(routeTurn(it)).isNotEmpty() || storedBy(routeTurn(withoutStop(it))).isNotEmpty() }
             (if (isExplicit) saves.takeLast(1) else saves).any { !SpokenTakeBack.mayQuote(it) && RememberTurn.isSaveTakeBack(texts[at], fact = it) }
         }

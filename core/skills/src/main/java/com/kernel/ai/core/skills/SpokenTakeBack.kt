@@ -66,6 +66,7 @@ internal object SpokenTakeBack {
         val afterComma = fact.lastOrNull()?.let { it in ",-\u2013\u2014" } == true
         val endsInNumber = fact.trimEnd(' ', ',', '-', '\u2013', '\u2014').lastOrNull()?.isDigit() == true
         if (!RememberTurn.isSaveTakeBack(rest, fact)) return afterComma && (CLEAR_LEAD_RE.containsMatchIn(rest) || endsInNumber)
+        if (!RememberTurn.isExplicitTakeBack(rest)) return true
         val hasLead = LEAD_RE.containsMatchIn(rest)
         // "The milk is off, don't save it" may be about the milk.
         if (afterComma && (hasLead || endsInNumber)) return true

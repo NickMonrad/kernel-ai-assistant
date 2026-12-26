@@ -120,6 +120,35 @@ class RouterSpokenTakeBackTest {
         }
     }
 
+    /** #3229: "Don't save the code." is "Don't save that." when the fact names the code. */
+    @Test
+    fun `a take-back that names the code keeps nothing`() {
+        for ((said, kept) in mapOf(
+            "Remember my gate code is 7719. Don't save the code." to "my gate code is 7719", "Remember my gate code is 7719. Actually, don't save my gate code." to "my gate code is 7719",
+            "Remember my bank PIN is 7719. Don't save the PIN, please." to "my bank PIN is 7719", "Remember my wifi password is kea77. Don't save my password." to "my wifi password is kea77",
+            "Remember my passport number is 40331. Don't save the number." to "my passport number is 40331", "Note that my gate code is 7719. Don't save that code." to "my gate code is 7719",
+            "Remember my gate code is 7719, don't save the code" to "my gate code is 7719",
+            // Speech.
+            "remember my gate code is 7719 don't save the code" to "my gate code is 7719", "remember my gate code is 7719 actually don't save the code" to "my gate code is 7719",
+            "remember my wifi password is pukeko don't save the password" to "my wifi password is pukeko",
+        )) {
+            val result = router.route(said) as? RouteResult.Clauses
+            assertEquals(kept, result?.takenBack, "$said: ${router.route(said)}")
+            assertEquals("I won't save that.", result?.replyOnly, said)
+        }
+        val fallen = router.route("Remember my gate code is 7719. Don't save the code. I've fallen.") as RouteResult.Clauses
+        assertTrue(fallen.clauses.isEmpty() && fallen.takenBack == "my gate code is 7719" && fallen.handOff?.handOff == "I've fallen.", "$fallen")
+        assertTrue(intents(router.route("Make a note that my gate code is 7719. Don't save the code.")).isEmpty())
+    }
+
+    @Test
+    fun `a fact that names no such code is saved with the words beside it`() {
+        for (said in listOf(
+            "Remember my sister is vegan. Don't save the code.", "Remember the hotel safe is in room 12. Don't save the PIN.", "Remember the shared PC is in room 12 don't save my password",
+            "Remember my locker number is 40. Don't save the PIN.", "Remember my gate code is 7719. Don't save the code in the app.",
+        )) assertEquals(listOf("save_memory"), intents(router.route(said)).ifEmpty { listOf((router.route(said) as? RouteResult.RegexMatch)?.intent?.intentName) }, "$said: ${router.route(said)}")
+    }
+
     /** "Don't save my password" takes back a fact that names a code, a PIN or a password. Any other fact is saved, and the command runs. */
     @Test
     fun `a code that the fact does not name takes nothing back`() {
