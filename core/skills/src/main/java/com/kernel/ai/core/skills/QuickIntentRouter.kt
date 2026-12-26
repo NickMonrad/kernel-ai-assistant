@@ -5820,6 +5820,7 @@ class QuickIntentRouter(
     private fun calendarReadParams(raw: String, keyword: String? = null): Map<String, String> {
         val lower = raw.lowercase()
         val range = when {
+            DayAfterTomorrow.replaced(raw, calendarClock()) != null -> "day_after_tomorrow"
             Regex("""\bnext\s+week\b""").containsMatchIn(lower) -> "next_week"
             Regex("""\bthis\s+week\b""").containsMatchIn(lower) -> "this_week"
             Regex("""\btomorrow\b""").containsMatchIn(lower) -> "tomorrow"
@@ -6203,7 +6204,24 @@ class QuickIntentRouter(
      * command block. A clause routes through here too, so each clause gets the result it would get said alone.
      */
     internal fun routeSingle(input: String): RouteResult =
-        correctedTimeRoute(input) ?: routeSingleUncorrected(input)
+        routeDayAfterTomorrow(input) ?: correctedTimeRoute(input) ?: routeSingleUncorrected(input)
+
+    /** #3240: only what is set on a day takes the weekday. A text, a memory or another question keeps the user's words. */
+    private fun routeDayAfterTomorrow(input: String): RouteResult? {
+        val weekday = DayAfterTomorrow.replaced(input, calendarClock()) ?: return null
+        val inItem = if (DayAfterTomorrow.SET_WITH.containsMatchIn(input)) DayAfterTomorrow.inItem(input) else null
+        val text = if (inItem == null) weekday else DayAfterTomorrow.replaced(input, calendarClock(), DayAfterTomorrow.HIDDEN) ?: return null
+        val routed = correctedTimeRoute(text) ?: routeSingleUncorrected(text)
+        val intent = (routed as? RouteResult.RegexMatch)?.intent ?: (routed as? RouteResult.NeedsSlot)?.intent ?: return null
+        if (inItem == null) {
+            val isSet = (intent.intentName in setOf("add_reminder", "set_alarm") && "day" in intent.params) ||
+                (intent.intentName == "create_calendar_event" && "date" in intent.params)
+            return routed.takeIf { isSet }
+        }
+        if (intent.intentName != "add_reminder") return null
+        val kept = intent.copy(params = intent.params.mapValues { (_, value) -> value.replace(DayAfterTomorrow.HIDDEN, inItem) })
+        return if (routed is RouteResult.NeedsSlot) routed.copy(intent = kept) else RouteResult.RegexMatch(kept)
+    }
 
     /**
      * The single-request route without the self-correction step (#2659). The payload command block and the smart-home guard

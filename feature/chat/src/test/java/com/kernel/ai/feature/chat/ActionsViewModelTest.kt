@@ -100,6 +100,33 @@ class ActionsViewModelTest {
         )
     }
 
+    /** Asks [first] in Quick Actions, answers [reply], and gives the params of the call that runs. */
+    private fun kotlinx.coroutines.test.TestScope.askThenReply(first: String, reply: String): Map<String, String> {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers { runIntentSkill.takeIf { firstArg<String>() == "run_intent" } }
+        viewModel.executeAction(first)
+        advanceUntilIdle()
+        assertNotNull(viewModel.pendingSlot.value)
+        viewModel.onSlotReply(reply)
+        advanceUntilIdle()
+        return runIntentSkill.calls.single().arguments
+    }
+
+    @Test
+    fun `the day after tomorrow answers What day in two days (#3240)`() = runTest(dispatcher) {
+        val call = askThenReply("Add dentist to my calendar", "the day after tomorrow")
+        assertEquals("create_calendar_event", call["intent_name"])
+        val date = com.kernel.ai.core.skills.natives.resolveCalendarDateReplyOnDevice(call.getValue("date"))
+        assertEquals(java.time.LocalDate.now().plusDays(2), date)
+    }
+
+    @Test
+    fun `the day after tomorrow in the reminder answer is its day (#3240)`() = runTest(dispatcher) {
+        val call = askThenReply("Set a reminder", "ring mum the day after tomorrow at 8am")
+        val day = java.time.LocalDate.now().plusDays(2).dayOfWeek.name.lowercase()
+        assertEquals(listOf("add_reminder", "ring mum", day, "8:00"), listOf("intent_name", "item", "day", "time").map(call::get))
+    }
+
     @Test
     fun `a typed remember sentence drops the open Which list question and runs as save_memory (#2551)`() = runTest(dispatcher) {
         val runIntentSkill = CapturingRunIntentSkill()
