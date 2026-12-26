@@ -1039,10 +1039,9 @@ class ChatViewModelRetryStateMachineTest {
         viewModel.sendMessage()
         advanceUntilIdle()
 
-        val honestFailure =
-            "I wasn't able to complete that action — please try again, or try phrasing it differently."
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
-        assertEquals(honestFailure, savedContents.last())
+        // #3208: "Wellington" asks for no known action, so the line is true either way.
+        assertEquals("Sorry, that didn't work, and nothing was changed. Could you say it again?", savedContents.last())
         assertFalse(viewModel.getConversationAsText().contains("query_wikipedia"))
     }
 

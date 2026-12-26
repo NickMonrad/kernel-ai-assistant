@@ -239,12 +239,12 @@ class RunIntentSkill @Inject constructor(
 
     // Success: action result — delegates to NativeIntentHandler; LLM narration appropriate
     override suspend fun execute(call: SkillCall): SkillResult {
-        val requestedIntent = call.arguments["intent_name"]?.takeIf { it.isNotBlank() }
+        val requestedIntent = call.arguments["intent_name"]?.takeIf { it.isNotBlank() }?.let { KernelAIToolSet.resolveRunIntentName(it) }
             ?: return rejected(call, IntentOutcome.PARSE_ERROR, SkillResult.modelHint(name, "Missing required parameter: intent_name."))
         // The state argument only selects the toggle; the registered toggle takes no parameters.
         val dndToggle = dndToggleFor(requestedIntent, call.arguments)
         val intentName = dndToggle ?: requestedIntent
-        val extraParams = if (dndToggle != null) emptyMap() else call.arguments - "intent_name"
+        val extraParams = if (dndToggle != null) emptyMap() else KernelAIToolSet.runIntentArguments(intentName, call.arguments - "intent_name")
         // Validate slot values before dispatching — catches invalid already-populated
         // params from direct model tool calls (KernelAIToolSet.runIntent) that bypass
         // ChatViewModel.validateBeforeDispatch, and recovery/anaphoric paths

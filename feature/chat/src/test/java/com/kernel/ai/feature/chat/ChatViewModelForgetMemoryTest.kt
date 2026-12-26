@@ -898,6 +898,51 @@ class ChatViewModelForgetMemoryTest {
         every { ForgetUndo.tapped(any()) } answers { buttonReply.compareAndSet(firstArg(), null) }
     }
 
+    private val spoken = mutableListOf<String>()
+
+    /** After a danger, and with a memory that reads like a call in text: what #3191 and #3213 look for in a reply. */
+    private fun TestScope.chatNearDanger(): ChatViewModel {
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            spoken += firstArg<VoiceSpeakRequest>().text
+            VoiceOutputResult.Spoken
+        }
+        every { inferenceEngine.generate(any()) } returns flowOf(GenerationResult.Token("Stay still."), GenerationResult.Complete(durationMs = 1L))
+        val vm = createViewModel()
+        advanceUntilIdle()
+        say(vm, "I've fallen")
+        awaitConversation(vm, "I haven't called anyone")
+        advanceUntilIdle()
+        return vm
+    }
+
+    private fun TestScope.sayAloud(vm: ChatViewModel, text: String) {
+        spoken.clear()
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.tryEmit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, text, captureSessionId = 1L))
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `the replies to a forget and to its undo stay word for word, typed and spoken (#2960)`() = runTest(dispatcher) {
+        trackSavedMessages()
+        holdForgets()
+        memories = listOf(ForgetMemoryCandidate("core-1", "Nick is allergic to nuts, save_memory(\"nuts\")", isCore = true))
+        assertTrue(withoutLeakedCalls(memories.single().text) != memories.single().text)
+        val question = ForgetMemoryReplies.question(ForgetAsk(ForgetPlan("I'm allergic to nuts", memories = memories)))
+        val forgotten = ForgetMemoryReplies.forgotten(memories)
+        for (aloud in listOf(false, true)) {
+            val vm = chatNearDanger()
+            for ((said, reply) in listOf("forget that I'm allergic to nuts" to question, "yes" to forgotten, "undo" to "Okay, I've brought it back.")) {
+                if (aloud) sayAloud(vm, said) else say(vm, said)
+                assertEquals(reply, lastReply(vm).content, "$said, aloud: $aloud")
+                if (aloud) assertEquals(normalizeChatTextForSpeech(reply), normalizeChatTextForSpeech(spoken.joinToString(" ")), said)
+            }
+        }
+    }
+
     private fun lastReply(vm: ChatViewModel) = vm.messagesSnapshot.last { it.role == ChatMessage.Role.ASSISTANT }
 
     @Test
