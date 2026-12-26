@@ -89,7 +89,7 @@ class FramedTurnGate(
     fun refusalForSkill(skillName: String, intentName: String? = null): String? = when {
         skillName == RUN_INTENT_SKILL -> refusalForIntent(intentName)
         // #2956: a second, different memory may be stored. The same one again never gets here (isRepeatSave).
-        skillName == SAVE_MEMORY_SKILL && !readOnly && memorySaved -> null
+        skillName == SAVE_MEMORY_SKILL && !readOnly && memorySaved && skillName !in framedIntents -> null
         !readOnly ->
             if (skillName in ranIntents || skillName in failedIntents || skillName in framedIntents) refusalFor(skillName) else null
         skillName in READ_ONLY_SKILLS -> null
