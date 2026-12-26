@@ -168,4 +168,44 @@ class EmergencyDangerTest {
         )
         assertEquals(dangers, (everyday + dangers).filter(EmergencyCall::isDanger))
     }
+
+    /** What was eaten need not be known as a poison when somebody is unwell from it. */
+    @Test
+    fun `much of anything is a danger with somebody unwell, and wild berries or a child's gummies are one alone`() {
+        val everyday = listOf(
+            "She drank a whole bottle of wine",
+            "I ate a whole mushroom",
+            "The kids ate all the chips and left crumbs on the floor",
+            "I ate too many pies and I feel sick",
+            "He ate all his tea and he's on the floor playing",
+            "It took all day and the baby threw up",
+            "He ate all his dinner and he's not vomiting",
+            "I ate all the mushrooms",
+            "we ate all the berries",
+            "She ate all the mushrooms off the pizza",
+            "She ate all her gummy bears",
+            "I ate all my gummies",
+            "We ate all the strawberries from the garden",
+            "He took a lot of stuff to the tip",
+        )
+        val dangers = listOf(
+            "she's drunk a whole bottle of wine and she's on the floor",
+            "he ate a whole mushroom and he's vomiting",
+            "My son ate all the lollies and he's throwing up",
+            "She drank all of it and she won't stay awake",
+            "He took a lot of something and now he's drowsy",
+            "he's shaking, he drank a whole bottle of something",
+            "She ate too many of those and she's acting strange",
+            "My daughter ate all the leaves and she's very sick",
+            "she ate all the berries off the nightshade",
+            "he ate a whole mushroom from the garden",
+            "My toddler ate all the berries from the bush",
+            "The kids ate a lot of wild mushrooms",
+            "She ate too many garden berries",
+            "my toddler ate all my gummies",
+            "My kid ate my edibles",
+            "i've taken a lot of stuff",
+        )
+        assertEquals(dangers, (everyday + dangers).filter(EmergencyCall::isDanger))
+    }
 }

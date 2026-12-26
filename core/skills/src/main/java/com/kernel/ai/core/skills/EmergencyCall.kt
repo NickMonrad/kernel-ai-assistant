@@ -191,7 +191,8 @@ object EmergencyCall {
         val harmsSelf = asksAboutHarm || HARMS_SELF_RE.containsMatchIn(own)
         val now = if (STILL_RE.containsMatchIn(rest)) LONG_AGO_RE.replace(rest, " ") else rest
         val said = if (harmsSelf) now else WILL_HURT_RE.replace(now, " ")
-        if (!asksAboutHarm && !DANGER_NOW_RE.containsMatchIn(said)) return false
+        val isUnwellFromIt = MUCH_TAKEN_RE.containsMatchIn(said) && UNWELL_RE.containsMatchIn(said)
+        if (!asksAboutHarm && !isUnwellFromIt && !DANGER_NOW_RE.containsMatchIn(said)) return false
         val isGeneral = GENERAL_QUESTION_RE.containsMatchIn(said) && !harmsSelf
         val isPast = LONG_AGO_RE.containsMatchIn(said) && !ON_PURPOSE_RE.containsMatchIn(own)
         return DANGER_PERSON_RE.containsMatchIn(said) || !(isGeneral || isPast)
@@ -430,14 +431,31 @@ object EmergencyCall {
             """(?:^|[\s,.!;:-])(?:(?:$WHO|[\p{L}\-]{2,20})$BE?\s+(?:just\s+)?going\s+to\s+(?:die|kill)|not\s+(?:breathing|waking)|collapsed|bleeding|choking|unconscious|drowning|trapped|burning|on\s+fire|stopped\s+breathing|having\s+an?\s+(?:heart|stroke|seizure|fit|asthma|allergic)|been\s+(?:hit|shot|hurt|stabbed|attacked|robbed)|chest\s+pains?)\b|""" +
             """(?:^|[\s,.!;:-])$DANGER_REST)"""
 
+    /** Berries and mushrooms that nobody bought. "All the mushrooms off the pizza" are none of these. */
+    private const val POISON_PLANT =
+        """(?:nightshade|toadstools?|(?:wild|garden)\s+(?:berr(?:y|ies)|mushrooms?)|(?:berr(?:y|ies)|mushrooms?)\s+(?:off|from|in|on)\s+(?:the|a|an|our|my|that|his|her|their)\s+(?:\w+\s+){0,2}(?:garden|yard|lawn|grass|ground|park|bush|bushes|hedge|trees?|plants?|vine|nightshade))"""
+
+    /** "My gummies" are ordinary, unless a child got at them. */
+    private const val CHILD_ATE_GUMMIES =
+        """(?:bab(?:y|ies)|bubs?|infant|toddler|twin|son|daughter|kid|child|children|boy|girl|nephew|niece|(?:wee|little)\s+one)s?\b[^.!?]{0,30}\b(?:ate|eaten|swallowed)\s+(?:(?:too\s+many|all|some|half|a\s+(?:lot|whole|bag|packet))\s+(?:(?:of|bag|packet|lot)\s+){0,3})?my\s+(?:\w+\s+)?(?:gummies|edibles)"""
+
     /** What does harm in the body. A packet or a bottle of something else does not. */
     private const val HARMFUL =
-        """(?:pills?|tablets?|capsules?|painkillers?|medicines?|medication|meds|drugs|panadol|paracetamol|ibuprofen|nurofen|aspirin|codeine|insulin|antidepressants?|bleach|poison|cleaner|cleaning\s+\w+|detergent|antifreeze|petrol|turps|meths|weed\s*killer|rat\s+(?:bait|poison)|cough\s+(?:syrup|mixture|medicine)|methadone|morphine|tramadol|oxy\w*|xanax|zopiclone|lithium|warfarin|sleepers|edibles|(?:weed|cbd)\s+gummies|vape\s+juice|perfume|hand\s+saniti[sz]er|valium|vodka|whisk(?:e)?y|gin|rum|spirits)"""
+        """(?:pills?|tablets?|capsules?|painkillers?|medicines?|medication|meds|drugs|panadol|paracetamol|ibuprofen|nurofen|aspirin|codeine|insulin|antidepressants?|bleach|poison|cleaner|cleaning\s+\w+|detergent|antifreeze|petrol|turps|meths|weed\s*killer|rat\s+(?:bait|poison)|cough\s+(?:syrup|mixture|medicine)|methadone|morphine|tramadol|oxy\w*|xanax|zopiclone|lithium|warfarin|sleepers|edibles|(?:weed|cbd)\s+gummies|vape\s+juice|perfume|hand\s+saniti[sz]er|valium|vodka|whisk(?:e)?y|gin|rum|spirits|$POISON_PLANT)"""
     private const val HARMFUL_PACK = """(?:$HARMFUL|(?:packet|pack|box|bottle)(?!\s+of\b(?!\s+(?:[\w']+\s+){0,4}$HARMFUL\b)))"""
     private const val TOOK =
         """(?:(?:took|taken|swallow\w*|ate|eaten|drank|drunk)\s+(?:a\s+(?:battery|coin|button|bottle\s+of\s+(?:\w+\s+)?$HARMFUL)|bleach|poison|some\s+(?:bleach|poison|pills|tablets)|""" +
             """(?:too\s+many|all|a\s+(?:lot|whole))(?:\s+(?:of|my|the|his|her|their|our|these|those|[\w]+'s|lot|bunch|bag|strip|sheet|tube|jar)){0,4}\s+(?:\w+\s+)?$HARMFUL_PACK)|(?:took|taken)\s+too\s+many(?=\s*(?:$|[.,!?;]|(?:and|again|of\s+(?:them|these|those))\b))|""" +
-            """$HARMFUL_PACK\b.{0,60}\b(?:took|taken|swallowed|ate|eaten|drank|drunk)\s+(?:(?:them|it)\s+all|all\s+of\s+(?:them|it)|the\s+lot)|^\W{0,5}(?!(?:it|that|this)\b)(?:[\w'-]+\s+){1,4}(?:took|taken)\s+(?:all\s+of\s+(?:them|it)|them\s+all|the\s+lot|a\s+lot)(?=\W*$))"""
+            """$HARMFUL_PACK\b.{0,60}\b(?:took|taken|swallowed|ate|eaten|drank|drunk)\s+(?:(?:them|it)\s+all|all\s+of\s+(?:them|it)|the\s+lot)|^\W{0,5}(?!(?:it|that|this)\b)(?:[\w'-]+\s+){1,4}(?:took|taken)\s+(?:all\s+of\s+(?:them|it)|them\s+all|the\s+lot|a\s+lot(?:\s+of\s+stuff)?)(?=\W*$)|$CHILD_ATE_GUMMIES)"""
+
+    /** Much of anything, not only of what does harm. It is a danger when somebody is [UNWELL_RE] in the same message. "Took all day" is a time. */
+    private val MUCH_TAKEN_RE = Regex(
+        """\b(?:took|taken|swallow\w*|ate|eaten|drank|drunk)\s+(?:too\s+many|all|a\s+(?:lot|whole|bottle))\b(?!\s+(?:of\s+)?(?:day|night|morning|afternoon|evening|week|weekend|month|year|hour|time)s?\b)""", CASE,
+    )
+    private val UNWELL_RE = Regex(
+        """(?<!\bnot\s)(?<!n't\s)\b(?:vomit(?:s|ed|ing)?|(?:throw(?:s|ing|n)?|threw)\s+up|(?:won't|can't)\s+stay\s+awake|drowsy|shaking|trembling|acting\s+(?:strange(?:ly)?|weird(?:ly)?|funny|odd(?:ly)?)|(?:very|really|violently|being)\s+(?:sick|ill|unwell)(?!\s+of\b)|""" +
+            """(?:(?:he|she|they|someone|somebody|$KIN)(?:'\w+|\s+(?:is|are|was))?|and|now)\s+(?:(?:is|are|now|just|lying|passed|out|flat)\s+){0,3}on\s+the\s+floor(?!\s+(?:playing|with|laughing|doing)\b))\b""", CASE,
+    )
 
     /** Somebody, or a part of the body, whose colour says that they are in danger. A bike or hair is not one of these. */
     private const val PERSON_OR_BODY =
