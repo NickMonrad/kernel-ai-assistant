@@ -111,6 +111,7 @@ the pass rate per pattern, split tuned vs hold-out. The full catalogue and expec
 | `pattern:alarm_times` | two or three plain times in one alarm request ("set an alarm for 7am and 8pm") are one alarm each (#2726) |
 | `pattern:clock_idiom` | an idiomatic clock time (half six, half seven, …) |
 | `pattern:slang_noun` | a slang noun (chilly bin, esky, togs, dairy, ute, brolly, …) |
+| `pattern:item_time` | a time at the end of a reminder that belongs to something in the item ("the shop shuts at 5:30") is asked about (#3035) |
 | `pattern:colloquial_verb` | a colloquial verb (chuck, pop to, ring, buzz, stick on, …) |
 | `pattern:slot_boundary` | the expected slot value tests where the slot ends (a trailing sign-off dropped, label vs time, message body, list name) |
 | `pattern:later` | a command with a condition that is not here yet ("after lunch", "before bed"): it is asked about, not run (#2703) |

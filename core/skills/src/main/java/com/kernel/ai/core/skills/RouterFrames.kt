@@ -327,7 +327,7 @@ internal object RouterFrames {
      * tail, which belongs to the item. A day or time word after the clock is not a tail, and the time stays whole.
      */
     private val CLOCK_TAIL_RE = Regex(
-        """^(\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?)\s+(?!(?:today|tomorrow|tonight|on|at|by|to|this|next|every|in|the|morning|afternoon|evening|night|am|pm|please|thanks|thank|mate|monday|tuesday|wednesday|thursday|friday|saturday|sunday|and|or|then|but|so|also|because|when|if)\b)([a-z].*)$""",
+        """^(\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?)\s+(?!(?:today|tomorrow|tonight|on|at|by|to|this|next|every|in|the|morning|afternoon|evening|night|am|pm|a\.m|p\.m|please|thanks|thank|mate|monday|tuesday|wednesday|thursday|friday|saturday|sunday|and|or|then|but|so|also|because|when|if)\b)([a-z].*)$""",
         RegexOption.IGNORE_CASE,
     )
 
