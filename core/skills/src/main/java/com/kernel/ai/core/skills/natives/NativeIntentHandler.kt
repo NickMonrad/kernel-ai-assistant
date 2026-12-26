@@ -46,6 +46,7 @@ import com.kernel.ai.core.memory.lists.ListsDataChanged
 import com.kernel.ai.core.memory.entity.ListNameEntity
 import com.kernel.ai.core.memory.repository.ForgetProfileChangedException
 import com.kernel.ai.core.memory.repository.ForgetState
+import com.kernel.ai.core.memory.repository.ForgetUndoNote
 import com.kernel.ai.core.memory.repository.ListMutationRepository
 import com.kernel.ai.core.memory.repository.ListMutationBlockedException
 import com.kernel.ai.core.memory.dao.NoteDao
@@ -122,6 +123,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import com.kernel.ai.core.inference.diagnostics.IntentOutcome
@@ -193,6 +195,7 @@ interface ClockAlertController {
  *   save_memory             — Saves content to long-term core memory (params: content)
  *   forget_memory           — Finds the saved memory that best matches the phrase and asks for a yes; deletes nothing (params: query)
  *   confirm_forget_memory   — Deletes the memories the last forget_memory question held, after a yes (params: memory_ids; chat only)
+ *   undo_forget             — Brings back what the last forget removed, for a short time (params: reply_id, optional; chat only)
  *   set_brightness          — Sets screen brightness (params: value?, direction?, is_percent?)
  */
 @Singleton
@@ -309,6 +312,7 @@ class NativeIntentHandler @Inject constructor(
                 "save_memory" -> saveMemory(params, route, sourceMessageIds)
                 "forget_memory" -> forgetMemory(params, route, sourceMessageIds)
                 "confirm_forget_memory" -> ForgetState.whileForgetting { confirmForgetMemory(params) }
+                "undo_forget" -> undoForget(params)
                 "create_note" -> createNote(params)
                 "list_notes" -> listNotes()
                 "set_brightness" -> setBrightness(params)
@@ -424,7 +428,7 @@ class NativeIntentHandler @Inject constructor(
         }
 
         internal val KNOWN_INTENTS = setOf(
-            "forget_memory", "confirm_forget_memory",
+            "forget_memory", "confirm_forget_memory", "undo_forget",
             "toggle_flashlight_on", "toggle_flashlight_off",
             "send_email", "send_sms", "make_call",
             "set_alarm", "cancel_alarm",
@@ -4973,7 +4977,9 @@ class NativeIntentHandler @Inject constructor(
         forgetMemoryPending.offer(ask)
         forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
         memoryRepository.forgetAsked()
-        return SkillResult.DirectReply(savedNote + ForgetMemoryReplies.question(ask, changes))
+        val shown = savedNote + ForgetMemoryReplies.question(ask, changes)
+        val spoken = savedNote + ForgetMemoryReplies.question(ask, changes, spoken = true)
+        return SkillResult.DirectReply(shown, spokenSummary = spoken.takeIf { it != shown })
     }
 
     /**
@@ -5010,6 +5016,7 @@ class NativeIntentHandler @Inject constructor(
                     (if (changed == 0) ForgetMemoryReplies.ALREADY_GONE else ForgetMemoryReplies.changedMemories(changed)) + notSaved,
                 )
             }
+            val dates = deletion.dates.mapNotNull { importantDateRepository.findByLabel(it.label) }
             val (profileEdit, profileRest) = withContext(Dispatchers.Default) { now.profileEdit(deletion) to now.profileRest(deletion) }
             try {
                 memoryRepository.forgetMemoriesAndMessages(
@@ -5017,6 +5024,12 @@ class NativeIntentHandler @Inject constructor(
                     episodicIds = deletion.memories.filterNot { it.isCore }.map { it.id } + deletion.summaries.map { it.row.id },
                     messageIds = deletion.messages.map { it.id },
                     profile = profileEdit,
+                    undo = ForgetUndoNote(
+                        memoryIds = deletion.memories.map { it.id }.toSet(),
+                        summaryIds = deletion.summaries.map { it.row.id }.toSet(),
+                        dates = dates,
+                        replacement = now.replacement?.let { new -> memoryRepository.getAllCoreMemories().find { it.id == new.id }?.content },
+                    ),
                 )
             } catch (e: ForgetProfileChangedException) {
                 return SkillResult.DirectReply(ForgetMemoryReplies.PROFILE_CHANGED)
@@ -5035,12 +5048,39 @@ class NativeIntentHandler @Inject constructor(
                     dates = deletion.dates,
                     datesFailed = datesFailed,
                     profileRemoved = deletion.profile,
-                ) + notSaved,
+                ) + notSaved + ForgetMemoryReplies.CAN_UNDO,
             )
         } catch (e: Exception) {
             forgetMemoryPending.clear()
             throw e
         }
+    }
+
+    /**
+     * Brings back what the last forget removed (#2960). `reply_id` is the message that a bare "undo" follows: only the forget
+     * of that reply is undone. On a locked phone the reply says nothing of what is back. Leaving the chat does not stop it
+     * halfway: the copy is used up by then, so a saved date that is not back would be lost.
+     */
+    private suspend fun undoForget(params: Map<String, String>): SkillResult = withContext(NonCancellable) {
+        forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
+        val done = try {
+            memoryRepository.undoForget(params[ForgetMemoryPending.PARAM_REPLY_ID])
+        } catch (e: Exception) {
+            Log.e(TAG, "undoing a forget failed: ${e.javaClass.simpleName}")
+            return@withContext SkillResult.DirectReply(ForgetMemoryReplies.UNDO_FAILED)
+        } ?: return@withContext SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_TO_UNDO)
+        forgetMemoryPending.lastOutcome = ForgetOutcome.UNDONE
+        val (datesBack, datesLost) = done.dates.partition { date ->
+            try {
+                importantDateRepository.restore(date)
+            } catch (e: Exception) {
+                Log.e(TAG, "saving a date again failed: ${e.javaClass.simpleName}")
+                false
+            }
+        }
+        SkillResult.DirectReply(
+            ForgetMemoryReplies.undone(done, datesBack.map(::forgetDate), datesLost.map(::forgetDate), showsContent = !LockedActionGate.isLockedNow()),
+        )
     }
 
     /**

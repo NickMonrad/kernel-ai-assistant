@@ -110,5 +110,23 @@ class IntroConfirmationActionTest {
         }
 
         composeRule.onAllNodesWithTag("intro_view_profile").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("undo_forget").assertCountEquals(0)
+    }
+
+    @Test
+    fun theReplyToAForgetHasAnUndoButton() {
+        var undone = 0
+        composeRule.setContent {
+            MessageBubble(
+                message = ChatMessage(id = "forgot", role = ChatMessage.Role.ASSISTANT, content = "Forgotten: \"Biscuit\"."),
+                onCopy = {},
+                onReport = {},
+                onUndoForget = { undone++ },
+            )
+        }
+
+        composeRule.onNodeWithTag("undo_forget").assertIsDisplayed().performClick()
+
+        assertTrue(undone == 1)
     }
 }

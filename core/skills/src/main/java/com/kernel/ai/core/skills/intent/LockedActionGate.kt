@@ -97,6 +97,7 @@ object LockedActionPolicy {
                 "Remove $item from ${arg("list_name") ?: "your list"}? Say yes to remove it."
             } ?: "Remove that item from your list? Say yes to remove it."
             "confirm_forget_memory" -> "Forget that? Say yes to forget it."
+            "undo_forget" -> "Bring back what I just forgot? Say yes to bring it back."
             else -> "Say yes to go ahead."
         }
     }

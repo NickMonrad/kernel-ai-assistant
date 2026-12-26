@@ -17,6 +17,10 @@ interface MemorySourceDao {
     @Query("DELETE FROM memory_sources WHERE message_id IN (:messageIds)")
     suspend fun deleteForMessages(messageIds: List<String>)
 
+    /** The links that [deleteForMessages] is about to drop (#2960). */
+    @Query("SELECT * FROM memory_sources WHERE message_id IN (:messageIds)")
+    suspend fun getForMessages(messageIds: List<String>): List<MemorySourceEntity>
+
     /** Drops the links of a memory whose text is about to become [newContent]. The same text keeps them. */
     @Query(
         "DELETE FROM memory_sources WHERE core_memory_id = :id " +

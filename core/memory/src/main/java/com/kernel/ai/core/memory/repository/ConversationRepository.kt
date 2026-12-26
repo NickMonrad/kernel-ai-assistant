@@ -233,6 +233,8 @@ class ConversationRepository @Inject constructor(
         // Not cancellable: once the chat's rows are committed, their vectors must follow, even if the caller is cancelled (#2941).
         withContext(NonCancellable) {
             val episodicRowIds = conversationDao.deleteConversationWithEpisodic(conversation)
+            // A forget before this can no longer be undone: what it held may be from this chat (#2960).
+            ForgetUndo.clear()
             deleteEpisodicVectors(episodicRowIds)
         }
     }
@@ -294,6 +296,7 @@ class ConversationRepository @Inject constructor(
         }
         withContext(NonCancellable) {
             val episodicRowIds = conversationDao.deleteArchivedOlderThanWithEpisodic(cutoffMs)
+            if (ids.isNotEmpty()) ForgetUndo.clear()
             deleteEpisodicVectors(episodicRowIds)
         }
     }
