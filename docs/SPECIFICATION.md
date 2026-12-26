@@ -322,6 +322,13 @@ The Settings → Core Memories screen provides:
   held in RAM only (`ForgetUndo`). After the 10 minutes it can't be brought back. The copy is removed then, or as soon as the app next runs
   (within seconds) if the phone slept or Android froze the app. It is removed sooner on use, by a later forget or delete, by a chat delete,
   and when the app's process ends. A delete on the Memory screen has no undo.
+- **Delete the messages too (#2939):** When a forget stopped using chat messages that state the fact, or that the memory was made from, its reply
+  offers once to delete those. A message that only shares words with it stays. The words are "delete those messages"
+  next, or the button. The words count only while that reply, or an answer about this delete, is Jandal's last message and no other question is open. The chat
+  then shows each message and the forget request in full, says that it can't be undone, and deletes only after a plain yes to that question, as
+  the next message in the same chat within 2 minutes. The whole message rows go, with their index rows and vectors, and so do Jandal's replies about
+  that forget. No message of the user goes that the question did not show. An undo can still bring back the rest. A chat named after the start of a deleted message loses that
+  name; if a chat still has a title, the reply says that it may still mention it. Nothing is offered or deleted on a locked phone.
 - **Category filtering:** Memories are grouped and filterable by category (`user` vs `agent_identity`).
 - **Memory stats:** The screen shows total counts for core memories and episodic memories. Archived memories are counted and marked as archived.
 

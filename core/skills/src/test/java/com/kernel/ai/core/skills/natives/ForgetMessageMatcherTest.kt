@@ -316,5 +316,25 @@ class ForgetMessageMatcherTest {
         assertTrue(ForgetMessageMatcher.matchingMessages("I'm allergic to peanuts", messages).isEmpty())
     }
 
+    /** Row D4 on the S21, 26 Dec: a memory that says two things hid 13 old messages that share one word with it. */
+    @Test
+    fun aMemoryThatSaysTwoThingsHidesNoMessageThatSharesOneWord() {
+        val texts = listOf(
+            "Good, that helped. How should I dispose of old paint tins in New Zealand?" to false,
+            "Should I insulate a shed roof or just vent it?" to false,
+            "My ferret is called Biscuit and I should paint the shed on Friday." to true,
+            "My ferret Biscuit is asleep." to true,
+            // The other half of the memory, which the request does not name.
+            "I should paint the shed on Friday." to false,
+        )
+        val reply = ForgetMessageSource("r", "c", "assistant", "What time should I block out for your painting?")
+        val messages = texts.mapIndexed { i, (text, _) -> ForgetMessageSource("$i", "c", "user", text) } + reply
+        val found = ForgetMessageMatcher.matchingMessages("my ferret is called Biscuit", messages, memories = listOf(texts[2].first))
+        assertEquals(texts.filter { it.second }.map { it.first }, found.map { it.text })
+        // One thing with one telling word is still found by that word.
+        val pills = ForgetMessageSource("p", "c", "user", "My sertraline makes me sleepy.")
+        assertEquals(listOf("p"), ForgetMessageMatcher.matchingMessages("I take sertraline", listOf(pills)).map { it.id })
+    }
+
     private fun isSingleClause(text: String) = ForgetMemoryMatcher.clauses(text).size <= 1
 }

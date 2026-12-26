@@ -1,7 +1,9 @@
 package com.kernel.ai.core.skills.natives
 
+import com.kernel.ai.core.memory.repository.DeletedMessages
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import com.kernel.ai.core.memory.repository.ForgetUndone
+import com.kernel.ai.core.skills.ForgetUndoWords
 import com.kernel.ai.core.skills.QuickIntentRouter
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -462,6 +464,8 @@ data class ForgetMessageCandidate(
     val saysMore: Boolean = false,
     /** The saved memories, by their place in the plan, that a sentence states or whose name it uses (#3050). */
     val statedMemories: Set<Int> = emptySet(),
+    /** "user" or "assistant". */
+    val role: String = "user",
 )
 
 /**
@@ -551,6 +555,7 @@ object ForgetMessageMatcher {
         text = message.content,
         sentence = sentence,
         statedMemories = statedMemories,
+        role = message.role,
     )
 
     private fun givesName(sentence: ForgetText, asked: ForgetText, byUser: Boolean, userName: Set<String>): Boolean {
@@ -964,6 +969,59 @@ object ForgetMemoryReplies {
     /** Added once to the reply after a forget, not to its questions (#2960). It gives no time: the app can end sooner. */
     const val CAN_UNDO = " Say \"undo the forget\" soon if you want it back."
 
+    private const val DELETE_THAT = " To remove it from the chat too, say \"delete that message\" next."
+    private const val DELETE_THOSE = " To remove them from the chat too, say \"delete those messages\" next."
+
+    /** Offers to delete the [count] messages that state the forgotten fact, [of] those that the forget stopped using (#2939). Never on a locked phone. */
+    fun canDelete(count: Int, of: Int = count): String =
+        (if (count == 0 || count == of) "" else " $count of the messages ${if (count == 1) "says" else "say"} it outright.") +
+            when (count) { 0 -> ""; 1 -> DELETE_THAT; else -> DELETE_THOSE }
+
+    /** This reply to a forget offers it, so it shows the button. */
+    fun offersDelete(reply: String): Boolean = reply.endsWith(DELETE_THAT) || reply.endsWith(DELETE_THOSE)
+
+    const val NO_MESSAGES = "There are no chat messages from that forget to delete."
+    const val DELETE_TOO_LATE = "That's expired, so I didn't delete anything."
+    const val DELETE_FAILED = "I couldn't delete them. Nothing was deleted."
+    const val DELETE_UNSURE = "Say yes to delete them for good, or no to keep them."
+    const val DELETE_KEPT = "Okay, I'll leave them in the chat."
+
+    /**
+     * Asks before [messages] (each: is it Jandal's, and its text) are deleted (#2939). On screen each is there in full, as all
+     * of it goes. [spoken]: short quotes of up to [MAX_QUOTES].
+     */
+    fun deleteQuestion(messages: List<Pair<Boolean, String>>, spoken: Boolean): String {
+        val isOne = messages.size == 1
+        val shown = if (spoken) messages.take(MAX_QUOTES) else messages
+        val list = shown.mapIndexed { i, (isJandal, text) ->
+            (if (isOne) "" else "${i + 1}. ") + (if (isJandal) "Jandal" else "You") + ": \"${if (spoken) ForgetMessageMatcher.shorten(text) else text}\""
+        }
+        val rest = messages.size - shown.size
+        val sep = if (spoken) " " else "\n"
+        return "Delete ${if (isOne) "this message" else "these ${messages.size} messages"} from your chats?$sep" +
+            list.joinToString(sep) + (if (rest == 0) sep else "$sep$rest more on the screen. ") +
+            "My replies about this forget go too. This can't be undone. Yes or no?"
+    }
+
+    fun messagesDeleted(done: DeletedMessages): String =
+        "Okay, I deleted ${if (done.count == 1) "1 message" else "${done.count} messages"} and my replies about forgetting ${if (done.count == 1) "it" else "them"}." +
+            (if (done.hasTitleLeft) " A chat's title may still mention it. You can rename or delete that chat." else "") +
+            (if (done.canUndo) " You can still say \"undo the forget\" soon to bring back the rest." else "")
+
+    /** A plain yes to [deleteQuestion], or a yes and the words. "Yes, forget it" can mean "never mind", so it is none. */
+    fun isYesToDelete(text: String): Boolean = '?' !in text && !isNoToDelete(text) &&
+        (ForgetUndoWords.isYesAndDelete(text) || (isYes(text) && "forget" !in normalised(text)))
+
+    /** A message that is nothing but an answer, with a word that keeps the messages in it. A command with a "no" in it is none. */
+    fun isNoToDelete(text: String): Boolean {
+        val words = normalised(text).split(" ")
+        return isNegation(text) || words.joinToString(" ") in setOf("forget it", "never mind", "nevermind", "cancel", "stop") ||
+            (words.any { it in KEEP_WORDS } && words.all { it in KEEP_WORDS || it in ANSWER_WORDS })
+    }
+
+    /** "Yes?" or the words without a yes: near a yes, so [deleteQuestion] stays open and Jandal says how to answer. */
+    fun isUnsureToDelete(text: String): Boolean = isYesToDelete(text.replace("?", "")) || ForgetUndoWords.isDeleteMessages(text)
+
     /** Nothing was forgotten, the time is over, it was undone already, or the app was closed since. */
     const val NOTHING_TO_UNDO = "There's nothing I can bring back now."
     const val UNDO_FAILED = "I couldn't bring it back. Say \"undo the forget\" to try again."
@@ -1034,6 +1092,11 @@ object ForgetMemoryReplies {
         if (items.size == 1) items[0] else items.dropLast(1).joinToString(", ") + " and " + items.last()
 
     private const val MAX_QUOTES = 3
+    private val KEEP_WORDS = setOf("no", "nope", "nah", "don", "dont", "not", "wait", "keep", "leave")
+    private val ANSWER_WORDS = (
+        "t do delete remove erase it them that those these this the message messages chat from in all both of alone " +
+            "please thanks thank you oh ok okay yes yeah yep sure sorry actually now yet"
+        ).split(" ").toSet()
 
     /** The fixed reply to "no" on a forget question: the memories are kept and nothing goes to the model. */
     fun keepReply(memoryCount: Int): String = if (memoryCount > 1) "Okay, I'll keep them." else "Okay, I'll keep it."
