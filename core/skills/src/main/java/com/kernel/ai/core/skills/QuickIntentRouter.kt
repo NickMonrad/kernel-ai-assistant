@@ -567,7 +567,7 @@ class QuickIntentRouter(
     // with no time stays the next-alarm cancel.
     private val ALARM_CANCEL_VERB = """(?:cancel|delete|remove|dismiss|clear|turn\s+off|stop|get\s+rid\s+of)"""
     private val NAV_ME = """(?:(?:navigate|drive)(?:\s+(?:me|us))?|(?:take|get)\s+me)"""
-    private val NAV_FROM_RE = Regex("""\s+from\s.*$""", RegexOption.IGNORE_CASE)
+    private val NAV_FROM_RE = Regex("""(?<!\bfar)\s+from\s.*$""", RegexOption.IGNORE_CASE)
     private val CLOCK_HOUR_WORD = """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b"""
     private val ALARM_CLOCK_TIME =
         """(?:\d{1,2}\.\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s+\d{2}(?:\s*[ap]\.?m\b\.?)?|(?:$CLOCK_HOUR_WORD|\d{1,2})\s*o[’']?clock|\d{1,2}:\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s*[ap]\.?m\b\.?|(?:half\s+past|quarter\s+(?:past|to))\s+(?:$CLOCK_HOUR_WORD|\d{1,2})(?:\s*[ap]\.?m\b\.?)?|$CLOCK_HOUR_WORD\s*[ap]\.?m\b\.?|(?:[01]\d|2[0-3])[0-5]\d|\d{1,2})"""
@@ -4249,9 +4249,9 @@ class QuickIntentRouter(
         // recipe" and "drive carefully" are for the model. "From …" is left out, because Maps starts where the user is.
         // "Get me an ambulance" stays one here: the emergency step turns it into the call and names the rest, as beside "Remember X." (#3220).
         *listOf(
-            """(?:$NAV_ME|(?:get\s+me\s+)?directions?)(?:\s+from\s+.+?)?(?:\s+(?:back|straight))?\s+to\s+(.+?)""",
+            """(?!get\s+me\s+(?:down|over|up|out|round|around|along|across)\b)(?:$NAV_ME|(?:get\s+me\s+)?directions?)(?:\s+from\s+.+?)?(?:\s+(?:back|straight|down|over|up|out|round|around|along|across))?\s+to\s+(.+?)""",
             """(?:navigate|directions?)\s+(?!(?:me|us|to|from|on|for|about|in|how|back|straight)\b)(.+?)""",
-            """(?!get\s+me\s+\d)(?:$NAV_ME|directions?)\s+(?:(?:back|straight)\s+)?(home|there|downtown|into\s+(?:town|the\s+city)|\d[\d/]*\w?\s+\p{L}+\s+\p{L}.*?)""",
+            """(?!get\s+me\s+\d)(?:$NAV_ME|(?:get\s+(?:me\s+)?)?directions?)\s+(?:(?:back|straight)\s+)?(home|there|downtown|into\s+(?:town|the\s+city)|\d[\d/]*\w?\s+\p{L}+\s+\p{L}.*?)""",
             """get\s+me\s+((?:an?|the)\s+(?:ambulance|paramedics?|police|cops|fire\s+(?:brigade|service|department)))(?:\s+please)?""",
         ).map { place ->
             IntentPattern(
@@ -5405,7 +5405,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "get_list_items",
             regex = Regex(
-                """\b(?:display|show|read|get)\s+(?:the\s+)?list\s+called\s+((?:(?![.?!](?:\s|$)).)+)""",
+                """\b(?:display|show|read|get(?:\s+me(?=\s+the\b))?)\s+(?:the\s+)?list\s+called\s+((?:(?![.?!](?:\s|$)).)+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("list_name" to match.groupValues[1].trim()) },
@@ -5414,7 +5414,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "get_list_items",
             regex = Regex(
-                """\b(?:what(?:'s|\s+is)\s+(?:on|in)|show(?:\s+me)?|read(?:\s+(?:out|me))?|get|list)\s+(?:(?:my|the)\s+)?((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
+                """\b(?:what(?:'s|\s+is)\s+(?:on|in)|show(?:\s+me)?|read(?:\s+(?:out|me))?|get(?!\s+me\s)|get\s+me(?=\s+(?:my|the)\s+(?!list\b))|list)\s+(?:(?:my|the)\s+)?((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> listNameWithDescriptor(match.groupValues[1], match.groupValues[2]) },
@@ -5749,7 +5749,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "smart_home_on",
             regex = Regex(
-                """^(?!(?:wifi|wi-fi|bluetooth|bt|hotspot|airplane|flight|dnd|torch|flashlight|hold|what|is|are|how|when|where|who|why|which|does|do|did|can|could|would|should|will|am|was|were)\b)(?:the\s+)?(.+?)\s+on$""",
+                """^(?!(?:wifi|wi-fi|bluetooth|bt|hotspot|airplane|flight|dnd|torch|flashlight|hold|what|is|are|how|when|where|who|why|which|does|do|did|can|could|would|should|will|am|was|were)\b)(?!get\s+me\s+(?!(?:the|my)\s))(?:get\s+(?:me\s+)?(?=(?:the|my)\s))?(?:the\s+)?(.+?)\s+on$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("device" to match.groupValues[1].trim()) },
@@ -5768,7 +5768,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "smart_home_off",
             regex = Regex(
-                """^(?!(?:wifi|wi-fi|bluetooth|bt|hotspot|airplane|flight|dnd|torch|flashlight)\b)(?:the\s+)?(.+?)\s+off$""",
+                """^(?!(?:wifi|wi-fi|bluetooth|bt|hotspot|airplane|flight|dnd|torch|flashlight)\b)(?!get\s+me\s+(?!(?:the|my)\s))(?:get\s+(?:me\s+)?(?=(?:the|my)\s))?(?:the\s+)?(.+?)\s+off$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("device" to match.groupValues[1].trim()) },

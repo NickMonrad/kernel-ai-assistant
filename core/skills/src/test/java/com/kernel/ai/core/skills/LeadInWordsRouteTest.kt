@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -54,6 +55,12 @@ class LeadInWordsRouteTest {
         "find a way to Taupo, Taupo",
         "find a way home, home",
         "find my way to the airport, the airport",
+        "take me down to the beach, the beach",
+        "drive me over to Mum's, Mum's",
+        "drive up to the lookout, the lookout",
+        "take me out to the beach, the beach",
+        "get me directions home, home",
+        "Take me to Far from the Tree cafe, Far from the Tree cafe",
     )
     fun `the destination is the place alone`(text: String, place: String) = assertEquals(place, value(text, "navigate_to", "destination"))
 
@@ -67,7 +74,8 @@ class LeadInWordsRouteTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "get me a coffee", "get me the news", "get me some milk", "get me a joke", "get me a taxi", "get me started", "get me 2 large pizzas",
+            "get me a coffee", "get me the news", "get me some milk", "get me a joke", "get me a taxi", "get me started", "get me up to speed", "get me a move on",
+            "get me a list of good movies", "get me the list of good movies", "get me 2 large pizzas",
             "take me through the recipe", "take me off the list", "take me out for dinner", "take me seriously", "take me with you",
             "drive carefully", "drive safe", "drive me crazy", "directions on how to cook rice", "directions for the cake",
             "find a way to fix my wifi",
@@ -144,6 +152,10 @@ class LeadInWordsRouteTest {
         "turn off the lights and drive me home, smart_home_off=lights, navigate_to=home",
         "call mum and take me to the airport, make_call=mum, navigate_to=the airport",
         "get me directions to Taupo and turn on the torch, navigate_to=Taupo, toggle_flashlight_on=",
+        "Turn off the wifi and take me to the airport, toggle_wifi=off, navigate_to=the airport",
+        "add milk to my shopping list and take me home, add_to_list=milk, navigate_to=home",
+        "open Spotify and take me home, open_app=Spotify, navigate_to=home",
+        "turn off the lights and take me down to the beach, smart_home_off=lights, navigate_to=the beach",
     )
     fun `a trip and another command both run`(text: String, first: String, second: String) {
         val said = (route(text) as RouteResult.Clauses).clauses.map { (it.result as RouteResult.RegexMatch).intent }
@@ -159,9 +171,37 @@ class LeadInWordsRouteTest {
         "find a cafe nearby and take me to it, find_nearby, query, cafe",
         "take me to Pack and Save, navigate_to, destination, Pack and Save",
         "take me to the shops and the bank, navigate_to, destination, the shops and the bank",
+        "Add a note pack the car and drive to Taupo, create_note, content, pack the car and drive to Taupo",
+        "Call Dad to come and take me home, make_call, contact, Dad to come and take me home",
+        "Call Dad and ask him to come and take me home, make_call, contact, Dad and ask him to come and take me home",
+        "Set a 10 minute timer for packing and take me home, set_timer, label, packing and take me home",
     )
     fun `a trip inside a value stays there`(text: String, intent: String, slot: String, expected: String) =
         assertEquals(expected, value(text, intent, slot))
+
+    /** Whatever holds a purpose, a name or a text keeps the trip: nothing opens Maps, and the time is still read. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Email Jo to come and take me home", "Email Jo the address and take me home",
+            "Add an event on Friday at 3 to pick up Mum and drive to the airport", "Schedule an event on Friday at 3 to pick up Mum and drive to the airport",
+            "Add pick up Mum and drive to the airport to my calendar on Friday at 3", "Set a timer for 10 minutes to pack up and drive to work",
+            "Set the alarm for 6am to get up and drive to work", "Set me an alarm for 6am to get up and drive to work",
+            "Set an alarm for 6am get up and drive to work", "Set an alarm for 6am called pack and drive to Taupo",
+            "Set an alarm for 6am labelled pack and drive to Taupo",
+        ],
+    )
+    fun `a trip in what a command is for opens no Maps`(text: String) = assertFalse(route(text) is RouteResult.Clauses, "${route(text)}")
+
+    @ParameterizedTest
+    @CsvSource(
+        "Get me my shopping list, get_list_items, list_name, shopping list",
+        "Get me the shopping list, get_list_items, list_name, shopping list",
+        "Get me the list called movies, get_list_items, list_name, movies",
+        "Get me the lights on, smart_home_on, device, lights",
+        "Get me the lights off, smart_home_off, device, lights",
+    )
+    fun `get me the or my is get`(text: String, intent: String, slot: String, expected: String) = assertEquals(expected, value(text, intent, slot))
 
     @Test
     fun `long input stays fast`() {
@@ -181,7 +221,7 @@ class LeadInWordsRouteTest {
 
     /** The second sentence was a trip to "a recipe for pancakes". Now the model answers it, and the fact is saved as before. */
     @ParameterizedTest
-    @ValueSource(strings = ["Get me a recipe for pancakes.", "Get me a coffee.", "Take me through the recipe."])
+    @ValueSource(strings = ["Get me a recipe for pancakes.", "Get me a coffee.", "Get me a list of good movies.", "Take me through the recipe."])
     fun `a fact is saved beside a request for the model`(request: String) {
         val route = route("Remember the bins go out on Tuesday. $request") as RouteResult.Clauses
         assertEquals("save_memory", (route.clauses.single().result as RouteResult.RegexMatch).intent.intentName)
