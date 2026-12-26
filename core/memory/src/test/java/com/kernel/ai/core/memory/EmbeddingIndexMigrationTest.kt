@@ -3,6 +3,7 @@ package com.kernel.ai.core.memory
 import android.content.Context
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.prefs.ModelPreferences
+import com.kernel.ai.core.memory.dao.ChatSummaryDao
 import com.kernel.ai.core.memory.dao.CoreMemoryDao
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.KiwiMemoryDao
@@ -45,6 +46,7 @@ class EmbeddingIndexMigrationTest {
     private val coreMemoryDao: CoreMemoryDao = mockk()
     private val episodicMemoryDao: EpisodicMemoryDao = mockk()
     private val kiwiMemoryDao: KiwiMemoryDao = mockk()
+    private val chatSummaryDao: ChatSummaryDao = mockk()
     private val modelPreferences: ModelPreferences = mockk()
 
     private val context: Context = mockk()
@@ -85,6 +87,10 @@ class EmbeddingIndexMigrationTest {
     private val episodicVectorized = mutableSetOf(12L)
     private val kiwiVectorized = mutableSetOf(13L)
 
+    /** chat_summaries: row id to text (#2881). None by default, as on every phone until something writes one. */
+    private val summaryRows = mutableMapOf<Long, String>()
+    private val summaryVectorized = mutableSetOf<Long>()
+
     /** Vec tables that exist, with the rowIds that have a vector, and the first value of the last vector per row. */
     private val vectors = mutableMapOf<String, MutableSet<Long>>()
     private val vectorValues = mutableMapOf<Pair<String, Long>, Float>()
@@ -119,6 +125,7 @@ class EmbeddingIndexMigrationTest {
             coreMemoryDao = coreMemoryDao,
             episodicMemoryDao = episodicMemoryDao,
             kiwiMemoryDao = kiwiMemoryDao,
+            chatSummaryDao = chatSummaryDao,
             modelPreferences = modelPreferences,
             context = context,
         )
@@ -128,6 +135,7 @@ class EmbeddingIndexMigrationTest {
         vectors[EmbeddingIndexMigration.CORE_TABLE] = mutableSetOf(11L)
         vectors[EmbeddingIndexMigration.EPISODIC_TABLE] = mutableSetOf(12L)
         vectors[EmbeddingIndexMigration.KIWI_TABLE] = mutableSetOf(13L)
+        vectors[EmbeddingIndexMigration.CHAT_SUMMARY_TABLE] = mutableSetOf()
 
         coEvery { modelPreferences.getEmbeddingIndexIdentity() } answers { storedIdentity }
         coEvery { modelPreferences.setEmbeddingIndexIdentity(any()) } answers {
@@ -221,6 +229,20 @@ class EmbeddingIndexMigrationTest {
         wireCoreRowDao()
         wireEpisodicRowDao()
         wireKiwiRowDao()
+        wireChatSummaryRowDao()
+    }
+
+    private fun wireChatSummaryRowDao() {
+        coEvery { chatSummaryDao.getAllRowIds() } answers { summaryRows.keys.toList() }
+        coEvery { chatSummaryDao.getVectorizedRowIds() } answers { summaryRows.keys.filter { it in summaryVectorized } }
+        coEvery { chatSummaryDao.getUnvectorizedRowIds() } answers { summaryRows.keys.filter { it !in summaryVectorized } }
+        coEvery { chatSummaryDao.getTextByRowId(any()) } answers { summaryRows[firstArg<Long>()] }
+        coEvery { chatSummaryDao.markVectorized(any()) } answers { summaryVectorized += firstArg<Long>() }
+        coEvery { chatSummaryDao.markVectorizedIfText(any(), any()) } answers {
+            if (summaryRows[firstArg<Long>()] == secondArg<String>()) { summaryVectorized += firstArg<Long>(); 1 } else 0
+        }
+        coEvery { chatSummaryDao.markUnvectorizedByRowIds(any()) } answers { summaryVectorized.removeAll(firstArg<List<Long>>().toSet()); Unit }
+        coEvery { chatSummaryDao.markAllUnvectorized() } answers { summaryVectorized.clear() }
     }
 
     private fun wireCoreRowDao() {
@@ -303,6 +325,7 @@ class EmbeddingIndexMigrationTest {
         coreMemoryDao = coreMemoryDao,
         episodicMemoryDao = episodicMemoryDao,
         kiwiMemoryDao = kiwiMemoryDao,
+        chatSummaryDao = chatSummaryDao,
         modelPreferences = modelPreferences,
         context = context,
     )
@@ -348,8 +371,8 @@ class EmbeddingIndexMigrationTest {
 
         assertTrue(settle())
 
-        verify(exactly = 4) { vectorStore.dropTable(any()) }
-        verify(exactly = 4) { vectorStore.createTable(any(), EmbeddingIndexMigration.DIMENSIONS) }
+        verify(exactly = 5) { vectorStore.dropTable(any()) }
+        verify(exactly = 5) { vectorStore.createTable(any(), EmbeddingIndexMigration.DIMENSIONS) }
         coVerify(exactly = 1) { messageEmbeddingDao.deleteAll() }
         coVerify(exactly = 1) { messageEmbeddingDao.insertIfModelFacing(MessageEmbeddingEntity(messageId = "message-1", conversationId = "conversation-1")) }
         coVerify(exactly = 0) { messageEmbeddingDao.insertIfModelFacing(match { it.messageId == "message-blank" }) }
@@ -402,7 +425,7 @@ class EmbeddingIndexMigrationTest {
         migration.joinBackground()
         assertTrue(migration.awaitRepair())
 
-        verify(exactly = 4) { vectorStore.dropTable(any()) }
+        verify(exactly = 5) { vectorStore.dropTable(any()) }
         assertEquals(EmbeddingIndexMigration.INDEX_IDENTITY, storedIdentity)
     }
 
@@ -1104,5 +1127,68 @@ class EmbeddingIndexMigrationTest {
         assertTrue(migration.awaitRepair())
 
         assertEquals(0, rowIdScans)
+    }
+
+    // ── Chat summaries (#2881) ────────────────────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `an update makes the empty summary table without the embedder and without touching the other indexes`() = runTest {
+        vectors.remove(EmbeddingIndexMigration.CHAT_SUMMARY_TABLE)
+
+        assertTrue(migration.ensureCurrent())
+        migration.joinBackground()
+
+        assertEquals(emptySet<Long>(), vectors[EmbeddingIndexMigration.CHAT_SUMMARY_TABLE])
+        assertEquals(emptyList<String>(), events)
+        verify(exactly = 0) { vectorStore.dropTable(any()) }
+        verify(exactly = 1) { vectorStore.createTable(any(), any()) }
+    }
+
+    @Test
+    fun `a summary table that cannot be made leaves search as it was`() = runTest {
+        vectors.remove(EmbeddingIndexMigration.CHAT_SUMMARY_TABLE)
+        every { vectorStore.createTable(any(), any()) } throws IllegalStateException("disk full")
+
+        assertTrue(migration.ensureCurrent())
+        migration.joinBackground()
+
+        verify(exactly = 0) { vectorStore.dropTable(any()) }
+        assertTrue(identityWrites.isEmpty())
+    }
+
+    @Test
+    fun `a lost summary table costs only the vectors of the summaries`() = runTest {
+        summaryRows[21L] = "canonical summary"
+        summaryVectorized += 21L
+        vectors.remove(EmbeddingIndexMigration.CHAT_SUMMARY_TABLE)
+
+        assertTrue(settle())
+
+        verify(exactly = 0) { vectorStore.dropTable(any()) }
+        assertEquals(listOf("canonical summary"), embeddedDocuments())
+        assertEquals(setOf(21L), vectors[EmbeddingIndexMigration.CHAT_SUMMARY_TABLE])
+    }
+
+    @Test
+    fun `a rebuild embeds the summaries again, and the integrity check removes a vector without a row`() = runTest {
+        summaryRows[21L] = "canonical summary"
+        summaryVectorized += 21L
+        storedIdentity = null
+        assertTrue(settle())
+        assertEquals(setOf(21L), vectors[EmbeddingIndexMigration.CHAT_SUMMARY_TABLE])
+
+        vectors.getValue(EmbeddingIndexMigration.CHAT_SUMMARY_TABLE) += 20L
+        assertTrue(migration.awaitIntegrity())
+        assertEquals(setOf(21L), vectors[EmbeddingIndexMigration.CHAT_SUMMARY_TABLE])
+    }
+
+    @Test
+    fun `a summary that a forget deletes while it is embedded gets no vector`() = runTest {
+        summaryRows[21L] = "canonical summary"
+        onEmbed = { if (it == "canonical summary") summaryRows.clear() }
+
+        assertTrue(settle())
+
+        assertEquals(emptySet<Long>(), vectors[EmbeddingIndexMigration.CHAT_SUMMARY_TABLE])
     }
 }

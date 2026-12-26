@@ -58,6 +58,7 @@ class EpisodicChatDeleteAndroidTest {
             coreMemoryDao = database.coreMemoryDao(),
             episodicMemoryDao = database.episodicMemoryDao(),
             kiwiMemoryDao = database.kiwiMemoryDao(),
+            chatSummaryDao = database.chatSummaryDao(),
             modelPreferences = prefs,
             context = context,
         )

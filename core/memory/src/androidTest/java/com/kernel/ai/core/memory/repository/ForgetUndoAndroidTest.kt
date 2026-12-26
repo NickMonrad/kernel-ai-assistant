@@ -45,7 +45,7 @@ class ForgetUndoAndroidTest {
             },
             messageDao = database.messageDao(), messageEmbeddingDao = database.messageEmbeddingDao(), coreMemoryDao = database.coreMemoryDao(),
             episodicMemoryDao = database.episodicMemoryDao(), kiwiMemoryDao = database.kiwiMemoryDao(), vectorStore = store,
-            modelPreferences = prefs, context = context,
+            chatSummaryDao = database.chatSummaryDao(), modelPreferences = prefs, context = context,
         )
         memory = MemoryRepositoryImpl(
             database.episodicMemoryDao(), database.coreMemoryDao(), database.kiwiMemoryDao(), migration, store, database,

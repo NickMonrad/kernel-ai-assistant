@@ -5,10 +5,12 @@ import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
+import com.kernel.ai.core.memory.dao.ChatSummaryDao
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
 import com.kernel.ai.core.memory.dao.MessageMarker
+import com.kernel.ai.core.memory.entity.ChatSummaryEntity
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.ForgetState
@@ -45,6 +47,7 @@ class RagRepository @Inject constructor(
     private val episodicMemoryDao: EpisodicMemoryDao,
     private val indexMigration: EmbeddingIndexMigration,
     private val jandalPersona: JandalPersona,
+    private val chatSummaryDao: ChatSummaryDao,
 ) {
     companion object {
         private const val TAG = "RagRepository"
@@ -88,6 +91,9 @@ class RagRepository @Inject constructor(
         private const val HISTORY_HEADER = "[Message History — earlier in this conversation]\n"
         private const val HISTORY_FOOTER = "[End of message history]"
         private const val HISTORY_LINE_CHARS = 300
+        /** #2881: the label and the longest text of the line for this chat's stored summary, in the same section. */
+        private const val SUMMARY_LABEL = "Summary of earlier messages"
+        private const val SUMMARY_LINE_CHARS = 400
         /** #2875: a history line is shortened to fit the budget only while at least this much content remains. */
         private const val MIN_SHORTENED_CONTENT_CHARS = 40
 
@@ -155,6 +161,8 @@ class RagRepository @Inject constructor(
      * @param excludeMessageIds Messages to leave out of the [Message History] section: the live window
      *   (still in the model's context) and the current turn's user message. Turns the last reset dropped
      *   are what remain eligible.
+     * @param injectedSummary The chat summary that is already in the prompt, or null (#2881). The messages it covers are left
+     *   out, and so is a stored summary that covers nothing more.
      * @param maxTokens Maximum token budget for the returned context block (estimated at chars/3).
      *   Results are truncated to fit within the budget. Scaled to the active context window via
      *   [ContextWindowManager.episodicBudget] — callers should pass that value explicitly.
@@ -165,6 +173,7 @@ class RagRepository @Inject constructor(
         topK: Int = DEFAULT_TOP_K,
         excludeMessageIds: Set<String> = emptySet(),
         maxTokens: Int = ContextWindowManager.episodicBudget(4096),
+        injectedSummary: ChatSummaryEntity? = null,
     ): String = withContext(Dispatchers.IO) {
         if (!ensureIndexCurrent()) {
             Log.d(TAG, RagTrace(status = "index_not_ready").line())
@@ -199,9 +208,10 @@ class RagRepository @Inject constructor(
         var withinDistance = 0
         var afterChatFilter = 0
         val chatMessages = mutableListOf<MessageEntity>()
+        val alreadyInPrompt = excludeMessageIds + coveredBy(injectedSummary, conversationId)
         if (tableCreated) {
             runCatching {
-                val candidateRowIds = chatCandidateRowIds(conversationId, excludeMessageIds)
+                val candidateRowIds = chatCandidateRowIds(conversationId, alreadyInPrompt)
                 if (candidateRowIds.isNotEmpty()) {
                     val hits = vectorStore.searchInRowIds(TABLE, queryVector, topK, searchableRowIds(candidateRowIds))
                     rawMessageHits = hits.size
@@ -212,7 +222,7 @@ class RagRepository @Inject constructor(
                         emptyList()
                     } else {
                         embeddingDao.getByRowIdsForConversation(nearRowIds, conversationId)
-                            .filter { it.messageId !in excludeMessageIds }
+                            .filter { it.messageId !in alreadyInPrompt }
                             .sortedBy { nearRowIds.indexOf(it.rowId) }
                     }
                     afterChatFilter = entities.size
@@ -221,12 +231,15 @@ class RagRepository @Inject constructor(
                 }
             }.onFailure { Log.w(TAG, "Episodic retrieval failed: ${it.message}") }
         }
+        // The messages first: they are exact, so the summary takes only the room they leave (#2881).
+        val historyHits = chatMessages.map { HistoryHit(if (it.role == "user") "User" else "Assistant", it.content, HISTORY_LINE_CHARS, it.timestamp, it.id) } +
+            listOfNotNull(relevantSummary(conversationId, queryVector, alreadyInPrompt))
 
         // Set aside this chat's share before core and distilled lines are costed (#2875). The share is capped at what the
         // hits really cost, so an unused share goes to core and distilled instead of being held back.
         val historyOverhead = historyTokens(HISTORY_HEADER.length + HISTORY_FOOTER.length)
-        val historyRealCost = chatMessages.sumOf { lineTokens(historyLine(it.role, it.content, HISTORY_LINE_CHARS)) } + historyOverhead
-        val messageShare = if (chatMessages.isEmpty()) {
+        val historyRealCost = historyHits.sumOf { lineTokens(it.line()) } + historyOverhead
+        val messageShare = if (historyHits.isEmpty()) {
             0
         } else {
             minOf(tokenBudgetRemaining * MESSAGE_HISTORY_BUDGET_PERCENT / 100, historyRealCost)
@@ -339,32 +352,31 @@ class RagRepository @Inject constructor(
         val episodicLines = mutableListOf<String>()
         val injectedMessageIds = mutableListOf<String>()
         var budgetDropped = 0
-        if (chatMessages.isNotEmpty()) {
+        if (historyHits.isNotEmpty()) {
             var episodicBudget = tokenBudgetRemaining - historyOverhead
             // Hits are taken in relevance order. A hit that does not fit is shortened to fit, and a hit that cannot take a
             // useful length is skipped, so a later shorter hit still goes in (#2875).
-            val chosen = mutableListOf<Pair<MessageEntity, String>>()
-            for (msg in chatMessages) {
-                val role = if (msg.role == "user") "User" else "Assistant"
-                var line = historyLine(msg.role, msg.content, HISTORY_LINE_CHARS)
+            val chosen = mutableListOf<Pair<HistoryHit, String>>()
+            for (hit in historyHits) {
+                var line = hit.line()
                 var cost = lineTokens(line)
                 if (episodicBudget - cost < 0) {
                     // A line costs ceil((length + 1) / 3) tokens, so at most 3 * budget - 1 characters fit.
-                    val room = 3 * episodicBudget - 1 - "$role: ".length
+                    val room = 3 * episodicBudget - 1 - "${hit.label}: ".length
                     if (room < MIN_SHORTENED_CONTENT_CHARS) continue
-                    line = historyLine(msg.role, msg.content, minOf(HISTORY_LINE_CHARS, room))
+                    line = hit.line(minOf(hit.maxChars, room))
                     cost = lineTokens(line)
                     if (episodicBudget - cost < 0) continue
                 }
-                chosen += msg to line
+                chosen += hit to line
                 episodicBudget -= cost
             }
             // Injected in time order, so a correction follows the statement it corrects.
-            for ((msg, line) in chosen.sortedBy { it.first.timestamp }) {
+            for ((hit, line) in chosen.sortedBy { it.first.timestamp }) {
                 episodicLines.add(line)
-                injectedMessageIds.add(msg.id)
+                hit.messageId?.let(injectedMessageIds::add)
             }
-            budgetDropped = chatMessages.size - chosen.size
+            budgetDropped = historyHits.size - chosen.size
         }
 
         // Counts and message ids only, one line per retrieval (#2878). Same level as turn_context. No content.
@@ -376,7 +388,7 @@ class RagRepository @Inject constructor(
                 cultural = culturalLines,
                 distilled = distilledMemoryLines.size,
                 distilledOtherChats = distilledOtherChats,
-                messages = episodicLines.size,
+                messages = injectedMessageIds.size,
                 withinDistance = withinDistance,
                 rawMessageHits = rawMessageHits,
                 afterChatFilter = afterChatFilter,
@@ -647,29 +659,31 @@ class RagRepository @Inject constructor(
         return if (rowIds.size > MAX_CHAT_CANDIDATES) rowIds.takeLast(MAX_CHAT_CANDIDATES) else rowIds
     }
 
+    private suspend fun forgottenExchangeIds(conversationId: String): Set<String> =
+        forgottenExchangeIds(messageDao.chatMarkers(conversationId))
+
+    private suspend fun coveredBy(summary: ChatSummaryEntity?, conversationId: String): Set<String> =
+        if (summary == null || summary.conversationId != conversationId) {
+            emptySet()
+        } else {
+            runCatching { chatSummaryDao.coveredMessageIds(summary) }
+                .onFailure { Log.w(TAG, "Chat summary range failed: ${it.message}") }.getOrDefault(emptySet())
+        }
+
     /**
-     * The ids of every message in a forgotten exchange (#2939). A forgotten message (or a forget command) takes its
-     * adjacent reply with it, and the reply's own unmarked row must not return the fact in other words. The exchange partner is
-     * the adjacent message of the other role. A forgotten reply alone takes nothing with it (#3050): the message before it
-     * was read by the same forget and does not state the fact, and it can hold another fact that must still be found.
+     * This chat's stored summary (#2881), when it is near the query and covers a message that is not in [alreadyInPrompt]. Only
+     * its own row is searched. The row is read after the search, so one that a forget deleted meanwhile is not used.
      */
-    private suspend fun forgottenExchangeIds(conversationId: String): Set<String> {
-        // Grouped like dropForgottenExchanges (#2939): a user message opens an exchange, and the exchange runs to the next
-        // user message. A forgotten user message or a forget command in it takes every message of it.
-        val out = HashSet<String>()
-        var exchange = mutableListOf<MessageMarker>()
-        fun flush() {
-            val takesAll = exchange.any { it.forgetState == ForgetState.COMMAND || (it.forgetState != null && it.role == "user") }
-            exchange.filter { takesAll || it.forgetState != null }.forEach { out += it.id }
-            exchange = mutableListOf()
-        }
-        for (marker in messageDao.chatMarkers(conversationId)) {
-            if (marker.role == "user" && exchange.isNotEmpty()) flush()
-            exchange += marker
-        }
-        flush()
-        return out
-    }
+    private suspend fun relevantSummary(conversationId: String, queryVector: FloatArray, alreadyInPrompt: Set<String>): HistoryHit? =
+        runCatching {
+            val rowId = chatSummaryDao.latest(conversationId)?.rowId ?: return null
+            val hit = vectorStore.searchInRowIds(EmbeddingIndexMigration.CHAT_SUMMARY_TABLE, queryVector, 1, searchableRowIds(listOf(rowId)))
+                .firstOrNull { it.distance <= MESSAGE_MAX_DISTANCE } ?: return null
+            chatSummaryDao.latest(conversationId)
+                ?.takeIf { it.rowId == hit.rowId && !alreadyInPrompt.containsAll(chatSummaryDao.coveredMessageIds(it)) }
+                // Before every message, so a later correction follows it.
+                ?.let { HistoryHit(SUMMARY_LABEL, it.text, SUMMARY_LINE_CHARS, Long.MIN_VALUE, null) }
+        }.onFailure { Log.w(TAG, "Chat summary retrieval failed: ${it.message}") }.getOrNull()
 
     /**
      * SQLite plans `rowid IN (?)` with one item as `rowid = ?`, and vec0 ignores an equality on rowid in a KNN plan
@@ -678,8 +692,10 @@ class RagRepository @Inject constructor(
     private fun searchableRowIds(rowIds: List<Long>): List<Long> =
         if (rowIds.size == 1) listOf(rowIds[0], rowIds[0]) else rowIds
 
-    private fun historyLine(role: String, content: String, maxChars: Int): String =
-        "${if (role == "user") "User" else "Assistant"}: ${clipAtBoundary(content, maxChars)}"
+    /** One line for the history section. [messageId] is null for the chat's summary. */
+    private class HistoryHit(val label: String, val content: String, val maxChars: Int, val timestamp: Long, val messageId: String?) {
+        fun line(max: Int = maxChars): String = "$label: ${clipAtBoundary(content, max)}"
+    }
 
     /** Tokens for one line of text, as the budget counts them (chars / 3, rounded up, plus its newline). */
     private fun lineTokens(line: String): Int = (line.length + 1 + 3 - 1) / 3
@@ -698,6 +714,30 @@ class RagRepository @Inject constructor(
             Log.i(TAG, "Created vector table '$TABLE' with dim=$dimensions")
         }
     }
+}
+
+/**
+ * The ids of every message in a forgotten exchange (#2939), from the messages of one chat in order. A forgotten message (or a forget command) takes its
+ * adjacent reply with it, and the reply's own unmarked row must not return the fact in other words. The exchange partner is
+ * the adjacent message of the other role. A forgotten reply alone takes nothing with it (#3050): the message before it
+ * was read by the same forget and does not state the fact, and it can hold another fact that must still be found.
+ */
+internal fun forgottenExchangeIds(markers: List<MessageMarker>): Set<String> {
+    // Grouped like dropForgottenExchanges (#2939): a user message opens an exchange, and the exchange runs to the next
+    // user message. A forgotten user message or a forget command in it takes every message of it.
+    val out = HashSet<String>()
+    var exchange = mutableListOf<MessageMarker>()
+    fun flush() {
+        val takesAll = exchange.any { it.forgetState == ForgetState.COMMAND || (it.forgetState != null && it.role == "user") }
+        exchange.filter { takesAll || it.forgetState != null }.forEach { out += it.id }
+        exchange = mutableListOf()
+    }
+    for (marker in markers) {
+        if (marker.role == "user" && exchange.isNotEmpty()) flush()
+        exchange += marker
+    }
+    flush()
+    return out
 }
 
 /**

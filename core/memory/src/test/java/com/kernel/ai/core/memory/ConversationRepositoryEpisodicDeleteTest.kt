@@ -40,8 +40,10 @@ class ConversationRepositoryEpisodicDeleteTest {
 
     @BeforeEach
     fun setUp() {
-        // db is only used by transactional helpers this test does not reach; the chat delete uses DAO transactions.
-        repository = ConversationRepository(mockk(), conversationDao, messageDao, embeddingDao, episodicDao, vectorStore)
+        // The chat delete uses DAO transactions; db gives it only the chat summaries (#2881, see ChatSummaryRepositoryTest).
+        val db = mockk<KernelDatabase> { every { chatSummaryDao() } returns mockk(relaxed = true) }
+        every { vectorStore.hasTable(any()) } returns false
+        repository = ConversationRepository(db, conversationDao, messageDao, embeddingDao, episodicDao, vectorStore)
         coEvery { embeddingDao.getRowIdsForConversation(any()) } returns emptyList()
         every { vectorStore.delete(any(), any()) } just Runs
     }

@@ -70,6 +70,7 @@ class MemoryRepositoryImplTest {
         coEvery { coreDao.getIdsReplacedBy(any()) } returns emptyList()
         coEvery { episodicDao.getIdsReplacedBy(any()) } returns emptyList()
         every { db.memorySourceDao() } returns memorySourceDao
+        every { db.chatSummaryDao() } returns mockk(relaxed = true)
         mockkStatic("androidx.room.RoomDatabaseKt")
         val block = slot<suspend () -> Any?>()
         coEvery { db.withTransaction(capture(block)) } coAnswers { block.captured.invoke() }

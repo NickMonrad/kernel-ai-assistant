@@ -19,6 +19,7 @@ import com.kernel.ai.core.memory.profile.ProfileRemovals
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.VectorStore
+import com.kernel.ai.core.memory.vector.dropStraySummaryVectors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -528,6 +529,8 @@ class MemoryRepositoryImpl @Inject constructor(
                 // A memory that stays must not name a forgotten message as its source (#1828).
                 db.memorySourceDao().deleteForMessages(ids)
             }
+            // A chat summary can state the fact in other words, or join it from messages that do not, so none is kept (#2881).
+            db.chatSummaryDao().deleteAll()
             // Counted even when nothing was marked: a memory deleted alone also stops an in-flight distillation (#2939).
             forgetEpochCounter.incrementAndGet()
             ForgetState.forgetRan()
@@ -539,6 +542,7 @@ class MemoryRepositoryImpl @Inject constructor(
         held?.let(ForgetUndo::keep) ?: ForgetUndo.clear()
         // Vectors go after the commit. A failure leaves only an orphan vector, which the next rebuild drops.
         deleteVectors(deleted, messageRows)
+        vectorStore.dropStraySummaryVectors(db.chatSummaryDao())
         if (ids.isNotEmpty()) ForgetState.changed()
         Log.i(TAG, "Forgot ${deleted.core.size} core and ${deleted.episodic.size} episodic memories, ${ids.size} messages")
     }
@@ -579,6 +583,7 @@ class MemoryRepositoryImpl @Inject constructor(
             ForgetUndo.putBack(slot)
             throw e
         } ?: return@withContext null
+        vectorStore.dropStraySummaryVectors(db.chatSummaryDao())
         ForgetState.changed()
         indexMigration.indexAgain(slot.held.indexRows.map { it.messageId })
         Log.i(TAG, "Undid a forget: ${slot.held.core.size} core and ${slot.held.episodic.size} episodic memories, ${done.messages} messages")
@@ -609,6 +614,8 @@ class MemoryRepositoryImpl @Inject constructor(
         )
         val messages = if (held.messageIds.isEmpty()) 0 else messageDao.unmarkForgotten(held.messageIds)
         held.indexRows.forEach { messageEmbeddingDao.insertIfModelFacing(it) }
+        // A summary made since the forget covers these messages but was made without them (#2881). The one before it stays gone.
+        db.chatSummaryDao().deleteCovering(held.messageIds)
 
         val isProfileSame = held.profile != null && db.userProfileDao().get()?.profileText == held.profileAfter
         if (isProfileSame) held.profile?.let { db.userProfileDao().upsert(it) }
@@ -641,6 +648,8 @@ class MemoryRepositoryImpl @Inject constructor(
                 val ids = rows.map { it.id }
                 // The forget dropped their index rows and vectors already. This also gets a vector that it failed to drop.
                 vectorRows = messageEmbeddingDao.getRowIdsForMessages(ids) + slot.held.indexRows.filter { it.messageId in ids }.map { it.rowId }
+                // Before the rows go: it needs their place in the chat (#2881).
+                db.chatSummaryDao().deleteCovering(ids)
                 messageDao.deleteByIds(ids)
                 val chats = rows.map { it.conversationId }.distinct().mapNotNull { db.conversationDao().getById(it) }
                 val (untitled, titled) = chats.filter { it.title != null }.partition { chat -> rows.any { it.isTitleOf(chat) } }
@@ -660,6 +669,7 @@ class MemoryRepositoryImpl @Inject constructor(
         val ids = rows.map { it.id }.toSet()
         slot.held.without(ids)?.let { ForgetUndo.putBackRest(slot, it) }
         ForgetState.remove(ids)
+        vectorStore.dropStraySummaryVectors(db.chatSummaryDao())
         vectorRows.distinct().forEach { runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, it) } }
         Log.i(TAG, "Deleted ${result.count} forgotten messages and ${ids.size - result.count} about forgetting them")
         result

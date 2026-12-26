@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.kernel.ai.core.memory.dao.ChatSummaryDao
 import com.kernel.ai.core.memory.dao.ContactAliasDao
 import com.kernel.ai.core.memory.dao.ConversionHistoryDao
 import com.kernel.ai.core.memory.dao.ConversationDao
@@ -115,6 +116,9 @@ abstract class MemoryModule {
 
         @Provides
         fun provideMessageEmbeddingDao(db: KernelDatabase): MessageEmbeddingDao = db.messageEmbeddingDao()
+
+        @Provides
+        fun provideChatSummaryDao(db: KernelDatabase): ChatSummaryDao = db.chatSummaryDao()
 
         @Provides
         fun provideUserProfileDao(db: KernelDatabase): UserProfileDao = db.userProfileDao()
