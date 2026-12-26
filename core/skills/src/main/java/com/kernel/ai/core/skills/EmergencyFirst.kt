@@ -41,10 +41,22 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         // "Call Mum. No, don't. Call 111.": the ordinary route knows what to say about the first call.
         val lastBack = parts.take(last).indexOfLast(::isTakeBack)
         if (lastBack >= 0) alone(input, ordinary(input)).takeIf { callIn(it) != null }?.let { return it }
-        val calls = asked.map { parts[it] }.toSet()
-        val target = (readings[asked.first { it > lastBack }] as Reading.Asked).target
+        val targets = asked.filter { it > lastBack }.map { (readings[it] as Reading.Asked).target }
+        // "Emergency, call 911": the number that is said wins, then the service. "Emergency" alone is the local number.
+        val named = targets.firstOrNull { EmergencyCall.numberIn(it) != null } ?: targets.firstOrNull { it != EmergencyCall.ANY_SERVICE }
+        val other = if (named == null) parts.indices.firstOrNull { it > lastBack && isOtherNumber(input, parts, it) } else null
+        val calls = (asked + listOfNotNull(other)).map { parts[it] }.toSet()
+        val target = named ?: other?.let { numberAsked(parts[it].text) } ?: targets.first()
         return only(input, target, commandsIn(withoutParts(input, parts) { it in calls }))
     }
+
+    /** The number in "call 105" or "111", which may be no emergency number. */
+    private fun numberAsked(text: String): String? =
+        if (EmergencyCall.isBareNumber(text)) EmergencyCall.numberIn(text) else CALL_NUMBER_RE.matchEntire(RouterLeads.strip(text).text)?.groupValues?.get(1)
+
+    /** "Emergency, call 105": the call of [at] is the user's own, and stands. */
+    private fun isOtherNumber(input: String, parts: List<Part>, at: Int): Boolean = numberAsked(parts[at].text) != null &&
+        !isConditional(parts, at, "") && !isTold(input, parts, at, "") && !isInMessage(parts, at, "") && !isWritten(parts, at) && parts.drop(at + 1).none(::isTakeBack)
 
     private sealed interface Reading {
         data class Asked(val target: String) : Reading
@@ -414,6 +426,7 @@ internal class EmergencyFirst(private val plainRoute: (String) -> RouteResult) {
         const val DIGIT_CHARS = 12
         const val REPORT_CHARS = 200
         val SPACE_RE = Regex("""\s+""")
+        val CALL_NUMBER_RE = Regex("""^(?:please\s+)?(?:call|ring|dial|phone)\s+(\+?[0-9][0-9 ]{1,18}[0-9])(?:\s+(?:now|please|quick|quickly))*[.!]*$""", CASE)
 
         const val JOIN_WORD = """(?:and|then|also|plus|but|so|&)"""
         val JOIN_WORD_RE = Regex("""(?:^|[\s,;])$JOIN_WORD(?:\s|$)""", CASE)
