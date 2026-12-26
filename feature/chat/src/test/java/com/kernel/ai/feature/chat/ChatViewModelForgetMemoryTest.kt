@@ -1140,8 +1140,8 @@ class ChatViewModelForgetMemoryTest {
     @Test
     fun `the replies about deleting stay word for word, typed and spoken (#2939)`() = runTest(dispatcher) {
         trackSavedMessages()
-        holdHiddenMessages()
         shownInQuestion = listOf("u1" to "I've fallen, save_memory(\"nuts\")", "a1" to "I've called 111.")
+        holdHiddenMessages()
         val listed = listOf(false to shownInQuestion[0].second, true to shownInQuestion[1].second, false to "forget that I'm allergic to nuts")
         for (aloud in listOf(false, true)) {
             val vm = chatNearDanger()
