@@ -436,7 +436,7 @@ internal class ForgetText(val text: String) {
     private fun statesPlainly(fact: ForgetText, byUser: Boolean, userName: Set<String>): Boolean {
         val rare = fact.rareWords - userName
         if (words.none { w -> !w.isStop && rare.any { sameWord(it, w.stem) } } || fact.isOppositeOf(this)) return false
-        val wanted = fact.bare - userName
+        val wanted = fact.bare - userName - WISHING
         val relation = fact.relation
         fun isRelation(w: Word) = !w.isStop && relation.any { sameWord(it, w.stem) }
         // "I take melatonin" is the point of "I take melatonin to sleep".
@@ -472,10 +472,10 @@ internal class ForgetText(val text: String) {
         RELATIONS.firstOrNull { r -> bare.any { w -> r.any { sameWord(it, w) } } }.orEmpty()
     }
 
-    /** A word that few texts have, so it shows what a text is about: "sertraline", "Karori", not "car" or "Friday". */
+    /** A word that few texts have, so it shows what a text is about: "sertraline", "Karori", not "car", "Friday" or "should". */
     private fun isRare(word: String): Boolean =
         word.length > 2 && word.none(Char::isDigit) && word !in EVERYDAY && word !in ForgetSummaryMatcher.GENERIC && word !in FILLERS &&
-            word !in RELATIVES && word !in ACTIVITY && RELATIONS.none { r -> r.any { sameWord(it, word) } } && !isHolding(word)
+            word !in WISHING && word !in RELATIVES && word !in ACTIVITY && RELATIONS.none { r -> r.any { sameWord(it, word) } } && !isHolding(word)
 
     /** Whom a fact is about: "my brother Tane" is {brother} and {tane}. */
     private class Person(val kinds: Set<String>, val names: Set<String>)

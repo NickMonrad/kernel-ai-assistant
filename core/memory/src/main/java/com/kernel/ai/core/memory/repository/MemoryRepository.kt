@@ -3,6 +3,7 @@ package com.kernel.ai.core.memory.repository
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
+import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.profile.ProfileSentence
 import com.kernel.ai.core.memory.profile.ProfileText
 import com.kernel.ai.core.memory.profile.UserProfileYaml
@@ -154,6 +155,19 @@ interface MemoryRepository {
      * nothing, and what is held stays for another try.
      */
     suspend fun undoForget(replyId: String? = null): ForgetUndone?
+
+    /**
+     * The messages, oldest first, that the forget with the reply [replyId] hid and that state what was forgotten
+     * ([ForgetUndoNote.messagesToDelete]). Empty once it can't be undone any more (#2939).
+     */
+    suspend fun messagesToDelete(replyId: String): List<MessageEntity>
+
+    /**
+     * Deletes [messageIds], which the question showed, and [talkIds]: only those of [messagesToDelete]
+     * or that are marked as talk about forgetting. Whole rows, with their index rows and vectors (#2939). They can't come back; an undo still brings
+     * back the rest. Null, with nothing deleted, when that forget can't be undone any more. A failure deletes nothing.
+     */
+    suspend fun deleteHiddenMessages(replyId: String, messageIds: List<String>, talkIds: List<String>): DeletedMessages?
 }
 
 /**

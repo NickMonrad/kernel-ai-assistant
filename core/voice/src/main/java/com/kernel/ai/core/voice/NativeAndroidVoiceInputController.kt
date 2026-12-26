@@ -247,7 +247,8 @@ internal fun shouldRefreshAlertRecognizerOnNoSpeech(
  * Stable error category for a capture whose no-speech window is fully exhausted: the native alert session
  * after its in-place refreshes, and the asr4all capture after its silence timeout with no decoded text (#2051).
  * It counts as silence ([isSilenceError]): a consumer may ask again and listen once more, also after a hand-off to the
- * offline model ([handOffBlocksRetry]), and then stops. The journal's STT_ERROR category remains the standard "stt_recognition_failed" (native) or "no_speech".
+ * offline model ([handOffBlocksRetry]), and then stops. The journal's STT_ERROR category remains the standard
+ * "stt_recognition_failed" (native) or "no_speech".
  */
 const val NO_SPEECH_WINDOW_EXHAUSTED = "no_speech_window_exhausted"
 

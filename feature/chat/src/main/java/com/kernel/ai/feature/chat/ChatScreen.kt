@@ -192,6 +192,7 @@ import com.kernel.ai.core.model.availability.UnavailableReason
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivity
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerSuggestion
+import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.feature.chat.ChatViewModel.MicrophoneState
 import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.feature.chat.model.ChatUiState
@@ -676,6 +677,7 @@ fun ChatScreen(
                 onOpenUserProfile = onOpenUserProfile,
                 undoableForgetReply = undoableForgetReply,
                 onUndoForget = viewModel::undoForget,
+                onDeleteForgotten = viewModel::deleteForgottenMessages,
                 showModelSettings = showModelSettings,
                 onShowModelSettingsChange = { showModelSettings = it },
             )
@@ -952,6 +954,7 @@ private fun ChatContent(
     onOpenUserProfile: () -> Unit,
     undoableForgetReply: String?,
     onUndoForget: (String) -> Unit,
+    onDeleteForgotten: (String) -> Unit,
     onCopyAll: () -> Unit,
     showModelSettings: Boolean,
     activeModelName: String,
@@ -1095,6 +1098,9 @@ private fun ChatContent(
                             MessageBubble(
                                 onOpenUserProfile = onOpenUserProfile,
                                 onUndoForget = { onUndoForget(message.id) }.takeIf { message.id == undoableForgetReply && message.id == state.messages.last().id },
+                                onDeleteForgotten = { onDeleteForgotten(message.id) }.takeIf {
+                                    message.id == undoableForgetReply && message.id == state.messages.last().id && ForgetMemoryReplies.offersDelete(message.content)
+                                },
                                 message = message,
                                 onCopy = { content -> onCopyMessage(content) },
                                 onReport = { content ->
@@ -1340,6 +1346,7 @@ internal fun MessageBubble(
     onFirstAnswerTokenVisible: () -> Unit = {},
     onOpenUserProfile: () -> Unit = {},
     onUndoForget: (() -> Unit)? = null,
+    onDeleteForgotten: (() -> Unit)? = null,
 ) {
     // ---- Visual customisation (#906) ----
     val fontSizeStyle = when (fontSize) {
@@ -1577,6 +1584,11 @@ internal fun MessageBubble(
                             if (onUndoForget != null) {
                                 TextButton(onClick = onUndoForget, modifier = Modifier.heightIn(min = 48.dp).testTag("undo_forget")) {
                                     Text("Undo")
+                                }
+                            }
+                            if (onDeleteForgotten != null) {
+                                TextButton(onClick = onDeleteForgotten, modifier = Modifier.heightIn(min = 48.dp).testTag("delete_forgotten")) {
+                                    Text("Delete from chat")
                                 }
                             }
                             if (message.isStreaming) {

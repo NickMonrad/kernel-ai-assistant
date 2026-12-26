@@ -111,22 +111,29 @@ class IntroConfirmationActionTest {
 
         composeRule.onAllNodesWithTag("intro_view_profile").assertCountEquals(0)
         composeRule.onAllNodesWithTag("undo_forget").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("delete_forgotten").assertCountEquals(0)
     }
 
     @Test
-    fun theReplyToAForgetHasAnUndoButton() {
+    fun theReplyToAForgetHasAnUndoButtonAndADeleteButton() {
         var undone = 0
+        var deleted = 0
         composeRule.setContent {
             MessageBubble(
                 message = ChatMessage(id = "forgot", role = ChatMessage.Role.ASSISTANT, content = "Forgotten: \"Biscuit\"."),
                 onCopy = {},
                 onReport = {},
                 onUndoForget = { undone++ },
+                onDeleteForgotten = { deleted++ },
             )
         }
 
         composeRule.onNodeWithTag("undo_forget").assertIsDisplayed().performClick()
 
-        assertTrue(undone == 1)
+        assertTrue(undone == 1 && deleted == 0)
+
+        composeRule.onNodeWithTag("delete_forgotten").assertIsDisplayed().performClick()
+
+        assertTrue(undone == 1 && deleted == 1)
     }
 }

@@ -163,6 +163,23 @@ class EmergencyFirstTest {
     )
     fun `a call that is only spoken of does not open the phone app`(phrase: String) = assertEquals(null, opens(phrase), phrase)
 
+    /** #2990: "Emergency" names nobody, so it opened the local number and not the one that was said. */
+    @Test
+    fun `the number or the service that is said is the one that opens`() {
+        val said = mapOf("111" to "111", "000" to "000", "911" to "911", "999" to "999", "112" to "112", "one one one" to "111", "the police" to "the police", "an ambulance" to "an ambulance", "the fire brigade" to "the fire brigade")
+        for ((name, contact) in said) for (phrase in listOf(
+            "Emergency, call $name", "Emergency! Call $name!", "This is an emergency, call $name", "It's an emergency, please call $name now", "Send help, call $name",
+            "Call $name, this is an emergency", "Emergency, he fell. Call $name.", "Hey Jandal, emergency, call $name",
+        )) assertEquals(contact, opens(phrase), phrase)
+        assertEquals("911", opens("Emergency! 911!"))
+        assertEquals("the police", opens("Emergency, I need the police"))
+        assertEquals("911", opens("Call the police, call 911"))
+        assertEquals("111 / I haven't done the rest yet: turn on the torch. Ask me again.", opens("Emergency, call 111 and turn on the torch"))
+        // 105 is no emergency number: it needs an unlocked phone and dials at once. So "Emergency" stays the call, which only opens the phone app.
+        for (phrase in listOf("Emergency!", "This is an emergency", "Send help", "Emergency, call 105", "Emergency! Call 105!", "Emergency, call 021 555 0199", "Emergency, call Mum"))
+            assertEquals("emergency services", opens(phrase)?.substringBefore(" /"), phrase)
+    }
+
     @Test
     fun `a condition or an order from someone else never opens it, beside any command`() {
         val lead = listOf("if he comes back", "when the alarm goes off", "unless it stops", "as soon as he falls", "yesterday he told me to run and", "the doctor told him to rest and", "they always told us to get out and")

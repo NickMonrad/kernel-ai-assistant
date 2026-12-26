@@ -34,8 +34,10 @@ import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
+import com.kernel.ai.core.voice.VoiceRetryAttempt
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.SpeechStopCoordinator
+import kotlinx.coroutines.currentCoroutineContext
 import org.junit.jupiter.api.Assertions.assertTrue
 import io.mockk.Runs
 import io.mockk.clearMocks
@@ -4912,6 +4914,39 @@ class ActionsViewModelVoiceTest {
         assertEquals("I didn't catch anything", viewModel.error.value)
         assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
         coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+    }
+
+    @Test
+    fun `#2944 a slot question whose first capture was handed off is re-asked twice, then ends`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("send a message to Bob") } returns
+            QuickIntentRouter.RouteResult.NeedsSlot(
+                intent = QuickIntentRouter.MatchedIntent(intentName = "send_sms", params = mapOf("contact" to "Bob")),
+                missingSlot = SlotSpec(name = "message", promptTemplate = "What would you like to say to {contact}?"),
+            )
+        val retryFlags = mutableListOf<Boolean>()
+        var id = 0L
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.SlotReply) } coAnswers {
+            retryFlags += currentCoroutineContext()[VoiceRetryAttempt] != null
+            VoiceInputStartResult.Started(++id)
+        }
+        viewModel.executeAction("send a message to Bob", InputMode.Voice)
+        advanceTimeBy(200)
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+        voiceInputNotices.emit(VoiceNotice(1L, ASR4ALL_STALL_NOTICE))
+        runCurrent()
+        for (turn in 1L..4L) {
+            voiceInputEvents.emit(
+                VoiceInputEvent.Error(VoiceCaptureMode.SlotReply, "No speech heard. Try again.", captureSessionId = turn, category = NO_SPEECH_WINDOW_EXHAUSTED),
+            )
+            advanceTimeBy(200)
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. What would you like to say to Bob?"))
+            runCurrent()
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            advanceUntilIdle()
+        }
+        assertEquals(listOf(false, true, true), retryFlags)
+        assertNull(viewModel.pendingSlot.value)
     }
 
     @Test
