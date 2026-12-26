@@ -2,6 +2,7 @@ package com.kernel.ai.core.voice
 
 import android.os.SystemClock
 import android.util.Log
+import com.kernel.ai.core.inference.BuildConfig
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.NativeFallbackReason
 import java.util.concurrent.atomic.AtomicLong
@@ -1105,7 +1106,11 @@ class SelectableVoiceInputController @Inject constructor(
             val matchGreetings = event.mode != VoiceCaptureMode.SlotReply &&
                 runCatching { greetingMatchGate.allowsGreetingMatch() }.getOrDefault(false)
             val corrected = correctSttText(event.text, matchGreetings)
-            Log.i(TAG, "STT glossary raw=\"${event.text}\" corrected=\"$corrected\"")
+            Log.i(
+                TAG,
+                if (BuildConfig.DEBUG) "STT glossary raw=\"${event.text}\" corrected=\"$corrected\""
+                else "STT glossary rawLen=${event.text.length} correctedLen=${corrected.length}",
+            )
             event.copy(text = corrected)
         }
         // Partials get the glossary only, so the text does not flicker as the greeting matcher changes it.

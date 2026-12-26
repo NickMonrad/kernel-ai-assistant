@@ -104,7 +104,7 @@ class MealPlannerCoordinatorTest {
 
         coVerify { sessionRepository.buildFinalSummary("session-1") }
         coVerify { sessionRepository.markFinalSummaryWritten("session-1") }
-        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory("conv", "Created a 2-day meal plan.", any()) }
+        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory("conv", "Created a 2-day meal plan.", any(), "app_generated") }
         coVerify { sessionRepository.startOrResume("conv") }
     }
 
@@ -123,7 +123,7 @@ class MealPlannerCoordinatorTest {
         coordinator.startOrResume("conv")
 
         coVerify(exactly = 0) { embeddingEngine.embedDocument(any()) }
-        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any(), any()) }
         coVerify { sessionRepository.markFinalSummaryWritten("session-1") }
     }
 
@@ -1638,7 +1638,7 @@ class MealPlannerCoordinatorTest {
         coVerify { sessionRepository.completeSession("session-1") }
         coVerify { sessionRepository.buildFinalSummary("session-1") }
         coVerify { sessionRepository.markFinalSummaryWritten("session-1") }
-        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory("conv", "Created a 2-day meal plan.", any()) }
+        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory("conv", "Created a 2-day meal plan.", any(), "app_generated") }
     }
 
     @Test

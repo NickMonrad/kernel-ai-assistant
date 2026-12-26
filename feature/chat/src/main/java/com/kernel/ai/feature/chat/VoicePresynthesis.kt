@@ -1,6 +1,8 @@
 package com.kernel.ai.feature.chat
 
 import android.util.Log
+import com.kernel.ai.core.skills.ForgetWording
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
@@ -47,6 +49,14 @@ internal class VoicePresynthesis(
 
     /** Set per turn: the user asked for a data change, so a claim of one in the streamed text ends holding (#2864). */
     private var userAskedForDataChange = false
+    private var forgetAsked = ForgetWording.Asked.NO
+    private var removalAsked = RemovalAsked.NO
+
+    /** Set per turn: the words of a memory really stored before the model's reply, so a claim of that save is true (#2956). */
+    private var savedMemory: String? = null
+
+    /** Set per turn: what is said before the reply (#3167). The confirmed speech starts with it too. */
+    private var lead = ""
 
     /** Length of the streamed text at the last chunk scan. */
     private var scannedLength = 0
@@ -61,12 +71,22 @@ internal class VoicePresynthesis(
     val isReleased: Boolean get() = hold?.released == true
 
     /** Starts a new turn. A hold from an earlier turn is discarded, and this turn may hold once. */
-    fun startTurn(userAskedForDataChange: Boolean = false) {
+    fun startTurn(
+        userAskedForDataChange: Boolean = false,
+        savedMemory: String? = null,
+        forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
+        removalAsked: RemovalAsked = RemovalAsked.NO,
+        lead: String = "",
+    ) {
         discard()
         attempted = false
         disabled = BuildConfig.DEBUG && !StreamedSpeechDebugSwitch.enabled
         scannedLength = 0
         this.userAskedForDataChange = userAskedForDataChange
+        this.savedMemory = savedMemory
+        this.forgetAsked = forgetAsked
+        this.removalAsked = removalAsked
+        this.lead = lead
     }
 
     /**
@@ -83,13 +103,14 @@ internal class VoicePresynthesis(
         }
         if (!eligible || !hasNewSentenceEnd(text)) return
         scannedLength = text.length
-        val chunks = streamedSpeechChunks(text)
+        val chunks = streamedSpeechChunks(if (lead.isBlank()) text else "$lead $text")
         if (chunks.isEmpty()) return
         // The final reply runs the same checks before it is spoken. The raw-call and confirmation checks match substrings,
         // so a match in this prefix also matches the whole reply. The data-change claim is matched per sentence, so a
         // later sentence can still reject the turn: the reply is then spoken unstreamed, with the honest reply.
-        if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text) ||
-            unexecutedDataChange(text, userAskedForDataChange) != null
+        if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text, savedMemory) ||
+            unexecutedDataChange(text, userAskedForDataChange, savedMemory, forgetAsked, removalAsked) != null || withoutSaveDenials(text, savedMemory) != text ||
+                SECRET_NOT_SAVED.substringBefore('.') in text
         ) {
             disableForTurn()
             return
@@ -102,6 +123,8 @@ internal class VoicePresynthesis(
         if (current.sent.isEmpty() && BuildConfig.DEBUG) {
             Log.d(TAG, "firstStreamedChunk epochMs=${System.currentTimeMillis()} chars=${chunks.first().length}")
         }
+        // #3187: a line that came late stands before words that were spoken, so the reply is spoken from its start.
+        if (chunks.take(current.sent.size) != current.sent) return disableForTurn()
         for (chunk in chunks.drop(current.sent.size)) {
             current.sent += chunk
             current.chunks.trySend(chunk)

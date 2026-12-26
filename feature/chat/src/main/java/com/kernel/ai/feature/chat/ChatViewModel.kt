@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.ReplayBudgetMode
+import com.kernel.ai.core.inference.exchangeReplayTokens
 import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.diagnostics.GenerationOutcome
 import com.kernel.ai.core.inference.diagnostics.GenerationStage
@@ -52,30 +53,53 @@ import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
 import com.kernel.ai.core.memory.turn.LiveTurnRegistry
 import com.kernel.ai.core.memory.turn.ProcessToken
+import com.kernel.ai.core.memory.repository.ForgetState
+import com.kernel.ai.core.memory.repository.ForgetUndo
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
+import com.kernel.ai.core.memory.usecase.summarySkippedForHeatLine
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.AppLaunchIntents
+import com.kernel.ai.core.skills.CalendarEventRequest
+import com.kernel.ai.core.skills.ClockRequest
+import com.kernel.ai.core.skills.ForgetUndoWords
+import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.LocalToolDiagnosticCapture
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.RemovalRuns
 import com.kernel.ai.core.skills.StoredValueRecall
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
+import com.kernel.ai.core.skills.natives.ForgetOutcome
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
+import com.kernel.ai.core.skills.OutsideContent
+import com.kernel.ai.core.skills.StartedContact
+import com.kernel.ai.core.skills.StartedContacts
+import com.kernel.ai.core.skills.natives.StoredRequestTurns
 import com.kernel.ai.core.skills.SkillExecutor
+import com.kernel.ai.core.skills.natives.SAVE_NEEDS_NAME
+import com.kernel.ai.core.skills.natives.SAVE_NOT_CLEAR
+import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
+import com.kernel.ai.core.skills.natives.SaveMemorySkill
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
+import com.kernel.ai.core.skills.natives.STATE_NOT_KEPT
+import com.kernel.ai.core.skills.natives.UnaskedSecrets
+import com.kernel.ai.core.skills.natives.SaveRequest
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.toSpokenSummary
+import com.kernel.ai.core.skills.natives.memorySearchReply
+import com.kernel.ai.core.skills.natives.toVisibleMemorySearchResult
 import com.kernel.ai.core.skills.natives.isPersonalMemoryRecallQuery
 import com.kernel.ai.core.skills.natives.isCurrentConversationRecallQuery
 import com.kernel.ai.core.skills.intent.IntentCandidate
@@ -101,13 +125,21 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerActivity
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.mealplan.MealPlannerReply
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
+import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
+import com.kernel.ai.core.skills.slot.SlotAnswers
 import com.kernel.ai.core.skills.slot.SlotFillResult
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.skills.slot.isSlotCancelReply
+import com.kernel.ai.core.skills.slot.isHerePlaceReply
+import com.kernel.ai.core.skills.slot.isPlaceCancelReply
+import com.kernel.ai.core.skills.slot.isPlaceSlot
+import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand
 import com.kernel.ai.core.skills.slot.nextMissCount
 import com.kernel.ai.core.skills.slot.withRetryApology
 import com.kernel.ai.core.skills.mealplan.MealPlannerSuggestion
@@ -216,6 +248,15 @@ internal const val THERMAL_DRAIN_WAIT_MS = 15_000L
 /** Shown when heat ends a reply (#2324). */
 internal const val THERMAL_CRITICAL_NOTICE = "Your phone is too hot, so Jandal has paused. Try again when it cools down."
 private const val SAFE_RUN_INTENT_TEST_PREFIX = "__orchtest:safe_run_intent:"
+/** Router intents that save something the user said. When one fails, the user's message is the only copy (#2988). */
+private val SAVE_INTENTS = setOf("save_memory", "save_important_date")
+
+/** The question before the messages of a forget are deleted (#2939). Only this chat answers it; it is not a skill's intent. */
+private const val DELETE_MESSAGES = "delete_forgotten_messages"
+private const val DELETE_ASKED_AT = "asked_at"
+
+/** #2939: the forget intents. Their replies are forget commands, and a confirm refreshes the chat's forget state. */
+private val FORGET_INTENTS = setOf("forget_memory", "confirm_forget_memory", "undo_forget")
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_COMMAND = "__orchtest:load_skill_abort_replay"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_COMMAND = "__orchtest:load_skill_native_continuation"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_USER_TEXT =
@@ -234,7 +275,13 @@ private const val STATE_INITIAL_QUERY_USED = "initialQueryUsed"
 private const val ECHO_CAPTURE_MESSAGE = "No speech heard. Try again."
 
 /** A chat turn this ViewModel is running: its conversation and the stop request its user may make (#2389). */
-private class LiveTurn(val convId: String, val cancellationRequest: AtomicBoolean)
+private class LiveTurn(val convId: String, val cancellationRequest: AtomicBoolean) {
+    /**
+     * #2988: false once the turn indexed something, or ended without a real answer. Otherwise chat left the whole exchange
+     * out of the index, so the user's message is stored as left out too.
+     */
+    @Volatile var leavesUserMessageOut = true
+}
 
 /**
  * Runs [block] to completion even after the turn's viewModelScope is cancelled, so the in-flight marker is always ended
@@ -313,6 +360,7 @@ class ChatViewModel @Inject constructor(
     private val slotFillerManager: SlotFillerManager,
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
     private val placeQuestionOffers: PlaceQuestionOffers? = null,
+    private val savedNameCheck: com.kernel.ai.core.skills.natives.SavedNameCheck,
     /** #2581 — the memory a forget_memory question is waiting on; a yes to it routes to confirm_forget_memory. */
     private val forgetMemoryPending: ForgetMemoryPending? = null,
     private val slotValidationRegistry: SlotValidationRegistry,
@@ -334,7 +382,13 @@ class ChatViewModel @Inject constructor(
     private val kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp,
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
     private val thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
+    private val clockRepository: com.kernel.ai.core.memory.clock.ClockRepository? = null,
 ) : ViewModel() {
+    /** The repository's forget-mark version when this screen last copied the marks (#2939). */
+    private var seenForgetMarkVersion: Long = conversationRepository.forgetMarkVersion()
+
+    /** How many forgets had run when the current turn began (#3050): a reply saved after another one is marked too. */
+    @Volatile private var forgetCountAtTurnStart: Long = conversationRepository.forgetCount()
     private enum class SubmitMode { Text, Voice }
 
     init {
@@ -442,15 +496,130 @@ class ChatViewModel @Inject constructor(
      */
     private var pendingIntro: Boolean = savedStateHandle.get<Boolean>("introPending") ?: false
 
+    /** #3031, #3064: an emergency call is never an answer, so no open question may take it. */
+    private fun dropQuestionsForEmergencyCall(convId: String) {
+        slotFillerManager.dropPending(convId)
+        pendingConfirmationIntent = null
+        forgetMemoryPending?.clear()
+    }
+
     /** #2584 — answers a "no" to a forget question with the fixed keep reply. Returns true when it did. */
     private suspend fun keepForgetMemoryOnNegation(convId: String, text: String): Boolean {
         val forgetQuestion = pendingConfirmationIntent ?: return false
         if (forgetQuestion.intentName != "confirm_forget_memory" || !ForgetMemoryReplies.isNegation(text)) return false
         pendingConfirmationIntent = null
         forgetMemoryPending?.clear()
-        val count = forgetQuestion.params[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").count { it.isNotBlank() }
-        appendAssistantMessage(convId, ForgetMemoryReplies.keepReply(count), shouldIndex = false)
+        val memoryCount = forgetQuestion.params[ForgetMemoryPending.PARAM_MEMORY_COUNT]?.toIntOrNull() ?: 0
+        val keepId = appendAssistantMessage(convId, ForgetMemoryReplies.keepReply(memoryCount), shouldIndex = false)
+        // #2939: a "no" is a forget-flow turn too, so it and its reply are commands. The stated fact stays unmarked.
+        val noId = forgetMemoryPending?.requestMessageId ?: forgetTurnUserMessageId(_messages.value)
+        conversationRepository.markForgetCommand(listOfNotNull(noId, keepId))
+        syncForgetStateInChat()
         return true
+    }
+
+    /**
+     * #2960: "undo", "no, undo that" and the like straight after the reply to a forget, or to its undo, mean that forget.
+     * After anything else they route as they always did.
+     */
+    private fun undoOfLastReply(text: String): QuickIntentRouter.RouteResult? {
+        val reply = _messages.value.dropLast(1).lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT } ?: return null
+        val isAfterForget = ForgetUndo.isReply(reply.id) || reply.toolCall?.skillName in setOf("confirm_forget_memory", "undo_forget")
+        if (!isAfterForget || !ForgetUndoWords.countsAfterForget(text)) return null
+        val params = if (ForgetUndoWords.isBare(text)) mapOf(ForgetMemoryPending.PARAM_REPLY_ID to reply.id) else emptyMap()
+        return QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("undo_forget", params, source = "conversation"))
+    }
+
+    /** Jandal's messages about deleting the messages of the forget with the reply [forgetReplyId], the newest last (#2939). */
+    private class DeleteReplies(val forgetReplyId: String, val ids: List<String>)
+
+    private var deleteReplies: DeleteReplies? = null
+
+    /**
+     * #2939: "delete those messages" counts only when Jandal's last message is the reply to a forget, or one about deleting its
+     * messages, and no other question is open. It asks, and only a yes as the next message in this chat deletes. Returns true
+     * when it answered [text].
+     */
+    private suspend fun handleMessageDelete(convId: String, text: String, userMsgId: String): Boolean {
+        val open = pendingConfirmationIntent
+        val asked = open?.takeIf { it.intentName == DELETE_MESSAGES }?.params
+        if (asked != null) pendingConfirmationIntent = null else if (open != null) return false
+        // An emergency call is never an answer (#3031).
+        if (asked != null && quickIntentRouter.isEmergencyCall(text)) return false
+        if (slotFillerManager.hasPendingFor(convId) || LockedActionGate.isHeldIn(convId)) return false
+        val before = _messages.value.dropLast(1)
+        val lastId = before.lastOrNull()?.id
+        val replyId = asked?.get(ForgetMemoryPending.PARAM_REPLY_ID)
+            ?: (deleteReplies?.takeIf { it.ids.last() == lastId }?.forgetReplyId ?: lastId)?.takeIf { ForgetUndo.isReply(it) } ?: return false
+        val isNo = asked != null && ForgetMemoryReplies.isNoToDelete(text)
+        val isYes = asked != null && ForgetMemoryReplies.isYesToDelete(text)
+        if (!isNo && !isYes && !(if (asked != null) ForgetMemoryReplies.isUnsureToDelete(text) else ForgetUndoWords.isDeleteMessages(text))) return false
+        val now = forgetMemoryPending?.nowMs?.invoke() ?: return false
+        suspend fun reply(content: String, spoken: String? = null) = replyAboutDelete(convId, userMsgId, replyId, content, spoken)
+        if (isNo || LockedActionGate.isLockedNow()) {
+            reply(if (isNo) ForgetMemoryReplies.DELETE_KEPT else LockedActionPolicy.UNLOCK_TO_DO)
+        } else if (asked != null && isYes) {
+            deleteAskedMessages(convId, userMsgId, asked, now)
+        } else if (asked != null) {
+            reply(ForgetMemoryReplies.DELETE_UNSURE)
+            pendingConfirmationIntent = open
+        } else {
+            val hidden = memoryRepository.messagesToDelete(replyId).map { Triple(it.id, it.role == "assistant", it.content) }
+            if (hidden.isEmpty()) return reply(ForgetMemoryReplies.NO_MESSAGES).let { true }
+            // The request is always shown: it can say something else as well.
+            val shown = hidden + listOfNotNull(forgetTalk(before, replyId, emptyList()).request).map { Triple(it.id, false, it.content) }
+            val quoted = shown.map { it.second to it.third }
+            reply(ForgetMemoryReplies.deleteQuestion(quoted, spoken = false), ForgetMemoryReplies.deleteQuestion(quoted, spoken = true))
+            val ids = shown.joinToString(",") { it.first }
+            val params = mapOf(ForgetMemoryPending.PARAM_REPLY_ID to replyId, ForgetMemoryPending.PARAM_IDS to ids, DELETE_ASKED_AT to now.toString())
+            pendingConfirmationIntent = QuickIntentRouter.MatchedIntent(DELETE_MESSAGES, params, source = "conversation")
+        }
+        return true
+    }
+
+    /** The yes: deletes the messages that the question showed, and Jandal's replies about that forget. */
+    private suspend fun deleteAskedMessages(convId: String, userMsgId: String, asked: Map<String, String>, now: Long) = withContext(NonCancellable) {
+        val replyId = asked.getValue(ForgetMemoryPending.PARAM_REPLY_ID)
+        val isLate = now - asked.getValue(DELETE_ASKED_AT).toLong() > ForgetMemoryPending.TIMEOUT_MS
+        val talk = forgetTalk(_messages.value, replyId, deleteReplies?.ids.orEmpty()).replies
+        val done = try {
+            if (isLate) null else memoryRepository.deleteHiddenMessages(replyId, asked.getValue(ForgetMemoryPending.PARAM_IDS).split(","), talk)
+        } catch (e: Exception) {
+            Log.w("KernelAI", "Deleting forgotten messages failed: ${e.javaClass.simpleName}")
+            replyAboutDelete(convId, userMsgId, replyId, ForgetMemoryReplies.DELETE_FAILED)
+            return@withContext
+        }
+        if (done != null) {
+            requestHistoryReplay("forgotten")
+            if (convId in done.untitledChats) _conversationTitle.value = null
+        }
+        replyAboutDelete(convId, userMsgId, replyId, done?.let(ForgetMemoryReplies::messagesDeleted) ?: ForgetMemoryReplies.DELETE_TOO_LATE)
+        if (done?.canUndo == true) deleteReplies?.let { ForgetUndo.repliedWith(it.ids.last()) }
+    }
+
+    /** A turn about deleting messages is a forget-flow turn: it is never indexed, replayed or summarised. */
+    private suspend fun replyAboutDelete(convId: String, userMsgId: String, replyId: String, content: String, spoken: String? = null) {
+        val savedId = appendAssistantMessage(convId, content, shouldIndex = false, spokenSummary = spoken) ?: return
+        conversationRepository.markForgetCommand(listOf(userMsgId, savedId))
+        syncForgetStateInChat()
+        deleteReplies = DeleteReplies(replyId, deleteReplies?.takeIf { it.forgetReplyId == replyId }?.ids.orEmpty() + savedId)
+    }
+
+    /** The Delete button under the reply [messageId] to a forget (#2939). It asks first, like the words. */
+    fun deleteForgottenMessages(messageId: String) = sendForButton(messageId, "Delete those messages")
+
+    /** The reply that shows an Undo button, or null (#2960). */
+    val undoableForgetReply: StateFlow<String?> = ForgetUndo.undoableReply
+
+    /** The Undo button under the reply [messageId] to a forget (#2960). What the user has typed stays in the box. */
+    fun undoForget(messageId: String) = sendForButton(messageId, "Undo")
+
+    private fun sendForButton(messageId: String, words: String) {
+        if (!ForgetUndo.tapped(messageId)) return
+        val draft = _inputText.value
+        replaceInputText(words)
+        sendMessage()
+        replaceInputText(draft)
     }
 
     /** Debug-only recovery test: "__orchtest:intent:input" forces that intent (non-sandboxed). Other input is unchanged. */
@@ -491,23 +660,30 @@ class ChatViewModel @Inject constructor(
 
                 // P1 fix: recovery-origin confirmations carry pre-extracted params — execute
                 // directly via run_intent instead of asking Gemma to re-extract.
-                if (pendingConfirmation.source == "recovery" && pendingConfirmation.params.isNotEmpty()) {
+                // #3141: so does an alarm, timer or reminder that waited for a yes.
+                val isHeldClock = pendingConfirmation.source == KernelAIToolSet.HELD_CLOCK_SOURCE
+                if ((isHeldClock || pendingConfirmation.source == "recovery") && pendingConfirmation.params.isNotEmpty()) {
+                    val shownName = if (isHeldClock) pendingConfirmation.intentName else "Recovered: ${pendingConfirmation.intentName}"
                     val skill = skillRegistry.get("run_intent")
                     if (skill != null) {
                         val callParams = mapOf("intent_name" to pendingConfirmation.intentName) +
                             pendingConfirmation.params
-                        if (!validateBeforeDispatch(pendingConfirmation.intentName, callParams, convId)) {
+                        if (!validateBeforeDispatch(pendingConfirmation.intentName, callParams, convId, recoveryOrigin = true)) {
                             Log.d("KernelAI", "RecoveryConfirmation: slot_validation_blocked intent=${pendingConfirmation.intentName}")
                             return FastPath.Handled
                         }
                         Log.d("KernelAI", "RecoveryConfirmation: dispatching ${pendingConfirmation.intentName}")
                         val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.CONFIRMATION)
                         when (skillResult) {
+                            is SkillResult.SlotQuestion -> {
+                                openSkillQuestion(convId, pendingConfirmation.intentName, callParams, skillResult.request)
+                                return FastPath.Handled
+                            }
                             is SkillResult.DirectReply -> {
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
                                     content = skillResult.content,
-                                    skillName = "Recovered: ${pendingConfirmation.intentName}",
+                                    skillName = shownName,
                                     requestJson = "",
                                     isSuccess = true,
                                     presentation = skillResult.presentation,
@@ -519,7 +695,7 @@ class ChatViewModel @Inject constructor(
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
                                     content = skillResult.content,
-                                    skillName = "Recovered: ${pendingConfirmation.intentName}",
+                                    skillName = shownName,
                                     requestJson = "",
                                     isSuccess = true,
                                     presentation = skillResult.presentation,
@@ -535,6 +711,18 @@ class ChatViewModel @Inject constructor(
                                 }
                                 showSettingsActionsFor(skillResult)
                                 appendAssistantMessage(convId, skillResult.error, shouldIndex = false)
+                                return FastPath.Handled
+                            }
+                            // #3149: the permission prompt, and the held call runs again after a grant.
+                            is SkillResult.CapabilityRequired -> {
+                                presentCapabilityRequired(
+                                    convId = convId,
+                                    query = text,
+                                    intentName = pendingConfirmation.intentName,
+                                    params = pendingConfirmation.params,
+                                    submitMode = if (pendingVoiceReply) SubmitMode.Voice else SubmitMode.Text,
+                                    result = skillResult,
+                                )
                                 return FastPath.Handled
                             }
                             else -> { /* fall through to E4B */ }
@@ -565,6 +753,10 @@ class ChatViewModel @Inject constructor(
                         val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.CONFIRMATION)
                         if (pendingConfirmation.intentName == "confirm_forget_memory") rearmForgetQuestion()
                         when (skillResult) {
+                            is SkillResult.SlotQuestion -> {
+                                openSkillQuestion(convId, pendingConfirmation.intentName, callParams, skillResult.request)
+                                return FastPath.Handled
+                            }
                             is SkillResult.DirectReply -> {
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
@@ -579,6 +771,7 @@ class ChatViewModel @Inject constructor(
                             }
                             is SkillResult.Success -> {
                                 systemContext = "[System: ${pendingConfirmation.intentName} — ${skillResult.content}]"
+                                routerRan = pendingConfirmation.intentName to skillResult.content
                                 if (!inferenceEngine.isReady.value) {
                                     appendAssistantMessage(
                                         convId,
@@ -605,7 +798,7 @@ class ChatViewModel @Inject constructor(
                                     )
                                     return FastPath.Handled
                                 }
-                                systemContext = "[System: ${pendingConfirmation.intentName} failed — ${skillResult.error}]"
+                                systemContext = "[System: ${pendingConfirmation.intentName} failed — ${skillResult.textForModel}]"
                             }
                             else -> { /* fall through to E4B unchanged */ }
                         }
@@ -615,9 +808,81 @@ class ChatViewModel @Inject constructor(
         return FastPath.Continue(systemContext)
     }
 
+    /** The chat whose question a held alarm, timer or reminder waits on (#3141). */
+    private var heldClockChat: String? = null
+
+    /** #3141: a held call lives for one message in one chat. Anything but a yes drops it, before any path that ends the turn early. */
+    private fun dropHeldClockUnlessConfirmed(convId: String, text: String) {
+        val held = pendingConfirmationIntent?.takeIf { clockQuestionIsOpen() } ?: return
+        val isAnswer = confirmsPendingIntent(held, text) || (held.source == LATER_SOURCE && ClockRequest.isNo(text))
+        if (heldClockChat != convId || !isAnswer) pendingConfirmationIntent = null
+    }
+
+    /** #2703: the command that a yes to "Do you want me to start it now?" runs. It routes as if the user had said it now. */
+    private fun takeLaterAction(text: String): String? {
+        val held = pendingConfirmationIntent?.takeIf { it.source == LATER_SOURCE && confirmsPendingIntent(it, text) } ?: return null
+        // On a locked phone only a clear yes counts (#2673); the confirmation path below drops the question.
+        if (LockedActionGate.isLockedNow() && !LockedActionPolicy.isYes(text)) return null
+        pendingConfirmationIntent = null
+        return held.params[LATER_REQUEST]
+    }
+
+    /** #2703: asks whether to run a command now that was wanted later, or answers the no to that question. True ends the turn. */
+    private suspend fun laterActionEndsTurn(convId: String, text: String, route: QuickIntentRouter.RouteResult?): Boolean {
+        if (pendingConfirmationIntent?.source == LATER_SOURCE && ClockRequest.isNo(text)) {
+            pendingConfirmationIntent = null
+            appendAssistantMessage(convId, "Okay, I'll leave it.", shouldIndex = false)
+            return true
+        }
+        val later = (route as? QuickIntentRouter.RouteResult.FallThrough)?.later ?: return false
+        // The reply is stored with what waits, so a dictated message is not read as something the user told Jandal (#2922).
+        pendingConfirmationIntent = later.intent.copy(params = later.intent.params + (LATER_REQUEST to later.action), source = LATER_SOURCE)
+        forgetMemoryPending?.clear()
+        heldClockChat = convId
+        val question = if (LockedActionGate.isLockedNow()) "${later.question} Unlock your phone to answer." else later.question
+        appendAssistantMessage(convId, question, shouldIndex = false)
+        return true
+    }
+
+    /**
+     * What the app shows for a turn with a held call: the lock gate's text (#2673), or [modelReply] and then the question about an
+     * alarm, timer or reminder that was not run (#3141). A sentence of the model that says one is set is left out.
+     */
+    private fun turnHoldText(modelReply: String = ""): String? = LockedActionGate.turnHoldText()
+        ?: kernelAIToolSet.takeIf { it.clockStoppedInTurn() }?.let { tools ->
+            val done = tools.actionSuccessTextInCurrentAttempt()
+            val answer = when {
+                !done.isNullOrBlank() -> done
+                rawForSpeech(modelReply, shapeOnly = false) -> calendarRefusalFallback().orEmpty()
+                else -> calendarRefusalReply(modelReply) ?: ClockRequest.withoutClaims(modelReply)
+                    .let { ClockRequest.withoutClaims(it, CalendarEventRequest::claimsCalendarChange) }.ifBlank { calendarRefusalFallback().orEmpty() }
+            }
+            // The lock-screen mic takes answers only for a held locked action (#2673).
+            val question = tools.clockQuestion().let { if (it.isNotEmpty() && LockedActionGate.isLockedNow()) "$it Unlock your phone to answer." else it }
+            withSaveReport("", listOf(answer, question).filter { it.isNotBlank() }.joinToString("\n\n").ifEmpty { "No worries. I haven't set anything new." })
+        }
+
+    /** Ends the turn with [turnHoldText], when there is one. A held alarm, timer or reminder then waits for the next message. */
+    private suspend fun endHeldTurn(convId: String, streamedMsgId: String, modelReply: String = ""): Boolean {
+        val hold = turnHoldText(modelReply) ?: return false
+        if (LockedActionGate.turnHoldText() == null) {
+            pendingConfirmationIntent = kernelAIToolSet.heldClockCall()
+            heldClockChat = convId
+            // The engine holds the model's own text, which can differ from what the user sees.
+            requestHistoryReplay("clockHold")
+        }
+        replyHeldInsteadOfStream(convId, streamedMsgId, hold)
+        return true
+    }
+
+    /** The app's own question whether to run a command is open (#3141, #2703). */
+    private fun clockQuestionIsOpen(): Boolean =
+        pendingConfirmationIntent?.source.let { it == KernelAIToolSet.HELD_CLOCK_SOURCE || it == LATER_SOURCE }
+
     /** A yes, or for a forget question a yes or a which-one choice, dispatches the held intent (#2584). */
     private fun confirmsPendingIntent(pending: QuickIntentRouter.MatchedIntent, text: String): Boolean =
         QuickIntentRouter.isAffirmation(text) ||
+            (pending.source in setOf(KernelAIToolSet.HELD_CLOCK_SOURCE, LATER_SOURCE) && ClockRequest.isYes(text)) ||
             (pending.intentName == "confirm_forget_memory" && (ForgetMemoryReplies.isYes(text) || ForgetMemoryReplies.choice(text) != null))
 
     /**
@@ -626,6 +891,11 @@ class ChatViewModel @Inject constructor(
      * cut-off command opening with "please" or "okay" must never confirm an offer.
      */
     private fun acceptsPartialAnswer(text: String): Boolean {
+        // Review r1 H4: a did-you-mean question takes only a yes or a no as a partial, as the confirms do.
+        // Review r4 item 1: a did-you-mean partial counts only as a clear yes or no. Anything else is a missed reply.
+        if (conversationId?.let { slotFillerManager.pendingRequestFor(it)?.missingSlot?.name } == CONTACT_CHOICE_SLOT) {
+            return LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
+        }
         if (conversationId?.let { slotFillerManager.hasPendingFor(it) } == true) return true
         if (LockedActionGate.isHeldIn(conversationId)) {
             return LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
@@ -638,6 +908,8 @@ class ChatViewModel @Inject constructor(
         if (pending.intentName == "confirm_forget_memory") {
             return ForgetMemoryReplies.isYes(text) || ForgetMemoryReplies.isNegation(text) || ForgetMemoryReplies.choice(text) != null
         }
+        // #2939: a cut-off "yes, but not the second one" must not delete messages for good.
+        if (pending.intentName == DELETE_MESSAGES) return ForgetMemoryReplies.isNoToDelete(text)
         return LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
     }
 
@@ -674,6 +946,8 @@ class ChatViewModel @Inject constructor(
         navConversationId == null && !savedStateHandle.get<String>("initialQuery").isNullOrBlank()
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    /** The chat's messages as shown, for tests of the forget marks (#2939). */
+    internal val messagesSnapshot: List<ChatMessage> get() = _messages.value
     // Saved with the replacement so a restored composer and the ViewModel agree after process
     // death; otherwise the field would show restored text while sendMessage sees "" (#1747).
     private val _inputText = MutableStateFlow(savedStateHandle["inputText"] ?: "")
@@ -719,6 +993,15 @@ class ChatViewModel @Inject constructor(
     private var pendingCalendarPermissionAction: PendingCalendarPermissionAction? = null
     private data class ModelTurnCalendarRequest(val capability: CapabilityKey, val voice: Boolean)
     private var modelTurnCalendarRequest: ModelTurnCalendarRequest? = null
+
+    /** The question or card line of a joined turn that stopped while the model still answers (#2956). [speakAssistantReplyIfNeeded] says it last. */
+    private var pendingStopSpeech = ""
+
+    /** What the commands of a turn did, when the model answers the words after them (#3167). [speakAssistantReplyIfNeeded] says it first. */
+    private var pendingLeadSpeech = ""
+
+    /** Reads this turn's reply for calls and messages that never were (#3187). */
+    private var callClaims = CallClaimCheck(emptyList()) { emptyList() }
     private var awaitingWeatherLocationSettingsReturn = false
     private val denialClassifier = PermissionDenialClassifier()
     val microphoneState: StateFlow<MicrophoneState?> = _microphoneState.asStateFlow()
@@ -785,6 +1068,9 @@ class ChatViewModel @Inject constructor(
 
     // Safe debug model-test output stays in memory and is never flushed to the current chat.
     private var activeStreamingPersistenceDisabled = false
+
+    /** The app ran the memory search for the current turn, so its answer is not indexed (#3050). */
+    private var activeReplyIsMemorySearchAnswer = false
     // A safe probe must not distil the active personal conversation when its screen closes.
     private var suppressCloseDistillationForSafeProbe = false
     private var activeStreamingMsgId: String? = null
@@ -792,6 +1078,11 @@ class ChatViewModel @Inject constructor(
     private var activeStreamingThinking = StringBuilder()
     private var assistantSpeechJob: Job? = null
     private var suppressVoiceOutputForCurrentResponse = false
+    /** [RemovalRuns.count] when this chat was opened (#2920). */
+    private val removalsAtOpen = RemovalRuns.count()
+
+    /** Keeps a claim that the finished reply would not hold off the screen while the reply streams (#2920). */
+    private var streamedClaims = StreamedClaimGuard()
     private val voicePresynthesis = VoicePresynthesis(voiceOutputController, viewModelScope) {
         thermalGovernor.tier.value >= ThermalTier.SEVERE
     }
@@ -815,6 +1106,76 @@ class ChatViewModel @Inject constructor(
 
     private fun requestHistoryReplay(reason: String) {
         historyReplayReason = historyReplayReason ?: reason
+    }
+
+    /**
+     * #2875: the first message the native conversation holds, set by each history rebuild (the first replayed turn, or
+     * the current turn when nothing was replayed). Messages from here on are in the live window, so the same-chat RAG
+     * search leaves them out. Null means the native conversation has no history: every message of the chat is live.
+     */
+    private var liveWindowStartMessageId: String? = null
+
+    /**
+     * #2875 (B2): ids saved and indexed since the last rebuild. A saved reply can carry an id other than the one on screen,
+     * so the window also lists these ids by value, not only by position in [_messages].
+     */
+    private val liveWindowSavedIds = mutableSetOf<String>()
+
+    /** The RAG tokens the previous turn injected: the reset projection uses them, since this turn's RAG is not built yet (B3). */
+    private var lastRagTokenCost = 0
+
+    /** Starts a new live window at [messageId] (or at nothing, when the native conversation holds no history). */
+    private fun startLiveWindow(messageId: String?) {
+        liveWindowStartMessageId = messageId
+        liveWindowSavedIds.clear()
+    }
+
+    /** The messages in the live window (#2875). If the window's first message is not in the chat, all messages count as live. */
+    private fun liveWindowMessageIds(): Set<String> {
+        val all = _messages.value
+        val start = liveWindowStartMessageId
+        val from = if (start == null) -1 else all.indexOfFirst { it.id == start }
+        val live = if (from < 0) all else all.drop(from)
+        return live.mapTo(HashSet()) { it.id } + liveWindowSavedIds
+    }
+
+    /** Indexes a saved message for RAG and records it as live (#2875, B2). */
+    private suspend fun indexForRag(messageId: String, convId: String, text: String) {
+        liveWindowSavedIds += messageId
+        keepUserMessageIndexable(convId)
+        ragRepository.indexMessage(messageId, convId, text)
+    }
+
+    /** The running turn of [convId] does not store its user message as left out of the index (#2988). */
+    private fun keepUserMessageIndexable(convId: String) {
+        liveTurns.values.filter { it.convId == convId }.forEach { it.leavesUserMessageOut = false }
+    }
+
+    /**
+     * A turn that failed, or whose action did not run, saved nothing, so the user's own words stay indexable (#2988).
+     * A forget request stays left out: it repeats what the user wants gone.
+     */
+    private fun keepFailedTurnIndexable(convId: String, userText: String) {
+        if (!asksToForget(userText)) keepUserMessageIndexable(convId)
+    }
+
+    /** The current reply used a memory search, so it repeats what is stored and is never indexed (#3050). */
+    private fun replyRepeatsMemorySearch(): Boolean =
+        activeReplyIsMemorySearchAnswer || kernelAIToolSet.searchedMemoryInTurn()
+
+    /**
+     * Stores that chat leaves a saved message out of the index (#614), so a full rebuild leaves it out as well (#2988).
+     * A write that fails must not fail the turn.
+     */
+    private suspend fun leaveOutOfIndex(messageId: String) {
+        if (messageId.isBlank()) return
+        try {
+            conversationRepository.excludeFromIndex(listOf(messageId))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("KernelAI", "index_exclusion_not_stored: ${e.javaClass.simpleName}")
+        }
     }
 
     /** Leaves voice mode after a failed reply, so a failure does not leave voice capture running (N10, #2410). */
@@ -846,6 +1207,12 @@ class ChatViewModel @Inject constructor(
     /** Native token growth of the last completed turn; projects the next turn's prompt. Null when unknown. */
     private var lastNativeTurnGrowth: Int? = null
 
+    /** The engine's conversation epoch when [nativeContextTokens] was read. A later epoch means the count is of another conversation. */
+    private var nativeContextEpoch: Long? = null
+
+    /** [lastNativeTurnGrowth] when both counts are of the same native conversation, else null (#2880). */
+    private var lastExchangeGrowth: Int? = null
+
     /** Clears the app and native context estimates when the native conversation is discarded or rebuilt (#2409). */
     private fun clearContextEstimates() {
         estimatedTokensUsed = 0
@@ -873,6 +1240,9 @@ class ChatViewModel @Inject constructor(
 
     /** C2 (#487): per-turn flag — true once the hallucination retry has been attempted. */
     private var hallucinationRetryAttempted = false
+
+    /** What the user is told in this turn about a fact they asked to keep and the model did not save (#3135). */
+    private var askedSaveReport: String? = null
 
     /** True while Gemma-4 is being lazily initialised in response to a [sendMessage] call. */
     private val _isLoadingModel = MutableStateFlow(false)
@@ -1722,6 +2092,13 @@ class ChatViewModel @Inject constructor(
     private fun recordTurnContextTokens(nativeTokens: Int?, estimatedTurnTokens: Int) {
         val previousNativeTokens = nativeContextTokens
         val appEstimateAfterTurn = estimatedTokensUsed + estimatedTurnTokens
+        val epoch = inferenceEngine.conversationEpoch.value
+        lastExchangeGrowth = if (nativeTokens != null && previousNativeTokens != null && epoch == nativeContextEpoch) {
+            nativeTokens - previousNativeTokens
+        } else {
+            null
+        }
+        nativeContextEpoch = epoch
         if (nativeTokens != null) {
             lastNativeTurnGrowth = previousNativeTokens?.let { nativeTokens - it }
             nativeContextTokens = nativeTokens
@@ -1732,6 +2109,24 @@ class ChatViewModel @Inject constructor(
             estimatedTokensUsed = appEstimateAfterTurn
         }
         logTurnContext(nativeTokens, appEstimateAfterTurn)
+    }
+
+    /**
+     * Stores what a replay of the turn that just ended costs in native tokens (#2880). Call it after [recordTurnContextTokens],
+     * only for a one-pass turn with no tool call whose saved reply is what the model wrote: the growth of any other turn also
+     * holds text that is not in the exchange. [sentPrompt] ends with [userText]. Without a usable growth, nothing is stored and
+     * the replay is costed from the text.
+     */
+    private fun storeExchangeTokens(replyId: String, sentPrompt: String, userText: String, reply: String, thinking: String?) {
+        val tokens = exchangeReplayTokens(
+            nativeGrowth = lastExchangeGrowth,
+            user = userText,
+            assistant = reply,
+            notReplayed = sentPrompt.removeSuffix(userText) + thinking.orEmpty(),
+        ) ?: return
+        _messages.update { msgs -> msgs.map { if (it.id == replyId) it.copy(exchangeTokens = tokens) else it } }
+        // Launched, so the turn body gains no suspension point. If the save is lost, the replay is costed from the text.
+        viewModelScope.launch { conversationRepository.saveExchangeTokens(replyId, tokens) }
     }
 
     /**
@@ -1761,6 +2156,7 @@ class ChatViewModel @Inject constructor(
         thinkingOff: Boolean,
         finalRetry: Boolean,
         turnGate: FramedTurnGate?,
+        memorySourceIds: List<String>,
     ): Flow<GenerationResult> {
         // #2324: the single point where a turn commits to the model. Slot fills and skill-only routes never reach it.
         if (thermalRefusesModelTurn()) return flowOf(GenerationResult.Error(THERMAL_CRITICAL_NOTICE))
@@ -1775,12 +2171,580 @@ class ChatViewModel @Inject constructor(
             BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
             else -> inferenceEngine.generate(prompt)
         }
+        val turnConversationId = conversationId
         // #2668: the tool gate is armed for exactly this generation, under the toolset's lock, so an overlapping turn or
         // another chat ViewModel sharing the toolset cannot clear or replace it. Sends are not blocked. The lock also covers
         // each turn's post-processing after the generation ends (latency only).
         return flow {
-            kernelAIToolSet.withFramedTurnGate(turnGate) { emitAll(source) }
+            kernelAIToolSet.withFramedTurnGate(turnGate) {
+                kernelAIToolSet.setTurnSourceMessages(memorySourceIds)
+                // #2452: save_memory checks the model's text against what the user said in this chat.
+                kernelAIToolSet.setTurnConversation(turnConversationId)
+                emitAll(source)
+            }
         }
+    }
+
+    /** What this turn's user message asked for, so which claims of a finished action in the reply are checked (#2864, #3040, #2920). */
+    private class ClaimChecks(
+        val message: String,
+        val gate: FramedTurnGate?,
+        /** A timer or an alarm from an earlier turn was there when this turn started. */
+        val earlierClockRuns: Boolean,
+        val dataChange: Boolean,
+        val forget: ForgetWording.Asked,
+        val removal: RemovalAsked,
+        val removalsBefore: Long,
+    ) {
+        val savedMemory: String? get() = gate?.savedMemory
+    }
+
+    /** The checks of the model turn that runs or ran last, for [finalReplyText]. Null before its message is read. */
+    private var turnClaims: ClaimChecks? = null
+
+    private suspend fun startClaimChecks(
+        text: String,
+        previousReply: String?,
+        dataChange: Boolean,
+        forget: ForgetWording.Asked,
+        gate: FramedTurnGate?,
+        removalsBefore: Long,
+    ): ClaimChecks {
+        val removedEarlier = removalsBefore > removalsAtOpen ||
+            removedBefore(_messages.value.asSequence().filter { it.role == ChatMessage.Role.ASSISTANT }.map { it.content })
+        val earlierClockRuns = asksForClock(text) && clockRepository?.let { it.getAllTimers().isNotEmpty() || it.observeActiveAlarms().first().isNotEmpty() } == true
+        val claims = ClaimChecks(text, gate, earlierClockRuns, dataChange, forget, removalAsked(text, previousReply, removedEarlier), removalsBefore)
+        turnClaims = claims
+        // What the router removed in this turn is told to the model, so voice may start with it.
+        val removalForVoice = if (RemovalRuns.count() > removalsBefore) RemovalAsked.NO else claims.removal
+        voicePresynthesis.startTurn(dataChange, gate?.savedMemory, forget, removalForVoice, lead = pendingLeadSpeech)
+        val isRequest = dataChange || forget != ForgetWording.Asked.NO || claims.removal > RemovalAsked.ORDINARY
+        streamedClaims = StreamedClaimGuard(holdsEverySentence = isRequest, isOff = !isRequest && claims.removal == RemovalAsked.NO) { withoutFalseClaims(it, claims) }
+        return claims
+    }
+
+    /** [reply] as the user sees it: a claim of a change that no tool made in this turn is replaced by a true line. */
+    private fun withoutFalseClaims(reply: String, claims: ClaimChecks): String {
+        val text = oneDeedPerSentence(reply)
+        return withoutFalseSentences(text, claims).let { if (it == text) reply else it }
+    }
+
+    private fun withoutFalseSentences(reply: String, claims: ClaimChecks): String = replyWithoutUnexecutedChange(
+        reply,
+        userAskedForDataChange = claims.dataChange,
+        toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
+        savedMemory = claims.savedMemory,
+        forgetAsked = claims.forget,
+        deletionMayHaveRun = kernelAIToolSet.deletionMayHaveRunInTurn(),
+        saveReported = saveReported(),
+        removalAsked = claims.removal,
+        removalRan = RemovalRuns.count() > claims.removalsBefore,
+    )
+
+    /** The finished [reply] to [message]: no false claim of a removal, a save, a clock or a call, and one true line for what was not done. */
+    private fun honestReply(reply: String, claims: ClaimChecks): String = aroundOwnLines(reply, claims) { callClaims.whole(honestWords(it, claims)) }
+
+    /** The app's own lines of the reply that [aroundOwnLines] checks now. */
+    private var linesAside: List<String> = emptyList()
+
+    /** [check] on the model's words in [reply]. The app's own lines are set aside before it and put back once. */
+    private fun aroundOwnLines(reply: String, claims: ClaimChecks?, check: (String) -> String): String {
+        val reports = RefusedCallReply.emergencyLines() + listOfNotNull(askedSaveReport, kernelAIToolSet.saveReportInTurn(), kernelAIToolSet.saveConfirmationsInTurn()) + kernelAIToolSet.actionConfirmationsInTurn()
+        val outer = linesAside
+        linesAside = outer + OwnLines(reply, OwnLines.FIXED + reports).all
+        val checked = try { OwnLines.around(reply, OwnLines.FIXED + reports, check) } finally { linesAside = outer }
+        return if (checked == reply || claims == null) checked else withOneHonestLine(checked, somethingRan(claims))
+    }
+
+    /** The model's [words], without the app's own lines, as the user sees them. */
+    private fun honestWords(words: String, claims: ClaimChecks): String {
+        // Nobody spoke of a calendar: "I start a late shift on Mondays" gets no line about one (#3053).
+        if (!isCalendarLineDue(words)) return withoutUnmadeChanges(words, claims)
+        return calendarReply(words, claims)
+    }
+
+    /**
+     * What the app says in place of sentences that went from the model's [words]: what the actions that worked said, when [left] does not say it,
+     * and what else was not done. The checks judge the model's own words, so a claim in a sentence that went is denied too (#3162, #3178).
+     */
+    private fun linesFor(words: String, left: String, claims: ClaimChecks?, check: (String, ClaimChecks) -> String): List<String> {
+        val done = kernelAIToolSet.actionConfirmationsInTurn()
+        val denials = claims?.let { OwnLines(check(words, it), OwnLines.FIXED + done).all }.orEmpty().filter { it in OwnLines.FIXED } - FramedTurnGate.SAY_THE_REST_AGAIN
+        return done.filter { it !in left } + denials
+    }
+
+    /** The reply when no event was added (#3178): [linesFor], then the app's line and offer. After a refused call none of the model's [words] stays. */
+    private fun calendarReply(words: String, claims: ClaimChecks?): String {
+        if (!kernelAIToolSet.calendarCreateRefusedThisTurn()) {
+            val left = withoutCalendarClaims(words)
+            val own = OwnLines(claims?.let { withoutUnmadeChanges(left, it) } ?: left, OwnLines.FIXED)
+            val lines = if (left == words) emptyList() else linesFor(words, left, claims, ::withoutUnmadeChanges) - UnexecutedDataChange.ADD.honestReply
+            return ((lines + own.all).distinct() + withCalendarRefusal(own.words)).joinToString("\n\n")
+        }
+        val others = OtherParts.besideEvent((claims ?: turnClaims)?.message.orEmpty(), hasCodeLine = kernelAIToolSet.codeRefusedInTurn())
+        val lines = linesFor(words, left = "", claims, ::withoutUnmadeChanges) - UnexecutedDataChange.ADD.honestReply
+        val said = linesAside.filter { line -> line in kernelAIToolSet.actionConfirmationsInTurn() || UnexecutedDataChange.entries.any { it.honestReply == line } }
+        val handled = (lines + said).distinct().size + kernelAIToolSet.gateRefusalsInTurn().size + (if (kernelAIToolSet.clockStoppedInTurn()) 1 else 0)
+        val again = FramedTurnGate.SAY_THE_REST_AGAIN.takeIf { !others.open(handled).isEmpty() }
+        return (lines + withCalendarRefusal(again.orEmpty())).joinToString("\n\n")
+    }
+
+    /** [reply] without its claims about a refused code (#3162): the app's line on it and [linesFor] stand there instead. Null when it claims nothing. */
+    private fun codeReply(reply: String, otherActionRan: Boolean, otherSaved: Boolean = false, told: Boolean = false, confirmations: String = ""): String? {
+        val left = withoutCodeClaims(reply, otherActionRan, otherSaved, told) ?: return null
+        val claims = turnClaims
+        val lines = linesFor(reply, left, claims, ::honestWords) - UnexecutedDataChange.SAVE.honestReply
+        val (offer, first) = lines.partition { it == CalendarEventRequest.OFFER_TO_ADD }
+        val lost = reply.split(KEEPS_BOUNDARY).filter { it.trim() !in left }.joinToString("")
+        val isLost = claims != null && OtherParts.besideCode(claims.message).open(first.size + (if (confirmations.isBlank()) 0 else 1)).areLost(lost, (first + left).joinToString(" "))
+        val rest = if (isLost) listOf(FramedTurnGate.NOTHING_ELSE_DONE, left, FramedTurnGate.SAY_THE_REST_AGAIN) else listOf(left)
+        val text = (listOf(confirmations, SECRET_NOT_SAVED) + first + rest + offer).filter { it.isNotBlank() }.joinToString("\n\n")
+        return if (claims == null) text else withOneHonestLine(text, somethingRan(claims))
+    }
+
+    private fun somethingRan(claims: ClaimChecks): Boolean =
+        kernelAIToolSet.actionRanInTurn() || RemovalRuns.count() > claims.removalsBefore || saveReported() || claims.savedMemory != null
+
+    private fun withoutUnmadeChanges(reply: String, claims: ClaimChecks): String {
+        val text = oneDeedPerSentence(reply)
+        val checked = honestAboutClock(withoutFalseSentences(text, claims), claims)
+        if (checked == text) return reply
+        // The removal check can drop a sentence that also claims a clock, so the clock check judges the model's own words too.
+        val lines = listOf(UnexecutedDataChange.SET, UnexecutedDataChange.NOTHING_DONE).map { it.honestReply }
+        val isClockDenied = lines.any { it in checked } || honestAboutClock(text, claims) == text
+        return withoutRepeatedDenial(withOneHonestLine(if (isClockDenied) checked else "${lines[0]}\n\n$checked", somethingRan(claims)))
+    }
+
+    /** After a refused call, "I haven't done anything else." (#3167) already says that nothing was removed or set. */
+    private fun withoutRepeatedDenial(reply: String): String {
+        if (FramedTurnGate.NOTHING_ELSE_DONE !in reply) return reply
+        return listOf(UnexecutedDataChange.SET, UnexecutedDataChange.REMOVE, UnexecutedDataChange.NOTHING_DONE)
+            .fold(reply) { text, change -> text.replace(change.honestReply, "") }.trim()
+    }
+
+    /** The true line when [reply] claims a removal and another change and neither was made, else null. */
+    private fun neitherDone(reply: String, claims: ClaimChecks): String? =
+        honestReply(reply, claims).takeIf { UnexecutedDataChange.NOTHING_DONE.honestReply in it }
+
+    /** [reply] of a turn that ends with a question about a clock (#3141), with a true line for a removal that it only claims (#2920). */
+    private fun withoutFalseRemoval(reply: String, claims: ClaimChecks): String =
+        if (RemovalRuns.count() > claims.removalsBefore || !claimsRemoval(reply, claims.removal)) reply
+        else withoutRepeatedDenial(listOf(withoutRemovalClaims(reply, claims.removal), UnexecutedDataChange.REMOVE.honestReply).filter { it.isNotBlank() }.joinToString("\n\n"))
+
+    /** The part of a reply cut off by the user that may be kept (#2920): what the screen showed, or the true line for a claim it held back. */
+    private fun withoutUncheckedClaim(streamed: String): String {
+        val shown = streamedClaims.shown(streamed)
+        return when {
+            !streamedClaims.isBlocked -> shown
+            // A claim about the code is taken out first, or it would take the rest of the answer with it. [finalReplyText] checks the other claims.
+            kernelAIToolSet.codeRefusedInTurn() -> streamedClaims.finished(streamed)
+            else -> streamedClaims.honest(streamed)
+        }
+    }
+
+    /** A tool ran, or a save was refused (#2452): the streamed text may not be the reply, so voice must not speak it early. */
+    private fun toolTouchedReply(): Boolean = kernelAIToolSet.wasToolCalled() || kernelAIToolSet.saveFailedInTurn()
+
+    /** The line of a danger was spoken, and the calls that the model tried were all refused: the reply still starts with it (#3187). */
+    private fun onlyRefusedInDanger(): Boolean = callClaims.opening.isNotEmpty() && kernelAIToolSet.gateRefusalsInTurn().isNotEmpty() &&
+        !kernelAIToolSet.actionRanInTurn() && !kernelAIToolSet.saveFailedInTurn()
+
+    /** Reads the user's last messages. A danger ends when the dialler was opened for it, and lasts for ten more messages at most (#3187). */
+    private fun startCallClaims(text: String) {
+        val dialled = _messages.value.indexOfLast { message -> message.started.any { it.isEmergency && !it.isJustNow() } }
+        val asked = _messages.value.drop(dialled + 1).filter { it.role == ChatMessage.Role.USER }.map { it.content }
+        callClaims = CallClaimCheck((if (asked.lastOrNull() == text) asked else asked + text).takeLast(11)) { startedContacts() }
+    }
+
+    /** The calls and messages that this chat started or left ready, in this turn or an earlier one, by the router or the model (#3187). */
+    private fun startedContacts(): List<StartedContact> = _messages.value.flatMap { it.started } + StartedContacts.notStored()
+
+    /** "Done! I've texted Sam": the model is asked once more, and may then really do it (#487). In a danger, and after that, only the claim goes. */
+    private fun withoutFalseCalls(reply: String, isRetried: Boolean): String = callClaims.whole(reply).let { if (isRetried || callClaims.speaksOfHelp) it else reply }
+
+    /** A pass of the model starts with an empty bubble, or in a danger with the app's line (#3187). */
+    private fun restartBubble(id: String) = _messages.update { all -> all.map { if (it.id == id) it.copy(content = callClaims.opening, isStreaming = true) else it } }
+
+    /** #3187: in a danger the user reads and hears that nobody was called before the model has said a word. */
+    private fun openReply(id: String) {
+        if (callClaims.opening.isEmpty()) return
+        restartBubble(id)
+        val eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse
+        if (!handoffAckMayBePlaying) voicePresynthesis.onStreamedText(callClaims.opening + callClaims.voiceEnd, eligible, toolCalled = false)
+    }
+
+    /** [reply] as the user sees it after a refused save (#2452). The same object when no save was refused or nothing changes. */
+    private fun honestAboutSaves(reply: String): String = aroundOwnLines(reply, turnClaims, ::withoutUnmadeSaves)
+
+    private fun withoutUnmadeSaves(reply: String): String {
+        val saveFailed = kernelAIToolSet.saveFailedInTurn()
+        if ((!saveFailed && !kernelAIToolSet.codeRefusedInTurn()) || reply.isBlank() || looksLikeUnambiguousToolCall(reply)) return reply
+        val confirmations = kernelAIToolSet.saveConfirmationsInTurn()
+        val checked = when {
+            kernelAIToolSet.codeRefusedInTurn() -> codeReply(
+                reply, otherActionRan = confirmations.isNotEmpty() || kernelAIToolSet.actionRanInTurn(),
+                otherSaved = kernelAIToolSet.memorySavedInTurn(), told = kernelAIToolSet.codeToldInTurn(), confirmations = confirmations,
+            )
+            kernelAIToolSet.saveReportInTurn() == STATE_NOT_KEPT -> withoutStateClaims(reply)
+            else -> null
+        }
+        return checked ?: if (saveFailed) replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), confirmations) else reply
+    }
+
+    /** The app said its line about the code in a message of its own in this turn, after a command that ran (#3167). */
+    private var codeLineSaid = false
+
+    /**
+     * Every text that ends a model turn goes through here right before it is shown, stored and spoken: the reply, a tool's result, a failure,
+     * a stop and a question of the app. A check that has to hold for all of them belongs here. It must not change its own result.
+     *
+     * The model's words lose their claims of what was not done, however the turn ends (#3167, #2920). The app's own texts
+     * ([isModelText] false) and tool results are true as they are.
+     *
+     * #3187: the line about a call is first, and in a danger it is always there.
+     */
+    private fun finalReplyText(reply: String, isModelText: Boolean = true): String = callClaims.first(withCodeLine(reply, isModelText))
+
+    /** #3162: the app's line stands before the reply to a message that tells an unasked code, so nothing depends on finding a false claim. */
+    private fun withCodeLine(text: String, isModelText: Boolean): String {
+        val reply = withoutLeakAtTheEnd(text)
+        val checked = withDroppedSave(if (isModelText) aroundOwnLines(reply, turnClaims, ::checkedModelText) else reply)
+        // The model repeats the line from the chat, also when the code is kept.
+        if (kernelAIToolSet.toldCodeKeptInTurn() && SECRET_NOT_SAVED in checked) return checked.replace(SECRET_NOT_SAVED, "").trim().ifEmpty { SAVE_STANDS_REPLY }
+        if (!kernelAIToolSet.codeToldInTurn()) return checked
+        // The report on what the user did ask to keep already says that nothing was saved.
+        if (askedSaveReport?.let { it == ForgetMemoryReplies.JOINED || "isn't saved" in it } == true) return checked
+        requestHistoryReplay("codeLine")
+        val rest = checked.replace(SECRET_NOT_SAVED, "").trim()
+        if (codeLineSaid) return if (rest.isEmpty() && checked.isNotBlank()) "${FramedTurnGate.NOTHING_ELSE_DONE} ${FramedTurnGate.SAY_THE_REST_AGAIN}" else rest
+        return "$SECRET_NOT_SAVED\n\n$rest".trim()
+    }
+
+    /**
+     * [reply] of a turn in which the user asked to keep a fact and no tool saved it or tried to (#3135): the fact is saved, or the user
+     * is told that it is not. The model's own words about a save go. The same object when there is nothing to do.
+     */
+    private suspend fun withAskedSave(reply: String, message: String, convId: String, blankRetried: Boolean): String {
+        if (LockedActionGate.turnHoldText() == null && kernelAIToolSet.actionWithoutSaveInTurn() && !looksLikeUnambiguousToolCall(reply)) {
+            val nothingRan = kernelAIToolSet.nothingRanInReadOnlyTurn()
+            if (nothingRan && !SaveMemorySkill.asksToKeep(message)) return reply
+            // A pass before this one may have run less, so its report is not used again.
+            val report = askedSaveReport?.takeIf { !nothingRan }
+                ?: (skillRegistry.get("save_memory") as? SaveMemorySkill)?.notSavedBesideAction(message, kernelAIToolSet.actionRequestsInTurn(), nothingRan, kernelAIToolSet.anythingRanInTurn()) ?: return reply
+            askedSaveReport = report
+            // A blank reply gets the action's own confirmation later, with the report.
+            if (reply.isBlank()) return reply
+            // "I've added it to your list" is not true here either, so it does not stay beside the report.
+            if (nothingRan) return withSaveOutcome(reply, report, saved = false)
+            val shown = replyAfterUnsaved(reply, report, actionRan = true)
+            return if (shown == report) listOfNotNull(report, kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }).joinToString("\n\n") else shown
+        }
+        askedSaveReport?.let { return withSaveOutcome(reply, it, saved = "isn't saved" !in it) }
+        // These passes are followed by another one, in which the model may still save.
+        val isRepeated = (reply.isBlank() && !blankRetried) || looksLikeRawToolCall(reply) || looksLikeUnambiguousToolCall(reply) ||
+            (kernelAIToolSet.loadSkillCalledInCurrentAttempt() && !kernelAIToolSet.terminalToolCalledInCurrentAttempt())
+        if (isRepeated || kernelAIToolSet.saveHandledInTurn() || LockedActionGate.turnHoldText() != null) return reply
+        val skill = skillRegistry.get("save_memory") as? SaveMemorySkill ?: return reply
+        val outcome = skill.saveAsked(message, convId) ?: return reply
+        val isUnclear = (outcome as? SkillResult.Failure)?.error.let { it == SAVE_NOT_CLEAR || it == SAVE_NEEDS_NAME }
+        if (isUnclear && looksLikeToolConfirmation(reply) && !hallucinationRetryAttempted) return reply
+        // "What would you like me to remember?" is already honest.
+        if (isUnclear && reply.trim().endsWith("?") && replyAfterUnsaved(reply, "") == reply) return reply
+        val report = when (outcome) {
+            is SkillResult.Success -> outcome.content
+            is SkillResult.DirectReply -> outcome.content
+            is SkillResult.Failure -> outcome.error
+            else -> return reply
+        }
+        Log.i("KernelAI", "asked_save: ${outcome.javaClass.simpleName}")
+        askedSaveReport = report
+        kernelAIToolSet.noteKept("save_memory", emptyMap(), outcome)
+        return withSaveOutcome(reply, report, saved = outcome is SkillResult.Success)
+    }
+
+    /** Puts the refusal the user asked about before a tool's own result, which replaces the model's text (#2452). */
+    private fun withSaveReport(modelReply: String, shown: String): String {
+        val asked = askedSaveReport
+        if (shown == modelReply || (asked == null && (!kernelAIToolSet.saveFailedInTurn() || !userAskedForSave()))) return shown
+        val report = asked ?: kernelAIToolSet.saveReportInTurn()
+        return when {
+            report.isBlank() || shown.contains(report) -> shown
+            report.contains(shown) -> report
+            else -> "$report\n\n$shown"
+        }
+    }
+
+    /** [spoken] for a reply shown as [shown]: voice also says the refusal that [withSaveReport] put on the screen (#2452). */
+    private fun spokenWithSaveReport(shown: String, spoken: String): String {
+        val report = askedSaveReport ?: kernelAIToolSet.takeIf { it.saveFailedInTurn() }?.saveReportInTurn()?.takeIf { it.isNotBlank() } ?: return spoken
+        val said = report.replace("✓ ", "")
+        return when {
+            report !in shown || spoken.contains(report) -> spoken
+            shown == report || spoken.isBlank() -> said
+            else -> "$said\n\n$spoken"
+        }
+    }
+
+    /** What the user sees when the model wrote nothing and no tool has a result to show. After a refused save they asked for, that is the refusal. */
+    private fun blankReplyText(): String =
+        kernelAIToolSet.takeIf { it.saveFailedInTurn() && userAskedForSave() }?.saveReportInTurn()?.takeIf { it.isNotBlank() }
+            ?: "I lost my train of thought there — could you say that again?"
+
+    /** The model wrote a fact from the message as a save, only as text, in some pass of this turn (#3208). [withDroppedSave] says so when nothing ran. */
+    private var saveDropped = false
+
+    /** The intent that the router ran before this model turn, with its confirmation (#3208). A lookup is left out: its text is for the model. */
+    private var routerRan: Pair<String, String>? = null
+
+    /** [written] without the app's notes and, with [withCalls], without calls in text (#3208). Blank when only "Sure!" to something else than thanks is left. */
+    private fun withoutLeaks(written: String, message: String, withCalls: Boolean): String {
+        val left = withoutLeakedNotes(written).let { if (withCalls) withoutLeakedCalls(it) else it }
+        val saves = leaksIn(written).filter { it.first == LEAKED_SAVE }.map { it.second }
+        if (saves.any { UnaskedSecrets.isPlainFactFrom(it, message) } && !isOrdinaryQuestion(message)) saveDropped = true
+        if (left == written) return written
+        return if (onlyAcknowledges(left) && !onlyAcknowledges(message)) "" else left
+    }
+
+    /** The last look at [text] before it is shown or spoken: no leak is left. */
+    private fun withoutLeakAtTheEnd(text: String): String {
+        val left = withoutLeakedCalls(withoutLeakedNotes(text))
+        if (left != text) requestHistoryReplay("leakedText")
+        return if (left.isBlank() && text.isNotBlank()) routerRan?.second ?: if (callClaims.opening.isEmpty()) blankReplyText() else "" else left
+    }
+
+    /** [reply], then the line for a dropped save, because the words before it may be spoken already. A code has its own line, and a question about a held action waits for its own yes. */
+    private fun withDroppedSave(reply: String): String {
+        val isDue = saveDropped && !callClaims.isNearDanger && turnClaims?.let(::nothingRan) == true && !kernelAIToolSet.saveFailedInTurn() && !kernelAIToolSet.codeRefusedInTurn() &&
+            LockedActionGate.turnHoldText() == null && !clockQuestionIsOpen()
+        return if (!isDue || DROPPED_SAVE_LINE in reply || UnexecutedDataChange.SAVE.honestReply in reply) reply else "$reply\n\n$DROPPED_SAVE_LINE".trim()
+    }
+
+    private fun nothingRan(claims: ClaimChecks): Boolean = routerRan == null && !somethingRan(claims) && claims.gate?.ranIntents.isNullOrEmpty()
+
+    /** [written] holds an action as text and none ran (#3208). The user may have asked for it in words that no check knows, but not with a plain question or thanks. */
+    private fun leaksAction(written: String, message: String, claims: ClaimChecks): Boolean =
+        leaksIn(written).any { it.first != LEAKED_SAVE } && !isOrdinaryQuestion(message) && !onlyAcknowledges(message) && nothingRan(claims)
+
+    /** The reply when nothing usable came twice (#3208). The failure texts ask for the message again, so a dropped save needs no line beside them. In a danger the line about a call stands alone, and near one the reply is [nearDanger]. */
+    private fun replyWithoutWords(message: String, claims: ClaimChecks, nearDanger: String = blankReplyText()): String = when {
+        isCalendarLineDue() || kernelAIToolSet.calendarCreateRefusedThisTurn() -> calendarReply("", claims)
+        !nothingRan(claims) || kernelAIToolSet.saveFailedInTurn() -> routerRan?.second ?: blankReplyText()
+        callClaims.isNearDanger -> if (callClaims.opening.isEmpty()) nearDanger else ""
+        looksLikeToolQuery(message) || dataChangeRequestedInAnySentence(message) || asksForClock(message) -> HONEST_ACTION_FAILURE.also { saveDropped = false }
+        isOrdinaryQuestion(message) -> blankReplyText()
+        kernelAIToolSet.codeToldInTurn() -> SECRET_NOT_SAVED
+        else -> withDroppedSave("").ifEmpty { NOTHING_CHANGED_REPLY }
+    }
+
+    /** The reply when the second try leaked too: its good words, with a true line for an action, else that nothing was done. */
+    private fun replyAfterRawCall(reply: String, isAction: Boolean, message: String, claims: ClaimChecks): String {
+        val left = withoutLeaks(reply, message, withCalls = true)
+        if (left.isBlank() || looksLikeRawToolCall(left) || looksLikeToolConfirmation(left)) return replyWithoutWords(message, claims, nearDanger = HONEST_ACTION_FAILURE)
+        return honestReply(left, claims) + nothingChangedLine(isAction)
+    }
+
+    private fun nothingChangedLine(isAction: Boolean): String = if (isAction && !callClaims.isNearDanger) NOTHING_CHANGED_LINE else ""
+
+    /** Both checks. The report on something the user did ask to keep replaces the model's words about any save, so it comes first. */
+    private suspend fun honestAboutAllSaves(reply: String, message: String, convId: String, blankRetried: Boolean): String {
+        if (kernelAIToolSet.saveFailedInTurn()) return withAskedSave(honestAboutSaves(reply), message, convId, blankRetried)
+        val asked = withAskedSave(reply, message, convId, blankRetried)
+        return if (askedSaveReport != null) asked else honestAboutSaves(asked)
+    }
+
+    private fun chatForSecrets() = _messages.value.filter { it.forgetState == null && it.content.isNotBlank() }
+        .map { UnaskedSecrets.Said(byUser = it.role == ChatMessage.Role.USER, it.content) }
+
+    /**
+     * The codes that this turn may not claim to have kept. The router takes a told code out of the hand-off, but the model can still speak of
+     * it. A yes to a reply that starts with the app's line can be about the rest of that reply, so nothing is saved, and the line comes again.
+     */
+    private fun codesToldFor(text: String, modelText: String): Set<String> {
+        if (!saysYesToCodeLine(text)) return UnaskedSecrets.toldIn(if (codeLineSaid) text else modelText, chatForSecrets())
+        val told = _messages.value.filter { it.role == ChatMessage.Role.USER }.dropLast(1).lastOrNull()?.content.orEmpty()
+        return UnaskedSecrets.toldIn(told, listOf(UnaskedSecrets.Said(byUser = true, told))).ifEmpty { setOf(told) }
+    }
+
+    private fun saysYesToCodeLine(text: String): Boolean =
+        UnaskedSecrets.isYes(text) && _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && !it.isStreaming }?.content.orEmpty().contains(SECRET_NOT_SAVED)
+
+    /** #3162: a message with nothing but a code nobody asked to keep is answered here. The model claimed to have kept it, without a save. */
+    private suspend fun answersUnaskedCode(convId: String, message: String): Boolean {
+        // "Yes please" and "no thanks" right after that line. The model said "Okay, saved." and nothing was.
+        val earlier = _messages.value.dropLast(1)
+        when (earlier.lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT }?.let { UnaskedSecrets.wantsKept(message, it.content) }) {
+            true -> if (!saveBefore(convId, "save that", earlier)) appendAssistantMessage(convId, SECRET_NOT_SAVED, shouldIndex = false)
+            false -> appendAssistantMessage(convId, "Okay, I won't save it.", shouldIndex = false)
+            null -> return answersOnlyCode(convId, message)
+        }
+        return true
+    }
+
+    private suspend fun answersOnlyCode(convId: String, message: String): Boolean {
+        if (!UnaskedSecrets.namesOne(message) || !UnaskedSecrets.isAllOf(message, chatForSecrets())) return false
+        appendAssistantMessage(convId, SECRET_NOT_SAVED, shouldIndex = false)
+        // The native conversation has not seen this turn, and "save that" can come next.
+        requestHistoryReplay("unaskedCode")
+        return true
+    }
+
+    /** The user asked for a timer or an alarm in this message and none was set in the turn. */
+    private fun clockAskedAndNotSet(message: String): Boolean = asksForClock(message) && !kernelAIToolSet.clockSetInTurn()
+
+    /** [reply] without a false "your timer is running". The clock itself says whether one runs from an earlier turn. */
+    private fun honestAboutClock(reply: String, claims: ClaimChecks): String {
+        if (!clockAskedAndNotSet(claims.message)) return reply
+        return replyWithoutFalseClock(reply, claims.earlierClockRuns) ?: reply
+    }
+
+    /**
+     * [reply] after a refused call (#3167, #3183): the app's own line comes first, then the model's words without claims of something
+     * done. Blank when nothing is left. The same text when no call was refused.
+     */
+    private fun replyBesideRefusal(reply: String, gate: FramedTurnGate?): String {
+        val refused = kernelAIToolSet.gateRefusalsInTurn()
+        // Refused because the clause already ran: what the model says about it is true (#2956).
+        if (gate == null || refused.isEmpty() || (!gate.besideCommand && gate.ranIntents.containsAll(refused))) return reply
+        if (reply.isBlank() || reply.endsWith(FramedTurnGate.SAY_THE_REST_AGAIN)) return reply
+        // A reply that was checked before has its line already.
+        val said = RefusedCallReply.LINES.firstOrNull { it in reply }
+        val words = said?.let { reply.replaceFirst(it, "").trim() } ?: reply
+        val help = callClaims.also { it.whole(words) }.line.takeIf { callClaims.speaksOfHelp }.orEmpty()
+        val own = RefusedCallReply.withoutClaims(RefusedCallReply.withoutFailedClaims(words, gate.failedIntents))
+        val line = said ?: RefusedCallReply.line(refused, reply, startedContacts())
+            // For anything but a call or a message, a turn that ran nothing keeps its usual words (#3183).
+            .let { if (it == FramedTurnGate.NOTHING_ELSE_DONE && !gate.besideCommand && help.isEmpty()) FramedTurnGate.REFUSAL else it }
+        // The line about help stands for a refused call, not for the entry that isn't there.
+        val entry = CalendarEventRequest.NOT_ADDED.takeIf { help.isNotEmpty() && "create_calendar_event" in refused }.orEmpty()
+        return if (own.isBlank() && help.isEmpty()) "" else callClaims.first(listOf(help, line, entry, own).filter { it.isNotEmpty() }.joinToString("\n\n"))
+    }
+
+    private fun checkedModelText(reply: String): String {
+        val claims = turnClaims ?: return reply
+        if (looksLikeUnambiguousToolCall(reply)) return reply
+        // Only the app's own lines are left of it.
+        if (reply.isBlank()) return if (kernelAIToolSet.calendarCreateRefusedThisTurn() && CalendarEventRequest.NOT_ADDED !in linesAside) calendarReply("", claims) else honestWords("", claims)
+        return honestReply(replyBesideRefusal(reply, claims.gate).ifBlank { replyWithoutText(claims.gate) ?: reply }, claims)
+    }
+
+    /** The reply when the model has no words for the rest beside a command (#3167) or after a refused call (#3183), else null. */
+    private fun replyWithoutText(gate: FramedTurnGate?): String? {
+        val refused = kernelAIToolSet.gateRefusalsInTurn()
+        return when {
+            gate == null || (!gate.besideCommand && refused.isEmpty()) -> null
+            gate.besideCommand -> "${if (refused.isEmpty()) FramedTurnGate.NOTHING_ELSE_DONE else RefusedCallReply.line(refused, "", startedContacts())} ${FramedTurnGate.SAY_THE_REST_AGAIN}"
+            gate.ranIntents.containsAll(refused) -> FramedTurnGate.ALREADY_DONE
+            else -> if (callClaims.opening.isEmpty()) FramedTurnGate.REFUSAL else RefusedCallReply.line(refused, "", startedContacts())
+        }
+    }
+
+    /** [reply] without its claims that it kept how a password is, or null when it has none. The user asked for no save and hears of none (#3162). */
+    private fun withoutStateClaims(reply: String): String? =
+        codeReply(reply, otherActionRan = false)?.replace(SECRET_NOT_SAVED, "")?.trim()?.ifEmpty { STATE_NOT_KEPT }
+
+    /** The reply after a text-form save_memory call was refused, or null for any other failure (#2452). The words around the call are the answer. */
+    private fun refusedTextSaveReply(raw: String, failure: SkillResult.Failure): String? {
+        if (failure.error != SAVE_NOT_SUPPORTED && failure.error != SECRET_NOT_SAVED && failure.error != STATE_NOT_KEPT) return null
+        val answer = ToolCallExtractor.saveMemoryCall(raw)?.let { raw.removeRange(it.range).trim() }.orEmpty()
+        val honest = if (failure.error == SECRET_NOT_SAVED) codeReply(answer, otherActionRan = false) else if (failure.error == STATE_NOT_KEPT) withoutStateClaims(answer) else null
+        return honest ?: if (answer.isBlank()) failure.error else replyAfterRefusedSave(answer, userAskedForSave(), failure.error, "")
+    }
+
+    private fun saveReported(): Boolean =
+        askedSaveReport != null || (kernelAIToolSet.saveFailedInTurn() && userAskedForSave() && kernelAIToolSet.saveReportInTurn().isNotBlank())
+
+    private fun userAskedForSave(): Boolean {
+        val messages = _messages.value
+        val asked = messages.indexOfLast { it.role == ChatMessage.Role.USER }
+        if (asked < 0) return false
+        return SaveRequest.isAsked(messages[asked].content, messages.take(asked).lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.content)
+    }
+
+    /** "Save that" and nothing else is answered here, before the model (#3143). False when the model must read it. */
+    private suspend fun answerSaveThat(convId: String, text: String): Boolean {
+        val earlier = _messages.value.dropLast(1)
+        if (!SaveRequest.isForTheApp(text, earlier.lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT }?.content)) return false
+        return saveBefore(convId, text, earlier)
+    }
+
+    /** Saves what the user said in [earlier] and shows the result. False when the model must read it. */
+    private suspend fun saveBefore(convId: String, text: String, earlier: List<ChatMessage>): Boolean {
+        val skill = skillRegistry.get("save_memory") as? SaveMemorySkill ?: return false
+        val statedIn = listOfNotNull(earlier.lastOrNull { it.role == ChatMessage.Role.USER }?.id)
+        val result = skill.saveThat(text, convId, statedIn) ?: return false
+        if (result is SkillResult.Failure) {
+            result.lockGateHoldText()?.let { hold -> replyLockGateHold(convId, hold); return true }
+            appendAssistantMessage(convId, result.error, shouldIndex = false, spokenSummary = result.error)
+            return true
+        }
+        val reply = (result as? SkillResult.Success)?.content ?: (result as? SkillResult.DirectReply)?.content ?: return false
+        appendAssistantMessageWithToolCall(
+            convId = convId,
+            content = reply,
+            skillName = "save_memory",
+            requestJson = org.json.JSONObject(mapOf("content" to text)).toString(),
+            isSuccess = true,
+            spokenSummary = spokenSummaryFrom(result),
+        )
+        return true
+    }
+
+    /** The turn's last executable native tool call, or null when none ran. */
+    private fun terminalToolCallInfo(): ToolCallInfo? = kernelAIToolSet.terminalToolName()?.let { name ->
+        ToolCallInfo(
+            skillName = name,
+            requestJson = kernelAIToolSet.terminalToolRequest() ?: "",
+            resultText = kernelAIToolSet.terminalToolDetail() ?: "",
+            isSuccess = kernelAIToolSet.terminalToolSucceeded(),
+            presentation = kernelAIToolSet.terminalToolPresentation(),
+            spokenSummary = kernelAIToolSet.terminalToolSpokenSummary()
+                ?: kernelAIToolSet.terminalToolPresentation()?.toSpokenSummary(),
+        )
+    }
+
+    /** [OutsideContent.runs] when the last reply was stored. A run after it belongs to the next reply. */
+    private val outsideRunsStored = java.util.concurrent.atomic.AtomicLong(OutsideContent.runs())
+
+    /** The call the router, a recovery or a slot answer ran in this turn, until a reply is stored. */
+    private var ranCall: Pair<String, Map<String, String>>? = null
+
+    /**
+     * The text or email that a reply without a call card is about: one that ran, or one that waits for an answer. Stored with the
+     * reply, so the chat summary knows which of the user's words are told to someone else (#2922). The chat does not show it.
+     */
+    private fun messageCallOf(convId: String): String? {
+        val ran = ranCall
+        ranCall = null
+        val open = slotFillerManager.pendingRequestFor(convId)?.let { it.intentName to it.existingParams }
+        val offered = pendingConfirmationIntent?.let { it.intentName to it.params }
+        val held = if (LockedActionGate.isHeldIn(convId)) LockedActionGate.pendingCall(convId) else null
+        val heldCall = held?.let { (LockedActionGate.intentNameOf(it) ?: it.skillName) to it.arguments }
+        return listOfNotNull(ran, open, offered, heldCall).firstNotNullOfOrNull { (intent, params) -> StoredRequestTurns.messageCall(intent, params) }
+    }
+
+    /** Stores a reply. Every assistant row goes through here, so a reply that may hold outside content is always marked (#2452). */
+    private suspend fun storeReply(
+        convId: String,
+        content: String,
+        thinking: String? = null,
+        toolCallJson: String? = null,
+        messageId: String = UUID.randomUUID().toString(),
+    ): String {
+        val runs = OutsideContent.runs()
+        val outside = outsideRunsStored.get() != runs
+        val storedCall = toolCallJson ?: messageCallOf(convId)
+        val started = StartedContacts.notStored()
+        val savedId = conversationRepository.addMessage(
+            convId, "assistant", content, thinking,
+            toolCallJson = StartedContacts.marked(if (outside) OutsideContent.marked(storedCall) else storedCall, started),
+            messageId = messageId,
+        )
+        // After the write: when it is cancelled or fails, the mark goes to the next reply. A lost mark is the unsafe side.
+        outsideRunsStored.set(runs)
+        // A reply that is not on screen (a chat being closed) has nothing to keep them on, and its row has them.
+        if (started.isNotEmpty()) _messages.update { all -> all.map { if (it.id == messageId) it.copy(started = started) else it } }
+        StartedContacts.stored(started)
+        return savedId
     }
 
     /**
@@ -1795,7 +2759,7 @@ class ChatViewModel @Inject constructor(
         // Model still not ready (e.g. file absent) — tell the user and bail.
         appendAssistantMessage(
             convId,
-            wikipediaFallbackText ?: "Still loading the AI model, please try again in a moment.",
+            callClaims.first(wikipediaFallbackText ?: "Still loading the AI model, please try again in a moment."),
             shouldIndex = false,
             speak = !safeRunIntentTest,
             persist = !safeRunIntentTest,
@@ -1850,12 +2814,12 @@ class ChatViewModel @Inject constructor(
             } else {
                 null
             }
-            appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false, speak = false)
+            appendAssistantMessage(convId, callClaims.first(THERMAL_CRITICAL_NOTICE), shouldIndex = false, speak = false)
             drained?.await()
         }
         if (!voiceTurn) return
         pendingVoiceReply = true
-        speakAssistantReplyIfNeeded(THERMAL_CRITICAL_NOTICE)
+        speakAssistantReplyIfNeeded(callClaims.first(THERMAL_CRITICAL_NOTICE))
     }
 
     /** True at CRITICAL heat, where a turn must not load or run the model (#2324). Logs each refusal. */
@@ -1865,11 +2829,48 @@ class ChatViewModel @Inject constructor(
         return true
     }
 
+    /** Which reply a blank pass shows when the last tool needed access or failed for the user (#3120). The log names the case only. */
+    private enum class BlankToolReplyCase(val logLabel: String) {
+        ACCESS("the access reply"),
+        FAILURE("the failure message"),
+    }
+
+    /**
+     * The reply for a blank pass after a tool ran, when the terminal tool needed access or failed with a message for the user (#3120).
+     * Access uses the router path's text. Calendar uses the model-route wording, and the blank path then opens Android's prompt
+     * once (see [openCalendarPromptForBlankTurn]). Null when neither applies: the caller keeps the general line.
+     */
+    private fun blankReplyForLastTool(toolSet: KernelAIToolSet): Pair<BlankToolReplyCase, String>? {
+        toolSet.terminalToolCapabilityRequiredInCurrentAttempt()?.let { key ->
+            val text = when (key) {
+                CapabilityKey.CalendarLookup, CapabilityKey.CalendarWrite -> calendarPermissionReply(key, retryOnGrant = false)
+                else -> key.requiredReply()
+            }
+            return BlankToolReplyCase.ACCESS to text
+        }
+        return toolSet.terminalToolUserFailureInCurrentAttempt()?.let { BlankToolReplyCase.FAILURE to it }
+    }
+
+    /**
+     * Opens Android's calendar prompt for a blank turn's calendar need. It adds no message: the reply is already shown (#3120).
+     */
+    private suspend fun openCalendarPromptForBlankTurn(capability: CapabilityKey) {
+        val permissions = calendarPermissionsFor(capability) ?: return
+        clearPendingCalendarPermission()
+        _events.emit(UiEvent.RequestCalendarPermission(permissions))
+    }
+
     /** The blank-response fallback line: after a retry, or with no retry because a tool already ran (#2419). */
-    private fun logBlankFallback(afterToolWithoutRetry: Boolean, toolConfirmationShown: Boolean = false) {
+    private fun logBlankFallback(
+        afterToolWithoutRetry: Boolean,
+        toolConfirmationShown: Boolean = false,
+        lastToolCase: BlankToolReplyCase? = null,
+    ) {
         Log.w(
             "KernelAI",
             when {
+                afterToolWithoutRetry && lastToolCase != null ->
+                    "blank_response_guard: 0 tokens after a tool ran — no retry, showing ${lastToolCase.logLabel}"
                 afterToolWithoutRetry && toolConfirmationShown ->
                     "blank_response_guard: 0 tokens after a tool ran — no retry, showing the tool's confirmation"
                 afterToolWithoutRetry -> "blank_response_guard: 0 tokens after a tool ran — no retry, showing fallback"
@@ -1937,6 +2938,7 @@ class ChatViewModel @Inject constructor(
         clearContextEstimates()
         turnsSinceReset = 0
         historyReplayReason = null
+        startLiveWindow(null)
         pendingConfirmationIntent = null
         forgetMemoryPending?.clear()
         return try {
@@ -1970,6 +2972,39 @@ class ChatViewModel @Inject constructor(
             false
         }
 
+    /** Jandal's latest reply before the turn whose assistant message is [assistantMsgId] (#3053: read by the calendar gate). */
+    /** #3053: the honest reply for a refused calendar create, beside a question about an alarm. Null when nobody speaks of an event. */
+    private fun calendarRefusalReply(reply: String): String? =
+        if (kernelAIToolSet.calendarCreateRefusedThisTurn() && isCalendarLineDue(reply)) calendarReply(reply, claims = null) else null
+
+    /** The app says that no event was added: the user agreed to one, or a refused one is what this turn is about (#3053, #3178). */
+    private fun isCalendarLineDue(modelReply: String = ""): Boolean = kernelAIToolSet.calendarAgreedNotMade() ||
+        (kernelAIToolSet.calendarCreateRefusedThisTurn() && (kernelAIToolSet.calendarTopicThisTurn() || !isHarmlessAfterRefusal(modelReply))) ||
+        (kernelAIToolSet.calendarOfferedNotMade() && (CalendarEventRequest.isTopicOf(modelReply) || CalendarEventRequest.claimsCalendarChange(modelReply)))
+
+    /** #3053: the honest reply when a calendar create was refused and the model wrote nothing. Null otherwise. */
+    private fun calendarRefusalFallback(): String? =
+        if (isCalendarLineDue()) calendarReply("", claims = null) else null
+
+    /** The same for a [reply] that claims something that was not done: only the sentences that claim it go. */
+    private fun calendarRefusalFallback(reply: String, claims: ClaimChecks): String? {
+        if (!isCalendarLineDue(reply)) return null
+        if (looksLikeRawToolCall(reply) || looksLikeUnambiguousToolCall(reply)) return calendarReply("", claims)
+        if (kernelAIToolSet.calendarCreateRefusedThisTurn()) return honestReply(reply, claims)
+        return aroundOwnLines(honestReply(reply, claims), claims) { words ->
+            words.split(KEEPS_BOUNDARY).filterNot { looksLikeToolConfirmation(it, claims.savedMemory, onlyDone = true) }.joinToString("").trim()
+        }
+    }
+
+    /** The user turn before [text] (#3053: read by the calendar gate). The current message is skipped if it is already listed. */
+    private fun previousUserMessageBefore(text: String): String? {
+        val users = _messages.value.filter { it.role == ChatMessage.Role.USER }
+        return (if (users.lastOrNull()?.content == text) users.dropLast(1).lastOrNull() else users.lastOrNull())?.content
+    }
+
+    private fun previousAssistantReplyBefore(assistantMsgId: String): String? =
+        _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content
+
     private fun recordConversationEpoch() {
         conversationEpochSeen = inferenceEngine.conversationEpoch.value
     }
@@ -1984,6 +3019,8 @@ class ChatViewModel @Inject constructor(
         userMsgId: String,
         ranIntents: Set<String> = emptySet(),
         failedIntents: Set<String> = emptySet(),
+        savedMemories: List<String> = emptyList(),
+        takenBack: String? = null,
     ): FramedTurnGate? {
         val gate = framedFallThrough?.let {
             FramedTurnGate(
@@ -1994,6 +3031,10 @@ class ChatViewModel @Inject constructor(
                 readOnly = it.frame != null,
                 ranIntents = ranIntents,
                 failedIntents = failedIntents,
+                savedMemories = savedMemories,
+                userName = if (savedMemories.isEmpty() && takenBack == null) null else runCatching { userProfileRepository.getName() }.getOrNull(),
+                takenBack = takenBack,
+                besideCommand = it.frame == QuickIntentRouter.FallThroughFrame.BesideCommand,
             )
         }
         framedFallThrough?.let { fallThrough ->
@@ -2045,6 +3086,9 @@ class ChatViewModel @Inject constructor(
                         toolCall = entity.toolCallJson?.let(::toolCallInfoFromJson),
                         // ADR 0023: the engine keeps a framed message's hand-off, saved at send time (#2668).
                         engineContent = entity.engineContent,
+                        forgetState = entity.forgetState,
+                        exchangeTokens = entity.exchangeTokens,
+                        started = StartedContacts.of(entity.toolCallJson),
                     )
                 }
                 // History is in Room but not in LiteRT's KV cache — replay on next send.
@@ -2371,7 +3415,7 @@ class ChatViewModel @Inject constructor(
         spokenSummary: String? = null,
         speak: Boolean = true,
         persist: Boolean = true,
-    ) {
+    ): String? {
         val msgId = UUID.randomUUID().toString()
         val msg = ChatMessage(
             id = msgId,
@@ -2379,13 +3423,15 @@ class ChatViewModel @Inject constructor(
             content = content,
         )
         _messages.update { it + msg }
+        var savedId: String? = null
         if (persist) {
-            val savedId = conversationRepository.addMessage(convId, "assistant", content)
-            if (shouldIndex) ragRepository.indexMessage(savedId, convId, content)
+            savedId = storeReply(convId, content, messageId = msgId)
+            if (shouldIndex) indexForRag(savedId, convId, content) else leaveOutOfIndex(savedId)
         }
         if (speak) {
             speakAssistantReplyIfNeeded(content, spokenSummary)
         }
+        return savedId
     }
 
     /**
@@ -2396,8 +3442,10 @@ class ChatViewModel @Inject constructor(
         setIntroPending(false)
         pendingVoiceReply = submitMode == SubmitMode.Voice
         val replyId = UUID.randomUUID().toString()
+        // Both rows are saved under the ids on screen, so a later forget mark reaches the same message (#2939).
+        val userUiId = UUID.randomUUID().toString()
         _messages.update {
-            it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text)
+            it + ChatMessage(id = userUiId, role = ChatMessage.Role.USER, content = text)
         }
         _messages.update {
             it + ChatMessage(id = replyId, role = ChatMessage.Role.ASSISTANT, content = IntroChat.SAVING_PLACEHOLDER)
@@ -2407,20 +3455,28 @@ class ChatViewModel @Inject constructor(
             try {
                 // Back during the extraction must not lose the save, so the work runs outside this scope's cancellation.
                 outcome = withContext(NonCancellable) {
-                    conversationRepository.addMessage(convId, "user", text)
+                    conversationRepository.addMessage(convId, "user", text, messageId = userUiId)
                     val result = if (IntroChat.isSkip(text)) {
                         IntroChat.SKIP_REPLY to false
                     } else {
+                        // A code or password goes into the profile only when the user asks for it (#2981).
+                        val toKeep = UnaskedSecrets.without(text, listOf(UnaskedSecrets.Said(byUser = true, text)))
                         val combined = IntroChat.combined(
                             existing = userProfileRepository.get(),
-                            reply = text,
+                            reply = toKeep,
                             maxLength = userProfileRepository.maxLength,
                         )
-                        val ok = saveIntroText(combined)
-                        val message = if (ok) IntroChat.savedReply(userProfileRepository.getName()) else IntroChat.SAVE_FAILED_REPLY
+                        val ok = toKeep.isNotBlank() && saveIntroText(combined)
+                        val message = when {
+                            toKeep.isBlank() -> SECRET_NOT_SAVED
+                            !ok -> IntroChat.SAVE_FAILED_REPLY
+                            toKeep != text -> IntroChat.savedReply(userProfileRepository.getName()) + "\n\n" + SECRET_NOT_SAVED
+                            else -> IntroChat.savedReply(userProfileRepository.getName())
+                        }
                         message to ok
                     }
-                    conversationRepository.addMessage(convId, "assistant", result.first)
+                    storeReply(convId, result.first, messageId = replyId)
+                    leaveOutOfIndex(replyId)
                     result
                 }
             } finally {
@@ -2443,7 +3499,7 @@ class ChatViewModel @Inject constructor(
                 }
             }
             val (reply, saved) = outcome ?: return@launch
-            speakAssistantReplyIfNeeded(reply, if (saved) IntroChat.SAVED_SPOKEN else null)
+            speakAssistantReplyIfNeeded(reply, IntroChat.SAVED_SPOKEN.takeIf { saved && SECRET_NOT_SAVED !in reply })
         }
     }
 
@@ -2534,6 +3590,7 @@ class ChatViewModel @Inject constructor(
         spokenSummary: String? = null,
         speak: Boolean = true,
         persist: Boolean = true,
+        indexed: Boolean = true,
     ) {
         val msgId = UUID.randomUUID().toString()
         val toolCall = ToolCallInfo(
@@ -2552,16 +3609,68 @@ class ChatViewModel @Inject constructor(
         )
         _messages.update { it + msg }
         if (persist) {
-            val savedId = conversationRepository.addMessage(
-                convId, "assistant", content,
+            val savedId = storeReply(
+                convId, content,
                 toolCallJson = toolCall.toJsonString(),
+                messageId = msgId,
             )
-            if (shouldIndexToolCallResult(skillName)) ragRepository.indexMessage(savedId, convId, content)
+            if (skillName in FORGET_INTENTS) recordForgetTurn(skillName, savedId, isFailedUndo = content == ForgetMemoryReplies.UNDO_FAILED)
+            if (indexed && shouldIndexToolCallResult(skillName)) indexForRag(savedId, convId, content) else leaveOutOfIndex(savedId)
         }
         if (speak) {
             speakAssistantReplyIfNeeded(content, spokenSummary)
         }
     }
+
+    /**
+     * #2939: marks the forget-flow turn that just ran, whatever its outcome: the whole request, also when it has a second
+     * statement (#3006), the reply, and for a confirm the yes or choice turn. The message that
+     * stated the fact is marked only when a forget runs, in the repository, so a "no" leaves the fact replayable.
+     */
+    private suspend fun recordForgetTurn(skillName: String, savedId: String?, isFailedUndo: Boolean = false) {
+        val pending = forgetMemoryPending ?: return
+        val turnId = pending.requestMessageId
+        val ids = when (skillName) {
+            in FORGET_INTENTS -> listOfNotNull(savedId, turnId)
+            else -> emptyList()
+        }
+        conversationRepository.markForgetCommand(ids)
+        val hasForgotten = skillName == "confirm_forget_memory" && pending.lastOutcome == ForgetOutcome.FORGOTTEN
+        if (hasForgotten || (skillName == "undo_forget" && pending.lastOutcome == ForgetOutcome.UNDONE)) requestHistoryReplay("forgotten")
+        syncForgetStateInChat()
+        // #2960: "undo" and the button mean the forget of this reply, also when an undo failed and can be tried again.
+        if (savedId != null && (hasForgotten || isFailedUndo)) ForgetUndo.repliedWith(savedId)
+    }
+
+    /**
+     * True when any chat marked forget turns since this screen last copied them (#2939). A counter in the repository,
+     * so an ordinary send reads no messages.
+     */
+    private fun forgetMarksChangedSinceSync(): Boolean {
+        val version = conversationRepository.forgetMarkVersion()
+        if (version == seenForgetMarkVersion) return false
+        seenForgetMarkVersion = version
+        return true
+    }
+
+    /**
+     * #3050: a reply that was being written while a forget ran is marked as forgotten when it is saved, so it is not
+     * indexed, replayed or searched. The history is rebuilt without it before the next turn.
+     */
+    private suspend fun markReplyIfForgotDuringTurn(savedId: String, forgetCountAtStart: Long = forgetCountAtTurnStart) {
+        if (!conversationRepository.markIfForgotSince(savedId, forgetCountAtStart)) return
+        leaveOutOfIndex(savedId)
+        syncForgetStateInChat()
+        requestHistoryReplay("forgotten")
+    }
+
+    /** #2939: copies the stored forget state onto the chat's messages. No history rebuild; see [recordForgetTurn]. */
+    private suspend fun syncForgetStateInChat() {
+        val convId = conversationId ?: return
+        val stored = conversationRepository.getMessagesOnce(convId).associate { it.id to it.forgetState }
+        _messages.update { list -> list.filterNot { ForgetState.isRemoved(it.id) }.map { if (stored[it.id] == it.forgetState) it else it.copy(forgetState = stored[it.id]) } }
+    }
+
     /**
      * Re-executes a QIR call (weather or calendar) after its permission is granted. The user message was
      * already persisted by [sendMessage], so this path appends only the resulting assistant message.
@@ -2587,6 +3696,10 @@ class ChatViewModel @Inject constructor(
         }
 
         when (val result = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.OTHER)) {
+            is SkillResult.SlotQuestion -> {
+                openSkillQuestion(convId, pending.intentName, callParams, result.request)
+                return
+            }
             is SkillResult.DirectReply -> appendAssistantMessageWithToolCall(
                 convId = convId,
                 content = result.content,
@@ -2829,7 +3942,7 @@ class ChatViewModel @Inject constructor(
             chatRetryPromptPending = true
             try {
                 val spoken = voiceOutputController.speakRetryPrompt(retry)
-                if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceReask text=\"$retry\" spoken=$spoken")
+                if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceReask textLen=${retry.length} spoken=$spoken")
                 if (!spoken) return@launchChatVoiceAttempt errorMessage
                 // #2508: the mic reopens a short moment after playback stops, so the speaker's tail is not captured.
                 if (echoGuard) reaskEchoPrompt = retry
@@ -3311,7 +4424,7 @@ class ChatViewModel @Inject constructor(
         if (alreadyPresent && !LockedActionGate.isHeldIn(conversationId)) {
             forceMinimalContextForNextMessage = false
             savedStateHandle["minimalContext"] = false
-            Log.d("ChatViewModel", "Skipping duplicate initial query after restore: $normalized")
+            Log.d("ChatViewModel", "Skipping duplicate initial query after restore: len=${normalized.length}")
             InferenceGenerationService.endVoiceHandoff(quickActionHoldSeq)
             return
         }
@@ -3319,7 +4432,7 @@ class ChatViewModel @Inject constructor(
         if (inferenceEngine.isGenerating.value) {
             activeTurnCancellationRequest.set(true)
             inferenceEngine.cancelGeneration()
-            Log.d("KernelAI", "ADB_INTENT_TRACE cancel_generation=true input=$normalized")
+            Log.d("KernelAI", "ADB_INTENT_TRACE cancel_generation=true inputLen=${normalized.length}")
         }
         // Signal sendMessage to reset the LiteRT conversation before processing,
         // preventing stale KV-cache state from contaminating the new independent command (#1190)
@@ -3367,6 +4480,76 @@ class ChatViewModel @Inject constructor(
 
     fun sendMessage() {
         sendMessage(SubmitMode.Text)
+    }
+
+    /** #3126: the keyboard's Send key while an answer is generated. Only a call for help goes through; other text stays in the box. */
+    fun sendCallForHelpWhileGenerating() {
+        // The answer can end just before the tap: then this is an ordinary send.
+        if (!inferenceEngine.isGenerating.value) sendMessage() else emergencyCallEndsTurn(_inputText.value.trim(), SubmitMode.Text)
+    }
+
+    /**
+     * #3126: a call for help never waits for the profile, the model or a reset. In the intro chat, while the model loads or answers,
+     * and for a command that comes with a reset, this opens the phone app through the make_call path and returns true. Every other
+     * turn returns false and routes as before. A running answer goes on (without speech). The intro question stays open, and a due
+     * reset is left for the next message.
+     */
+    private fun emergencyCallEndsTurn(text: String, submitMode: SubmitMode): Boolean {
+        val busy = inferenceEngine.isGenerating.value || _isLoadingModel.value || _isPreparingResponse.value
+        if (!busy && !pendingIntro && !needsConversationReset) return false
+        val convId = conversationId ?: return false
+        // A due reset drops the open question before routing, so the words are not an answer to it.
+        val openSlot = if (needsConversationReset) null else slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name
+        if (!quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)) return false
+        val routed = quickIntentRouter.route(text)
+        val call = ((routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed as? QuickIntentRouter.RouteResult.RegexMatch)
+            ?.intent ?: return false
+        // #3064: what the reply adds about the other parts of the words, which do not run.
+        val note = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
+        fun noted(reply: String) = listOfNotNull(reply, note).joinToString(" ")
+
+        stopVoicePlayback(leaveHandoffAck = true)
+        suppressVoiceOutputForCurrentResponse = false
+        if (busy) _voiceMode.value = null
+        replaceInputText("")
+        // As in a normal turn, a call for help ends an open question and a held action, so a later "yes" runs nothing old.
+        dropQuestionsForEmergencyCall(convId)
+        pendingPlaceDidYouMean = null
+        if (LockedActionGate.isHeldIn(convId)) LockedActionGate.cancelPending()
+        val firstMessage = _messages.value.isEmpty()
+        _messages.update { it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text) }
+        viewModelScope.launch {
+            val skill = skillRegistry.get(call.intentName)
+            val params = if (skill != null) call.params else mapOf("intent_name" to call.intentName) + call.params
+            val result = (skill ?: skillRegistry.get("run_intent"))?.let { SkillOutcomeEvents.execute(it, params, IntentRoute.QUICK_REGEX) }
+            conversationRepository.addMessage(convId, "user", text)
+            if (firstMessage && _conversationTitle.value == null && !titleGenerationStarted) {
+                val placeholder = text.trim().replace('\n', ' ').take(40) + "…"
+                conversationRepository.renameConversation(convId, placeholder)
+                _conversationTitle.value = placeholder
+                titleIsPlaceholder = true
+            }
+            // Set only when the reply is there: a running answer that ends before this must not take the voice flag.
+            val voice = submitMode == SubmitMode.Voice
+            when (result) {
+                is SkillResult.DirectReply -> {
+                    appendAssistantMessageWithToolCall(convId, noted(result.content), call.intentName, params.toString(), isSuccess = true, speak = false)
+                    pendingVoiceReply = voice
+                    speakAssistantReplyIfNeeded(noted(result.content), spokenSummaryFrom(result)?.let(::noted))
+                }
+                is SkillResult.CapabilityRequired -> {
+                    pendingVoiceReply = voice
+                    presentCapabilityRequired(convId, text, call.intentName, call.params, submitMode, result)
+                }
+                else -> {
+                    val reply = (result as? SkillResult.Success)?.content ?: (result as? SkillResult.Failure)?.error ?: "I couldn't complete that request."
+                    appendAssistantMessage(convId, noted(reply), shouldIndex = false, speak = false)
+                    pendingVoiceReply = voice
+                    speakAssistantReplyIfNeeded(noted(reply), result?.let(::spokenSummaryFrom)?.let(::noted))
+                }
+            }
+        }
+        return true
     }
 
     fun logFirstVisibleResponseFeedback() {
@@ -3431,6 +4614,8 @@ class ChatViewModel @Inject constructor(
             return
         }
 
+        if (!safeRunIntentTest && emergencyCallEndsTurn(text, submitMode)) return
+
         // Voice mode: if generating or loading, reset voice state and return (preserves original behaviour)
         // #2673 (M2): a yes or no to a live hold needs no engine, so it is answered while the engine is busy.
         val holdAnswer = conversationId?.let { LockedActionGate.isHeldIn(it) } == true &&
@@ -3463,6 +4648,8 @@ class ChatViewModel @Inject constructor(
         }
         pendingVoiceReply = submitMode == SubmitMode.Voice
         modelTurnCalendarRequest = null
+        pendingStopSpeech = ""
+        pendingLeadSpeech = ""
 
         // Synchronous flag set — collapses the TOCTOU window before coroutine dispatch
         if (!inferenceEngine.isReady.value) {
@@ -3495,6 +4682,12 @@ class ChatViewModel @Inject constructor(
         var turnInFlightUserMsgId = ""
         // This turn's framed gate (ADR 0023 PR 2a). Captured by the launch, so the field it mirrors can be reset by a later send.
         var turnGate: FramedTurnGate? = null
+        // #3053: a router hand-off that already asked for a calendar event. Local to this send, so it ends with the turn.
+        var turnCalendarConfirmed = false
+        // What the model is asked: the hand-off of a joined turn, not the parts that already ran (#2956).
+        var modelText = text
+        val removalsBefore = RemovalRuns.count()
+        var changeTakenBack = false
 
         viewModelScope.launch {
             logTurnStage("coroutine_started")
@@ -3518,12 +4711,18 @@ class ChatViewModel @Inject constructor(
             // #2673: a handed-over or held locked action is asked or answered before the reset, routing or generation.
             // Kept to one call here: sendMessage's coroutine is at the JVM method-size limit.
             // #2682 round 7 (M-b): a hold answer is taken before beginTurn, so it never resets an in-flight turn's gate state.
+            startCallClaims(text)
             if (lockedHoldEndsTurn(convId, text, submitMode, handoffSeq)) return@launch
             LockedActionGate.beginTurn(convId)
+            routerRan = null
+            saveDropped = false
+            dropHeldClockUnlessConfirmed(convId, text)
             // Tracks whether this turn had a conversation reset (independent command).
             // Used by the history replay section to exclude previous independent-command
             // messages from the system prompt, preventing stale tool-bias carryover (#1190).
             var wasConversationReset = false
+            // Set by an independent-command reset: the live window then starts at this turn's message (#2875, B3).
+            var liveWindowRestartsAtTurn = false
             // Reset LiteRT conversation for independent commands (ADB test, widget, side-key)
             // to prevent stale KV-cache carryover between invocations (#1190).
             // Also clear all ViewModel-level mutable state that could leak:
@@ -3546,6 +4745,8 @@ class ChatViewModel @Inject constructor(
                 } else {
                     historyReplayReason = null
                 }
+                // The reset leaves the native conversation without history, so this turn's message starts the live window (B3).
+                liveWindowRestartsAtTurn = true
                 clearContextEstimates()
                 turnsSinceReset = 0
                 // A replay this turn rebuilds the conversation, so it is the reset. Otherwise a fresh
@@ -3576,6 +4777,8 @@ class ChatViewModel @Inject constructor(
             // Hoisted so the Complete handler can index the user message after knowing whether
             // any device-action tools were called during LLM inference.
             var savedUserMsgId = ""
+            // The user messages a memory the model saves in this turn may come from: this one and the one before it (#1828).
+            var memorySourceIds = emptyList<String>()
 
             // Overflow-recovery rebuild, assigned inside the pre-inference block that owns the history locals (#2409).
             // Returns whether the blank-response retry fits beside the rebuilt conversation (#2404). Other rebuilds return true.
@@ -3585,23 +4788,28 @@ class ChatViewModel @Inject constructor(
             // Honest-failure persistence, shared by the pre-send window check and the generation paths (#2410).
             var gatedPromptTokens = 0
             var loadSkillAbortProbeFailurePersisted = false
-            suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE) {
+            // #3135: a fact this turn did save is reported, so that the reply agrees with what is stored.
+            suspend fun persistHonestActionFailure(thinking: String?, message: String = askedSaveReport ?: HONEST_ACTION_FAILURE, isModelText: Boolean = false) {
                 // #2673: a held or refused turn ends with the gate's text, not the generic failure (see deliverLockGateHoldIfPending).
                 if (deliverLockGateHoldIfPending(convId, assistantMsgId)) return
+                keepFailedTurnIndexable(convId, text)
+                val reply = finalReplyText(message, isModelText)
                 _messages.update { msgs ->
                     msgs.map {
                         if (it.id == assistantMsgId) {
-                            it.copy(content = message, isStreaming = false)
+                            it.copy(content = reply, isStreaming = false)
                         } else it
                     }
                 }
                 if (!safeRunIntentTest || loadSkillAbortProbe) {
-                    conversationRepository.addMessage(convId, "assistant", message, thinking)
+                    storeReply(convId, reply, thinking, messageId = assistantMsgId)
+                    if (isModelText) markReplyIfForgotDuringTurn(assistantMsgId)
+                    if (!isModelText || replyRepeatsMemorySearch()) leaveOutOfIndex(assistantMsgId)
                     if (loadSkillAbortProbe) {
                         loadSkillAbortProbeFailurePersisted = true
                     }
                 }
-                finalizeVoicePlaybackForResponse(message)
+                finalizeVoicePlaybackForResponse(reply.replaceFirst("✓ ", ""))
                 activeStreamingMsgId = null
                 activeStreamingPersistenceDisabled = false
                 activeStreamingContent = StringBuilder()
@@ -3609,6 +4817,21 @@ class ChatViewModel @Inject constructor(
             try {
             _isPreparingResponse.value = true
             val userMsgId = UUID.randomUUID().toString()
+            if (liveWindowRestartsAtTurn) startLiveWindow(userMsgId)
+            // #2939: the forget matcher leaves this request out by id, and the forget marks apply to it.
+            forgetMemoryPending?.requestMessageId = userMsgId
+            // Marks made by another chat screen reach this chat's messages before its history is built (#2939).
+            // Only while a forget is in flight: an ordinary send must not read the chat's messages again.
+            if (forgetMarksChangedSinceSync()) {
+                val before = _messages.value.associate { it.id to it.forgetState }
+                syncForgetStateInChat()
+                // The native conversation still holds a message that was forgotten from another screen (#3050), or lacks one that
+                // an undo there brought back (#2960).
+                if (_messages.value.size != before.size || _messages.value.any { it.id in before && (it.forgetState == null) != (before[it.id] == null) }) requestHistoryReplay("forgotten")
+            }
+            forgetCountAtTurnStart = conversationRepository.forgetCount()
+            activeReplyIsMemorySearchAnswer = false
+            ranCall = null
             val userMessage = ChatMessage(
                 id = userMsgId,
                 role = ChatMessage.Role.USER,
@@ -3624,6 +4847,7 @@ class ChatViewModel @Inject constructor(
                 liveTurns[userMsgId] = LiveTurn(convId, turnCancellationRequest)
                 conversationRepository.addUserMessageMarkingPending(convId, userMsgId, text, ProcessToken.value)
                 savedUserMsgId = userMsgId
+                memorySourceIds = _messages.value.filter { it.role == ChatMessage.Role.USER }.takeLast(2).map { it.id }
             }
             // User indexing is deferred to the LLM Complete handler — skipped for non-indexable
             // device tools and safe debug probes.
@@ -3636,7 +4860,7 @@ class ChatViewModel @Inject constructor(
                 conversationRepository.renameConversation(convId, placeholder)
                 _conversationTitle.value = placeholder
                 titleIsPlaceholder = true
-                Log.d("KernelAI", "Set placeholder title for $convId: \"$placeholder\"")
+                Log.d("KernelAI", "Set placeholder title for $convId: len=${placeholder.length}")
             }
 
             // MiniLM classifier loads async (up to 90s for phrase vectors). On cold boot,
@@ -3655,7 +4879,7 @@ class ChatViewModel @Inject constructor(
             // #2413: a cancel word ends a place question with nothing acted on, as it does a slot question. A yes or no
             // ("no thanks") is still an answer to it (H1).
             if (placeAnswer == PlaceDidYouMeanAnswer.Other && endPlaceQuestionOnCancelWord(convId, text)) return@launch
-            val routedText = placeQuestion?.let { question ->
+            val routedText = takeLaterAction(text) ?: placeQuestion?.let { question ->
                 when (placeAnswer) {
                     PlaceDidYouMeanAnswer.Yes -> question.suggestedText
                     PlaceDidYouMeanAnswer.No -> question.originalText
@@ -3672,14 +4896,30 @@ class ChatViewModel @Inject constructor(
             // Keep the exact DEBUG recovery follow-up on ordinary model generation, not QIR actions.
             // A joined request (Clauses) runs below through the clause runner. The meal planner reads it as a route, so an
             // active plan takes a joined input the same as a single one (owner, 18 Dec 2026, PR #2725 review).
+            if (!safeRunIntentTest && handleMessageDelete(convId, text, userMsgId)) return@launch
+            val undoRoute = undoOfLastReply(text)
             val routerRoute = when {
                 safeRunIntentTest || isLoadSkillAbortProbeFollowUp -> null
+                undoRoute != null -> undoRoute
                 normaliseVoiceForRouting -> VoiceCommandNormalizer.routeVoiceTranscript(quickIntentRouter, routedText)
                 else -> quickIntentRouter.route(routedText)
             }
             val joinedRoute = routerRoute as? QuickIntentRouter.RouteResult.Clauses
             val mealPlannerRoute = routerRoute ?: QuickIntentRouter.RouteResult.FallThrough(input = text)
             logTurnStage("route_done")
+            // #3031: an emergency call is never an answer. It ends the open question here and is not given to the meal planner.
+            val emergencyCall = routerRoute != null && quickIntentRouter.isEmergencyCall(
+                routedText,
+                answerTo = slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name,
+            )
+            if (emergencyCall) dropQuestionsForEmergencyCall(convId)
+            // Review r1 M1 / H3: a command the router recognises ends an open did-you-mean contact question, so the
+            // command runs and a later yes cannot dial the bound contact. Only one "Did you mean" question is open.
+            if (!safeRunIntentTest && ContactChoiceResolver.isCommandRoute(routerRoute) &&
+                slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name == CONTACT_CHOICE_SLOT
+            ) {
+                slotFillerManager.dropPendingFor(convId)
+            }
             val explicitMealPlannerStart = when (mealPlannerRoute) {
                 is QuickIntentRouter.RouteResult.RegexMatch ->
                     mealPlannerRoute.intent.intentName == "start_meal_planner"
@@ -3691,10 +4931,12 @@ class ChatViewModel @Inject constructor(
                 !isLoadSkillAbortProbeFollowUp &&
                 mealPlanSessionRepository.hasActiveSessionForConversation(convId)
             // ADR 0023 PR 2a: a framed turn never starts or continues the planner, which writes meal-plan state.
-            val framedRoute = (mealPlannerRoute as? QuickIntentRouter.RouteResult.FallThrough)?.frame != null
+            // A command for later (#2703) goes to an active planner, as every message does.
+            val framedRoute = (mealPlannerRoute as? QuickIntentRouter.RouteResult.FallThrough)?.takeIf { it.later == null }?.frame != null
             if (!safeRunIntentTest &&
                 !isLoadSkillAbortProbeFollowUp &&
                 !framedRoute &&
+                !emergencyCall &&
                 (hasActiveMealPlanSession || explicitMealPlannerStart)
             ) {
                 // #2876: the planner turn returns before the non-affirmation clear below, so an offer left from an
@@ -3729,8 +4971,9 @@ class ChatViewModel @Inject constructor(
 
             // #2079 (experimental, off by default): a navigation or weather place that is a near miss of an
             // NZ place name is confirmed first. Only a yes acts on the suggested place.
-            if (!safeRunIntentTest && !placeCheckSkipped) {
-                val question = placeDidYouMeanQuestionFor(mealPlannerRoute, text)
+            // Review r1 H3: while a slot question is open, its reply is the answer, so no place question is opened here.
+            if (!safeRunIntentTest && !placeCheckSkipped && !slotFillerManager.hasPendingFor(convId)) {
+                val question = placeDidYouMeanQuestionFor(mealPlannerRoute, routedText)
                 if (question != null) {
                     pendingPlaceDidYouMean = question
                     // #2876: this turn returns before the non-affirmation clear below, so a classifier
@@ -3780,9 +5023,16 @@ class ChatViewModel @Inject constructor(
                                 runIntent to (mapOf("intent_name" to fillResult.intentName) + slotParams)
                             }
                         }
+                        // #2965: a completed slot fill is validated before it runs, as every other dispatch is. A rejected value re-asks.
+                        if (!validateBeforeDispatch(fillResult.intentName, callParams, convId, recoveryOrigin = isRecoveryFill)) return true
                         if (skill != null) {
-                            val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.SLOT_FILL)
+                            ranCall = fillResult.intentName to callParams
+                            val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.SLOT_FILL, sourceMessageIds = listOf(userMsgId))
                             when (skillResult) {
+                                is SkillResult.SlotQuestion -> {
+                                    openSkillQuestion(convId, fillResult.intentName, callParams, skillResult.request)
+                                    return true
+                                }
                                 is SkillResult.DirectReply -> {
                                     appendAssistantMessageWithToolCall(
                                         convId = convId,
@@ -3804,7 +5054,17 @@ class ChatViewModel @Inject constructor(
                                     showSettingsActionsFor(skillResult)
                                     appendAssistantMessage(convId, skillResult.error, shouldIndex = false)
                                 }
-                                else -> appendAssistantMessage(convId, "Something went wrong.", shouldIndex = false)
+                                // #3176: the results a command given in one go shows, with the same text and settings button.
+                                is SkillResult.CapabilityRequired -> presentCapabilityRequired(
+                                    convId = convId,
+                                    query = text,
+                                    intentName = fillResult.intentName,
+                                    params = callParams,
+                                    submitMode = submitMode,
+                                    result = skillResult,
+                                )
+                                is SkillResult.UnknownSkill, is SkillResult.ParseError ->
+                                    appendAssistantMessage(convId, "Something went wrong.", shouldIndex = false)
                             }
                         }
                         return true
@@ -3819,16 +5079,30 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             }
+            // #2979: a destination or weather place question takes the reply's own value ("navigate to Taupo" is "Taupo"),
+            // or is dropped for a reply that is another command ("set a timer for 5 minutes" runs as a timer).
+            if (!safeRunIntentTest && !isSlotCancelReply(text) && !isPlaceCancelReply(text)) {
+                slotFillerManager.pendingRequestFor(convId)?.takeIf { isPlaceSlot(it.missingSlot.name) }?.let { open ->
+                    val route = quickIntentRouter.route(text)
+                    if (placeReplyRunsOtherCommand(text, route, open.intentName, open.missingSlot.name, savedNameCheck)) {
+                        Log.d("KernelAI", "SlotPlace: question dropped for another command intent=${open.intentName}")
+                        slotFillerManager.dropPending(convId)
+                    }
+                }
+            }
             // #2543 — a remember save_memory sentence drops an open "Which list?" question (see consumesReplyOrDropsQuestion).
             if (!safeRunIntentTest && slotFillerManager.consumesReplyOrDropsQuestion(convId, text)) {
-                if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) return@launch
+                if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) {
+                    SlotAnswers.note(userMsgId)
+                    return@launch
+                }
             }
 
             // Confirmation shortcut (#621): if the user affirms a classifier match that
             // needed confirmation, dispatch zero-param intents directly. Parameterized
             // intents (no extracted params) inject systemContext for E4B extraction.
             // #2584 — a "no" to a forget question keeps the memories with a fixed reply; the model never sees it.
-            if (!safeRunIntentTest && keepForgetMemoryOnNegation(convId, text)) return@launch
+            if (!safeRunIntentTest && (keepForgetMemoryOnNegation(convId, text) || laterActionEndsTurn(convId, text, routerRoute))) return@launch
             val pendingConfirmation = if (safeRunIntentTest) null else pendingConfirmationIntent
             // #2673: on a locked phone a clear no to a held confirmation cancels it and ends the turn with the cancel text.
             if (pendingConfirmation != null && LockedActionGate.isLockedNow() && LockedActionPolicy.isNo(text)) {
@@ -3838,6 +5112,8 @@ class ChatViewModel @Inject constructor(
             }
             if (pendingConfirmation != null && confirmsPendingIntent(pendingConfirmation, text)) {
                 isDeviceActionExchange = true
+                // #3053: an accepted yes to the router's own calendar offer is the user asking for the event, this turn only.
+                if (pendingConfirmation.intentName == "create_calendar_event") turnCalendarConfirmed = true
                 when (val outcome = runConfirmationFastPath(convId, text, pendingConfirmation, systemContext)) {
                     FastPath.Handled -> return@launch
                     is FastPath.Continue -> systemContext = outcome.systemContext
@@ -3867,22 +5143,38 @@ class ChatViewModel @Inject constructor(
             var routeResult = joinedRoute ?: routeAfterOverride
             var ranIntents: Set<String> = emptySet()
             var failedIntents: Set<String> = emptySet()
+            var savedMemories: List<String> = emptyList()
             if (joinedRoute != null) {
                 val continuation = runClauseTurn(convId, userMsgId, joinedRoute, submitMode, normaliseVoiceForRouting, text, routedText, turnCancellationRequest)
                     ?: return@launch
                 routeResult = continuation.handOff
                 ranIntents = continuation.ranIntents
                 failedIntents = continuation.failedIntents
+                savedMemories = continuation.savedMemories
+                if (joinedRoute.handOff != null) modelText = continuation.handOff.handOff ?: text
+                changeTakenBack = takenBackDataChange(joinedRoute, text)
             }
+            // #3040: a forget joined to another command runs neither, and a fixed line says so. The model never sees it.
+            val refusedJoin = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)?.takeIf { !joinedTurn && !safeRunIntentTest }
+            // Nothing of this turn ran in the router, so "I have set a timer" is checked wherever the timer was asked for.
+            if (refusedJoin != null && dataChangeRequestedInAnySentence(text)) changeTakenBack = true
+            if (refusedJoin != null && ForgetWording.isJoined(text, isRefused = refusedJoin.frame == QuickIntentRouter.FallThroughFrame.UnsafeClauses, quickIntentRouter::isDeviceCommand)) {
+                val replyId = appendAssistantMessage(convId, ForgetMemoryReplies.JOINED, shouldIndex = false)
+                conversationRepository.markForgetCommand(listOfNotNull(userMsgId, replyId))
+                syncForgetStateInChat()
+                return@launch
+            }
+            if (refusedJoin != null && answersUnaskedCode(convId, text)) return@launch
             // ADR 0023, PR 2a: a framed fall-through is a non-tool turn. Its mutating tools are refused (FramedTurnGate),
             // and the engine history keeps the hand-off text and note, not the full message.
             val framedFallThrough = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)
                 ?.takeIf { it.frame != null && !safeRunIntentTest }
             // A joined request's unframed hand-off is armed as well, read-only off, so the model cannot run a clause twice.
             val handOffTurn = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)
-                ?.takeIf { framedFallThrough != null || ranIntents.isNotEmpty() || failedIntents.isNotEmpty() }
+                ?.takeIf { framedFallThrough != null || ranIntents.isNotEmpty() || failedIntents.isNotEmpty() || joinedRoute?.handOff != null || joinedRoute?.takenBack != null }
+            codeLineSaid = joinedRoute?.skipped.orEmpty().contains(SECRET_NOT_SAVED)
             // The gate lives in this send's closure. It is armed only for this turn's generations (#2668).
-            turnGate = beginFramedTurn(handOffTurn, userMsgId, ranIntents, failedIntents)
+            turnGate = beginFramedTurn(handOffTurn, userMsgId, ranIntents, failedIntents, savedMemories, joinedRoute?.takenBack)
             if (!safeRunIntentTest) {
                 val previousUserMessage = _messages.value.dropLast(1)
                     .lastOrNull { it.role == ChatMessage.Role.USER }
@@ -4004,6 +5296,7 @@ class ChatViewModel @Inject constructor(
                         text,
                         runCatching { userProfileRepository.getName() }.getOrNull(),
                     )
+            activeReplyIsMemorySearchAnswer = isPersonalMemoryRecall
             if (isPersonalMemoryRecall) {
                 pendingConfirmationIntent = null
                 forgetMemoryPending?.clear()
@@ -4124,8 +5417,13 @@ class ChatViewModel @Inject constructor(
                                     }
                                     Log.d("KernelAI", "RecoveryOrchestrator.Execute: intent=${UnknownIntentReplies.loggableName(recovery.intentName)} paramKeys=${UnknownIntentReplies.loggableKeys(callParams.keys)}")
                                     if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_recovery_params: $callParams")
-                                    val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.RECOVERY)
+                                    ranCall = recovery.intentName to callParams
+                                    val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.RECOVERY, sourceMessageIds = listOf(userMsgId))
                                     when (skillResult) {
+                                        is SkillResult.SlotQuestion -> {
+                                            openSkillQuestion(convId, recovery.intentName, callParams, skillResult.request)
+                                            return true
+                                        }
                                         is SkillResult.DirectReply -> {
                                             appendAssistantMessageWithToolCall(
                                                 convId = convId,
@@ -4243,6 +5541,8 @@ class ChatViewModel @Inject constructor(
                         val hasDateHint = hints["date"]?.isNotBlank() == true
                         val hasTimeHint = hints["time"]?.isNotBlank() == true
                         if (hasDateHint || hasTimeHint) {
+                            // #3053: the router matched a calendar request, so the user did ask for the event.
+                            turnCalendarConfirmed = true
                             systemContext = "[System: User wants to create a calendar event. " +
                                 "Their request: \"$rawQuery\". " +
                                 "Extract the event title, date, and time, then call " +
@@ -4282,6 +5582,7 @@ class ChatViewModel @Inject constructor(
                     if (skill != null) {
                         Log.d("KernelAI", "NativeIntentHandler.handle: intent=${UnknownIntentReplies.loggableName(matchedIntent.intentName)} paramKeys=${UnknownIntentReplies.loggableKeys(callParams.keys)}")
                         if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_params: intent=${matchedIntent.intentName} params=$callParams")
+                        ranCall = matchedIntent.intentName to callParams
                         val skillResult = SkillOutcomeEvents.execute(
                             skill,
                             callParams,
@@ -4290,6 +5591,7 @@ class ChatViewModel @Inject constructor(
                                 is QuickIntentRouter.RouteResult.ClassifierMatch -> IntentRoute.QUICK_CLASSIFIER
                                 else -> IntentRoute.OTHER
                             },
+                            sourceMessageIds = listOf(userMsgId),
                         )
                         // #2233: the weather skill of this turn may have left a geocoder-miss offer. Its prompt is the
                         // DirectReply below, and the question waits for yes/no on the next turn.
@@ -4302,15 +5604,7 @@ class ChatViewModel @Inject constructor(
                                 // #2789 — the skill paused to ask which candidate to act on: open a slot so the answer
                                 // is resolved against the candidates instead of falling through to the model. The slot
                                 // is registered before the reply is spoken, so a one-shot voice turn reopens the mic.
-                                slotFillerManager.startSlotFill(convId, skillResult.request)
-                                appendAssistantMessageWithToolCall(
-                                    convId = convId,
-                                    content = skillResult.request.promptMessage,
-                                    skillName = matchedIntent.intentName,
-                                    requestJson = callParams.toString(),
-                                    isSuccess = true,
-                                    spokenSummary = skillResult.request.promptMessage,
-                                )
+                                openSkillQuestion(convId, matchedIntent.intentName, callParams, skillResult.request)
                                 Log.d("KernelAI", "ADB_TOOL_COMPLETE commandId=$commandId intent=${matchedIntent.intentName} result=slot_question")
                                 return true
                             }
@@ -4360,6 +5654,7 @@ class ChatViewModel @Inject constructor(
                                     return true
                                 }
                                 systemContext = "[System: ${matchedIntent.intentName} — ${skillResult.content}]"
+                                if (matchedIntent.intentName !in FramedTurnGate.READ_ONLY_SKILLS) routerRan = matchedIntent.intentName to skillResult.content
                                 // E4B not loaded yet: show action result directly and skip the wrapper.
                                 // #2437: a Wikipedia turn waits for Gemma like any other turn (initGemma4 below); the
                                 // fetched result is kept as the fallback if the model cannot load.
@@ -4377,6 +5672,7 @@ class ChatViewModel @Inject constructor(
                                 }
                             }
                             is com.kernel.ai.core.skills.SkillResult.Failure -> {
+                                if (matchedIntent.intentName in SAVE_INTENTS) keepFailedTurnIndexable(convId, text)
                                 if (skillResult.fallThroughToModel) {
                                     // Preserve the original request for named-list model fallthrough.
                                     isDeviceActionExchange = false
@@ -4424,7 +5720,7 @@ class ChatViewModel @Inject constructor(
                                         return true
                                     }
                                     // Action failed — inject error context so E4B can explain naturally.
-                                    systemContext = "[System: ${matchedIntent.intentName} failed — ${skillResult.error}]"
+                                    systemContext = "[System: ${matchedIntent.intentName} failed — ${skillResult.textForModel}]"
                                 }
                             }
                             is com.kernel.ai.core.skills.SkillResult.CapabilityRequired -> {
@@ -4459,7 +5755,8 @@ class ChatViewModel @Inject constructor(
                 } else {
                     _messages.value.dropLast(1) // exclude just-added user message
                 }
-                val previousBypassUser = directBypassHistory.lastOrNull { it.role == ChatMessage.Role.USER }?.content
+                val previousBypassUserMessage = directBypassHistory.lastOrNull { it.role == ChatMessage.Role.USER }
+                val previousBypassUser = previousBypassUserMessage?.content
                 val priorImportantDateIntent = if (safeRunIntentTest) {
                     null
                 } else {
@@ -4494,8 +5791,18 @@ class ChatViewModel @Inject constructor(
                             Log.d("KernelAI", "AnaphoricIntent: slot_validation_blocked intent=${anaphoricIntent.intentName}")
                             return true
                         }
-                        val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.OTHER)
+                        val skillResult = SkillOutcomeEvents.execute(
+                            skill,
+                            callParams,
+                            IntentRoute.OTHER,
+                            // "Remember that" states nothing: the message before it is the source (#1828).
+                            sourceMessageIds = listOfNotNull(previousBypassUserMessage?.id),
+                        )
                         when (skillResult) {
+                            is SkillResult.SlotQuestion -> {
+                                openSkillQuestion(convId, anaphoricIntent.intentName, callParams, skillResult.request)
+                                return true
+                            }
                             is SkillResult.DirectReply -> {
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
@@ -4527,17 +5834,18 @@ class ChatViewModel @Inject constructor(
                                     appendAssistantMessage(convId, skillResult.error, shouldIndex = false, spokenSummary = skillResult.error)
                                     return true
                                 }
-                                systemContext = "[System: ${anaphoricIntent.intentName} failed — ${skillResult.error}]"
+                                systemContext = "[System: ${anaphoricIntent.intentName} failed — ${skillResult.textForModel}]"
                             }
                             else -> Unit
                         }
                     }
                 }
+                if (!safeRunIntentTest && !isLoadSkillAbortProbeFollowUp && answerSaveThat(convId, text)) return true
                 // #1074 deterministic local NZ answer (before Gemma init, see answerDeterministicNzTurn).
                 if (answerDeterministicNzTurn(
                         convId = convId,
                         text = text,
-                        indexText = turnGate?.handOffText ?: text,
+                        indexText = turnGate?.indexText ?: text,
                         savedUserMsgId = savedUserMsgId,
                         eligible = !safeRunIntentTest && !isLoadSkillAbortProbeFollowUp &&
                             !isPersonalMemoryRecall && explicitWikipediaQuery == null && matchedIntent == null,
@@ -4549,7 +5857,10 @@ class ChatViewModel @Inject constructor(
             }
             if (runDirectBypassAndNzTurns()) return@launch
             // Lazy-init Gemma-4 if not yet loaded (refused at CRITICAL heat, #2324).
-            if (!ensureModelForTurn(convId, safeRunIntentTest, wikipediaFallbackText)) return@launch
+            if (!ensureModelForTurn(convId, safeRunIntentTest, wikipediaFallbackText)) {
+                keepFailedTurnIndexable(convId, text)
+                return@launch
+            }
             // _isLoadingModel is always cleared by the outer finally block below.
 
             Log.d("KernelAI", "ADB_MODEL_STATE commandId=$commandId status=generating route=llm_fallthrough")
@@ -4596,7 +5907,7 @@ class ChatViewModel @Inject constructor(
             val previousAssistant = priorMessages.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.content
             val previousUser = priorMessages.lastOrNull { it.role == ChatMessage.Role.USER }?.let { it.engineContent ?: it.content }
             val isToolFollowUp = !safeRunIntentTest &&
-                looksLikeToolFollowUp(text, previousUser, previousAssistant)
+                looksLikeToolFollowUp(modelText, previousUser, previousAssistant)
 
 
             val forceMinimalContext = safeRunIntentTest || forceMinimalContextForNextMessage
@@ -4610,51 +5921,19 @@ class ChatViewModel @Inject constructor(
                     (!isCurrentConversationRecall &&
                         (isPersonalMemoryRecall ||
                             (routeResult is QuickIntentRouter.RouteResult.FallThrough && routeResult.bestGuess != null) ||
-                            looksLikeToolQuery(text) ||
+                            looksLikeToolQuery(modelText) ||
                             isToolFollowUp))))
             isToolQueryForTurn = isToolQuery
             val preferImmediateContext =
                 !safeRunIntentTest && prefersImmediateConversationContext(turnGate?.handOffText ?: text) && priorMessages.isNotEmpty()
             val effectiveIdentityTier = if (isToolQuery) IdentityTier.MINIMAL else IdentityTier.FULL
-            var effectiveRagContext: String
-            when {
-                isToolQuery -> {
-                    effectiveRagContext = ""
-                    effectiveRagTokenCost = 0
-                }
-                preferImmediateContext -> {
-                    // Short pronoun follow-ups normally skip RAG to stay anchored to the live
-                    // conversation. But a cultural/geographic follow-up ("what are they called in
-                    // New Zealand?") needs the NZ corpus, which the bare-pronoun query can't surface
-                    // on its own. Resolve the anaphor from the previous user turn and pull ONLY the
-                    // small cultural-context block so the prompt stays lean (#kumara recall).
-                    if (hasCulturalContextCue((turnGate?.handOffText ?: text)) && !previousUser.isNullOrBlank()) {
-                        val resolvedQuery = "${previousUser.take(120)} ${turnGate?.handOffText ?: text}"
-                        effectiveRagContext = ragRepository.getCulturalContext(query = resolvedQuery)
-                        effectiveRagTokenCost = contextWindowManager.estimateTokens(effectiveRagContext)
-                    } else {
-                        effectiveRagContext = ""
-                        effectiveRagTokenCost = 0
-                    }
-                }
-                else -> {
-                    effectiveRagContext = if (!personalAllowed) "" else ragRepository.getRelevantContext(
-                        query = (turnGate?.handOffText ?: text),
-                        conversationId = convId,
-                        maxTokens = ContextWindowManager.episodicBudget(activeContextWindowSize),
-                    )
-                    if (jandalPersona.currentPersonaMode != PersonaMode.BORING) {
-                        val nzMentions = buildNzTermMentionBlock((turnGate?.handOffText ?: text), jandalPersona.nzTruths, effectiveRagContext)
-                        if (nzMentions.isNotBlank()) {
-                            effectiveRagContext = listOf(effectiveRagContext, nzMentions)
-                                .filter { it.isNotBlank() }
-                                .joinToString("\n")
-                        }
-                    }
-                    effectiveRagTokenCost = contextWindowManager.estimateTokens(effectiveRagContext)
-                }
+            // #2875 (B3): the RAG block runs after any replay rebuild, so the replay sizing reserves the whole RAG budget
+            // instead of the real RAG text, which does not exist yet. The reset projection keeps the previous turn's RAG cost.
+            val ragReserveTokens = if (personalAllowed && !safeRunIntentTest && !isToolQuery) {
+                ContextWindowManager.episodicBudget(activeContextWindowSize)
+            } else {
+                0
             }
-
             // Proactive reset (#2409): project the native context after this turn's prompt so the reset fires
             // before the prefill overflows. Turns without a native count fall back to the app estimate.
             val replayTriggerTokens = ContextWindowManager.resetTriggerTokens(activeContextWindowSize)
@@ -4673,6 +5952,11 @@ class ChatViewModel @Inject constructor(
                 0
             }
             // The user prompt is built from optional sections. The pre-send check below rebuilds it with sections dropped (#2410).
+            // #3055: the greeting says "use the user's name" only when a name is saved and personal reads are allowed.
+            val nameKnownForTurn = JandalPersona.nameKnownForTurn(
+                name = runCatching { userProfileRepository.getName() }.getOrNull(),
+                personalReadsAllowed = LockedActionGate.personalReadsAllowed(),
+            )
             fun composePrompt(
                 ragText: String,
                 anaphoraText: String,
@@ -4695,7 +5979,7 @@ class ChatViewModel @Inject constructor(
                 // subsequent turns explicitly suppress greetings — without invalidating the KV cache.
                 // Suppressed entirely for tool queries to keep the prompt focused.
                 if (!isToolQuery) {
-                    append("[System: ${jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode)}]\n\n")
+                    append("[System: ${jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode, nameKnownForTurn)}]\n\n")
                 }
                 append((turnGate?.handOffText ?: text))
             }
@@ -4720,10 +6004,10 @@ class ChatViewModel @Inject constructor(
                 if (isToolQuery) {
                     // The prompt the pre-send gate sends this turn, plus the load_skill envelope the turn reserves (#2410, F2).
                     contextWindowManager.estimateTokens(
-                        composePrompt(effectiveRagContext, anaphoraContext, includeToolUseRules, includeToolUseRules),
+                        composePrompt("", anaphoraContext, includeToolUseRules, includeToolUseRules),
                     ) + ContextWindowManager.COMPACT_RUN_INTENT_ENVELOPE_TOKENS
                 } else {
-                    contextWindowManager.conservativeTokenEstimate((turnGate?.handOffText ?: text)) + effectiveRagTokenCost
+                    contextWindowManager.conservativeTokenEstimate((turnGate?.handOffText ?: text)) + lastRagTokenCost
                 },
             )
             // Plain turns reset when the projection passes the 0.75 trigger or would not fit with the reply reserve.
@@ -4745,12 +6029,10 @@ class ChatViewModel @Inject constructor(
                     "threshold=$replayTriggerTokens proactive_reset=$proactiveReset",
             )
 
-            logTurnStage("rag_done")
-
             // The current prompt is sent after any replayed history, so the replay budget leaves room for it (#2409).
             val currentPromptTokens = contextWindowManager.conservativeTokenEstimate((turnGate?.handOffText ?: text)) +
                 contextWindowManager.conservativeTokenEstimate(anaphoraContext) +
-                contextWindowManager.conservativeTokenEstimate(effectiveRagContext) +
+                ragReserveTokens +
                 toolPromptTokens
 
             if (safeRunIntentTest) {
@@ -4780,22 +6062,7 @@ class ChatViewModel @Inject constructor(
                     }
                     else -> priorHistory(_messages.value, userMsgId)
                 }
-                // A user message with no saved reply is an unanswered turn (interrupted, stopped before any text, or
-                // cancelled; the interrupted notice is filtered out above). extractTurns
-                // drops a user message that is not followed by an assistant message, so normalise first: give every
-                // unanswered user message — one followed by another user message or by nothing — a neutral placeholder
-                // reply. Otherwise a follow-up like "Retry" has no referent, and the question is lost again at the next
-                // replay once a later turn pairs past it.
-                val messagePairs = allMessages.map { (it.engineContent ?: it.content) to (it.role == ChatMessage.Role.USER) }
-                val normalisedPairs = buildList<Pair<String, Boolean>> {
-                    messagePairs.forEachIndexed { index, (content, isUser) ->
-                        add(content to isUser)
-                        if (isUser && (index == messagePairs.lastIndex || messagePairs[index + 1].second)) {
-                            add(UNANSWERED_TURN_PLACEHOLDER to false)
-                        }
-                    }
-                }
-                val rawTurns = contextWindowManager.extractTurns(normalisedPairs)
+                val rawTurns = replayTurns(allMessages)
                 // Apply turn-count cap before token-budget selection so both limits are enforced.
                 val turns = rawTurns.takeLast(maxTurns)
                 if (turns.size < rawTurns.size) {
@@ -4814,11 +6081,19 @@ class ChatViewModel @Inject constructor(
                     currentPromptTokens = reservedPromptTokens,
                     mode = mode,
                 )
-                val selected = contextWindowManager.selectHistory(turns, minOf(replayBudget, maxHistoryTokens), conservative = true)
-                Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode tier=$effectiveIdentityTier budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size}")
+                val selected = contextWindowManager.selectHistory(turns, minOf(replayBudget, maxHistoryTokens))
+                // #2875: the live window starts at the first replayed turn's user message (the last `selected.size` user
+                // messages), or at this turn's message when nothing is replayed.
+                startLiveWindow(
+                    allMessages
+                        .filter { it.role == ChatMessage.Role.USER }
+                        .takeLast(selected.size)
+                        .firstOrNull()?.id ?: userMsgId,
+                )
+                Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode tier=$effectiveIdentityTier budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size} expected_tokens=${selected.sumOf { it.expectedTokens }} counted=${selected.count { it.nativeTokens != null }}")
                 // Inject history into the system prompt so Gemma treats it as background context.
                 val systemPromptWithHistory = buildSystemPrompt(
-                    selected,
+                    selected.map { it.user to it.assistant },
                     isFirstReply = isFirstReply,
                     identityTier = effectiveIdentityTier,
                     includeCurrentDateTime = !safeRunIntentTest,
@@ -4932,10 +6207,57 @@ class ChatViewModel @Inject constructor(
                     shouldMeasureToolDeclarations = true
                     estimatedTokensUsed = estimateSystemAndToolPromptTokens(systemPromptForPrefill)
                 }
-                estimatedTokensUsed += effectiveRagTokenCost
             }
 
+            // Recorded straight after the rebuild decision: a rebuild by another job during the RAG call below is then seen
+            // on the next turn and replays (#2875, F3).
             recordConversationEpoch()
+
+            // The RAG block runs here, after the replay decision, so its history section sees the live window the rebuild
+            // just set (#2875, B3).
+            var effectiveRagContext: String
+            when {
+                isToolQuery -> {
+                    effectiveRagContext = ""
+                    effectiveRagTokenCost = 0
+                }
+                preferImmediateContext -> {
+                    // Short pronoun follow-ups normally skip RAG to stay anchored to the live
+                    // conversation. But a cultural/geographic follow-up ("what are they called in
+                    // New Zealand?") needs the NZ corpus, which the bare-pronoun query can't surface
+                    // on its own. Resolve the anaphor from the previous user turn and pull ONLY the
+                    // small cultural-context block so the prompt stays lean (#kumara recall).
+                    if (hasCulturalContextCue((turnGate?.handOffText ?: text)) && !previousUser.isNullOrBlank()) {
+                        val resolvedQuery = "${previousUser.take(120)} ${turnGate?.handOffText ?: text}"
+                        effectiveRagContext = ragRepository.getCulturalContext(query = resolvedQuery)
+                        effectiveRagTokenCost = contextWindowManager.estimateTokens(effectiveRagContext)
+                    } else {
+                        effectiveRagContext = ""
+                        effectiveRagTokenCost = 0
+                    }
+                }
+                else -> {
+                    effectiveRagContext = if (!personalAllowed) "" else ragRepository.getRelevantContext(
+                        query = (turnGate?.handOffText ?: text),
+                        conversationId = convId,
+                        maxTokens = ContextWindowManager.episodicBudget(activeContextWindowSize),
+                        excludeMessageIds = liveWindowMessageIds(),
+                    )
+                    if (jandalPersona.currentPersonaMode != PersonaMode.BORING) {
+                        val nzMentions = buildNzTermMentionBlock((turnGate?.handOffText ?: text), jandalPersona.nzTruths, effectiveRagContext)
+                        if (nzMentions.isNotBlank()) {
+                            effectiveRagContext = listOf(effectiveRagContext, nzMentions)
+                                .filter { it.isNotBlank() }
+                                .joinToString("\n")
+                        }
+                    }
+                    effectiveRagTokenCost = contextWindowManager.estimateTokens(effectiveRagContext)
+                }
+            }
+
+            estimatedTokensUsed += effectiveRagTokenCost
+            lastRagTokenCost = effectiveRagTokenCost
+            logTurnStage("rag_done")
 
             prompt = composePrompt(effectiveRagContext, anaphoraContext, includeToolUseRules, includeToolUseRules)
             // Pre-send window check (#2410). The fixed prompt, the prompt this turn sends and the reply reserve must fit the
@@ -5039,6 +6361,18 @@ class ChatViewModel @Inject constructor(
                 gatedPromptTokens = sentPromptTokens()
                 return true
             }
+            // Before the check, because a refused turn has a reply too (#3162).
+            askedSaveReport = null
+            turnClaims = null
+            kernelAIToolSet.resetTurnState(
+                userMessage = text,
+                previousUserMessage = previousUserMessageBefore(text),
+                previousAssistantReply = previousAssistantReplyBefore(assistantMsgId),
+                calendarRequestConfirmed = turnCalendarConfirmed,
+                codesToldUnasked = if (safeRunIntentTest) emptySet() else codesToldFor(text, modelText),
+                codesUntilSave = saysYesToCodeLine(text),
+                savedBefore = turnGate?.savedMemory,
+            )
             if (!runPreSendWindowCheck()) return@launch
 
             } finally {
@@ -5081,13 +6415,13 @@ class ChatViewModel @Inject constructor(
                 if (safeRunIntentTest || isLoadSkillAbortProbeFollowUp) {
                     safeModelTestScope = kernelAIToolSet.beginSafeModelTestSandbox()
                 }
-                kernelAIToolSet.resetTurnState(userMessage = text)
                 // #2864: a data-change request, or a yes to an honest offer the assistant made last turn.
-                val dataChangeTurn = userAskedForDataChange(
-                    text,
-                    _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content,
-                )
-                voicePresynthesis.startTurn(userAskedForDataChange = dataChangeTurn)
+                val previousReply = _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT && it.id != assistantMsgId }?.content
+                val dataChangeTurn = userAskedForDataChange(modelText, previousReply) || changeTakenBack
+                // #3040: the model cannot forget, so a request to forget that reaches it is never answered with "forgotten".
+                val previousRequest = _messages.value.filter { it.role == ChatMessage.Role.USER }.dropLast(1).lastOrNull()?.content
+                val forgetTurn = forgetAsked(text, previousReply, previousRequest)
+                val claims = startClaimChecks(text, previousReply, dataChangeTurn, forgetTurn, turnGate, removalsBefore)
                 hallucinationRetryAttempted = false
                 var rawToolCallRetryAttempted = false
                 var systemOnlyToolRetryAttempted = false
@@ -5126,11 +6460,7 @@ class ChatViewModel @Inject constructor(
                         activeStreamingContent = accumulatedContent
                         activeStreamingThinking = accumulatedThinking
                         if (thinking != null) preservedThinkingText = thinking
-                        _messages.update { msgs ->
-                            msgs.map {
-                                if (it.id == assistantMsgId) it.copy(content = "", isStreaming = true) else it
-                            }
-                        }
+                        restartBubble(assistantMsgId)
                     } else {
                         if (!incompleteChainRetryAttempted) Log.w("KernelAI", "incomplete_tool_chain_retry_skipped_window")
                         Log.w("KernelAI", "incomplete_tool_chain_retry_failed")
@@ -5139,10 +6469,14 @@ class ChatViewModel @Inject constructor(
                     }
                 }
 
+            openReply(assistantMsgId)
             var debugGenerationAttempt = 0
             var generationPasses = 0
             do {
-                if (++generationPasses > 1) voicePresynthesis.retry()
+                if (++generationPasses > 1) {
+                    if (callClaims.opening.isEmpty()) voicePresynthesis.retry()
+                    streamedClaims.restart()
+                }
                 val debugGenerationId = if (BuildConfig.DEBUG) {
                     "$commandId-g${++debugGenerationAttempt}"
                 } else {
@@ -5224,6 +6558,7 @@ class ChatViewModel @Inject constructor(
                 thinkingOff = thinkingOffForPass,
                 finalRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
                 turnGate = turnGate,
+                memorySourceIds = memorySourceIds,
             )
             // END is recorded however the flow ends: normal, error or cancel (#2389).
             // A completion at the window before any token means the prefill overflowed: retry (#1703, M3). After a streamed
@@ -5274,15 +6609,19 @@ class ChatViewModel @Inject constructor(
                                 terminalToolStartOffset = accumulatedContent.length
                             }
                             accumulatedContent.append(result.text)
+                            // #3187: a claim of a call is not shown or spoken.
+                            val streamed = accumulatedContent.toString()
+                            val checkedStream = callClaims.onScreen(streamedClaims.shown(withoutStreamedLeaks(streamed)))
                             if (!handoffAckMayBePlaying) voicePresynthesis.onStreamedText(
-                                text = accumulatedContent.toString(),
-                                eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn,
-                                toolCalled = kernelAIToolSet.wasToolCalled(),
+                                text = checkedStream + callClaims.voiceEnd,
+                                eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn && !clockAskedAndNotSet(text) && !kernelAIToolSet.codeRefusedInTurn() &&
+                                    // The calendar line can come before the first sentence, which would then be heard twice (#3178).
+                                    !kernelAIToolSet.calendarOfferedNotMade(),
+                                toolCalled = toolTouchedReply() && !onlyRefusedInDanger(),
                             )
                             // #2583: a streamed raw call keeps the bubble in its working state. The shape-only check runs on
                             // every turn (#2609); the full check only on tool turns. After a terminal tool call only the
                             // shape is checked, so a source line does not blank the reply (#2589).
-                            val streamed = accumulatedContent.toString()
                             val streamedAfterTool = if (terminalToolStartOffset in 0..streamed.length) {
                                 streamed.substring(terminalToolStartOffset)
                             } else {
@@ -5299,11 +6638,23 @@ class ChatViewModel @Inject constructor(
                             } else {
                                 looksLikeUnambiguousToolCall(streamed) || looksLikeUnfinishedCallLine(streamed)
                             }
-                            val showStreamed = if (rawStreamed) "" else streamed
+                            // #3178: text after a hint for the model is shown only once a tool succeeds, so no false claim flashes.
+                            val showStreamed = when {
+                                rawStreamed || kernelAIToolSet.terminalToolIsModelHint() || kernelAIToolSet.clockStoppedInTurn() -> ""
+                                // #3178: the app's text or the question for permission takes the place of these words.
+                                kernelAIToolSet.calendarCreateRefusedThisTurn() || kernelAIToolSet.terminalToolCapabilityRequiredInCurrentAttempt() != null -> ""
+                                // #3167: no claim is seen while it is written.
+                                turnGate?.besideCommand == true || (turnGate != null && kernelAIToolSet.gateRefusalsInTurn().isNotEmpty()) -> RefusedCallReply.wholeSentences(withoutStreamedLeaks(streamed)).let { shown ->
+                                    replyBesideRefusal(shown, turnGate).takeIf { it != shown } ?: RefusedCallReply.withoutClaims(shown)
+                                }
+                                else -> checkedStream
+                            }
+                            // #3162: after a refused code the reply may claim a save. What is shown already stays, and the rest comes when it is checked.
+                            val holdsBack = showStreamed.isNotEmpty() && kernelAIToolSet.codeRefusedInTurn()
                             _messages.update { msgs ->
                                 msgs.map { msg ->
-                                    if (msg.id == assistantMsgId) {
-                                        msg.copy(content = showStreamed)
+                                    if (msg.id == assistantMsgId && !holdsBack) {
+                                        msg.copy(content = callClaims.first(showStreamed))
                                     } else msg
                                 }
                             }
@@ -5339,18 +6690,42 @@ class ChatViewModel @Inject constructor(
                             // message, so it is never saved, indexed, replayed or spoken (#2595, review M1).
                             val cutAfterText = result.interruptedAfterText
                             if (cutAfterText) Log.w("KernelAI", "pass_idle_after_text: partial reply kept with a retry note")
-                            val fullContent = accumulatedContent.toString()
-                            if (kernelAIToolSet.wasToolCalled()) voicePresynthesis.discard()
+                            val written = accumulatedContent.toString()
+                            // A call in text on a tool turn, or on its own line, gets its retry first.
+                            val withoutLeak = withoutLeaks(written, text, withCalls = !isToolQueryForTurn && !looksLikeUnambiguousToolCall(written))
+                            // The engine's history still holds the leak, and the model would copy it (#3208).
+                            if (withoutLeak != written) {
+                                afterTurnReplayReason = "leakedText"
+                                if (terminalToolStartOffset in 0..written.length) {
+                                    terminalToolStartOffset = withoutLeakedNotes(written.substring(0, terminalToolStartOffset)).length.coerceAtMost(withoutLeak.length)
+                                }
+                            }
+                            val streamedReply = withoutRepeatedSave(withoutLeak, turnGate).let {
+                                // A call in text form that is still in the reply is handled in tryExecuteToolCall.
+                                if (looksLikeUnambiguousToolCall(it)) it else replyBesideRefusal(it, turnGate)
+                            }
+                            // #2452: after a refused save, the reply loses the model's claims of a save and keeps its answer.
+                            // #3135: a fact the user asked to keep is saved here when the model did not call the tool.
+                            val fullContent = if (safeRunIntentTest || isLoadSkillAbortProbeFollowUp) {
+                                honestAboutSaves(streamedReply)
+                            } else {
+                                // A turn with a held clock call ends here, so a blank reply is its last one (#3141).
+                                honestAboutAllSaves(streamedReply, turnGate?.handOffText ?: text, convId, blankResponseRetryAttempted || kernelAIToolSet.clockStoppedInTurn())
+                            }
+                            // The engine's history still holds a claim that was taken out (#3167).
+                            if (kernelAIToolSet.gateRefusalsInTurn().isNotEmpty() && streamedReply != withoutLeak) afterTurnReplayReason = "unexecutedClaimReplaced"
+                            if (fullContent !== streamedReply) {
+                                terminalToolStartOffset = 0
+                                afterTurnReplayReason = "refusedSaveClaimReplaced"
+                            }
+                            if ((toolTouchedReply() && !onlyRefusedInDanger()) || askedSaveReport != null) voicePresynthesis.discard()
                             val thinking = accumulatedThinking.toString().takeIf { it.isNotBlank() }
                                 ?: preservedThinkingText
                             conversationTokens = conversationAfterPass(result.contextTokenCount, fullContent, thinking)
                             kernelAIToolSet.logToolSequence()
                             // #2673: a held or refused call ends the turn with the gate's own text. Calibration, voice discard
                             // and token accounting above still run first (review L2).
-                            LockedActionGate.turnHoldText()?.let { hold ->
-                                replyHeldInsteadOfStream(convId, assistantMsgId, hold)
-                                return@collect
-                            }
+                            if (endHeldTurn(convId, assistantMsgId, withoutFalseRemoval(callClaims.whole(fullContent), claims))) return@collect
                             Log.d("KernelAI", "thinking_save: thinkingLen=${thinking?.length ?: 0}, contentLen=${fullContent.length}")
                             if (!kernelAIToolSet.terminalToolCalledInCurrentAttempt() &&
                                 (kernelAIToolSet.loadSkillResultAbortedInCurrentAttempt() ||
@@ -5382,7 +6757,8 @@ class ChatViewModel @Inject constructor(
                             // After the incomplete-chain retry was attempted and the result still
                             // has no terminal tool, fail honestly — skip all other retry guards.
                             if (incompleteChainRetryAttempted &&
-                                !kernelAIToolSet.terminalToolCalledInCurrentAttempt()
+                                !kernelAIToolSet.terminalToolCalledInCurrentAttempt() &&
+                                !kernelAIToolSet.saveFailedInTurn()
                             ) {
                                 localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                 Log.w("KernelAI", "incomplete_tool_chain_retry_failed")
@@ -5410,13 +6786,21 @@ class ChatViewModel @Inject constructor(
                                 localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                 val blankRetryPrompt = buildString {
                                     if (systemContext != null) append("$systemContext\n\n")
+                                    if (kernelAIToolSet.calendarCreateRefusedThisTurn()) append("$CALENDAR_REFUSAL_RETRY_CORRECTION\n\n")
+                                    if (kernelAIToolSet.gateRefusalsInTurn().isNotEmpty()) append("$GATE_REFUSAL_RETRY_CORRECTION\n\n")
                                     append((turnGate?.handOffText ?: text))
                                 }
                                 // The retry runs on a conversation rebuilt with turn history (#2404), so it keeps the earlier turns.
                                 // Its prompt is the system context plus the text, and the rebuild gate checks it against the
                                 // rebuilt size before the retry is sent.
                                 // A tool already ran in this turn: a retry could run it again, so show the fallback (#2419).
-                                if (!blankResponseRetryAttempted && !kernelAIToolSet.wasToolCalled()) {
+                                if (!blankResponseRetryAttempted &&
+                                    (!kernelAIToolSet.wasToolCalled() ||
+                                        // #3053, #3167: after a refused call, a retry runs only when no action ran this turn (never repeat it).
+                                        ((kernelAIToolSet.calendarCreateRefusedThisTurn() ||
+                                            kernelAIToolSet.gateRefusalsInTurn().isNotEmpty()) &&
+                                            !kernelAIToolSet.actionRanInTurn()))
+                                ) {
                                     blankResponseRetryAttempted = true
                                     // Preserve thinking from first attempt — the retry runs without RAG
                                     // and may produce no thinking tokens, which would overwrite a valid
@@ -5429,9 +6813,7 @@ class ChatViewModel @Inject constructor(
                                     accumulatedThinking = StringBuilder()
                                     activeStreamingContent = accumulatedContent
                                     activeStreamingThinking = accumulatedThinking
-                                    _messages.update { msgs ->
-                                        msgs.map { if (it.id == assistantMsgId) it.copy(content = "", isStreaming = true) else it }
-                                    }
+                                    restartBubble(assistantMsgId)
                                     needsHallucinationRetry = true
                                     // The next pass rebuilds the conversation with turn history, then gates the retry on the rebuilt
                                     // size (#2404). Only this blank arms the rebuild, not a later retry on the same turn.
@@ -5440,19 +6822,32 @@ class ChatViewModel @Inject constructor(
                                     // An action tool succeeded: its own confirmation is a clearer reply than the generic fallback (#2473).
                                     // Read-only tools never reach here, so their instructions are never shown.
                                     val actionConfirmation = kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
+                                    // The terminal tool's access need or failure message (#3120). Shown after any earlier success (#2473).
+                                    val lastToolReply = blankReplyForLastTool(kernelAIToolSet)
                                     // A read tool's visible result (#2595): shown instead of the fallback when the pass is cut after it ran.
-                                    val readResult = if (actionConfirmation == null) {
+                                    val readResult = if (actionConfirmation == null && lastToolReply == null) {
                                         kernelAIToolSet.readToolVisibleResultInTurn()?.takeIf { it.text.isNotBlank() }
                                     } else {
                                         null
                                     }
-                                    val toolConfirmation = actionConfirmation ?: readResult?.text
-                                    logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
-                                    val fallback = toolConfirmation ?: "I lost my train of thought there — could you say that again?"
+                                    val toolConfirmation = listOfNotNull(actionConfirmation, lastToolReply?.second)
+                                        .joinToString("\n").takeIf { it.isNotEmpty() } ?: readResult?.text
+                                    logBlankFallback(
+                                        afterToolWithoutRetry = !blankResponseRetryAttempted,
+                                        toolConfirmationShown = toolConfirmation != null,
+                                        lastToolCase = lastToolReply?.first,
+                                    )
+                                    // #3053: a refused calendar create with no reply gets the honest "nothing was added" text.
+                                    val fallback = finalReplyText(withSaveReport("", toolConfirmation ?: calendarRefusalFallback()
+                                        ?: replyWithoutText(turnGate) ?: if (afterTurnReplayReason == "leakedText") replyWithoutWords(text, claims) else blankReplyText()), isModelText = false)
                                     // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
                                     // A read result is spoken without its source URL (#2595).
                                     val spokenFallback = when {
-                                        actionConfirmation != null -> kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty()
+                                        actionConfirmation != null -> listOfNotNull(
+                                            kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt()?.takeIf { it.isNotBlank() },
+                                            lastToolReply?.second,
+                                        ).joinToString(" ")
+                                        lastToolReply != null -> lastToolReply.second
                                         readResult != null -> readResult.spokenText
                                         else -> fallback
                                     }
@@ -5462,14 +6857,24 @@ class ChatViewModel @Inject constructor(
                                         }
                                     }
                                     if (!safeRunIntentTest) {
-                                        conversationRepository.addMessage(convId, "assistant", fallback, thinking)
+                                        val savedId = storeReply(
+                                            convId, fallback, thinking,
+                                            toolCallJson = if (toolConfirmation != null) terminalToolCallInfo()?.toVisibleToolCallInfo()?.toJsonString() else null,
+                                            messageId = assistantMsgId,
+                                        )
+                                        markReplyIfForgotDuringTurn(savedId)
+                                        leaveOutOfIndex(savedId)
                                     }
                                     // Index the user message so this exchange isn't silently orphaned
                                     // from semantic search — only the fallback assistant text is skipped.
                                     if (savedUserMsgId.isNotBlank() && !isLoadSkillAbortProbeFollowUp) {
-                                        ragRepository.indexMessage(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
+                                        indexForRag(savedUserMsgId, convId, (turnGate?.indexText ?: text))
                                     }
-                                    finalizeVoicePlaybackForResponse(spokenFallback)
+                                    finalizeVoicePlaybackForResponse(spokenWithSaveReport(fallback, spokenFallback))
+                                    // The blank path returns before the model-turn calendar request, so open the prompt here (#3120).
+                                    if (lastToolReply?.first == BlankToolReplyCase.ACCESS) {
+                                        kernelAIToolSet.terminalToolCapabilityRequiredInCurrentAttempt()?.let { openCalendarPromptForBlankTurn(it) }
+                                    }
                                     // Clear streaming tracking — mirrors the normal Complete path.
                                     activeStreamingMsgId = null
                                     activeStreamingPersistenceDisabled = false
@@ -5482,19 +6887,7 @@ class ChatViewModel @Inject constructor(
                             // transparently during generate() — the SDK calls our @Tool
                             // methods and feeds results back to the model. Check if any
                             // tool was invoked this turn for UI metadata.
-                            val nativeToolCall = kernelAIToolSet.terminalToolName()?.let { name ->
-                                val request = kernelAIToolSet.terminalToolRequest() ?: ""
-                                val result = kernelAIToolSet.terminalToolDetail() ?: ""
-                                ToolCallInfo(
-                                    skillName = name,
-                                    requestJson = request,
-                                    resultText = result,
-                                    isSuccess = kernelAIToolSet.terminalToolSucceeded(),
-                                    presentation = kernelAIToolSet.terminalToolPresentation(),
-                                    spokenSummary = kernelAIToolSet.terminalToolSpokenSummary()
-                                        ?: kernelAIToolSet.terminalToolPresentation()?.toSpokenSummary(),
-                                )
-                            }
+                            val nativeToolCall = terminalToolCallInfo()
                             if (incompleteChainRetryAttempted &&
                                 kernelAIToolSet.terminalToolCalledInCurrentAttempt()
                             ) {
@@ -5528,13 +6921,10 @@ class ChatViewModel @Inject constructor(
                                 )
                                 // E2E marker: legacy assistant reply size (content is not logged)
                                 Log.d("KernelAI", "llm_tools_assistant_reply: len=${fullContent.length}")
-                                tryExecuteToolCall(fullContent, turnGate)
+                                tryExecuteToolCall(fullContent, turnGate, memorySourceIds)
                             } else null
                             // A legacy text-form call that the gate held or refused, run just above (review L2).
-                            LockedActionGate.turnHoldText()?.let { hold ->
-                                replyHeldInsteadOfStream(convId, assistantMsgId, hold)
-                                return@collect
-                            }
+                            if (endHeldTurn(convId, assistantMsgId, withoutFalseRemoval(callClaims.whole(fullContent), claims))) return@collect
                             // #1859: a native lookup failure with recovery actions opens the same chooser as Quick Actions.
                             if (nativeToolCall != null) {
                                 showSettingsActionsFor(kernelAIToolSet.terminalToolSettingsFailure())
@@ -5559,11 +6949,7 @@ class ChatViewModel @Inject constructor(
                                         accumulatedThinking = StringBuilder()
                                         activeStreamingContent = accumulatedContent
                                         activeStreamingThinking = accumulatedThinking
-                                        _messages.update { msgs ->
-                                            msgs.map {
-                                                if (it.id == assistantMsgId) it.copy(content = "", isStreaming = true) else it
-                                            }
-                                        }
+                                        restartBubble(assistantMsgId)
                                         return@collect
                                     }
                                     Log.w("KernelAI", "system_only_tool_leak_suppressed")
@@ -5579,7 +6965,7 @@ class ChatViewModel @Inject constructor(
                                 } else {
                                     fullContent
                                 }
-                                val resultContent = when {
+                                val resultContent = withSaveReport(fullContent, when {
                                     leakedSystemToolContent ->
                                         fallbackSystemOnlyToolReply(text)
                                     nativeToolWasDirectReply ->
@@ -5596,17 +6982,18 @@ class ChatViewModel @Inject constructor(
                                     nativeToolCall != null && looksLikeToolCallShape(postToolRaw) ->
                                         toolCall.resultText.takeIf { rawToolCall.isSuccess && it.isNotBlank() }
                                             ?: HONEST_ACTION_FAILURE
+                                    // #3053: after a refused create, a blank reply is replaced by the honest fallback.
+                                    nativeToolCall != null && kernelAIToolSet.calendarCreateRefusedThisTurn() && fullContent.isBlank() ->
+                                        calendarReply("", claims)
                                     // #2864: the model's own text is shown here, so a data-change claim with no action run is replaced.
-                                    nativeToolCall != null -> replyWithoutUnexecutedChange(
-                                        fullContent,
-                                        userAskedForDataChange = dataChangeTurn,
-                                        toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
-                                    )
+                                    nativeToolCall != null -> honestReply(fullContent, claims)
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
-                                }
+                                })
                                 // A swapped result is not indexed, and the history is rebuilt so the model sees the honest reply (#2864).
-                                val resultClaimReplaced = UnexecutedDataChange.values().any { it.honestReply == resultContent }
+                                val resultClaimReplaced = UnexecutedDataChange.values().any { it.honestReply in resultContent } ||
+                                    withoutSaveDenials(fullContent, turnGate?.savedMemory).let { it != fullContent && it == resultContent } ||
+                                    (callClaims.hasLine && callClaims.line in resultContent)
                                 if (resultClaimReplaced) afterTurnReplayReason = "unexecutedClaimReplaced"
 
                                 // E2E marker: assistant reply text (collapse newlines to avoid logcat splits)
@@ -5617,7 +7004,7 @@ class ChatViewModel @Inject constructor(
                                 _messages.update { msgs ->
                                     msgs.map { msg ->
                                         if (msg.id == assistantMsgId) msg.copy(
-                                            content = resultContent,
+                                            content = finalReplyText(resultContent, isModelText = false),
                                             isStreaming = false,
                                             toolCall = toolCall,
                                             contextLimitNotice = cutAtWindow,
@@ -5637,7 +7024,8 @@ class ChatViewModel @Inject constructor(
                                     }
                                     postToolText.trim().ifBlank { toolCall.spokenSummary.orEmpty() }
                                 } else {
-                                    toolSpokenOverrideFor(resultContent, toolCall.resultText, toolCall.spokenSummary) ?: resultContent
+                                    toolSpokenOverrideFor(resultContent, toolCall.resultText, toolCall.spokenSummary)
+                                        ?.let { spokenWithSaveReport(resultContent, it) } ?: resultContent
                                 }
                                 finalizeVoicePlaybackForResponse(
                                     withModelCalendarReply(spokenToolReply, shapeOnly = nativeToolCall != null),
@@ -5647,13 +7035,15 @@ class ChatViewModel @Inject constructor(
                                 val savedId = if (safeRunIntentTest) {
                                     null
                                 } else {
-                                    conversationRepository.addMessage(
-                                        convId, "assistant", resultContent,
-                                        thinkingText = thinking,
+                                    storeReply(
+                                        convId, finalReplyText(resultContent, isModelText = false),
+                                        thinking = thinking,
                                         toolCallJson = toolCall.toJsonString(),
+                                        messageId = assistantMsgId,
                                     )
                                 }
                                 if (savedId != null) {
+                                    markReplyIfForgotDuringTurn(savedId)
                                     // E2E marker: message persisted with tool call
                                     Log.d(
                                         "KernelAI",
@@ -5667,11 +7057,16 @@ class ChatViewModel @Inject constructor(
                                 )
                                 // Only index knowledge results (e.g. Wikipedia) — not device
                                 // actions, weather, or system info which are ephemeral (#614).
-                                if (savedId != null && !resultClaimReplaced && shouldIndexToolCallResult(toolCall.skillName)) {
-                                    ragRepository.indexMessage(savedId, convId, resultContent)
+                                // An answer that used a memory search repeats what it found, whatever tool ran last (#3050).
+                                val isIndexable = shouldIndexToolCallResult(toolCall.skillName) &&
+                                    !activeReplyIsMemorySearchAnswer && !kernelAIToolSet.searchedMemoryInTurn()
+                                if (savedId != null && !resultClaimReplaced && isIndexable) {
+                                    indexForRag(savedId, convId, resultContent)
                                 } else {
                                     // Device actions and safe probes are ephemeral/non-indexable.
                                     isDeviceActionExchange = true
+                                    if (savedId != null) leaveOutOfIndex(savedId)
+                                    if (resultClaimReplaced || !toolCall.isSuccess) keepFailedTurnIndexable(convId, text)
                                 }
                                 recordTurnContextTokens(
                                     nativeTokens = result.contextTokenCount,
@@ -5684,13 +7079,20 @@ class ChatViewModel @Inject constructor(
                                 // native tool calls and forcing a replay drops prior turns from the
                                 // tight history budget, causing context amnesia (#446).
                             } else {
-                                val isHallucination = looksLikeToolConfirmation(fullContent)
+                                // #3040: "Done! I've forgotten it." gets the honest forget line below; a retry could not forget it either.
+                                val claimsForgotten = !kernelAIToolSet.deletionMayHaveRunInTurn() &&
+                                    unexecutedDataChange(fullContent, userAskedForDataChange = false, forgetAsked = forgetTurn) != null
+                                // Its text is already checked when the turn has a save report, which may quote the user (#3135).
+                                // After a refused call the claims are gone already, part by part (#3167).
+                                val isHallucination = askedSaveReport == null && !claimsForgotten && kernelAIToolSet.gateRefusalsInTurn().isEmpty() && looksLikeToolConfirmation(RefusedCallReply.withoutTrueClaims(withoutFalseCalls(fullContent, hallucinationRetryAttempted), turnGate?.ranIntents.orEmpty()), turnGate?.savedMemory)
                                 // #2609: every turn is checked; a non-tool turn only for the unambiguous call shapes.
-                                val isRawToolCall = if (isToolQueryForTurn) {
+                                val isLeakedAction = leaksAction(written, text, claims)
+                                val isRawToolCall = isLeakedAction || if (isToolQueryForTurn) {
                                     looksLikeRawToolCall(fullContent)
                                 } else {
                                     looksLikeUnambiguousToolCall(fullContent)
                                 }
+                                if (isRawToolCall) afterTurnReplayReason = "leakedText"
                                 if (isHallucination || isRawToolCall) {
                                     localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                 }
@@ -5709,6 +7111,7 @@ class ChatViewModel @Inject constructor(
                                     }
                                     // #2609: a non-tool turn is not asked to call a tool; it is asked for plain text.
                                     val retryCorrection = when {
+                                        isHallucination && kernelAIToolSet.calendarCreateRefusedThisTurn() -> CALENDAR_REFUSAL_RETRY_CORRECTION
                                         isHallucination -> HALLUCINATION_RETRY_CORRECTION
                                         isToolQueryForTurn -> RAW_TOOL_CALL_RETRY_CORRECTION
                                         else -> RAW_TOOL_CALL_PLAIN_TEXT_RETRY_CORRECTION
@@ -5727,9 +7130,7 @@ class ChatViewModel @Inject constructor(
                                         accumulatedThinking = StringBuilder()
                                         activeStreamingContent = accumulatedContent
                                         activeStreamingThinking = accumulatedThinking
-                                        _messages.update { msgs ->
-                                            msgs.map { if (it.id == assistantMsgId) it.copy(content = "", isStreaming = true) else it }
-                                        }
+                                        restartBubble(assistantMsgId)
                                         return@collect
                                     }
                                     // The retry does not fit beside the native conversation: fall through to the C1 failure.
@@ -5741,7 +7142,7 @@ class ChatViewModel @Inject constructor(
                                             needsHallucinationRetry ||
                                             isHallucination ||
                                             isRawToolCall ||
-                                            kernelAIToolSet.wasToolCalled() ||
+                                            toolTouchedReply() ||
                                             kernelAIToolSet.loadSkillCalledInCurrentAttempt() ||
                                             kernelAIToolSet.terminalToolCalledInCurrentAttempt()
                                     val measuredToolTokens =
@@ -5776,27 +7177,30 @@ class ChatViewModel @Inject constructor(
                                             "Raw tool-call guard triggered — model leaked tool syntax instead of executing it"
                                         },
                                     )
-                                    "I wasn't able to complete that action — please try again, or try phrasing it differently."
+                                    // #3053: after a refused calendar create, the honest "nothing was added" text replaces the generic failure.
+                                    // A save that was refused too stays in the reply (#3133).
+                                    calendarRefusalFallback(fullContent, claims)?.let { withSaveReport(fullContent, it) }
+                                        ?: (if (isHallucination) neitherDone(fullContent, claims) else null)
+                                        ?: if (isHallucination) HONEST_ACTION_FAILURE else replyAfterRawCall(fullContent, isLeakedAction, text, claims)
                                 } else {
                                     when {
-                                        currentPrompt !== prompt && rawToolCallRetryAttempted ->
+                                        currentPrompt !== prompt && rawToolCallRetryAttempted -> {
                                             Log.d("KernelAI", "raw_tool_call_retry_succeeded")
+                                            // A clean answer to the retry stands alone (#3208).
+                                            saveDropped = false
+                                        }
                                         currentPrompt !== prompt && hallucinationRetryAttempted ->
                                             Log.d("KernelAI", "hallucination_retry_succeeded")
                                     }
-                                    // #2864: a reply that claims a data change, with no action run this turn, is replaced by the honest reply.
-                                    replyWithoutUnexecutedChange(
-                                        fullContent,
-                                        userAskedForDataChange = dataChangeTurn,
-                                        toolRanThisTurn = kernelAIToolSet.actionRanInTurn(),
-                                    )
+                                    // #3053: after a refused calendar create the report on a refused save stays too.
+                                    honestReply(fullContent, claims).let { if (kernelAIToolSet.calendarCreateRefusedThisTurn() || isCalendarLineDue(fullContent)) withSaveReport(fullContent, it) else it }
                                 }
                                 _messages.update { msgs ->
-                                    msgs.map { if (it.id == assistantMsgId) it.copy(content = displayContent, isStreaming = false, contextLimitNotice = cutAtWindow, interruptedNotice = cutAfterText) else it }
+                                    msgs.map { if (it.id == assistantMsgId) it.copy(content = finalReplyText(displayContent), isStreaming = false, contextLimitNotice = cutAtWindow, interruptedNotice = cutAfterText) else it }
                                 }
                                 // Speak before persisting: displayContent is final here, so speech does not wait on the database write.
                                 finalizeVoicePlaybackForResponse(
-                                    withModelCalendarReply(displayContent, shapeOnly = true),
+                                    withModelCalendarReply(askedSaveReport?.let { displayContent.replaceFirst("✓ ", "") } ?: displayContent, shapeOnly = true),
                                     shapeOnly = true,
                                 )
                                 // #2864: a replaced reply is not indexed, and the model's history is rebuilt so it sees the honest reply.
@@ -5808,8 +7212,9 @@ class ChatViewModel @Inject constructor(
                                 val savedAssistantMsgId = if (safeRunIntentTest) {
                                     null
                                 } else {
-                                    conversationRepository.addMessage(convId, "assistant", displayContent, thinking)
+                                    storeReply(convId, finalReplyText(displayContent), thinking, messageId = assistantMsgId)
                                 }
+                                if (savedAssistantMsgId != null) markReplyIfForgotDuringTurn(savedAssistantMsgId)
                                 // Don't index hallucination error messages — they're noise (#614).
                                 // Don't index LLM wrappers around device actions — stale device state
                                 // ("The light's on!") poisons future RAG retrievals (#614).
@@ -5820,12 +7225,22 @@ class ChatViewModel @Inject constructor(
                                     !isHallucination &&
                                     !isRawToolCall &&
                                     !isDeviceActionExchange &&
+                                    kernelAIToolSet.gateRefusalsInTurn().isEmpty() &&
                                     !isLoadSkillAbortProbeFollowUp
                                 ) {
                                     if (savedUserMsgId.isNotBlank()) {
-                                        ragRepository.indexMessage(savedUserMsgId, convId, (turnGate?.handOffText ?: text))
+                                        indexForRag(savedUserMsgId, convId, (turnGate?.indexText ?: text))
                                     }
-                                    ragRepository.indexMessage(savedAssistantMsgId, convId, displayContent)
+                                    // The app ran the memory search itself: the answer repeats what is stored, so indexing it
+                                    // would keep a copy that outlives a forget (#3050).
+                                    if (!activeReplyIsMemorySearchAnswer) {
+                                        indexForRag(savedAssistantMsgId, convId, displayContent)
+                                    } else {
+                                        leaveOutOfIndex(savedAssistantMsgId)
+                                    }
+                                } else if (savedAssistantMsgId != null) {
+                                    leaveOutOfIndex(savedAssistantMsgId)
+                                    if (claimReplaced || isHallucination || isRawToolCall || kernelAIToolSet.gateRefusalsInTurn().isNotEmpty()) keepFailedTurnIndexable(convId, text)
                                 }
                                 recordTurnContextTokens(
                                     nativeTokens = result.contextTokenCount,
@@ -5833,6 +7248,10 @@ class ChatViewModel @Inject constructor(
                                         contextWindowManager.conservativeTokenEstimate(displayContent) +
                                         contextWindowManager.conservativeTokenEstimate(thinking ?: ""),
                                 )
+                                // A replaced reply (displayContent differs), a retry, a tool call or a refused save: the growth is not this exchange's.
+                                if (savedAssistantMsgId != null && displayContent == fullContent && currentPrompt === prompt && !toolTouchedReply()) {
+                                    storeExchangeTokens(assistantMsgId, prompt, turnGate?.handOffText ?: text, displayContent, thinking)
+                                }
                                 turnsSinceReset++
                             }
 
@@ -5876,19 +7295,25 @@ class ChatViewModel @Inject constructor(
                         is GenerationResult.Error -> {
                             generationResultReceived = true
                             generationErrored = true
+                            keepFailedTurnIndexable(convId, text)
                             val voiceTurn = pendingVoiceReply
                             _voiceMode.value = null
                             pendingVoiceReply = false
                             _voiceCaptureState.value = VoiceCaptureState.Idle
                             // #2324: a heat refusal shows the notice in the bubble, not the generic error.
                             val heatRefusal = result.message == THERMAL_CRITICAL_NOTICE
+                            // Only the heat notice is spoken, so only it still says the open question (#2956).
+                            if (!heatRefusal) {
+                                pendingStopSpeech = ""
+                                pendingLeadSpeech = ""
+                            }
                             // A heat-ended reply whose chunk still finishes keeps it; its pending notice is spoken after it (#2579).
                             if (!(heatRefusal && thermalNoticeJob?.isActive == true)) stopVoicePlayback()
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
                                         msg.copy(
-                                            content = if (heatRefusal) THERMAL_CRITICAL_NOTICE else "Sorry, I ran into an error.",
+                                            content = finalReplyText(if (heatRefusal) THERMAL_CRITICAL_NOTICE else "Sorry, I ran into an error.", isModelText = false),
                                             isStreaming = false,
                                         )
                                     } else msg
@@ -5898,7 +7323,7 @@ class ChatViewModel @Inject constructor(
                             // #2579: the notice is spoken on the same terms as any reply, unless a pending notice already speaks it.
                             if (heatRefusal && thermalNoticeJob?.isActive != true) {
                                 pendingVoiceReply = voiceTurn
-                                speakAssistantReplyIfNeeded(THERMAL_CRITICAL_NOTICE)
+                                speakAssistantReplyIfNeeded(finalReplyText(THERMAL_CRITICAL_NOTICE, isModelText = false))
                             }
                             activeStreamingMsgId = null
                             activeStreamingPersistenceDisabled = false
@@ -5914,7 +7339,7 @@ class ChatViewModel @Inject constructor(
                     Log.i(TAG, "debug_load_skill_abort_probe=follow_up_flow_settled")
                 }
                 if (!generationResultReceived && !turnCancellationRequest.get()) {
-                    val fullContent = accumulatedContent.toString()
+                    val fullContent = honestAboutSaves(accumulatedContent.toString())
                     val thinking = accumulatedThinking.toString().takeIf { it.isNotBlank() }
                         ?: preservedThinkingText
                     conversationTokens = conversationAfterPass(null, fullContent, thinking)
@@ -5949,16 +7374,21 @@ class ChatViewModel @Inject constructor(
                             if (viewModelScope.isActive) {
                                 Log.w("KernelAI", "generation_closed_without_complete: turn ended visibly")
                                 // The Complete path's tool checks run here too: raw tool JSON or a false confirmation is never saved.
-                                val unsafe = looksLikeToolConfirmation(fullContent) ||
-                                    (unexecutedDataChange(fullContent, dataChangeTurn) != null && !kernelAIToolSet.actionRanInTurn()) ||
+                                val isLeakedAction = leaksAction(fullContent, text, claims)
+                                val left = withoutLeaks(fullContent, text, withCalls = true)
+                                val unsafe = looksLikeToolConfirmation(left, turnGate?.savedMemory) ||
+                                    withoutFalseClaims(left, claims).let { it != left && it != withoutSaveDenials(left, turnGate?.savedMemory) } ||
+                                    honestAboutClock(left, claims) != left ||
                                     if (isToolQueryForTurn) {
-                                        looksLikeRawToolCall(fullContent)
+                                        looksLikeRawToolCall(left)
                                     } else {
-                                        looksLikeUnambiguousToolCall(fullContent)
+                                        looksLikeUnambiguousToolCall(left)
                                     }
+                                val partialReply = withoutSaveDenials(left, turnGate?.savedMemory).takeIf { it.isNotBlank() && !unsafe }?.plus(nothingChangedLine(isLeakedAction))
                                 persistHonestActionFailure(
                                     thinking,
-                                    message = fullContent.takeIf { it.isNotBlank() && !unsafe } ?: "Sorry, I ran into an error.",
+                                    message = partialReply ?: "Sorry, I ran into an error.",
+                                    isModelText = partialReply != null,
                                 )
                             }
                             needsHallucinationRetry = false
@@ -6047,15 +7477,23 @@ class ChatViewModel @Inject constructor(
                 }
                 finishLoadSkillAbortProbe(loadSkillResultAborted)
             }
-        }.invokeOnCompletion {
+        }.invokeOnCompletion { cause ->
             if (turnInFlightUserMsgId.isNotEmpty()) {
-                liveTurns.remove(turnInFlightUserMsgId)
+                val endedTurn = liveTurns.remove(turnInFlightUserMsgId)
+                // A stopped or failed turn made no choice about the user's message, so only a finished turn stores one (#2988).
+                // A stopped forget request is still left out: it repeats what the user wants gone.
+                val leaveOut = if (turnCancellationRequest.get()) {
+                    asksToForget(text)
+                } else {
+                    cause == null && endedTurn?.leavesUserMessageOut == true
+                }
                 // Closing the chat cancels a reply without saving it, so its marker stays and the notice shows on reopen.
                 // A user Stop is not a cut-off turn, so its marker clears even when the chat has already closed (#2389).
                 if (viewModelScope.isActive || turnCancellationRequest.get()) {
                     launchOutlivingTurn {
                         conversationRepository.clearPendingReply(convId, turnInFlightUserMsgId)
                         LiveTurnRegistry.turnEnded(turnInFlightUserMsgId)
+                        if (leaveOut) leaveOutOfIndex(turnInFlightUserMsgId)
                     }
                 } else {
                     LiveTurnRegistry.turnEnded(turnInFlightUserMsgId)
@@ -6070,8 +7508,23 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** What a turn that ends early keeps of its reply: what the screen may have shown. Text after a hint was never shown (#3178), nor an unfinished sentence beside a command (#3167). */
+    private fun unfinishedReplyToStore(): String = when {
+        kernelAIToolSet.terminalToolIsModelHint() -> ""
+        turnClaims?.gate?.besideCommand == true -> RefusedCallReply.wholeSentences(withoutStreamedLeaks(activeStreamingContent.toString())).trimEnd()
+        else -> withoutUncheckedClaim(withoutStreamedLeaks(activeStreamingContent.toString()))
+    }
+
+    /** What is kept of a reply that was stopped, or empty when nothing was written yet. */
+    private fun partialReplyText(): String = honestAboutSaves(unfinishedReplyToStore()).let { text ->
+        // Stopped before the first word: the line of a danger was on screen (#3187).
+        if (text.isBlank()) callClaims.opening.takeIf { _messages.value.any { it.isStreaming } }.orEmpty() else finalReplyText(text)
+    }
+
     fun cancelGeneration() {
         setIntroPending(false)
+        pendingStopSpeech = ""
+        pendingLeadSpeech = ""
         awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null
         pendingVoiceReply = false
@@ -6081,22 +7534,29 @@ class ChatViewModel @Inject constructor(
         // Release the voice handoff before the engine stops, or its onReplyEnd would defer the stop (#2264 finding 5).
         InferenceGenerationService.endVoiceHandoff(activeTurnHandoffSeq)
         inferenceEngine.cancelGeneration()
-        val partialContent = activeStreamingContent.toString()
+        val partialContent = partialReplyText()
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
 
+        // The streaming message keeps its on-screen id when it is saved (#2939).
+        val partialId = _messages.value.lastOrNull { it.isStreaming }?.id ?: UUID.randomUUID().toString()
         // Update UI: mark streaming message as complete with whatever was streamed.
         _messages.update { msgs ->
             msgs.map { msg ->
-                if (msg.isStreaming) msg.copy(isStreaming = false) else msg
+                // A false claim was never shown, so what is shown stays when nothing of the reply is left.
+                val replaces = kernelAIToolSet.codeRefusedInTurn() || streamedClaims.isBlocked || (partialContent.isNotBlank() && partialContent != activeStreamingContent.toString())
+                if (!msg.isStreaming) msg else if (replaces) msg.copy(content = partialContent, isStreaming = false) else msg.copy(isStreaming = false)
             }
         }
 
         // Persist partial content to Room if we have anything streamed.
         if (partialContent.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
+            val forgetCount = forgetCountAtTurnStart
+            val shouldIndex = !activeReplyIsMemorySearchAnswer && !kernelAIToolSet.searchedMemoryInTurn()
             viewModelScope.launch {
-                val savedId = conversationRepository.addMessage(convId, "assistant", partialContent, partialThinking)
-                ragRepository.indexMessage(savedId, convId, partialContent)
+                val savedId = storeReply(convId, partialContent, partialThinking, messageId = partialId)
+                markReplyIfForgotDuringTurn(savedId, forgetCount)
+                if (shouldIndex) indexForRag(savedId, convId, partialContent) else leaveOutOfIndex(savedId)
             }
         }
 
@@ -6263,8 +7723,9 @@ class ChatViewModel @Inject constructor(
             return
         }
 
+        // #2939: a forgotten or forget-command message is not title input.
         val userMessages = _messages.value
-            .filter { it.role == ChatMessage.Role.USER }
+            .filter { it.role == ChatMessage.Role.USER && it.forgetState == null }
             .take(2)
             .joinToString(" / ") { it.content.take(100) }
 
@@ -6279,7 +7740,7 @@ class ChatViewModel @Inject constructor(
             "no markdown, no preamble, no alternatives. Just the title on one line.\n\n" +
             "Conversation: $userMessages"
 
-        Log.d("KernelAI", "Generating title for $id with prompt: ${titlePrompt.take(80)}...")
+        Log.d("KernelAI", "Generating title for $id (promptLen=${titlePrompt.length})")
 
         // Mark the KV cache dirty BEFORE sending the title prompt. generateOnce() writes the
         // prompt + response into the live LiteRT session. Setting the flag early ensures any
@@ -6291,7 +7752,7 @@ class ChatViewModel @Inject constructor(
             // and back; requestHistoryReplay above restores the chat history. It acquires generationMutex, so
             // it waits if the engine is busy.
             val raw = inferenceEngine.generateOnce(titlePrompt, systemPrompt = null, thinkingEnabled = false)
-            Log.d("KernelAI", "Raw title output: \"$raw\"")
+            Log.d("KernelAI", "Raw title output: len=${raw.length}")
             val title = raw
                 .trim()
                 // Take only the first line — ignore "Or, ..." alternatives
@@ -6315,9 +7776,9 @@ class ChatViewModel @Inject constructor(
                 conversationRepository.renameConversation(id, title)
                 _conversationTitle.value = title
                 titleIsPlaceholder = false
-                Log.i("KernelAI", "Auto-titled conversation $id: $title")
+                Log.i("KernelAI", "Auto-titled conversation $id: len=${title.length}")
             } else {
-                Log.w("KernelAI", "Title generation produced blank result from raw: \"$raw\"")
+                Log.w("KernelAI", "Title generation produced blank result from raw: len=${raw.length}")
             }
         } catch (e: CancellationException) {
             // A Stop on the title one-shot reaches here as a cancel (#2504). Rethrow only when this coroutine itself
@@ -6338,12 +7799,40 @@ class ChatViewModel @Inject constructor(
      * Returns null for ParseError/UnknownSkill so Gemma-4 output is treated as plain text.
      * Limits to 1 tool call per Gemma-4 response to prevent loops.
      */
-    private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?): Pair<ToolCallInfo, String>? {
+    /** #3141: true when the text tool call [json] is an alarm, timer or reminder that must not run now. */
+    private fun clockTextCallStopped(json: String): Boolean {
+        val arguments = runCatching { org.json.JSONObject(json) }.getOrNull()?.optJSONObject("arguments") ?: return false
+        val intentName = KernelAIToolSet.resolveRunIntentName(arguments.optString("intent_name").trim())
+        val given = arguments.keys().asSequence().filter { !arguments.isNull(it) }.associateWith { arguments.optString(it) }
+        return kernelAIToolSet.clockCallStopped(intentName, given)
+    }
+
+    private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?, memorySourceIds: List<String>): Pair<ToolCallInfo, String>? {
         // E4B often wraps the JSON tool call in prose. Extract the first valid
         // {"name": ..., "arguments": ...} block from anywhere in the response.
         val extracted = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
-        val result = skillExecutor.execute(extracted, framedTurnGate)
+        // #3053: the text tool call goes through the same calendar gate as the tool call. A refusal never reaches the skill.
+        val calendarIntent = try {
+            org.json.JSONObject(extracted).optJSONObject("arguments")?.optString("intent_name").orEmpty()
+        } catch (e: Exception) { "" }
+        if (kernelAIToolSet.calendarCreateRefused(calendarIntent.trim().lowercase().replace('-', '_').replace(' ', '_'))) {
+            kernelAIToolSet.markCalendarCreateRefused()
+            Log.i("KernelAI", "calendar_create_refused: text tool call, the user did not ask for an event")
+            val skillName = try {
+                org.json.JSONObject(extracted).optString("name", "run_intent")
+            } catch (e: Exception) { "run_intent" }
+            val fallback = calendarReply(ToolCallExtractor.withoutCall(raw), claims = null)
+            return Pair(
+                ToolCallInfo(skillName = skillName, requestJson = extracted, resultText = fallback, isSuccess = false),
+                fallback,
+            )
+        }
+        if (clockTextCallStopped(extracted)) return null
+        val result = skillExecutor.execute(extracted, framedTurnGate, memorySourceIds, conversationId)
+        kernelAIToolSet.noteKept(extracted, result)
+        // This save was carried out, or its refusal is told.
+        if ("save_memory" in extracted) saveDropped = false
         (result as? SkillResult.CapabilityRequired)?.capabilityKey?.let {
             modelTurnCalendarRequest = ModelTurnCalendarRequest(it, pendingVoiceReply)
         }
@@ -6366,7 +7855,7 @@ class ChatViewModel @Inject constructor(
                     presentation = result.presentation,
                     spokenSummary = spokenSummaryFrom(result),
                 )
-                Pair(toolCall, result.content)
+                Pair(toolCall, if (skillName == "search_memory") memorySearchReply(result.content) else result.content)
             }
             is SkillResult.DirectReply -> {
                 val skillName = try {
@@ -6404,7 +7893,13 @@ class ChatViewModel @Inject constructor(
                     isSuccess = false,
                 )
                 showSettingsActionsFor(result)
-                Pair(toolCall, failureChatReply(result))
+                // #3167: the words around a call that the framed gate refused are the answer.
+                val besideRefusal = result.takeIf { framedTurnGate != null && it.error in FramedTurnGate.REFUSALS }?.let {
+                    kernelAIToolSet.markGateRefusal(ToolCallExtractor.intentName(extracted) ?: result.skillName)
+                    replyBesideRefusal(ToolCallExtractor.withoutCall(raw), framedTurnGate)
+                        .ifBlank { replyWithoutText(framedTurnGate) }
+                }
+                Pair(toolCall, besideRefusal ?: refusedTextSaveReply(raw, result) ?: failureChatReply(result))
             }
             is SkillResult.CapabilityRequired -> null
             is SkillResult.ParseError, is SkillResult.UnknownSkill -> null
@@ -6424,7 +7919,7 @@ class ChatViewModel @Inject constructor(
         if (!pendingVoiceReply) return
         // Raw tool-call text is never spoken. An empty reply takes the blank path, which resets voice state
         // and lets back-and-forth end cleanly. A native reply is checked for call shapes only (#2589).
-        speakAssistantReplyIfNeeded(if (rawForSpeech(spokenText, shapeOnly)) "" else spokenText)
+        speakAssistantReplyIfNeeded(finalReplyText(if (rawForSpeech(spokenText, shapeOnly)) "" else spokenText, isModelText = false))
     }
 
     private fun handleVoiceOutputResult(result: VoiceOutputResult) {
@@ -6487,12 +7982,14 @@ class ChatViewModel @Inject constructor(
         // Room insert is fast (<10ms), main thread briefly blocked on nav back.
         // viewModelScope is already cancelled at this point so withContext(NonCancellable)
         // inside a viewModelScope.launch does not work reliably.
-        val content = activeStreamingContent.toString()
+        val content = partialReplyText()
         val thinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
         if (content.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
             runBlocking {
-                conversationRepository.addMessage(convId, "assistant", content, thinking)
+                val savedId = storeReply(convId, content, thinking)
+                val forgotten = conversationRepository.markIfForgotSince(savedId, forgetCountAtTurnStart)
+                if (forgotten || replyRepeatsMemorySearch()) leaveOutOfIndex(savedId)
             }
         }
         // Teardown cancels this VM's turn, and a cancelled turn can no longer save a reply. It is not running for the
@@ -6509,7 +8006,10 @@ class ChatViewModel @Inject constructor(
         }
         liveTurns.clear()
         // Fire-and-forget episodic distillation on conversation close.
-        // #2324: not at SEVERE heat or above. The idle sweep catches up later.
+        // #2324: not at SEVERE heat or above. The idle sweep catches up later. A skip is logged (#3069).
+        if (convId != null && !suppressCloseDistillationForSafeProbe && thermalGovernor.tier.value >= ThermalTier.SEVERE) {
+            Log.i(TAG, summarySkippedForHeatLine(convId, thermalGovernor.tier.value.name))
+        }
         if (convId != null && !suppressCloseDistillationForSafeProbe && thermalGovernor.tier.value < ThermalTier.SEVERE) {
             val lastDistilled = lastDistilledAt
             val hasMealPlannerHistory = runBlocking {
@@ -6541,7 +8041,7 @@ class ChatViewModel @Inject constructor(
         }
         // #754: Intercept stop phrases when back-and-forth loop is active.
         if (_voiceMode.value == VoiceMode.BackAndForth && isStopCommand(transcript)) {
-            Log.d(TAG, "Stop command intercepted in back-and-forth loop: \"$transcript\"")
+            Log.d(TAG, "Stop command intercepted in back-and-forth loop: len=${transcript.length}")
             stopVoiceInput()
             return
         }
@@ -6571,6 +8071,9 @@ class ChatViewModel @Inject constructor(
     private fun speakAssistantReplyIfNeeded(content: String, spokenOverride: String? = null) {
         val shouldSpeak = pendingVoiceReply
         pendingVoiceReply = false
+        // A question left open is said after a failure or a fallback reply too (#2956). A silent reply drops it.
+        val stopLine = pendingStopSpeech.also { pendingStopSpeech = "" }
+        val leadLine = pendingLeadSpeech.also { pendingLeadSpeech = "" }
         _voiceCaptureState.value = VoiceCaptureState.Idle
         if (!shouldSpeak || !autoSpeakEnabled) {
             voicePresynthesis.discard()
@@ -6581,7 +8084,9 @@ class ChatViewModel @Inject constructor(
 
         // The chunker normalises the whole text once before splitting it; the blank check uses the same
         // normalised form, so a reply that normalises to nothing is never sent to the chunker.
-        val spokenText = spokenOverride?.trim()?.takeIf { it.isNotBlank() } ?: content.trim()
+        val spokenText = listOf(leadLine, spokenOverride?.trim()?.takeIf { it.isNotBlank() } ?: content.trim(), stopLine)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
         if (normalizeChatTextForSpeech(spokenText).isBlank()) {
             voicePresynthesis.discard()
             awaitingVoicePlaybackCompletion = false
@@ -6595,11 +8100,11 @@ class ChatViewModel @Inject constructor(
         // the user never heard. The hand-off ack's stop would end the notice's drain wait and cut sentence 1,
         // so the start rule waits for the ack (#2290).
         val criticalAtStart = !heatSpeechHandled &&
-            spokenText != THERMAL_CRITICAL_NOTICE &&
+            !spokenText.endsWith(THERMAL_CRITICAL_NOTICE) &&
             !handoffAckMayBePlaying &&
             thermalGovernor.tier.value == ThermalTier.CRITICAL
         val slotQuestionPending = conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null ||
-            pendingPlaceDidYouMean != null
+            pendingPlaceDidYouMean != null || clockQuestionIsOpen()
         val heatCut = criticalAtStart && !slotQuestionPending
         val textToSpeak = if (heatCut) firstSpeechChunk(spokenText) else spokenText
 
@@ -6609,7 +8114,7 @@ class ChatViewModel @Inject constructor(
             (
                 conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null ||
                     pendingPlaceDidYouMean != null ||
-                    LockedActionGate.isHeldIn(conversationId)
+                    LockedActionGate.isHeldIn(conversationId) || (clockQuestionIsOpen() && !LockedActionGate.isLockedNow())
             )
         // #2673: a held locked action's question, spoken on a locked phone, opens the lock-screen mic once for the answer.
         answerMicAfterSpeech = LockedActionGate.isHeldIn(conversationId)
@@ -6671,6 +8176,7 @@ class ChatViewModel @Inject constructor(
         submitMode: SubmitMode,
         result: com.kernel.ai.core.skills.SkillResult.CapabilityRequired,
         spokenPrefix: List<String> = emptyList(),
+        speak: Boolean = true,
     ) {
         when (result.capabilityKey) {
             CapabilityKey.WeatherCurrentLocation -> {
@@ -6683,7 +8189,7 @@ class ChatViewModel @Inject constructor(
                 _weatherLocationState.value = WeatherLocationState()
                 _error.value = null
                 // The location question is not spoken; the parts before it are, as one line.
-                if (spokenPrefix.isNotEmpty()) speakClauseLine(clauseSpeechLine(spokenPrefix))
+                if (speak && spokenPrefix.isNotEmpty()) speakClauseLine(clauseSpeechLine(spokenPrefix))
             }
             CapabilityKey.CalendarLookup, CapabilityKey.CalendarWrite -> {
                 pendingCalendarPermissionAction = PendingCalendarPermissionAction(
@@ -6698,6 +8204,7 @@ class ChatViewModel @Inject constructor(
                     capability = result.capabilityKey,
                     retryOnGrant = true,
                     spokenPrefix = spokenPrefix,
+                    speak = speak,
                 )
             }
             else -> {
@@ -6707,6 +8214,7 @@ class ChatViewModel @Inject constructor(
                     content = message,
                     shouldIndex = false,
                     spokenSummary = spokenWith(spokenPrefix, message),
+                    speak = speak,
                 )
                 if (result.capabilityKey.repairsInAppPermissions) {
                     _settingsActionState.value = SettingsActionState(
@@ -6729,23 +8237,26 @@ class ChatViewModel @Inject constructor(
      * which also resets the voice state. Model routes are spoken with the turn's own reply instead
      * (see [withModelCalendarReply]), so they are saved silently here.
      */
+    private fun calendarPermissionsFor(capability: CapabilityKey): List<String>? = when (capability) {
+        CapabilityKey.CalendarWrite -> listOf(
+            android.Manifest.permission.READ_CALENDAR,
+            android.Manifest.permission.WRITE_CALENDAR,
+        )
+        CapabilityKey.CalendarLookup -> listOf(android.Manifest.permission.READ_CALENDAR)
+        else -> null
+    }
+
     private suspend fun requestCalendarPermissionIfNeeded(
         convId: String,
         capability: CapabilityKey,
         retryOnGrant: Boolean,
         spokenPrefix: List<String> = emptyList(),
+        speak: Boolean = true,
     ) {
-        val permissions = when (capability) {
-            CapabilityKey.CalendarWrite -> listOf(
-                android.Manifest.permission.READ_CALENDAR,
-                android.Manifest.permission.WRITE_CALENDAR,
-            )
-            CapabilityKey.CalendarLookup -> listOf(android.Manifest.permission.READ_CALENDAR)
-            else -> return
-        }
+        val permissions = calendarPermissionsFor(capability) ?: return
         val text = calendarPermissionReply(capability, retryOnGrant)
         if (retryOnGrant) {
-            appendAssistantMessage(convId = convId, content = text, shouldIndex = false, spokenSummary = spokenWith(spokenPrefix, text))
+            appendAssistantMessage(convId = convId, content = text, shouldIndex = false, spokenSummary = spokenWith(spokenPrefix, text), speak = speak)
         } else {
             // A model route does not wait for a retry, so a request left pending must not re-run on a later grant.
             clearPendingCalendarPermission()
@@ -6759,11 +8270,12 @@ class ChatViewModel @Inject constructor(
      * Uses the request's captured voice flag: [pendingVoiceReply] is consumed by the speech that follows.
      */
     private fun withModelCalendarReply(spoken: String, shapeOnly: Boolean = false): String {
-        val request = modelTurnCalendarRequest
+        val calendarLine = modelTurnCalendarRequest
             ?.takeIf { it.voice && (it.capability == CapabilityKey.CalendarLookup || it.capability == CapabilityKey.CalendarWrite) }
+            ?.let { calendarPermissionReply(it.capability, retryOnGrant = false) }
             ?: return spoken
         val turnText = if (rawForSpeech(spoken, shapeOnly)) "" else spoken
-        return listOf(turnText, calendarPermissionReply(request.capability, retryOnGrant = false))
+        return listOf(turnText, calendarLine)
             .filter { it.isNotBlank() }
             .joinToString(" ")
     }
@@ -6793,7 +8305,7 @@ class ChatViewModel @Inject constructor(
         personalAllowed: Boolean,
     ): Boolean {
         val storedValueAnswer = if (eligible) {
-            val coreMemories = runCatching { ragRepository.getAllUserCoreMemories(limit = 200) }.getOrElse { emptyList() }
+            val coreMemories = runCatching { ragRepository.getAllUserCoreMemories(limit = Int.MAX_VALUE) }.getOrElse { emptyList() }
             StoredValueRecall.answer(
                 stripPronounceLeads(text),
                 coreMemories.map { it.content },
@@ -6834,7 +8346,7 @@ class ChatViewModel @Inject constructor(
         if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_reply: ${localReply.take(1000).replace('\n', ' ')}")
         // Index user message — normally deferred to LLM Complete handler
         if (savedUserMsgId.isNotBlank()) {
-            ragRepository.indexMessage(savedUserMsgId, convId, indexText)
+            indexForRag(savedUserMsgId, convId, indexText)
         }
         appendAssistantMessage(convId, localReply)
         return true
@@ -6847,15 +8359,15 @@ class ChatViewModel @Inject constructor(
         activeStreamingMsgId = null
         activeStreamingPersistenceDisabled = false
         activeStreamingContent = StringBuilder()
-        replyLockGateHold(convId, hold)
+        replyLockGateHold(convId, hold, finalReplyText(hold, isModelText = false))
     }
 
     /** The gate text last shown this turn, so a turn that ends through a catch or finally does not show it twice (#2673). */
     private var lockHoldDelivered: String? = null
 
-    private suspend fun replyLockGateHold(convId: String, hold: String) {
+    private suspend fun replyLockGateHold(convId: String, hold: String, shown: String = hold) {
         lockHoldDelivered = hold
-        appendAssistantMessage(convId, hold, shouldIndex = false, spokenSummary = hold)
+        appendAssistantMessage(convId, shown, shouldIndex = false, spokenSummary = shown)
     }
 
     /**
@@ -6872,7 +8384,7 @@ class ChatViewModel @Inject constructor(
         _messages.update { msgs ->
             msgs.map { msg ->
                 if (msg.id == assistantMsgId) {
-                    msg.copy(content = "Sorry, generation was cancelled.", isStreaming = false)
+                    msg.copy(content = finalReplyText("Sorry, generation was cancelled.", isModelText = false), isStreaming = false)
                 } else msg
             }
         }
@@ -6886,13 +8398,15 @@ class ChatViewModel @Inject constructor(
      * the gate held or refused something this turn. Returns true when it did, so the caller skips its generic failure text.
      */
     private suspend fun deliverLockGateHoldIfPending(convId: String, streamedMsgId: String): Boolean {
-        val hold = LockedActionGate.turnHoldText() ?: return false
+        val hold = turnHoldText() ?: return false
         // A user Stop cancels the held action and shows no gate text (review 2).
         if (activeTurnCancellationRequest.get()) {
             LockedActionGate.cancelPending()
             return false
         }
-        if (hold != lockHoldDelivered) replyHeldInsteadOfStream(convId, streamedMsgId, hold)
+        // A clock question is shown with the model's answer before it, so its text differs (#3141).
+        val isShown = if (kernelAIToolSet.clockStoppedInTurn()) lockHoldDelivered != null else hold == lockHoldDelivered
+        if (!isShown) endHeldTurn(convId, streamedMsgId)
         return true
     }
 
@@ -6925,8 +8439,10 @@ class ChatViewModel @Inject constructor(
             return false
         }
         val firstMessage = _messages.value.isEmpty()
-        _messages.update { it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text) }
-        conversationRepository.addMessage(convId, "user", text)
+        val userUiId = UUID.randomUUID().toString()
+        _messages.update { it + ChatMessage(id = userUiId, role = ChatMessage.Role.USER, content = text) }
+        conversationRepository.addMessage(convId, "user", text, messageId = userUiId)
+        leaveOutOfIndex(userUiId)
         if (firstMessage && _conversationTitle.value == null && !titleGenerationStarted) {
             val placeholder = text.trim().replace('\n', ' ').take(40) + "…"
             conversationRepository.renameConversation(convId, placeholder)
@@ -6963,10 +8479,36 @@ class ChatViewModel @Inject constructor(
             return LockedActionPolicy.isNo(text)
         }
         val heldSkill = skillRegistry.get(confirmed.skillName)
-        val held = if (heldSkill == null) {
+        val first = if (heldSkill == null) {
             SkillResult.Failure(confirmed.skillName, LockedActionReplies.FAILED)
         } else {
             SkillOutcomeEvents.execute(heldSkill, confirmed)
+        }
+        // #2980: the yes ran a call whose contact is close, so the skill asks "Did you mean ...?". On a locked phone the
+        // bound call goes back through the gate instead: a fresh turn (its one-action flag reset first), then the gate asks
+        // "Call Mary Smith? Say yes to call." with its own hold. A second yes dials the bound contact by id.
+        val held = if (first is SkillResult.SlotQuestion && first.request.missingSlot.name == CONTACT_CHOICE_SLOT && heldSkill != null) {
+            // The held call's own arguments (run_intent keeps its intent_name there) plus the question's bound params (review r1 H1).
+            val rerunArgs = confirmed.arguments + first.request.existingParams
+            // Review r2 H2: the lock state is read once, here. Locked: the bound call is held again for its own yes,
+            // with that value pinned, so the gate cannot decide differently a moment later. Unlocked: the normal
+            // did-you-mean question opens, and only its yes calls. Either way the bound call needs a yes that names Mary.
+            val lockedAtRerun = LockedActionGate.isLockedNow()
+            // #3054: a question with several names has no bound contact for the gate to hold. It opens as the slot question, and
+            // the contact its answer picks goes through the gate, which asks "Call Mum Jane? Say yes to call.".
+            if (lockedAtRerun && CONTACT_CHOICE_ID in first.request.existingParams) {
+                LockedActionGate.beginTurn(convId)
+                LockedActionGate.check(
+                    SkillCall(skillName = confirmed.skillName, arguments = rerunArgs, route = IntentRoute.OTHER),
+                    lockedNowOverride = true,
+                ) ?: SkillOutcomeEvents.execute(heldSkill, rerunArgs, IntentRoute.OTHER)
+            } else {
+                // The chat shows these params as the request, so they are what was asked, without the contacts' ids and numbers.
+                openSkillQuestion(convId, first.request.intentName, confirmed.arguments, first.request)
+                return true
+            }
+        } else {
+            first
         }
         val reply = when (held) {
             is SkillResult.DirectReply -> held.content
@@ -6974,7 +8516,8 @@ class ChatViewModel @Inject constructor(
             is SkillResult.Failure -> held.error
             else -> LockedActionReplies.FAILED
         }
-        appendAssistantMessage(convId, reply, shouldIndex = false, spokenSummary = spokenSummaryFrom(held))
+        val savedId = appendAssistantMessage(convId, reply, shouldIndex = false, spokenSummary = spokenSummaryFrom(held))
+        confirmed.arguments["intent_name"]?.takeIf { it in FORGET_INTENTS }?.let { recordForgetTurn(it, savedId, reply == ForgetMemoryReplies.UNDO_FAILED) }
         return true
     }
 
@@ -6983,6 +8526,8 @@ class ChatViewModel @Inject constructor(
         val handOff: QuickIntentRouter.RouteResult.FallThrough,
         val ranIntents: Set<String>,
         val failedIntents: Set<String>,
+        /** The memories the clauses really stored (#2956). */
+        val savedMemories: List<String>,
     )
 
     /**
@@ -7007,7 +8552,7 @@ class ChatViewModel @Inject constructor(
         val report = clauseTurnRunner.run(
             turnId,
             clauses,
-            chatClauseExecutor(convId, routed, hints, normaliseVoiceForRouting),
+            chatClauseExecutor(convId, turnId, routed, hints, normaliseVoiceForRouting, SavedInPlace.take(text)),
             isCancelled = { stopRequest.get() },
         ) ?: return null
         Log.d(
@@ -7015,8 +8560,12 @@ class ChatViewModel @Inject constructor(
             "ADB_ROUTE_DECISION commandId=$turnId result=clauses n=${clauses.clauses.size} intents=${report.ranIntents.joinToString(",")}",
         )
         val spoken = mutableListOf<String>()
-        // What the model is told about a failed part, so its reply can say so. Parts that ran are not repeated to it.
+        // What the model is told about a failed part, so its reply can say so. Parts that ran are not repeated to it, except a
+        // memory save, which the model would otherwise make again (#2956).
         val notes = mutableListOf<String>()
+        clauses.takenBack?.let { notes += "The user took back a request to remember \"${it.take(SAVED_MEMORY_NOTE_CHARS)}\". It was not saved. Do not save it." }
+        val handOff = report.handOff
+        val stopSpeech = mutableListOf<String>()
         return withContext(NonCancellable) {
             for (outcome in report.ran) {
                 when (outcome) {
@@ -7032,6 +8581,7 @@ class ChatViewModel @Inject constructor(
                             speak = false,
                         )
                         spoken += (outcome.spoken ?: outcome.reply)
+                        if (handOff != null) outcome.savedMemory?.let { notes += savedMemoryNote(it, handOff.handOff.orEmpty()) }
                     }
                     is ClauseOutcome.LeftApp -> {
                         // The draft or call is open in its own app, so its card says what was opened and nothing more.
@@ -7048,8 +8598,12 @@ class ChatViewModel @Inject constructor(
                     is ClauseOutcome.Answered -> {
                         appendAssistantMessage(convId, outcome.text, shouldIndex = false, spokenSummary = outcome.text, speak = false)
                         spoken += outcome.text
+                        if (outcome.intentName == FramedTurnGate.SAVE_MEMORY_SKILL) {
+                            notes += "Nothing was saved. The user was asked: \"${outcome.text}\". Answer only what follows."
+                        }
                     }
                     is ClauseOutcome.Failed -> {
+                        if (outcome.intentName in SAVE_INTENTS) keepUserMessageIndexable(convId)
                         appendAssistantMessage(convId, outcome.message, shouldIndex = false, spokenSummary = outcome.message, speak = false)
                         // A refusal shown here is not shown again if the turn later ends through a catch or finally (#2673).
                         if (outcome.lockRefused) lockHoldDelivered = outcome.message
@@ -7080,8 +8634,10 @@ class ChatViewModel @Inject constructor(
                         prompt,
                         shouldIndex = false,
                         spokenSummary = clauseSpeechLine(spoken + prompt),
+                        speak = handOff == null,
                     )
-                    return@withContext null
+                    if (handOff == null) return@withContext null
+                    stopSpeech += prompt
                 }
                 is ClauseOutcome.Held -> {
                     lockHoldDelivered = stop.text
@@ -7099,22 +8655,77 @@ class ChatViewModel @Inject constructor(
                         submitMode = submitMode,
                         result = stop.result,
                         spokenPrefix = spoken.toList(),
+                        speak = handOff == null,
                     )
-                    return@withContext null
+                    if (handOff == null) return@withContext null
+                    capabilitySpeech(stop.result.capabilityKey)?.let { stopSpeech += it }
                 }
                 is ClauseOutcome.LeftApp, is ClauseOutcome.Done, is ClauseOutcome.Failed, is ClauseOutcome.Answered,
                 ClauseOutcome.HandOff, null,
                 -> Unit
             }
-            val handOff = report.handOff
             if (handOff == null) {
                 speakClauseLine(clauseSpeechLine(spoken))
                 null
             } else {
+                val besideCommand = handOff.frame == QuickIntentRouter.FallThroughFrame.BesideCommand
+                if (besideCommand) {
+                    // The lines say all of it themselves, so the model does not repeat a failure.
+                    notes.clear()
+                    notes += besideCommandNote(spoken)
+                }
+                pendingLeadSpeech = if (besideCommand && !activeTurnCancellationRequest.get()) clauseSpeechLine(spoken) else ""
                 val note = (notes + hints).joinToString(" ").takeIf { it.isNotBlank() }
-                ClauseContinuation(handOff.copy(handOffNote = note), report.ranIntents, report.failedIntents)
+                // The question or card is on screen now. In voice it is spoken after the model's reply, as one speech, so the mic
+                // that reopens for a question never opens over the reply (#2956).
+                val saved = report.ran.mapNotNull { (it as? ClauseOutcome.Done)?.savedMemory }
+                // The save, or that there was none, is only shown, so voice says it too: after the answer, which may be about a fall (#2956).
+                val kept = when {
+                    besideCommand -> null
+                    saved.isNotEmpty() -> SAVED_SPEECH
+                    clauses.takenBack != null -> clauses.skipped.firstOrNull()?.let(QuickIntentRouter::wontLine)
+                    else -> null
+                }
+                pendingStopSpeech = if (activeTurnCancellationRequest.get()) "" else clauseSpeechLine(listOfNotNull(kept) + stopSpeech)
+                ClauseContinuation(handOff.copy(handOffNote = note), report.ranIntents, report.failedIntents, saved)
             }
         }
+    }
+
+    /** What the model is told about a memory this turn stored: the fact, without the words it is asked to answer (#2956). */
+    private fun savedMemoryNote(memory: String, asked: String): String {
+        val fact = memory.substringBefore(asked.trimEnd('.', '!', '?', ' ')).trim().ifBlank { memory }
+        return "Already saved to memory, and the user has seen it: \"${fact.take(SAVED_MEMORY_NOTE_CHARS)}\". " +
+            "Do not save it again and do not mention saving it. Answer only what follows."
+    }
+
+    /**
+     * What the model is told about the words after a command that ran (#3167): often someone else in the room. [shown] are the lines
+     * the user has seen.
+     */
+    private fun besideCommandNote(shown: List<String>): String {
+        val seen = clauseSpeechLine(shown).take(SAVED_MEMORY_NOTE_CHARS).takeIf { it.isNotBlank() }
+            ?.let { "The user's command is dealt with, and the user has seen this: \"$it\" Do not mention it. " }.orEmpty()
+        return seen + "The words that follow were heard after the command and may be someone else talking. If they ask something, answer it " +
+            "briefly. If someone may be hurt or in danger, help. If they make no sense, say only a few friendly words: do not explain, " +
+            "and do not ask the user to repeat anything. You cannot do anything else in this reply, so never say that you did."
+    }
+
+    /** The spoken line of a permission card shown beside a model reply (#2956). The location question is never spoken. */
+    private fun capabilitySpeech(capability: CapabilityKey): String? = when (capability) {
+        CapabilityKey.WeatherCurrentLocation -> null
+        CapabilityKey.CalendarLookup, CapabilityKey.CalendarWrite -> calendarPermissionReply(capability, retryOnGrant = true)
+        else -> capability.requiredReply()
+    }
+
+    /**
+     * [reply] without a text-form save_memory call for what this turn already stored, or the user took back (#2956). The words around the call
+     * are the answer. With no words left, the blank-reply retry asks the model again.
+     */
+    private fun withoutRepeatedSave(reply: String, gate: FramedTurnGate?): String {
+        if (gate == null) return reply
+        val call = ToolCallExtractor.saveMemoryCall(reply) ?: return reply
+        return if (gate.quietSaveAnswer(call.content) != null) reply.removeRange(call.range).trim() else reply
     }
 
     private fun speakClauseLine(line: String) {
@@ -7128,9 +8739,11 @@ class ChatViewModel @Inject constructor(
      */
     private fun chatClauseExecutor(
         convId: String,
+        userMsgId: String,
         routed: String,
         hints: MutableList<String>,
         voice: Boolean,
+        savedInPlace: Map<QuickIntentRouter.MatchedIntent, String>,
     ): ClauseExecutor = ClauseExecutor { result ->
         when (result) {
             is QuickIntentRouter.RouteResult.NeedsSlot -> askClauseSlot(
@@ -7141,19 +8754,54 @@ class ChatViewModel @Inject constructor(
                     missingSlot = result.missingSlot,
                 ),
             )
-            is QuickIntentRouter.RouteResult.RegexMatch -> executeRegexClause(convId, result.intent, routed, hints, voice)
+            is QuickIntentRouter.RouteResult.RegexMatch -> savedInPlace[result.intent]
+                ?.let { reply -> clauseDone(result.intent.intentName, reply, SkillResult.Success(reply), result.intent.params) }
+                ?: executeRegexClause(convId, userMsgId, result.intent, routed, hints, voice)
             else -> ClauseOutcome.HandOff
         }
     }
 
     private fun askClauseSlot(convId: String, request: PendingSlotRequest): ClauseOutcome {
         reaskEchoPrompt = null
+        clearPendingStatesForSkillQuestion()
         slotFillerManager.startSlotFill(convId, request)
         return ClauseOutcome.AskSlot(request)
     }
 
+    /** Opening a skill's question replaces the other open questions: a yes no longer means the older one (#2980). */
+    private fun clearPendingStatesForSkillQuestion() {
+        pendingConfirmationIntent = null
+        forgetMemoryPending?.clear()
+        pendingPlaceDidYouMean = null
+    }
+
+    /**
+     * A skill's SlotQuestion, from any chat dispatch (#2980): the question waits in a slot for the reply, and its prompt
+     * is the assistant's message. Used by every dispatch site, so each one opens a question the same way.
+     */
+    private suspend fun openSkillQuestion(
+        convId: String,
+        skillName: String,
+        callParams: Map<String, String>,
+        request: PendingSlotRequest,
+    ) {
+        clearPendingStatesForSkillQuestion()
+        slotFillerManager.startSlotFill(convId, request)
+        appendAssistantMessageWithToolCall(
+            convId = convId,
+            content = request.promptMessage,
+            skillName = skillName,
+            requestJson = callParams.toString(),
+            isSuccess = true,
+            spokenSummary = request.promptMessage,
+            // A question is not a result, so it is not indexed for recall (review r1 M4).
+            indexed = false,
+        )
+    }
+
     private suspend fun executeRegexClause(
         convId: String,
+        userMsgId: String,
         intent: QuickIntentRouter.MatchedIntent,
         routed: String,
         hints: MutableList<String>,
@@ -7173,16 +8821,28 @@ class ChatViewModel @Inject constructor(
         }
         // The check validateBeforeDispatch makes, without its bubble: the failure message becomes this clause's bubble.
         slotValidationRegistry.validateParams(intent.intentName, callParams)?.let {
+            // #2965: a validator's rejected value opens its contract question, and the run stops there as for a slot ask.
+            quickIntentRouter.pendingSlotFor(intent.intentName, callParams - "intent_name")?.let { request ->
+                return askClauseSlot(convId, request)
+            }
             return ClauseOutcome.Failed(
                 intent.intentName,
                 it.errorMessage ?: "Sorry, I didn't understand that value. Please try again.",
             )
         }
         if (skill == null) return ClauseOutcome.HandOff
-        val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.QUICK_REGEX)
+        val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.QUICK_REGEX, sourceMessageIds = listOf(userMsgId))
+        // A part that ran stores its call with its card.
+        if (skillResult !is SkillResult.Success && skillResult !is SkillResult.DirectReply) ranCall = intent.intentName to callParams
         placeQuestionOffers?.take()?.let { pendingPlaceDidYouMean = it.shapedAfter(routed) }
         return when (skillResult) {
-            is SkillResult.DirectReply -> clauseDone(intent.intentName, skillResult.content, skillResult, callParams)
+            is SkillResult.DirectReply ->
+                // #2956: a memory save answers directly only to ask a question ("What's the recipe?"). Nothing was stored.
+                if (intent.intentName == FramedTurnGate.SAVE_MEMORY_SKILL) {
+                    ClauseOutcome.Answered(intent.intentName, skillResult.content)
+                } else {
+                    clauseDone(intent.intentName, skillResult.content, skillResult, callParams)
+                }
             is SkillResult.Success -> clauseDone(intent.intentName, skillResult.content, skillResult, callParams)
             is SkillResult.Failure -> failedClause(intent.intentName, skillResult, callParams, hints)
             is SkillResult.CapabilityRequired -> ClauseOutcome.NeedsCapability(skillResult, intent.intentName, callParams)
@@ -7230,6 +8890,7 @@ class ChatViewModel @Inject constructor(
                 spoken = spokenSummaryFrom(result),
                 requestJson = callParams.toString(),
                 presentation = (result as? SkillResult.DirectReply)?.presentation ?: (result as? SkillResult.Success)?.presentation,
+                savedMemory = callParams["content"]?.takeIf { intentName == FramedTurnGate.SAVE_MEMORY_SKILL && result is SkillResult.Success },
             )
         }
 
@@ -7263,8 +8924,8 @@ class ChatViewModel @Inject constructor(
         previousAssistant: String?,
     ): Boolean = com.kernel.ai.feature.chat.looksLikeToolFollowUp(text, previousUser, previousAssistant)
 
-    private fun looksLikeToolConfirmation(response: String): Boolean =
-        com.kernel.ai.feature.chat.looksLikeToolConfirmation(response)
+    private fun looksLikeToolConfirmation(response: String, savedMemory: String?): Boolean =
+        com.kernel.ai.feature.chat.looksLikeToolConfirmation(response, savedMemory)
 
     private fun looksLikeRawToolCall(response: String): Boolean =
         com.kernel.ai.feature.chat.looksLikeRawToolCall(response)
@@ -7384,6 +9045,8 @@ class ChatViewModel @Inject constructor(
                 clearContextEstimates()
                 turnsSinceReset = 0
                 historyReplayReason = null
+                // The conversation is recreated, so no history is in it: the live window starts empty (#2875, F4).
+                startLiveWindow(null)
                 pendingConfirmationIntent = null
                 forgetMemoryPending?.clear()
 
@@ -7517,6 +9180,10 @@ class ChatViewModel @Inject constructor(
 
                 Log.d("KernelAI", "AnaphoricListAdd: resolved item_count=${resolution.items.size}")
                 when (val result = SkillOutcomeEvents.execute(runIntent, intentParams, IntentRoute.OTHER)) {
+                    is SkillResult.SlotQuestion -> {
+                        openSkillQuestion(convId, intentName, intentParams, result.request)
+                        return true
+                    }
                     is SkillResult.DirectReply -> appendAssistantMessageWithToolCall(
                         convId = convId,
                         content = result.content,
@@ -7569,11 +9236,14 @@ class ChatViewModel @Inject constructor(
      *
      * This is the shared guard for ALL dispatch paths — direct intent matches,
      * recovery-origin dispatches, and anaphoric references.
+     *
+     * #2965: the validator's question opens its slot, so the next message answers it instead of going to the model.
      */
     private suspend fun validateBeforeDispatch(
         intentName: String,
         params: Map<String, String>,
         convId: String,
+        recoveryOrigin: Boolean = false,
     ): Boolean {
         val effectiveIntent = if (intentName == "run_intent") {
             params["intent_name"] ?: intentName
@@ -7586,18 +9256,59 @@ class ChatViewModel @Inject constructor(
             val message = invalidResult.errorMessage
                 ?: "Sorry, I didn't understand that value. Please try again."
             Log.d("KernelAI", "SlotValidation: blocked $effectiveIntent — $message")
+            openValidatorSlot(convId, effectiveIntent, params, recoveryOrigin)
             appendAssistantMessage(convId, message, shouldIndex = false)
             return false
         }
         return true
     }
+
+    /**
+     * #2965: opens the slot question for a value a validator rejected, with the intent's other params kept. Only the
+     * contract decides the question ([QuickIntentRouter.pendingSlotFor]); a slot with no contract opens nothing, as
+     * before. A recovery-origin dispatch keeps its recovery flag, so a high-risk completion still asks first.
+     */
+    private fun openValidatorSlot(
+        convId: String,
+        intentName: String,
+        params: Map<String, String>,
+        recoveryOrigin: Boolean,
+    ) {
+        // #2979: the retry cap ended a question on this reply. The reply is still handled as a turn, but its refusal does not reopen it.
+        if (slotFillerManager.takeCapEnded(convId)) return
+        val request = quickIntentRouter.pendingSlotFor(intentName, params - "intent_name") ?: return
+        Log.d("KernelAI", "SlotValidation: $intentName opens ${request.missingSlot.name} question")
+        reaskEchoPrompt = null
+        if (recoveryOrigin) slotFillerManager.markRecovery(convId)
+        slotFillerManager.startSlotFill(convId, request.copy(isRecovery = recoveryOrigin))
+    }
 }
+
+/** #2703: a command that waits for a yes to "Do you want me to start it now?". */
+private const val LATER_SOURCE = "later_action"
+private const val LATER_REQUEST = "request"
 
 /** Replay reasons for rebuilds not caused by the context filling up. They use the RARE budget (#1703). */
 private val RARE_REPLAY_REASONS = setOf(
     "restoredChat", "externalRebuild", "systemPromptInstall", "fullPromptInstall", "userStop",
     "blankResponseRetry", "loadSkillAbort", "mealPlanner", "titleGeneration",
 )
+
+/** #3053: the retry after a refused calendar create asks for a plain answer, never a tool call. */
+private const val CALENDAR_REFUSAL_RETRY_CORRECTION =
+    "[System: The user did not ask for a calendar event, so nothing was added. Answer the user's message in plain words. " +
+        "Do not call a tool, and do not say that anything was added or changed.]"
+
+/** #3167: the retry after a call that the framed gate refused and no text. */
+private const val GATE_REFUSAL_RETRY_CORRECTION =
+    "[System: You cannot do anything on the phone in this reply. Answer the user's message in plain words. " +
+        "If someone may be hurt or in danger, say what to do now. Do not call a tool, and do not say that anything was done.]"
+
+/** What voice says for a memory card in a turn that the model also answers (#2956). */
+private const val SAVED_SPEECH = "I've saved that."
+
+/** #2956: how much of a stored memory the model's hand-off note quotes. */
+private const val SAVED_MEMORY_NOTE_CHARS = 300
 
 /** C2 correction prepended to the prompt when a hallucination retry is attempted (#487). */
 private const val HALLUCINATION_RETRY_CORRECTION =
@@ -7611,6 +9322,11 @@ private const val RAW_TOOL_CALL_RETRY_CORRECTION =
         "call:name{...}, or bare name(...) function text. Silently call the appropriate native tool " +
         "function and then answer with " +
         "the final user-facing result only.]"
+
+/** #3208: true whether or not the user asked for something. */
+private const val NOTHING_CHANGED_REPLY = "Sorry, that didn't work, and nothing was changed. Could you say it again?"
+private const val NOTHING_CHANGED_LINE = "\n\nNothing was changed on your phone."
+private const val LEAKED_SAVE = "savememory"
 
 /** #2609: retry correction for a non-tool turn, which asks for a plain-text answer rather than a tool call. */
 private const val RAW_TOOL_CALL_PLAIN_TEXT_RETRY_CORRECTION =
@@ -7674,6 +9390,7 @@ private fun shouldIndexToolCallResult(skillName: String): Boolean {
     // Recovered intents are device actions (transient) — never indexable.
     if (skillName.startsWith("Recovered: ")) return false
     return when (skillName) {
+        "forget_memory", "confirm_forget_memory", "undo_forget",  // #2939: forget replies quote the fact they act on
         "run_intent",       // device actions — transient state, not facts
         "get_weather",      // ephemeral — must always call live
         "get_system_info",  // ephemeral — time/date always stale
@@ -7692,6 +9409,7 @@ private fun ToolCallInfo.toVisibleToolCallInfo(): ToolCallInfo {
     if (skillName == "query_wikipedia") {
         return copy(resultText = com.kernel.ai.core.skills.toVisibleWikipediaEvidenceResult(resultText))
     }
+    if (skillName == "search_memory") return copy(resultText = toVisibleMemorySearchResult(resultText))
     if (!isSystemOnlyToolCall(skillName)) return this
     val loadedSkillName = runCatching {
         org.json.JSONObject(requestJson).optString("skill_name").takeIf { it.isNotBlank() }
@@ -7793,7 +9511,46 @@ internal fun clauseSpeechLine(parts: List<String>): String =
 internal fun priorHistory(messages: List<ChatMessage>, userMsgId: String): List<ChatMessage> {
     val index = messages.indexOfFirst { it.id == userMsgId }
     val before = if (index < 0) messages.dropLast(2) else messages.take(index)
-    return before.filterNot { it.role == ChatMessage.Role.ASSISTANT && it.content == INTERRUPTED_TURN_NOTICE }
+    return dropForgottenExchanges(before.filterNot { it.role == ChatMessage.Role.ASSISTANT && it.content == INTERRUPTED_TURN_NOTICE })
+}
+
+/** #2939: the user message of the turn a forget flow handled: the last user message in the chat. */
+internal fun forgetTurnUserMessageId(messages: List<ChatMessage>): String? =
+    messages.lastOrNull { it.role == ChatMessage.Role.USER }?.id
+
+/** The talk of one forget (#2939): its [request], and Jandal's [replies] from its question on. */
+internal class ForgetTalk(val request: ChatMessage?, val replies: List<String>)
+
+/**
+ * #2939: the talk of the forget with the reply [replyId] in this chat. After that reply only [deleteReplies] belong to it. No
+ * message of the user but the request is part of it, so nothing that they said goes without being shown.
+ */
+internal fun forgetTalk(messages: List<ChatMessage>, replyId: String, deleteReplies: List<String>): ForgetTalk {
+    val end = messages.indexOfFirst { it.id == replyId }
+    if (end < 0) return ForgetTalk(null, emptyList())
+    val question = (end downTo 0).takeWhile { messages[it].forgetState == ForgetState.COMMAND }.firstOrNull { messages[it].toolCall?.skillName == "forget_memory" }
+    val request = question?.let { messages.getOrNull(it - 1) }?.takeIf { it.role == ChatMessage.Role.USER && it.forgetState == ForgetState.COMMAND }
+    val own = messages.subList(question ?: end, end + 1) + messages.drop(end + 1).filter { it.id in deleteReplies }
+    return ForgetTalk(request, own.filter { it.role == ChatMessage.Role.ASSISTANT }.map { it.id })
+}
+
+/**
+ * #2939: an exchange (a user message and the replies after it) is dropped from the replay when any of its messages is
+ * forgotten or a forget command. Whole exchanges go, so the replayed roles still alternate and no reply repeats the fact.
+ */
+internal fun dropForgottenExchanges(turns: List<ChatMessage>): List<ChatMessage> {
+    val kept = mutableListOf<ChatMessage>()
+    var exchange = mutableListOf<ChatMessage>()
+    fun flush() {
+        if (exchange.none { it.forgetState != null }) kept += exchange
+        exchange = mutableListOf()
+    }
+    for (message in turns) {
+        if (message.role == ChatMessage.Role.USER && exchange.isNotEmpty()) flush()
+        exchange += message
+    }
+    flush()
+    return kept
 }
 
 /** The hint the model gets when a weather or date phrase could not be resolved (ADR 0023; #2431, #2436). Null for other intents. */

@@ -1,8 +1,11 @@
 package com.kernel.ai.core.memory.repository
 
 import android.util.Log
+import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.memory.dao.UserProfileDao
 import com.kernel.ai.core.memory.entity.UserProfileEntity
+import com.kernel.ai.core.memory.profile.ProfileRemovals
+import com.kernel.ai.core.memory.profile.ProfileText
 import com.kernel.ai.core.memory.profile.UserProfileExtractionUseCase
 import com.kernel.ai.core.memory.profile.UserProfileParser
 import com.kernel.ai.core.memory.profile.UserProfileYaml
@@ -23,16 +26,17 @@ class UserProfileRepository @Inject constructor(
     fun observe(): Flow<String> = dao.observe().map { it?.profileText ?: "" }
 
     /** Observe the structured profile (null when not parsed or empty). */
-    fun observeStructured(): Flow<UserProfileYaml?> = dao.observe().map { entity ->
-        entity?.structuredJson?.let { UserProfileYaml.fromJson(it) }
-    }
+    fun observeStructured(): Flow<UserProfileYaml?> = dao.observe().map { structureOf(it) }
 
     /** Get the current profile text once (empty string when not set). */
     suspend fun get(): String = dao.get()?.profileText ?: ""
 
     /** Get the structured profile (null when not yet parsed). */
-    suspend fun getStructured(): UserProfileYaml? =
-        dao.get()?.structuredJson?.let { UserProfileYaml.fromJson(it) }
+    suspend fun getStructured(): UserProfileYaml? = structureOf(dao.get())
+
+    /** Null when nothing is left in it, as for a stored `{"name":"null"}` (#3159): callers then use the text. */
+    private fun structureOf(entity: UserProfileEntity?): UserProfileYaml? =
+        entity?.structuredJson?.let { UserProfileYaml.fromJson(it) }?.takeUnless { it.isEmpty() }
 
     /**
      * Get the structured profile, parsing the raw text with [UserProfileParser] when the stored
@@ -71,18 +75,29 @@ class UserProfileRepository @Inject constructor(
      */
     suspend fun save(text: String) {
         val trimmed = text.take(maxLength)
+        val removalsAtStart = ProfileRemovals.count()
         val parsed = extractionUseCase.extract(trimmed)
             ?: UserProfileParser.parse(trimmed).also { fallback ->
-                Log.d("KernelAI", "Profile regex fallback:\n${fallback.toYaml()}")
+                Log.d(
+                    "KernelAI",
+                    if (DebugVerboseLog.active()) "Profile regex fallback:\n${fallback.toYaml()}"
+                    else "Profile regex fallback (yamlLen=${fallback.toYaml().length})",
+                )
             }
-        val json = if (parsed.isEmpty()) null else parsed.toJson()
-        dao.upsert(
-            UserProfileEntity(
-                profileText = trimmed,
-                updatedAt = System.currentTimeMillis(),
-                structuredJson = json,
+        do {
+            // A forget may have run during the extraction: what it removed is not written back (#3009).
+            val removals = ProfileRemovals.count()
+            val removed = ProfileRemovals.since(removalsAtStart)
+            val kept = if (removed.isEmpty()) trimmed else ProfileText.withoutLike(trimmed, removed)
+            val structure = if (kept == trimmed) parsed else UserProfileParser.parse(kept)
+            dao.upsert(
+                UserProfileEntity(
+                    profileText = kept,
+                    updatedAt = System.currentTimeMillis(),
+                    structuredJson = if (structure.isEmpty()) null else structure.toJson(),
+                )
             )
-        )
+        } while (ProfileRemovals.count() != removals)
     }
 
     /**

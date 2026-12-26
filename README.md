@@ -1,6 +1,6 @@
 # Jandal AI
 
-*Play Store release in progress. Pre-release builds are available from [GitHub Releases](https://github.com/NickMonrad/kernel-ai-assistant/releases).*
+*Jandal AI is [on Google Play](https://play.google.com/store/apps/details?id=ai.jandal.assistant). Pre-release builds are on [GitHub Releases](https://github.com/NickMonrad/kernel-ai-assistant/releases).*
 
 Jandal AI is a local-first Android assistant. It combines on-device chat, long-term memory, deterministic Android actions, voice input/output, and native tool calling while keeping user data on the device by default.
 
@@ -18,22 +18,9 @@ Jandal is built around a **Brain-Memory-Action** model:
 - **Memory** - local Room storage plus sqlite-vec / Arctic Embed M v1.5 support semantic recall, conversation history, core memories, and episodic summaries.
 - **Action** - native Kotlin skills execute Android actions such as alarms, timers, lists, notes, weather, media controls, messages, email, calendar, navigation, Wikipedia, and unit/currency conversion.
 
-## Current launch status
+## Status
 
-Launch readiness is tracked in GitHub rather than duplicated in this README:
-
-- [#1014 - Jandal v0.1 Play Store release candidate](https://github.com/NickMonrad/kernel-ai-assistant/issues/1014) is the parent launch epic and current launch tracking issue.
-- The `launch:blocking` label and [Jandal Launch Backlog](https://github.com/users/NickMonrad/projects/5) project views are the live launch blocker queue and filtered work dashboard.
-- [`docs/PLAN-launch-slice.md`](docs/PLAN-launch-slice.md) is a historical launch-slice snapshot, not the current plan.
-- [#1255 - Launch Plan: ordered implementation sequence and release gates](https://github.com/NickMonrad/kernel-ai-assistant/issues/1255) is the now-completed model-readiness preflight tracker, not the active launch plan.
-
-The current launch gates are:
-
-1. Release-candidate golden journeys ([#1329](https://github.com/NickMonrad/kernel-ai-assistant/issues/1329)).
-2. A higher-quality local TTS option ([#1447](https://github.com/NickMonrad/kernel-ai-assistant/issues/1447)), with current candidate safety/evidence tracked in #1449 and #1485.
-3. Play Store, legal, and policy readiness ([#441](https://github.com/NickMonrad/kernel-ai-assistant/issues/441)), including #1260–#1264 and #1474.
-
-Wake-word launch qualification is complete. Broader permission orchestration, evidence-platform, and wake-word optimisation work remains post-launch unless a new release-candidate regression proves otherwise.
+Jandal AI is live on Google Play. Releases are cut from `main`, and the next build is developed on `dev`. Planned work is in the [milestones](https://github.com/NickMonrad/kernel-ai-assistant/milestones).
 
 ## Feature areas
 
@@ -49,7 +36,7 @@ Jandal currently includes:
 - push-to-talk voice input, optional spoken chat replies, per-message speaker playback, configurable TTS voices, and wake-word/default-assistant infrastructure;
 - local model management and model availability states for required, optional, preparing, and unavailable model paths.
 
-Future roadmap work includes Dreaming Engine background consolidation, Wasm skill extensibility, broader device optimisation, and richer multimodal/vision workflows. These are intentionally separated from the launch plan unless explicitly promoted.
+What comes next is planned as themed builds in [`docs/ROADMAP.md`](docs/ROADMAP.md). That work is separate from the launch plan.
 
 ## Screenshots
 
@@ -78,11 +65,11 @@ Current S23U screenshots from a debug build, using synthetic data; these are not
 | STT | Automatic (offline asr4all streaming once downloaded; Android speech recognition when online recognition is allowed), Android native, plus Sherpa-ONNX SenseVoice / Whisper tiny.en / Paraformer |
 | TTS | Sherpa-ONNX Piper/VITS voice packs, Android TTS fallback, Kokoro research path |
 | Wake word | Sherpa-ONNX verification and ONNX Runtime wake-word pipeline |
-| Extensibility research | Chicory WebAssembly runtime |
+| Extensibility | MCP, bundled JS skills and prompt-only skills planned; Wasm deferred (ADR-0018) |
 
 ## Models and downloads
 
-Model files are **not committed to this repository**. Models download without a Hugging Face account or sign-in. Arctic Embed M v1.5 is temporarily hosted at a public rolling GitHub release; the validated artifact's SHA-256 provenance is recorded in [`docs/research/1559-arctic-phase-b-calibration.md`](docs/research/1559-arctic-phase-b-calibration.md). Long-term publication to `litert-community` is tracked separately in [#1563](https://github.com/NickMonrad/kernel-ai-assistant/issues/1563); GitHub release immutability is not a #1559 gate.
+Model files are **not committed to this repository**. Models download without a Hugging Face account or sign-in. Arctic Embed M v1.5 is temporarily hosted at a public GitHub release; the validated artifact's SHA-256 provenance is recorded in [`docs/research/1559-arctic-phase-b-calibration.md`](docs/research/1559-arctic-phase-b-calibration.md). Long-term publication to `litert-community` is tracked separately in [#1563](https://github.com/NickMonrad/kernel-ai-assistant/issues/1563); GitHub release immutability is not a #1559 gate.
 
 See [`models/README.md`](models/README.md) for the current model file reference, approximate sizes, ADB setup notes, and device-specific guidance.
 
@@ -90,9 +77,9 @@ Key launch-relevant examples:
 
 | Model / asset | Approx. size | Notes |
 |---------------|--------------|-------|
-| Gemma-4 E-2B LiteRT-LM | ~2.4 GB | Required launch-compatible chat model tier |
-| Gemma-4 E-4B LiteRT-LM | ~3.4 GB | Optional flagship-tier chat model |
-| Arctic Embed M v1.5 + WordPiece vocabulary | 114,082,292 bytes | Required local embedding/RAG assets; downloaded from a public rolling release |
+| Gemma-4 E-2B LiteRT-LM | ~2.5 GB | Required launch-compatible chat model tier |
+| Gemma-4 E-4B LiteRT-LM | ~3.5 GB | Optional flagship-tier chat model |
+| Arctic Embed M v1.5 + WordPiece vocabulary | 114,082,292 bytes | Required local embedding/RAG assets; downloaded from a public release |
 | Sherpa STT models | ~72-220 MB each | Downloaded per selected STT engine |
 | Sherpa Piper/VITS voice packs | ~64-116 MB each | Downloaded per selected voice; Semaine launch decision tracked in #1258 |
 
@@ -112,7 +99,7 @@ Jandal is designed as a local-first assistant:
 - [`models/README.md`](models/README.md) - model file setup, sizes, and ADB paths.
 - [`docs/LEGAL_AND_ATTRIBUTION.md`](docs/LEGAL_AND_ATTRIBUTION.md) - launch attribution and licence checklist.
 - [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) - broader product and architecture specification.
-- [`docs/ROADMAP.md`](docs/ROADMAP.md) - broader roadmap notes.
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) - what we plan to build next, and in what order.
 - [`docs/testing/`](docs/testing/) - automated test harness, evidence schema, and QA documentation.
 
 ## Licence and attribution

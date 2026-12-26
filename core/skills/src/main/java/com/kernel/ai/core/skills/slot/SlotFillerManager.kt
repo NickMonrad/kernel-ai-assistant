@@ -57,9 +57,21 @@ class SlotFillerManager @Inject constructor(
      * routes as a new command. A short "remember the milk" is not dropped: it is taken as the list name.
      */
     fun consumesReplyOrDropsQuestion(conversationId: String, message: String): Boolean {
+        // Every user turn starts here, so a cap-end from the turn before does not reach this turn's routing (#2979).
+        capEndedFor = null
         if (!hasPendingFor(conversationId)) return false
         if (QuickIntentRouter.isRememberSaveClause(message) && dropListQuestionFor(conversationId)) return false
         return true
+    }
+
+    /** Set when the retry cap ended a question on this turn's reply (see [countMiss]); read once by [takeCapEnded]. */
+    private var capEndedFor: String? = null
+
+    /** True when the retry cap ended [conversationId]'s question on the reply this turn is handling. Clears the mark. */
+    fun takeCapEnded(conversationId: String): Boolean {
+        val ended = capEndedFor == conversationId
+        capEndedFor = null
+        return ended
     }
 
     private fun dropListQuestionFor(conversationId: String): Boolean {
@@ -113,16 +125,36 @@ class SlotFillerManager @Inject constructor(
         )
         // A bare-hour time reply reads as set_alarm reads it: morning or evening is asked (#2229).
         // Explicit replies ("5pm") keep the existing path and their raw value.
-        val alarmSchedule = bareAlarmTimeSchedule(pending.intentName, pending.missingSlot.name, message, now)
+        val alarmSchedule = bareAlarmTimeSchedule(pending.intentName, pending.missingSlot.name, message, now, pending.existingParams)
+        // #3003 review: a reply to the alarm time question that is not a whole clock phrase is never stored. A cancel-led reply
+        // cancels; anything else asks the time again through the rejected-answer route (#2972 changes that route).
+        if (refusesAlarmTimeReply(pending.intentName, pending.missingSlot.name, message, now)) {
+            if (isCancelLedAlarmReply(message)) {
+                dropPending(conversationId)
+                return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+            }
+            val retrySpec = SlotSpec(
+                name = pending.missingSlot.name,
+                promptTemplate = "$SLOT_RETRY_APOLOGY What time should I set the alarm for?",
+            )
+            val retryRequest = countMiss(conversationId, pending, retrySpec) ?: return SlotFillResult.Abandoned
+            return SlotFillResult.InvalidSlot(retryRequest)
+        }
         // H1: a cancel word ends the question only when the slot's own parsing reads nothing as an answer. "No thanks"
         // answers the tonight yes/no question; a reply that the am/pm question does not take ("stop") still cancels.
-        if (reminderReply?.schedule.isNullOrEmpty() && alarmSchedule == null && isSlotCancelReply(message)) {
+        if (reminderReply?.schedule.isNullOrEmpty() && alarmSchedule == null &&
+            (isSlotCancelReply(message) || (isPlaceSlot(pending.missingSlot.name) && isPlaceCancelReply(message)))
+        ) {
             dropPending(conversationId)
             return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
         }
         // #2789 — the which-one reminder question: read the reply against the candidates, not as a slot value.
         if (pending.missingSlot.name == WHICH_REMINDER_SLOT) {
             return resolveWhichReminder(conversationId, pending, message)
+        }
+        // #2980 — "Did you mean Mary Smith?": a yes, a no, or another name, read by the shared resolver.
+        if (pending.missingSlot.name == CONTACT_CHOICE_SLOT) {
+            return resolveContactChoice(conversationId, pending, message, validationRegistry, now)
         }
         // create_calendar_event with a bare hour next to an evening cue: the day is kept and am/pm is asked on its own (#2510).
         calendarAmPmReply(conversationId, pending, message, now)?.let { return it }
@@ -143,9 +175,15 @@ class SlotFillerManager @Inject constructor(
             return answerWithSchedule(conversationId, pending, reminderSchedule)
         }
         alarmSchedule?.let { return answerWithSchedule(conversationId, pending, it) }
+        // #2979: "here", "my location" or "where I am" for a weather place is the phone's own place: the weather runs with no
+        // place, as "what's the weather" does.
+        if (pending.missingSlot.name == "location" && isHerePlaceReply(message)) {
+            dropPending(conversationId)
+            return SlotFillResult.Completed(pending.intentName, pending.existingParams)
+        }
         val normalizedMessage = reminderSchedule[pending.missingSlot.name]
             ?: normalizeSlotReply(reminderReply?.value ?: message, pending.missingSlot.name)
-        if (normalizedMessage.isBlank()) {
+        if (normalizedMessage.isBlank() && !isPlaceSlot(pending.missingSlot.name)) {
             dropPending(conversationId)
             return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
         }
@@ -164,7 +202,14 @@ class SlotFillerManager @Inject constructor(
                 promptTemplate = validationResult.errorMessage
                     ?: "Please try again.",
             )
-            val retryRequest = countMiss(conversationId, pending, retrySpec) ?: return SlotFillResult.Abandoned
+            // #2979: a place question the cap ends on this reply is left with "OK, I'll leave that." (the reply does not
+            // reach the model as a turn, and the question does not reopen).
+            val retryRequest = countMiss(conversationId, pending, retrySpec)
+                ?: return if (isPlaceSlot(pending.missingSlot.name)) {
+                    SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
+                } else {
+                    SlotFillResult.Abandoned
+                }
             return SlotFillResult.InvalidSlot(retryRequest)
         }
 
@@ -197,10 +242,66 @@ class SlotFillerManager @Inject constructor(
     }
 
     /**
+     * #2980 — reads a reply to "Did you mean Mary Smith?". A yes dials the bound contact by id, a new name goes through
+     * the contact validator, a no ends the question, and anything else counts as a miss. While the phone is locked and
+     * personal reads are off, a re-ask does not say the name (review r1 L3).
+     */
+    private fun resolveContactChoice(
+        conversationId: String,
+        pending: PendingSlotRequest,
+        message: String,
+        validationRegistry: SlotValidationRegistry,
+        now: LocalDateTime,
+    ): SlotFillResult = when (val step = ContactChoiceResolver.step(pending, message, validationRegistry, now)) {
+        is ContactChoiceStep.Reask -> {
+            val reask = pending.copy(existingParams = step.params).quietIfLocked()
+            pendingRequests[conversationId] = reask
+            SlotFillResult.NeedsMore(reask)
+        }
+        is ContactChoiceStep.Dial -> {
+            pendingRequests.remove(conversationId)
+            SlotFillResult.Completed(pending.intentName, step.params)
+        }
+        is ContactChoiceStep.NewContact -> {
+            pendingRequests.remove(conversationId)
+            SlotFillResult.Completed(pending.intentName, step.params)
+        }
+        is ContactChoiceStep.Invalid -> {
+            val retry = countMiss(
+                conversationId,
+                pending.copy(existingParams = step.base),
+                SlotSpec(name = "contact", promptTemplate = step.message),
+            ) ?: return SlotFillResult.Abandoned
+            SlotFillResult.InvalidSlot(retry)
+        }
+        ContactChoiceStep.End -> {
+            dropPending(conversationId)
+            SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+        }
+        // Another action's words (review r2 rule 3): the question ends, and the message runs as a normal turn.
+        ContactChoiceStep.NewCommand -> {
+            dropPending(conversationId)
+            SlotFillResult.Abandoned
+        }
+        // Not an answer: ask again, and after the cap the question ends with nothing called or sent.
+        ContactChoiceStep.Miss -> {
+            val reask = pending.withMiss()?.quietIfLocked()
+            if (reask == null) {
+                dropPending(conversationId)
+                SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+            } else {
+                pendingRequests[conversationId] = reask
+                SlotFillResult.NeedsMore(reask)
+            }
+        }
+    }
+
+    /**
      * #2789 — reads a which-one reminder reply against the candidates the question listed. A reply that names one
      * candidate removes it, "both"/"all" removes them all, an unclear answer re-asks once then gives up politely, and
      * a change of topic drops the slot so the message runs as a normal turn. Nothing is deleted on a guess.
      */
+
     private fun resolveWhichReminder(
         conversationId: String,
         pending: PendingSlotRequest,
@@ -255,8 +356,10 @@ class SlotFillerManager @Inject constructor(
      */
     fun onMissedReply(conversationId: String): SlotFillResult {
         val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
-        val reask = countMiss(conversationId, pending, pending.missingSlot)
+        // Review r2 L3: a silent re-ask of the did-you-mean question says no name while the phone is locked.
+        val reask = countMiss(conversationId, pending, pending.missingSlot)?.quietIfLocked()
             ?: return SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
+        pendingRequests[conversationId] = reask
         return SlotFillResult.NeedsMore(reask)
     }
 
@@ -271,6 +374,8 @@ class SlotFillerManager @Inject constructor(
     ): PendingSlotRequest? {
         val next = pending.withMiss(missingSlot)
         if (next == null) {
+            // #2979: the cap ended this question on the reply in hand. Its validator must not reopen the question this turn.
+            capEndedFor = conversationId
             dropPending(conversationId)
             return null
         }
@@ -278,7 +383,8 @@ class SlotFillerManager @Inject constructor(
         return next
     }
 
-    private fun dropPending(conversationId: String) {
+    /** Ends the open question for [conversationId] with nothing acted on. */
+    fun dropPending(conversationId: String) {
         pendingRequests.remove(conversationId)
         recoveryConversations.remove(conversationId)
     }
@@ -356,5 +462,10 @@ class SlotFillerManager @Inject constructor(
     fun cancel() {
         pendingRequests.clear()
         recoveryConversations.clear()
+    }
+
+    /** Ends one conversation's open question without touching the others (review r1 H3, M1). */
+    fun dropPendingFor(conversationId: String) {
+        pendingRequests.remove(conversationId)
     }
 }

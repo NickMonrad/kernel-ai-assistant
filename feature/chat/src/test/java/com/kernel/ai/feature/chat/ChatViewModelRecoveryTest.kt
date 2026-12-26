@@ -214,6 +214,7 @@ class ChatViewModelRecoveryTest {
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         thermalGovernor = thermalGovernor,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     private fun heatGovernor(status: Int): ThermalGovernor = ThermalGovernor(
@@ -634,7 +635,7 @@ class ChatViewModelRecoveryTest {
                 "assistant",
                 match { it.contains("Allow it when prompted") },
                 any(),
-                any(),
+                any(), any()
             )
         }
         coVerify(exactly = 0) { voiceOutputController.openStreamingSession(any()) }

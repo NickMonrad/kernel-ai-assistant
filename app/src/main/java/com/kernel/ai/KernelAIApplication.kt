@@ -48,7 +48,11 @@ import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 import com.kernel.ai.core.inference.thermal.ThermalGovernor
 import com.kernel.ai.core.inference.thermal.ThermalTier
-import com.kernel.ai.core.memory.usecase.episodicSweepAllowed
+import com.kernel.ai.core.memory.usecase.episodicSweepBlockReason
+import com.kernel.ai.core.memory.usecase.sweepUntilCaughtUp
+import com.kernel.ai.core.memory.usecase.CatchUpResult
+import com.kernel.ai.core.memory.usecase.CatchUpState
+import com.kernel.ai.core.memory.usecase.EPISODIC_SWEEP_UNPLUGGED_RUNS
 import com.kernel.ai.core.memory.usecase.launchIdleSweep
 import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
 import com.kernel.ai.core.voice.kokoro.KokoroChatModelState
@@ -59,7 +63,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -109,8 +115,11 @@ class KernelAIApplication : Application(), Configuration.Provider {
     /** True while the sweep's own generation runs. That generation is excluded from user-activity gating (#2499). */
     private val episodicSweepRunning = MutableStateFlow(false)
 
-    /** Battery temperature in °C (null when unknown) and whether Battery Saver is on (#2499). */
-    private data class BatteryState(val tempC: Double?, val batterySaver: Boolean)
+    /** The current catch-up's tried chats and battery run count (#3069). Cleared when the sweep gate closes. */
+    private val catchUp = CatchUpState()
+
+    /** Battery temperature in °C (null when unknown), whether Battery Saver is on, and whether the phone is charging (#2499, #3069). */
+    private data class BatteryState(val tempC: Double?, val batterySaver: Boolean, val charging: Boolean)
 
     /** Emits on battery and power-save changes. Reads the temperature from the sticky battery intent each time. */
     private fun batteryState(): Flow<BatteryState> = callbackFlow {
@@ -118,7 +127,8 @@ class KernelAIApplication : Application(), Configuration.Provider {
             val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val tenthsC = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
             val saver = getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
-            return BatteryState(tempC = tenthsC.takeIf { it >= 0 }?.div(10.0), batterySaver = saver)
+            val charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+            return BatteryState(tempC = tenthsC.takeIf { it >= 0 }?.div(10.0), batterySaver = saver, charging = charging)
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -190,6 +200,8 @@ class KernelAIApplication : Application(), Configuration.Provider {
                 prefs = getSharedPreferences(PROCESS_EXIT_PREFS_NAME, MODE_PRIVATE),
             )
         }
+
+        com.kernel.ai.core.skills.EmergencyCall.install(this)
 
         // #2673: the lock-screen gate reads the screen state and the opt-in before any skill runs.
         com.kernel.ai.core.skills.intent.LockedActionGate.install(
@@ -282,14 +294,16 @@ class KernelAIApplication : Application(), Configuration.Provider {
                 generating && !sweeping
             }
             val heatState = combine(batteryState(), thermalGovernor.tier) { battery, tier -> battery to tier }
-            val sweepGate = combine(
+            // The reason the sweep is held, or null when it may run (#3069). A change of reason is logged, so the log shows
+            // why a backlog is waiting. The reason has no numbers and no chat content.
+            val sweepHold = combine(
                 inferenceEngine.isReady,
                 userGenerating,
                 JandalActivityVisibility.foreground.map { !it },
                 EpisodicSweepActivity.chatOpen,
                 heatState,
             ) { ready, busy, background, chatOpen, (battery, thermal) ->
-                episodicSweepAllowed(
+                episodicSweepBlockReason(
                     engineReady = ready,
                     userGenerating = busy,
                     appInBackground = background,
@@ -298,20 +312,34 @@ class KernelAIApplication : Application(), Configuration.Provider {
                     batterySaver = battery.batterySaver,
                     thermalSevere = thermal == ThermalTier.SEVERE || thermal == ThermalTier.CRITICAL,
                 )
+            }.distinctUntilChanged().onEach { reason ->
+                if (reason != null) {
+                    Log.i("KernelAI", "Episodic sweep held: $reason")
+                    // The gate closed, so the next open starts a new catch-up: its chats may be tried again and its run cap resets (#3069).
+                    catchUp.clear()
+                }
             }
             launchIdleSweep(
                 scope = episodicSweepScope,
-                gate = sweepGate,
+                gate = sweepHold.map { it == null },
                 userActions = EpisodicSweepActivity.userActions,
+                // Plugging in re-arms a catch-up that stopped at the battery cap (#3069). Nothing listens unless one is owed.
+                charging = batteryState().map { it.charging }.distinctUntilChanged(),
                 sweep = {
-                    episodicSweepRunning.value = true
-                    try {
-                        episodicDistillationUseCase.sweepPending(
+                    // Batches run back to back until the catch-up is finished, with the idle pause between them (#3069).
+                    // The battery cap applies only while unplugged. episodicSweepRunning is true only inside a batch.
+                    val result = sweepUntilCaughtUp(
+                        state = catchUp,
+                        maxRuns = { if (batteryState().first().charging) null else EPISODIC_SWEEP_UNPLUGGED_RUNS },
+                        running = { episodicSweepRunning.value = it },
+                    ) { runBudget ->
+                        episodicDistillationUseCase.sweepBatch(
                             excludeConversationIds = EpisodicSweepActivity.openConversationIds(),
+                            tried = catchUp.tried,
+                            runBudget = runBudget,
                         )
-                    } finally {
-                        episodicSweepRunning.value = false
                     }
+                    result == CatchUpResult.CaughtUp
                 },
             )
         }

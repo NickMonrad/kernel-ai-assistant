@@ -281,7 +281,7 @@ object TranscriptNormaliser {
             val before = out
             out = re.replace(out, replacement)
             if (out != before) {
-                Log.w(TAG, "KIWI_PHONETIC applied to \"$before\" → \"$out\"")
+                Log.w(TAG, "KIWI_PHONETIC applied (len=${before.length} -> ${out.length})")
             }
         }
         for ((re, replacement) in STT_UNIT_ALIAS_REPLACEMENTS) {
@@ -295,7 +295,7 @@ object TranscriptNormaliser {
         MISHEARD_ADD_LIST_COMMAND.matchEntire(out)?.takeUnless { looksLikeVerbStart(it.groupValues[1]) }?.let { m ->
             val before = out
             out = "add ${m.groupValues[1]} to ${m.groupValues[2]}${m.groupValues[3]}"
-            Log.w(TAG, "MISHEARD_ADD applied to \"$before\" → \"$out\"")
+            Log.w(TAG, "MISHEARD_ADD applied (len=${before.length} -> ${out.length})")
         }
         out = normaliseSpelling(out)
         return out

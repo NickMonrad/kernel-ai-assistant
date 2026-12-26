@@ -145,6 +145,7 @@ class ActionsPlaceMissOfferTest {
         every { voiceOutputPreferences.maxSpokenSentences } returns flowOf(0)
         every { voiceOutputPreferences.placeDidYouMeanEnabled } returns placeDidYouMeanOn
         every { quickIntentRouter.pendingSlotFor(any(), any()) } returns null
+        every { quickIntentRouter.isEmergencyCall(any(), any()) } returns false
 
         // No pre-route near miss: the place question in this file only comes from the geocoder-miss offer.
         every { suggester.suggest(any()) } returns null
@@ -170,6 +171,7 @@ class ActionsPlaceMissOfferTest {
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = offers,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     @AfterEach

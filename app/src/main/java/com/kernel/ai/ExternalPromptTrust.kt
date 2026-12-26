@@ -89,9 +89,12 @@ internal data class ExternalPromptDelivery(
     val profileText: String? = null,
 )
 
-/** One-shot prompt extras belong to a fresh activity launch, never a restored instance. */
-internal fun shouldResolvePromptExtrasOnActivityCreate(savedInstanceStatePresent: Boolean): Boolean =
-    !savedInstanceStatePresent
+/**
+ * One-shot prompt extras belong to a fresh delivery, never a restored instance. A restored instance is one with saved
+ * state, or one Recents reopens from history (#1467): that restart carries the task's original intent with its extras.
+ */
+internal fun shouldResolvePromptExtrasOnActivityCreate(savedInstanceStatePresent: Boolean, launchedFromHistory: Boolean): Boolean =
+    !savedInstanceStatePresent && !launchedFromHistory
 
 internal fun resolveExternalPromptDelivery(
     chatInput: String?,

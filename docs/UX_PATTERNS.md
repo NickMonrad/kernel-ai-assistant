@@ -7,7 +7,7 @@
 >
 > This document describes the canonical UX contract: usually how things are built, and in
 > explicitly-marked cases how an approved target pattern should be built before implementation has
-> fully landed. For current implementation status see [`ROADMAP.md`](./ROADMAP.md). For technical
+> fully landed. For current implementation status see [GitHub issues](https://github.com/NickMonrad/kernel-ai-assistant/issues). For technical
 > architecture see [`SPECIFICATION.md`](./SPECIFICATION.md). For model availability and acquisition
 > patterns, see [`model-availability-ux-patterns.md`](./model-availability-ux-patterns.md).
 

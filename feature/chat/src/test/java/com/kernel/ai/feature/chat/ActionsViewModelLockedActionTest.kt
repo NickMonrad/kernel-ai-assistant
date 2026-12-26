@@ -27,8 +27,11 @@ import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
+import com.kernel.ai.core.voice.VoiceSpeakRequest
 import io.mockk.Runs
+import io.mockk.clearMocks
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -36,6 +39,7 @@ import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -54,6 +58,9 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 
 /**
  * #2673 (PR #2682): the voice quick action on a locked phone (wake word or side key overlay). A HIGH call is handed to
@@ -81,12 +88,14 @@ class ActionsViewModelLockedActionTest {
         override val schema = SkillSchema()
         override suspend fun execute(call: SkillCall): SkillResult {
             runs += call
-            return SkillResult.Success("done")
+            return result
         }
     }
 
+    private var result: SkillResult = SkillResult.Success("done")
     private var locked = true
     private var optIn = true
+    private var nextHold = 100
     private lateinit var viewModel: ActionsViewModel
 
     @BeforeEach
@@ -125,20 +134,23 @@ class ActionsViewModelLockedActionTest {
         every { quickIntentRouter.pendingSlotFor(any(), any()) } returns null
         every { quickIntentRouter.nextMissingSlot(any(), any()) } returns null
 
-        viewModel = ActionsViewModel(
-            quickIntentRouter = quickIntentRouter,
-            slotValidationRegistry = SlotValidationRegistry(),
-            skillRegistry = skillRegistry,
-            quickActionDao = quickActionDao,
-            speechStopCoordinator = SpeechStopCoordinator(voiceOutputController),
-            voiceInputController = voiceInputController,
-            voiceOutputController = voiceOutputController,
-            voiceOutputPreferences = voiceOutputPreferences,
-            startListeningCuePlayer = mockk<StartListeningCuePlayer>(relaxed = true),
-            voiceInputPreferences = mockk(relaxed = true),
-            kokoroBackgroundWarmUp = mockk(relaxed = true),
-        )
+        viewModel = newViewModel()
     }
+
+    private fun newViewModel() = ActionsViewModel(
+        quickIntentRouter = quickIntentRouter,
+        slotValidationRegistry = SlotValidationRegistry(),
+        skillRegistry = skillRegistry,
+        quickActionDao = quickActionDao,
+        speechStopCoordinator = SpeechStopCoordinator(voiceOutputController),
+        voiceInputController = voiceInputController,
+        voiceOutputController = voiceOutputController,
+        voiceOutputPreferences = voiceOutputPreferences,
+        startListeningCuePlayer = mockk<StartListeningCuePlayer>(relaxed = true),
+        voiceInputPreferences = mockk(relaxed = true),
+        savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
+        kokoroBackgroundWarmUp = mockk(relaxed = true),
+    )
 
     @AfterEach
     fun tearDown() {
@@ -276,5 +288,222 @@ class ActionsViewModelLockedActionTest {
         assertFalse(LockedActionGate.isHeldIn("conv-hold"), "the hold is cancelled by a command that is not an answer")
         assertTrue(events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().isEmpty(), "$events")
         assertTrue(runs.any { it.arguments["intent_name"] == "set_timer" }, "the timer runs in Actions: $runs")
+    }
+
+    /** The real router's answers. The skill is a recorder, so nothing dials. */
+    private fun useRealRouter() {
+        val router = QuickIntentRouter()
+        every { quickIntentRouter.route(any()) } answers { router.route(firstArg()) }
+        every { quickIntentRouter.isEmergencyCall(any(), any()) } answers { router.isEmergencyCall(firstArg(), secondArg()) }
+        every { quickIntentRouter.pendingSlotFor(any(), any()) } answers { router.pendingSlotFor(firstArg(), secondArg()) }
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        value = [
+            "turn on the lights and call 111,111",
+            "turn on the torch and call 111,111",
+            "turn on the lights and call one one one,111",
+            "call 111 and text mum,111",
+            "call 111 and turn on the torch,111",
+            "stop the music and call an ambulance,an ambulance",
+            "set a timer for 5 minutes and call the police,the police",
+            "turn on the torch and call the police and call an ambulance,the police",
+            "he's not breathing call 111 and turn on the torch,111",
+            "text Sam Wilson and call 111,111",
+            "call 111 and add milk to the shopping list,111",
+            "call one one one and add milk to the shopping list,111",
+            "he told me to get out call the police,the police",
+            "turn on the torch and call triple nought,000",
+        ],
+    )
+    fun `a joined emergency request opens the dialler here, with no screen to collect a hand-off`(query: String, contact: String) =
+        runTest(dispatcher) {
+            useRealRouter()
+            for (mode in InputMode.entries) for (lockedPhone in listOf(true, false)) for (screenFirst in listOf(true, false)) {
+                val case = "$mode locked=$lockedPhone screenFirst=$screenFirst"
+                locked = lockedPhone
+                runs.clear()
+                viewModel = newViewModel()
+                val events = mutableListOf<ActionsViewModel.UiEvent>()
+                val collector = { backgroundScope.launch { viewModel.events.collect { events += it } } }
+                val early = if (screenFirst) collector() else null
+                runCurrent()
+
+                viewModel.executeAction(query, mode, holdSeq = 4)
+                advanceUntilIdle()
+                val job = early ?: collector()
+                advanceUntilIdle()
+
+                assertEquals(listOf(mapOf("intent_name" to "make_call", "contact" to contact)), runs.map { it.arguments }, case)
+                assertTrue(events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().isEmpty(), "$case $events")
+                job.cancel()
+            }
+        }
+
+    /** #2990: before, the save left with the hand-off, and both were lost when no screen listened. */
+    @ParameterizedTest
+    @ValueSource(strings = ["Note that the bins go out on Tuesday. I've fallen.", "Make a note that the bins go out on Tuesday. I've fallen.", "Remember the bins go out on Tuesday. I've fallen."])
+    fun `a note beside words for the model is saved here, with no screen to collect the hand-off`(query: String) = runTest(dispatcher) {
+        useRealRouter()
+        locked = false
+        for (mode in InputMode.entries) for (hasScreen in listOf(true, false)) {
+            runs.clear()
+            viewModel = newViewModel()
+            val events = mutableListOf<ActionsViewModel.UiEvent>()
+            val screen = if (hasScreen) backgroundScope.launch { viewModel.events.collect { events += it } } else null
+            viewModel.executeAction(query, mode, holdSeq = 4)
+            advanceUntilIdle()
+
+            assertEquals(listOf("the bins go out on Tuesday. I've fallen"), runs.map { it.arguments["content"] }, "$mode $hasScreen")
+            assertEquals(if (hasScreen) listOf(query) else emptyList(), events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().map { it.query })
+            assertEquals(if (hasScreen) 1 else 0, SavedInPlace.take(query).size)
+            screen?.cancel()
+        }
+    }
+
+    /** #2990: a save that fails or asks was dropped with the hand-off, with no reply and no history row. */
+    @Test
+    fun `with no screen, a note says what happened to it, also when the save fails or asks`() = runTest(dispatcher) {
+        useRealRouter()
+        val query = "Note that my passport runs out in May, this is important. When should I renew it?"
+        val spoken = mutableListOf<String>()
+        coEvery { voiceOutputController.openStreamingSession(any()) } returns object : VoiceOutputStreamingSession {
+            override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult = VoiceOutputResult.Spoken.also { spoken += text }
+        }
+        coEvery { voiceOutputController.speak(any()) } answers { VoiceOutputResult.Spoken.also { spoken += firstArg<VoiceSpeakRequest>().text } }
+        val replies = mapOf(
+            SkillResult.DirectReply("What would you like me to remember?") to "What would you like me to remember?",
+            SkillResult.Failure("save_memory", "I couldn't save that.") to "Action failed: I couldn't save that.",
+            SkillResult.Success("Saved your note.") to "Saved your note.",
+        )
+        for ((saveResult, reply) in replies) for (mode in InputMode.entries) for (isLocked in listOf(true, false)) {
+            val case = "$reply $mode locked=$isLocked"
+            result = saveResult
+            locked = isLocked
+            runs.clear()
+            spoken.clear()
+            clearMocks(quickActionDao, answers = false)
+            val holdSeq = nextHold++
+            viewModel = newViewModel()
+            viewModel.executeAction(query, mode, holdSeq = holdSeq)
+            advanceUntilIdle()
+
+            assertEquals(1, runs.size, case)
+            coVerify(exactly = 1) { quickActionDao.insert(any()) }
+            coVerify(exactly = 1) { quickActionDao.insert(match { it.resultText == reply && it.userQuery == query }) }
+            // Every failed quick action is spoken with this line; the row says why.
+            val line = if (saveResult is SkillResult.Failure) "That action failed. Check the action history for details." else reply
+            assertEquals(if (mode == InputMode.Voice) line else null, spoken.lastOrNull(), case)
+            // The hold lasts until the spoken reply ends (#2000).
+            if (mode == InputMode.Voice) {
+                verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(holdSeq) }
+                voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+                advanceUntilIdle()
+            }
+            verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(holdSeq) }
+            assertEquals(0, SavedInPlace.take(query).size, case)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "add call 111 to my list and turn on the torch", "turn on the torch and set a timer for 5 minutes",
+            "don't call 111 and turn on the torch", "turn on the torch and call Mum",
+        ],
+    )
+    fun `another joined request runs nothing here`(query: String) = runTest(dispatcher) {
+        useRealRouter()
+        locked = false
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch { viewModel.events.collect { events += it } }
+        runCurrent()
+
+        viewModel.executeAction(query, InputMode.Text)
+        advanceUntilIdle()
+
+        assertTrue(runs.none { it.arguments["intent_name"] == "make_call" }, "$runs")
+        assertEquals(listOf(ActionsViewModel.UiEvent.NavigateToChat(query, speakResponse = false)), events)
+    }
+
+    @Test
+    fun `the reply to a joined emergency request names what was not done (#3064)`() = runTest(dispatcher) {
+        useRealRouter()
+        for (mode in InputMode.entries) for (lockedPhone in listOf(true, false)) {
+            locked = lockedPhone
+            viewModel = newViewModel()
+            viewModel.executeAction("turn on the torch and call 111", mode)
+            advanceUntilIdle()
+        }
+        val reply = "done I haven't done the rest yet: turn on the torch. Ask me again."
+        coVerify(exactly = 4) { quickActionDao.insert(match { it.resultText == reply }) }
+        coVerify(exactly = 2) { voiceOutputController.openStreamingSession(match { "turn on the torch" in it.text }) }
+    }
+
+    @Test
+    fun `a joined emergency request is not held up by an open question (#3064)`() = runTest(dispatcher) {
+        useRealRouter()
+        for (command in listOf("turn on the torch and call 111", "he's not breathing call 111 and turn on the torch")) {
+            runs.clear()
+            viewModel = newViewModel()
+            viewModel.executeAction("remind me", InputMode.Voice)
+            advanceUntilIdle()
+            assertTrue(viewModel.pendingSlot.value != null, "the question is open")
+
+            viewModel.executeAction(command, InputMode.Voice)
+            advanceUntilIdle()
+
+            assertEquals(listOf(mapOf("intent_name" to "make_call", "contact" to "111")), runs.map { it.arguments }, command)
+            assertEquals(null, viewModel.pendingSlot.value)
+        }
+    }
+
+    /** #3064: the voice normaliser adds "nine eleven" up to 20. As who to call it is 911. */
+    @ParameterizedTest
+    @CsvSource(
+        "nine eleven,911", "one eleven,111", "one twelve,112", "nine one one,911", "triple zero,000",
+        "Mum,", "Aroha Smith,", "oh two one five five five oh one two three,", "twenty one,",
+    )
+    fun `a spoken number as who to call keeps its digits`(answer: String, emergency: String?) = runTest(dispatcher) {
+        useRealRouter()
+        locked = false
+        viewModel = newViewModel()
+        viewModel.executeAction("make a call", InputMode.Voice)
+        advanceUntilIdle()
+        assertEquals("contact", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+
+        viewModel.onSlotReply(answer, InputMode.Voice)
+        advanceUntilIdle()
+
+        val call = runs.single().arguments
+        assertEquals("make_call", call["intent_name"])
+        val contact = call.getValue("contact")
+        assertEquals(emergency != null, QuickIntentRouter().isEmergencyCall("call $contact"), "$answer -> $contact")
+        val expected = if (emergency == null && VoiceCommandNormalizer.looksLikeStandaloneNumberPhrase(answer)) VoiceCommandNormalizer.normalizeSpokenNumbers(answer) else answer
+        assertEquals(expected, contact)
+        if (emergency != null) {
+            val said = QuickIntentRouter().route("call $contact") as QuickIntentRouter.RouteResult.RegexMatch
+            assertEquals(emergency, said.intent.params["contact"])
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource("911,911", "nine one one,911", "triple zero,000", "Emergency!,emergency services")
+    fun `only an emergency number as a new command ends the open question (#3064)`(command: String, contact: String) = runTest(dispatcher) {
+        useRealRouter()
+        for (question in listOf("remind me", "make a call", "send a message")) {
+            for (mode in listOf(InputMode.Voice, InputMode.Text)) {
+                runs.clear()
+                viewModel = newViewModel()
+                viewModel.executeAction(question, InputMode.Voice)
+                advanceUntilIdle()
+                assertTrue(viewModel.pendingSlot.value != null, "$question asks something")
+                runs.clear()
+                viewModel.executeAction(command, mode)
+                advanceUntilIdle()
+                assertEquals(listOf(mapOf("intent_name" to "make_call", "contact" to contact)), runs.map { it.arguments }, "$question $mode")
+            }
+        }
     }
 }

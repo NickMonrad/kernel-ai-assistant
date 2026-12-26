@@ -143,7 +143,7 @@ remember about me" queries, present the returned saved user facts as a concise l
 
     override suspend fun execute(call: SkillCall): SkillResult {
         val query = call.arguments["query"]
-            ?: return SkillResult.Failure(name, "Missing 'query' argument")
+            ?: return SkillResult.modelHint(name, "Missing 'query' argument")
         val conversationId = call.arguments["conversationId"]?.takeIf { it.isNotBlank() }
         val topK = call.arguments["topK"]?.toIntOrNull()?.coerceIn(1, 20) ?: 5
 
@@ -158,7 +158,7 @@ remember about me" queries, present the returned saved user facts as a concise l
                     val coreMemories = runCatching {
                         ragRepository.getAllUserCoreMemories()
                     }.getOrElse { e ->
-                        Log.w(TAG, "getAllUserCoreMemories failed: ${e.message}", e)
+                        Log.w(TAG, "getAllUserCoreMemories failed: ${e.javaClass.simpleName}")
                         emptyList()
                     }
                     val savedMemories = if (coreMemories.isNotEmpty()) {
@@ -167,13 +167,13 @@ remember about me" queries, present the returned saved user facts as a concise l
                         val episodicFallback = runCatching {
                             ragRepository.searchCoreAndEpisodic(query, topK, includeSiblingContext = false)
                         }.getOrElse { e ->
-                            Log.w(TAG, "generic self-query episodic fallback failed: ${e.message}", e)
+                            Log.w(TAG, "generic self-query episodic fallback failed: ${e.javaClass.simpleName}")
                             emptyList()
                         }
                         filterSearchMemoryResults(query, episodicFallback, emptyList()).memoryResults
                     }
                     val profile = runCatching { userProfileRepository.getStructuredOrParsed() }.getOrElse { e ->
-                        Log.w(TAG, "getStructuredOrParsed failed: ${e.message}", e)
+                        Log.w(TAG, "getStructuredOrParsed failed: ${e.javaClass.simpleName}")
                         UserProfileYaml()
                     }
                     // Profile first (name, role, location, environment, facts, context, rules as preferences),
@@ -199,7 +199,7 @@ remember about me" queries, present the returned saved user facts as a concise l
                     val hiddenCount = (shown.size - MAX_RECALL_LINES).coerceAtLeast(0)
                     Log.d(
                         TAG,
-                        "SearchMemorySkill: generic self-query '$query' → ${shown.size} profile/memory lines " +
+                        "SearchMemorySkill: generic self-query (queryLen=${query.length}) → ${shown.size} profile/memory lines " +
                             "(${profile.facts.size} facts, ${savedMemories.size} saved memories, $hiddenCount hidden)",
                     )
                     return@withContext SkillResult.DirectReply(
@@ -211,7 +211,7 @@ remember about me" queries, present the returned saved user facts as a concise l
                 val messageResults = runCatching {
                     ragRepository.searchMessages(query, conversationId, topK)
                 }.getOrElse { e ->
-                    Log.w(TAG, "searchMessages failed: ${e.message}", e)
+                    Log.w(TAG, "searchMessages failed: ${e.javaClass.simpleName}")
                     emptyList()
                 }.filter { result ->
                     !isPreferenceRecall ||
@@ -220,7 +220,7 @@ remember about me" queries, present the returned saved user facts as a concise l
                 val memoryResults = runCatching {
                     ragRepository.searchCoreAndEpisodic(query, topK, includeSiblingContext = false)
                 }.getOrElse { e ->
-                    Log.w(TAG, "searchCoreAndEpisodic failed: ${e.message}", e)
+                    Log.w(TAG, "searchCoreAndEpisodic failed: ${e.javaClass.simpleName}")
                     emptyList()
                 }
                 val filtered = filterSearchMemoryResults(
@@ -230,12 +230,14 @@ remember about me" queries, present the returned saved user facts as a concise l
                 )
                 Log.d(
                     TAG,
-                    "SearchMemorySkill: query='${query.take(60)}' conversationId=$conversationId " +
+                    "SearchMemorySkill: queryLen=${query.length} conversationId=$conversationId " +
                         "→ ${memoryResults.size}/${filtered.memoryResults.size} memory results, " +
                         "${messageResults.size}/${filtered.messageResults.size} message results",
                 )
 
-                if (filtered.memoryResults.isEmpty() && filtered.messageResults.isEmpty()) {
+                val fromProfile = profileEvidence(profileSentences("$query. ${call.arguments[QUESTION_ARGUMENT].orEmpty()}", userName))
+
+                if (filtered.memoryResults.isEmpty() && filtered.messageResults.isEmpty() && fromProfile.isEmpty()) {
                     // DirectReply: empty retrieval result is already the complete user-facing answer.
                     return@withContext SkillResult.DirectReply("No relevant memories found matching '$query'.")
                 }
@@ -260,14 +262,29 @@ remember about me" queries, present the returned saved user facts as a concise l
                     }
                 }
 
+                // Last, so that [toVisibleMemorySearchResult] can cut it off.
+                sb.append(fromProfile)
+
                 // Return retrieval evidence to the model so it can answer the user's question
                 // naturally instead of exposing the raw search list.
                 SkillResult.Success(sb.toString().trimEnd())
             } catch (e: Exception) {
-                Log.e(TAG, "SearchMemorySkill failed", e)
-                SkillResult.Failure(name, e.message ?: "Failed to search memories")
+                Log.e(TAG, "SearchMemorySkill failed: ${e.javaClass.simpleName}")
+                SkillResult.unexpected(name)
             }
         }
+    }
+
+    private suspend fun profileSentences(question: String, userName: String?): List<String> = runCatching {
+        ProfileRecall.sentences(userProfileRepository.get(), userProfileRepository.getStructuredOrParsed(), userName, question)
+    }.getOrElse { e ->
+        Log.w(TAG, "profile sentences failed: ${e.javaClass.simpleName}")
+        emptyList()
+    }
+
+    companion object {
+        /** The user's own message, next to the model's query. Not in the schema: the app gives it, not the model. */
+        const val QUESTION_ARGUMENT = "question"
     }
 }
 

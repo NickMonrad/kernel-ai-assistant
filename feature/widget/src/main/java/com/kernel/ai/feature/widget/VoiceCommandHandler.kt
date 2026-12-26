@@ -10,6 +10,7 @@ import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
 import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.SpeechPause
 import com.kernel.ai.core.skills.ToolPresentationJson
@@ -29,14 +30,17 @@ class VoiceCommandHandler @Inject constructor(
     private val placeQuestionOffers: PlaceQuestionOffers,
 ) {
     suspend fun handle(transcript: String, context: Context) {
-        Log.d(TAG, "VoiceCommandHandler: routing transcript=\"$transcript\"")
-        when (val result = quickIntentRouter.route(transcript)) {
+        Log.d(TAG, "VoiceCommandHandler: routing transcriptLen=${transcript.length}")
+        // #3064: an emergency call in a joined request runs in place, like a single one.
+        val routed = quickIntentRouter.route(transcript)
+        val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
+        when (val result = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed) {
             is QuickIntentRouter.RouteResult.RegexMatch -> {
                 Log.d(TAG, "VoiceCommandHandler: RegexMatch → ${result.intent.intentName}")
-                if (result.intent.intentName == "start_meal_planner" || result.intent.intentName == "forget_memory") {
+                if (result.intent.intentName in setOf("start_meal_planner", "forget_memory", "undo_forget")) {
                     navigator.navigateToChat(context, transcript)
                 } else {
-                    executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_REGEX)
+                    executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_REGEX, emergencyNote)
                 }
             }
             is QuickIntentRouter.RouteResult.ClassifierMatch -> {
@@ -56,8 +60,15 @@ class VoiceCommandHandler @Inject constructor(
             }
             // A joined request (Clauses) is not produced until a2.2; it opens chat like a fall-through.
             is QuickIntentRouter.RouteResult.Clauses, is QuickIntentRouter.RouteResult.FallThrough -> {
-                Log.d(TAG, "VoiceCommandHandler: FallThrough → opening chat")
-                navigator.navigateToChat(context, transcript)
+                val reply = (result as? QuickIntentRouter.RouteResult.Clauses)?.replyOnly
+                if (reply != null) {
+                    // #3007: the command was taken back. Nothing runs and no chat opens.
+                    quickActionDao.insert(QuickActionEntity(userQuery = transcript, resultText = reply, isSuccess = true))
+                    voiceOutputController.speak(VoiceSpeakRequest(reply))
+                } else {
+                    Log.d(TAG, "VoiceCommandHandler: FallThrough → opening chat")
+                    navigator.navigateToChat(context, transcript)
+                }
             }
         }
     }
@@ -68,6 +79,7 @@ class VoiceCommandHandler @Inject constructor(
         params: Map<String, String>,
         context: Context,
         route: IntentRoute,
+        note: String? = null,
     ) {
         // A deterministic slot question must open the Actions slot sheet, which owns the SlotReply mic (#2082).
         if (quickIntentRouter.pendingSlotFor(intentName, params) != null) {
@@ -103,13 +115,22 @@ class VoiceCommandHandler @Inject constructor(
             navigator.navigateToActions(context, transcript)
             return
         }
+        // #2980: a did-you-mean question (a close contact match) needs the sheet's mic and its reply; the widget
+        // opens no mic and writes no history row for an unanswered question.
+        if (skillResult is SkillResult.SlotQuestion && skillResult.request.missingSlot.name == CONTACT_CHOICE_SLOT) {
+            Log.d(TAG, "VoiceCommandHandler: '$intentName' asked a question → opening ActionsScreen")
+            navigator.navigateToActions(context, transcript)
+            return
+        }
         if (skillResult is SkillResult.Failure && skillResult.fallThroughToModel) {
             Log.d(TAG, "VoiceCommandHandler: '$intentName' missed with model fallthrough → opening chat")
             navigator.navigateToChat(context, transcript)
             return
         }
-        val entity = buildEntity(transcript, intentName, skillResult).copy(
-            spokenSummary = spokenSummaryFrom(skillResult),
+        val built = buildEntity(transcript, intentName, skillResult)
+        val entity = built.copy(
+            resultText = listOfNotNull(built.resultText, note).joinToString(" "),
+            spokenSummary = spokenSummaryFrom(skillResult)?.let { listOfNotNull(it, note).joinToString(" ") },
         )
         quickActionDao.insert(entity)
         // The widget speaks in one call, so a calendar intro pause (SpeechPause) becomes a plain space.

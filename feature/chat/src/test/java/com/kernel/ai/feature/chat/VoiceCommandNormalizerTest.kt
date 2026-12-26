@@ -27,7 +27,8 @@ class VoiceCommandNormalizerTest {
     fun `normaliser reports each change to the log callback`() {
         val logged = mutableListOf<String>()
         VoiceCommandNormalizer.normalize("what is the square root of twenty one") { logged += it }
-        assertEquals(listOf("normalized voice command \"what is the square root of twenty one\" -> \"what is the square root of 21\""), logged)
+        // The log carries lengths only, never the spoken words (#3093).
+        assertEquals(listOf("normalized voice command (len=37) -> len=29"), logged)
     }
 
     @Test
@@ -457,5 +458,47 @@ class VoiceCommandNormalizerTest {
     @Test
     fun `the alarm went off in nineteen ninety nine is a year`() {
         assertEquals("the alarm went off in 1999", VoiceCommandNormalizer.normalize("the alarm went off in nineteen ninety nine"))
+    }
+
+    /** #3031: Quick Actions routes the normalised words, Chat the spoken words. Both must find the number. This only routes text. */
+    @Test
+    fun `a spoken emergency number is found with and without normalising`() {
+        val spoken = mapOf(
+            "call one one one" to "111", "ring triple one" to "111", "Ring triple one now." to "111", "call triple zero" to "000", "call nine one one" to "911",
+            "call one eleven" to "111", "call one double one" to "111", "call double one one" to "111", "dial nine nine nine" to "999",
+            "he's not breathing call one one one" to "111", "someone ring triple one please" to "111", "I need to call one one one" to "111",
+            "call one one one he's choking" to "111", "call one one one two people are hurt" to "111", "I need an ambulance" to "an ambulance",
+        )
+        for ((words, contact) in spoken) {
+            val quickActions = router.route(VoiceCommandNormalizer.normalize(words))
+            val chat = VoiceCommandNormalizer.routeVoiceTranscript(router, words)
+            for (result in listOf(quickActions, chat)) {
+                val intent = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, result, words).intent
+                assertEquals("make_call" to mapOf("contact" to contact), intent.intentName to intent.params, words)
+            }
+        }
+    }
+
+    /** #3064: the same, beside another command in both orders. Only the call is left to run. */
+    @Test
+    fun `a spoken emergency number is found beside another command`() {
+        val numbers = mapOf(
+            "111" to listOf("one one one", "triple one", "one double one", "one eleven"), "911" to listOf("nine one one", "nine eleven"),
+            "000" to listOf("triple zero", "triple nought", "triple oh", "double zero zero", "zero zero zero", "double oh oh"),
+            "112" to listOf("one one two", "one twelve"), "999" to listOf("nine nine nine", "triple nine"),
+        )
+        val others = listOf("turn on the torch", "stop the music", "set a timer for five minutes", "text mum", "what's the weather")
+        var count = 0
+        for ((number, spoken) in numbers) for (words in spoken) for (other in others) for (join in listOf(" and ", " then ")) {
+            for (text in listOf("$other${join}call $words", "he's not breathing call $words$join$other", "$other${join}ring $words now please")) {
+                count++
+                for (route in listOf(router.route(VoiceCommandNormalizer.normalize(text)), VoiceCommandNormalizer.routeVoiceTranscript(router, text))) {
+                    val clauses = assertInstanceOf(QuickIntentRouter.RouteResult.Clauses::class.java, route, text)
+                    assertEquals(number, clauses.emergencyCall?.intent?.params?.get("contact"), "$text -> $route")
+                    assertEquals(1, clauses.clauses.size, text)
+                }
+            }
+        }
+        assertEquals(480, count)
     }
 }

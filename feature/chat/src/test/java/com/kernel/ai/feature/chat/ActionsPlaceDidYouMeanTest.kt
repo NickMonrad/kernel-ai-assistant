@@ -116,6 +116,7 @@ class ActionsPlaceDidYouMeanTest {
         every { voiceOutputPreferences.maxSpokenSentences } returns flowOf(0)
         every { voiceOutputPreferences.placeDidYouMeanEnabled } returns placeDidYouMeanOn
         every { quickIntentRouter.pendingSlotFor(any(), any()) } returns null
+        every { quickIntentRouter.isEmergencyCall(any(), any()) } returns false
 
         // Only "Porirwa" is a near miss; everything else is either exact or unrelated.
         every { suggester.suggest(any()) } returns null
@@ -145,6 +146,7 @@ class ActionsPlaceDidYouMeanTest {
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         placeDidYouMeanSuggester = suggester,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     @AfterEach

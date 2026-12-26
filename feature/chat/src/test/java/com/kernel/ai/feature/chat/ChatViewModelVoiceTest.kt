@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.intent.LockedActionGate
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import com.google.ai.edge.litertlm.ToolProvider
@@ -33,7 +34,10 @@ import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
+import com.kernel.ai.core.skills.natives.SavedMemoryCheck
+import com.kernel.ai.core.skills.natives.SavedMemoryVerdict
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.natives.SAVE_NOT_SUPPORTED
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillExecutor
@@ -208,7 +212,7 @@ class ChatViewModelVoiceTest {
             ConversationEntity(id = id, title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg", "assistant-msg")
         every { conversationRepository.observeConversationById(any()) } answers {
             val id = firstArg<String>()
@@ -1020,6 +1024,30 @@ class ChatViewModelVoiceTest {
         )
     }
 
+    /** #3178: the calendar line comes before the model's words, so nothing is said before the reply is finished. */
+    @Test
+    fun `after the calendar offer no sentence is heard twice`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("How early should I arrive") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "How early should I arrive")
+        coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns voiceHeldSession
+        every { kernelAIToolSet.calendarOfferedNotMade() } returns true
+        every { inferenceEngine.generate(any()) } returns flowOf(
+            GenerationResult.Token("Arrive ten minutes before your appointment. "),
+            GenerationResult.Token("Your appointment may run late."),
+            GenerationResult.Complete(durationMs = 1L),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "How early should I arrive", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        val heard = (heldChunks + streamedChunks).joinToString(" ") { it.first }
+        assertTrue("haven't added anything" in heard, heard)
+        assertEquals(1, Regex("Arrive ten minutes").findAll(heard).count(), heard)
+    }
+
     @Test
     fun `the speaking state shows the whole reply once the presynthesised sentence is released`() = runTest(dispatcher) {
         every { quickIntentRouter.route("Tell me a story") } returns
@@ -1429,6 +1457,48 @@ class ChatViewModelVoiceTest {
         assertTrue(streamedChunks.last().second, "tool reply is not final: $streamedChunks")
     }
 
+    /** #2452: a refused save the user asked for, then a tool that has only a spoken summary. */
+    private suspend fun kotlinx.coroutines.test.TestScope.spokenAfterRefusedSave(reply: String?): String {
+        val asked = "Remember that she likes jazz, and what is the weather in Apia"
+        var ran = false
+        every { quickIntentRouter.route(asked) } returns QuickIntentRouter.RouteResult.FallThrough(input = asked)
+        every { kernelAIToolSet.saveFailedInTurn() } answers { ran }
+        every { kernelAIToolSet.saveReportInTurn() } returns SAVE_NOT_SUPPORTED
+        every { kernelAIToolSet.saveConfirmationsInTurn() } returns ""
+        every { kernelAIToolSet.wasToolCalled() } answers { ran }
+        every { kernelAIToolSet.terminalToolCalledInCurrentAttempt() } answers { ran }
+        every { kernelAIToolSet.terminalToolName() } answers { if (ran) "get_weather" else null }
+        every { kernelAIToolSet.terminalToolRequest() } returns "{}"
+        every { kernelAIToolSet.terminalToolDetail() } returns "Apia: 28 C"
+        every { kernelAIToolSet.terminalToolSucceeded() } returns true
+        every { kernelAIToolSet.terminalToolWasDirectReply() } returns (reply != null)
+        every { kernelAIToolSet.terminalToolSpokenSummary() } returns "It is warm in Apia"
+        every { kernelAIToolSet.actionSuccessTextInCurrentAttempt() } returns if (reply == null) "Apia: 28 C" else null
+        every { kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt() } returns "It is warm in Apia"
+        every { inferenceEngine.generate(any()) } returns kotlinx.coroutines.flow.flow {
+            ran = true
+            reply?.let { emit(GenerationResult.Token(it)) }
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        createViewModel().startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, asked, captureSessionId = 1L))
+        advanceUntilIdle()
+        return streamedChunks.joinToString(" ") { it.first }
+    }
+
+    @Test
+    fun `voice says the refusal when a tool's own text replaces the reply`() = runTest(dispatcher) {
+        val spoken = spokenAfterRefusedSave("Here you go.")
+        assertTrue(spoken.contains("isn't saved") && spoken.contains("It is warm in Apia"), spoken)
+    }
+
+    @Test
+    fun `voice says the refusal when the model wrote nothing after a tool`() = runTest(dispatcher) {
+        val spoken = spokenAfterRefusedSave(null)
+        assertTrue(spoken.contains("isn't saved") && spoken.contains("It is warm in Apia"), spoken)
+    }
+
     @Test
     fun `raw tool-call reply on a weather query speaks the guard line and ends voice mode after playback`() = runTest(dispatcher) {
         every { quickIntentRouter.route("Weather in Apia") } returns
@@ -1534,7 +1604,7 @@ class ChatViewModelVoiceTest {
         speakVoiceQuery(viewModel, "Remind me at nine")
 
         assertEquals(summary, spokenText(), "direct reply must speak the tool summary, as the bubble's card does")
-        coVerify { conversationRepository.addMessage(any(), "assistant", detail, any(), any()) }
+        coVerify { conversationRepository.addMessage(any(), "assistant", detail, any(), any(), any()) }
     }
 
     @Test
@@ -1549,7 +1619,7 @@ class ChatViewModelVoiceTest {
         speakVoiceQuery(viewModel, "Remind me at nine")
 
         assertEquals(summary, spokenText())
-        coVerify { conversationRepository.addMessage(any(), "assistant", detail, any(), any()) }
+        coVerify { conversationRepository.addMessage(any(), "assistant", detail, any(), any(), any()) }
     }
 
     @Test
@@ -1566,7 +1636,7 @@ class ChatViewModelVoiceTest {
         speakVoiceQuery(viewModel, "Weather in Apia")
 
         assertEquals(failure, spokenText(), "failure must speak what the bubble shows")
-        coVerify { conversationRepository.addMessage(any(), "assistant", failure, any(), any()) }
+        coVerify { conversationRepository.addMessage(any(), "assistant", failure, any(), any(), any()) }
     }
 
     @Test
@@ -1584,7 +1654,7 @@ class ChatViewModelVoiceTest {
         speakVoiceQuery(viewModel, "Weather in Apia")
 
         assertEquals(summary, spokenText(), "card reply must speak the card summary")
-        coVerify { conversationRepository.addMessage(any(), "assistant", card, any(), any()) }
+        coVerify { conversationRepository.addMessage(any(), "assistant", card, any(), any(), any()) }
     }
 
     @Test
@@ -2025,6 +2095,50 @@ class ChatViewModelVoiceTest {
         coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
         coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+    }
+
+    /** A one-shot voice turn in which an alarm is held, up to the end of the spoken question (#3141). */
+    private suspend fun TestScope.spokenAlarmQuestion(spoken: String = "Want me to set an alarm for 3 pm today?") {
+        every { quickIntentRouter.route("I'm tired") } returns QuickIntentRouter.RouteResult.FallThrough(input = "I'm tired")
+        every { kernelAIToolSet.clockStoppedInTurn() } returns true
+        every { kernelAIToolSet.clockQuestion() } returns "Want me to set an alarm for 3 pm today?"
+        every { kernelAIToolSet.heldClockCall() } returns
+            QuickIntentRouter.MatchedIntent("set_alarm", mapOf("time" to "15:00"), source = KernelAIToolSet.HELD_CLOCK_SOURCE)
+        every { kernelAIToolSet.actionSuccessTextInCurrentAttempt() } returns null
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "I'm tired", captureSessionId = 1L))
+        advanceUntilIdle()
+        assertTrue(viewModel.getConversationAsText().endsWith(spoken), viewModel.getConversationAsText())
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(spoken))
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+        repeat(2) {
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun `issue3141 a one-shot mic reopens once after the question about an alarm`() = runTest(dispatcher) {
+        spokenAlarmQuestion()
+        coVerify(exactly = 2) { voiceInputController.startListening(any()) }
+    }
+
+    @Test
+    fun `issue3141 on a locked phone the question about an alarm says to unlock and opens no mic`() = runTest(dispatcher) {
+        var micOpens = 0
+        LockedActionGate.install(locked = { true }, optIn = { true }, openAnswerMic = { micOpens++; true })
+        try {
+            spokenAlarmQuestion("Want me to set an alarm for 3 pm today? Unlock your phone to answer.")
+            assertEquals(0, micOpens)
+            coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+        } finally {
+            LockedActionGate.install(locked = { false }, optIn = { true })
+        }
     }
 
     @Test
@@ -3511,7 +3625,7 @@ class ChatViewModelVoiceTest {
                 "assistant",
                 "I couldn't finish that in the background. Ask me again with Jandal open.",
                 any(),
-                any(),
+                any(), any()
             )
         }
         assertTrue(streamedChunks.joinToString(" ") { it.first }.contains("couldn't finish that in the background"))
@@ -3534,7 +3648,7 @@ class ChatViewModelVoiceTest {
             val state = viewModel.uiState.first { it is ChatUiState.Ready } as ChatUiState.Ready
             assertEquals("generate recipes", state.inputText)
             assertEquals(1L, state.inputTextReplacementRevision)
-            coVerify(exactly = 0) { conversationRepository.addMessage(any(), any(), any(), any(), any()) }
+            coVerify(exactly = 0) { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) }
         } finally {
             clearViewModel(viewModel)
         }
@@ -3905,7 +4019,7 @@ class ChatViewModelVoiceTest {
                 "assistant",
                 match { it.contains("Allow it when prompted") },
                 any(),
-                any(),
+                any(), any()
             )
         }
     }
@@ -4215,6 +4329,7 @@ class ChatViewModelVoiceTest {
     mealPlanSessionRepository = mealPlanSessionRepository,
     mealPlannerCoordinator = mealPlannerCoordinator,
     thermalGovernor = heatGovernorForDrain,
+        savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
 )
 
     private val heatStatus = MutableStateFlow(0)
@@ -4435,7 +4550,7 @@ class ChatViewModelVoiceTest {
             gate.await()
         }
         // The chunk ends while the notice is being saved: its stop must still reach the waiting notice.
-        coEvery { conversationRepository.addMessage(any(), "assistant", THERMAL_CRITICAL_NOTICE, any(), any()) } coAnswers {
+        coEvery { conversationRepository.addMessage(any(), "assistant", THERMAL_CRITICAL_NOTICE, any(), any(), any()) } coAnswers {
             voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
             "saved-notice"
         }
@@ -4959,6 +5074,12 @@ class ChatViewModelVoiceTest {
         return realToolSet
     }
 
+    /** #2452 — the check on model-written memories passes; its own tests cover when it does not. */
+    private fun supportedMemoryCheck(): SavedMemoryCheck = mockk<SavedMemoryCheck>().also {
+        coEvery { it.verdict(any(), any(), any()) } returns SavedMemoryVerdict.SUPPORTED
+        coEvery { it.chat(any()) } returns emptyList()
+    }
+
     @Test
     fun `voice turn after a blank reply to save_memory speaks the saved fact, never the check mark or quotes`() = runTest(dispatcher) {
         every { quickIntentRouter.route("Remember apples") } returns
@@ -4967,7 +5088,7 @@ class ChatViewModelVoiceTest {
         val embeddings = mockk<EmbeddingEngine>(relaxed = true)
         coEvery { embeddings.embedDocument(any()) } returns floatArrayOf(0.1f)
         every { skillRegistry.get("save_memory") } returns
-            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true), mockk(relaxed = true))
+            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true), mockk(relaxed = true), supportedMemoryCheck())
         val realToolSet = realActionToolSet()
         every { inferenceEngine.generate(any()) } returns flow {
             realToolSet.saveMemory("apples")

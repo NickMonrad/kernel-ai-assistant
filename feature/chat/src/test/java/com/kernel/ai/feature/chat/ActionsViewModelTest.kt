@@ -38,6 +38,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -97,6 +98,7 @@ class ActionsViewModelTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
     }
 
@@ -151,6 +153,59 @@ class ActionsViewModelTest {
             ),
             runIntentSkill.calls.single().arguments,
         )
+    }
+
+    /** #3031: the skill is a recorder, so nothing dials. */
+    private fun runsOnly(contact: String) {
+        val calls = CapturingRunIntentSkill.default.calls.map { it.arguments }
+        assertEquals(listOf(mapOf("intent_name" to "make_call", "contact" to contact)), calls)
+        assertNull(viewModel.pendingSlot.value)
+    }
+
+    @Test
+    fun `an emergency call as a slot reply drops the question and runs (#3031)`() = runTest(dispatcher) {
+        viewModel.executeAction("add to my list")
+        advanceUntilIdle()
+        viewModel.onSlotReply("milk")
+        advanceUntilIdle()
+        assertEquals("list_name", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+
+        viewModel.onSlotReply("he's not breathing call 1:11", InputMode.Voice)
+        advanceUntilIdle()
+
+        runsOnly("111")
+    }
+
+    @Test
+    fun `a new emergency command is not ignored while a question is open (#3031)`() = runTest(dispatcher) {
+        viewModel.executeAction("send a message")
+        advanceUntilIdle()
+        assertNotNull(viewModel.pendingSlot.value)
+
+        viewModel.executeAction("ring triple one", InputMode.Voice)
+        advanceUntilIdle()
+
+        runsOnly("111")
+    }
+
+    @Test
+    fun `an emergency in a dictated message stays text, a bare emergency call does not (#3031)`() = runTest(dispatcher) {
+        viewModel.executeAction("send a message")
+        advanceUntilIdle()
+        viewModel.onSlotReply("Nick")
+        advanceUntilIdle()
+        viewModel.onSlotReply("I need an ambulance")
+        advanceUntilIdle()
+        assertEquals("I need an ambulance", CapturingRunIntentSkill.default.calls.single().arguments["message"])
+        CapturingRunIntentSkill.default.reset()
+
+        viewModel.executeAction("send a message")
+        advanceUntilIdle()
+        viewModel.onSlotReply("Nick")
+        advanceUntilIdle()
+        viewModel.onSlotReply("Call 111")
+        advanceUntilIdle()
+        runsOnly("111")
     }
 
     @Test
@@ -211,6 +266,26 @@ class ActionsViewModelTest {
     }
 
     @Test
+    fun `a command for later from Quick Actions goes to chat, which asks, and runs nothing here (#2703)`() = runTest(dispatcher) {
+        val input = "after lunch set a timer for 10 minutes"
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            if (firstArg<String>() == "run_intent") runIntentSkill else null
+        }
+        every { quickIntentRouter.route(input) } returns QuickIntentRouter().route(input)
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.events.collect { events += it }
+        }
+
+        viewModel.executeAction(input)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Any?>(), runIntentSkill.calls)
+        assertEquals(listOf(ActionsViewModel.UiEvent.NavigateToChat(input, speakResponse = false)), events)
+    }
+
+    @Test
     fun `a forget request from Quick Actions hands off to chat and runs nothing here (#2581)`() = runTest(dispatcher) {
         val input = "forget that I'm allergic to nuts"
         val runIntentSkill = CapturingRunIntentSkill()
@@ -226,6 +301,17 @@ class ActionsViewModelTest {
         advanceUntilIdle()
 
         assertEquals("forget_memory_handoff", insertedActions.single().skillName)
+        // #2960: the history must not keep what is to be forgotten.
+        assertEquals("Forget a memory", insertedActions.single().userQuery)
+        assertFalse(insertedActions.single().toString().contains("nuts"))
+
+        // The undo goes the same way, with its own words.
+        viewModel.executeAction("undo the forget")
+        advanceUntilIdle()
+        val undo = insertedActions.last()
+        assertEquals(listOf("Undo a forget", "undo_forget_handoff", "Opening Jandal to bring that back…"), listOf(undo.userQuery, undo.skillName, undo.resultText))
+        assertEquals(emptyList<Any?>(), runIntentSkill.calls)
+        events.removeLast()
         assertEquals(emptyList<Any?>(), runIntentSkill.calls)
         assertEquals(
             listOf(ActionsViewModel.UiEvent.NavigateToChat(input, speakResponse = false)),
@@ -764,6 +850,79 @@ class ActionsViewModelTest {
     }
 
     @Test
+    fun `Quick Actions alarm answers 1900 hours and 20 o'clock complete with the clock (#2998)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("set alarm")
+        advanceUntilIdle()
+        assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+        viewModel.onSlotReply("1900 hours")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("19:00", runIntentSkill.calls.single().arguments["time"])
+    }
+
+    @Test
+    fun `Quick Actions alarm answer that is not a clock is asked again and not stored (#3003)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("set alarm")
+        advanceUntilIdle()
+        viewModel.onSlotReply("20 percent")
+        advanceUntilIdle()
+        assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+        assertTrue(runIntentSkill.calls.isEmpty())
+    }
+
+    @Test
+    fun `Quick Actions alarm answer cancel-led is cancelled and nothing is set (#3003)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("set alarm")
+        advanceUntilIdle()
+        viewModel.onSlotReply("cancel the 8pm one")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        assertTrue(runIntentSkill.calls.isEmpty())
+    }
+
+    @Test
+    fun `Quick Actions alarm answer 20 o'clock completes with 20 00 (#2998)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("set alarm")
+        advanceUntilIdle()
+        viewModel.onSlotReply("20 o'clock")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("20:00", runIntentSkill.calls.single().arguments["time"])
+    }
+
+    @Test
     fun `reminder time reply completes an item-first reminder without a day`() = runTest(dispatcher) {
         val runIntentSkill = CapturingRunIntentSkill()
         every { skillRegistry.get(any()) } answers {
@@ -1277,6 +1436,18 @@ class ActionsViewModelTest {
         }
 
     @Test
+    fun `issue3178 a quick action that throws shows the plain line, not the exception`() = runTest(dispatcher) {
+        val failingSkill = CapturingRunIntentSkill { throw IllegalStateException("camera service down") }
+        every { skillRegistry.get(any()) } answers { failingSkill.takeIf { firstArg<String>() == "run_intent" } }
+
+        viewModel.executeAction("turn on the torch")
+        advanceUntilIdle()
+
+        assertEquals("I couldn't do that one. Try asking another way.", viewModel.error.value)
+        assertEquals("I couldn't do that one. Try asking another way.", insertedActions.single().resultText)
+    }
+
+    @Test
     fun `slot reply execution failure records truthful error state`() = runTest(dispatcher) {
         val failingSkill = CapturingRunIntentSkill { throw IllegalStateException("Dialer exploded") }
         every { skillRegistry.get(any()) } answers {
@@ -1294,9 +1465,9 @@ class ActionsViewModelTest {
         advanceUntilIdle()
 
         assertNull(viewModel.pendingSlot.value)
-        assertEquals("Dialer exploded", viewModel.error.value)
+        assertEquals("I couldn't do that one. Try asking another way.", viewModel.error.value)
         assertEquals(1, insertedActions.size)
-        assertEquals("Error: Dialer exploded", insertedActions.single().resultText)
+        assertEquals("I couldn't do that one. Try asking another way.", insertedActions.single().resultText)
         assertEquals(false, insertedActions.single().isSuccess)
     }
 

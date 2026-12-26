@@ -29,7 +29,7 @@ class VoiceCommandService : Service() {
             return START_NOT_STICKY
         }
         val inputMode = intent.getStringExtra(EXTRA_INPUT_MODE) ?: "text"
-        Log.d(TAG, "VoiceCommandService: handling transcript=\"$transcript\" mode=$inputMode")
+        Log.d(TAG, "VoiceCommandService: handling transcriptLen=${transcript.length} mode=$inputMode")
         serviceScope.launch {
             try {
                 voiceCommandHandler.handle(transcript, applicationContext)

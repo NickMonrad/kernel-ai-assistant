@@ -157,6 +157,7 @@ class ActionsViewModelVoiceTest {
         every { voiceOutputPreferences.maxSpokenSentences } returns flowOf(0)
         every { voiceOutputPreferences.placeDidYouMeanEnabled } returns flowOf(false)
         every { quickIntentRouter.pendingSlotFor(any(), any()) } returns null
+        every { quickIntentRouter.isEmergencyCall(any(), any()) } returns false
         mockkObject(InferenceGenerationService.Companion)
         every { InferenceGenerationService.endVoiceHandoff(any()) } just Runs
         viewModel = ActionsViewModel(
@@ -171,6 +172,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
     }
 
@@ -259,7 +261,7 @@ class ActionsViewModelVoiceTest {
         runCurrent()
         clearMocks(voiceOutputController, answers = false)
 
-        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("I couldn't do that one. Try asking another way."))
         runCurrent()
 
         verify(exactly = 1) { voiceOutputController.stop() }
@@ -279,7 +281,7 @@ class ActionsViewModelVoiceTest {
         runCurrent()
         clearMocks(voiceOutputController, answers = false)
 
-        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("I couldn't do that one. Try asking another way."))
         runCurrent()
 
         verify(exactly = 1) { voiceOutputController.stop() }
@@ -365,7 +367,7 @@ class ActionsViewModelVoiceTest {
         runCurrent()
         clearMocks(voiceOutputController, answers = false)
 
-        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("I couldn't do that one. Try asking another way."))
         runCurrent()
 
         verify(exactly = 0) { voiceOutputController.stop() }
@@ -397,7 +399,7 @@ class ActionsViewModelVoiceTest {
 
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Chat reply about dinner."))
         runCurrent()
-        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("I couldn't do that one. Try asking another way."))
         runCurrent()
 
         verify(exactly = 0) { voiceOutputController.stop() }
@@ -453,7 +455,7 @@ class ActionsViewModelVoiceTest {
         runCurrent()
         clearMocks(voiceOutputController, answers = false)
 
-        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("I couldn't do that one. Try asking another way."))
         runCurrent()
 
         verify(exactly = 1) { voiceOutputController.stop() }
@@ -558,6 +560,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("at bridge to my last", InputMode.Voice)
@@ -596,6 +599,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("and bred to my last", InputMode.Voice)
@@ -627,6 +631,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("and ice cream to my last", InputMode.Voice)
@@ -658,6 +663,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("create a new lust", InputMode.Voice)
@@ -689,6 +695,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("add a bridge to my list", InputMode.Voice)
@@ -744,6 +751,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -797,6 +805,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -830,6 +839,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -864,6 +874,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -934,6 +945,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
         coEvery {
             voiceInputController.startListening(VoiceCaptureMode.Command)
@@ -1095,6 +1107,7 @@ class ActionsViewModelVoiceTest {
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -1679,7 +1692,7 @@ class ActionsViewModelVoiceTest {
         viewModel.executeAction("bad action", InputMode.Voice)
         advanceUntilIdle()
 
-        assertStreamedReplyOnce { it == "That didn't work. Check the action history for details." }
+        assertStreamedReplyOnce { it == "I couldn't do that one. Try asking another way." }
     }
 
     @Test
@@ -1934,6 +1947,28 @@ class ActionsViewModelVoiceTest {
         coVerify(exactly = 1) { quickActionDao.insert(any()) }
         assertEquals(1, streamedReplies.size, "streamed=$streamedReplies")
         coVerify(exactly = 1) { voiceOutputController.openStreamingSession(any()) }
+    }
+
+    /** #3007 */
+    @Test
+    fun `a command that is taken back is answered in place, typed or spoken`() = runTest(dispatcher) {
+        val said = "Delete all my alarms. No, don't."
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter().route(said) }
+        val entries = mutableListOf<QuickActionEntity>()
+        coEvery { quickActionDao.insert(capture(entries)) } just Runs
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch { viewModel.events.collect { events += it } }
+
+        viewModel.executeAction(said, InputMode.Text)
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), streamedReplies)
+        viewModel.executeAction(said, InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        assertStreamedReplyOnce { it == "OK, I haven't done anything." }
+        assertEquals(List(2) { "OK, I haven't done anything." }, entries.map { it.resultText })
+        assertEquals(emptyList<ActionsViewModel.UiEvent>(), events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>())
+        verify(exactly = 0) { skillRegistry.get(any()) }
     }
 
     @Test
@@ -6596,6 +6631,7 @@ class ActionsViewModelVoiceTest {
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
             greetingMatchGate = greetingMatchGate,
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
         advanceUntilIdle()
         verify(exactly = 1) { greetingMatchGate.register(gatedViewModel, any()) }

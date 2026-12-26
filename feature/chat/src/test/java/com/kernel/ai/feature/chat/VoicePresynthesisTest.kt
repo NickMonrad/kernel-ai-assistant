@@ -81,6 +81,38 @@ class VoicePresynthesisTest {
         advanceUntilIdle()
     }
 
+    /** #3167: the confirmed reply starts with the line of the command, so the streamed chunks have to as well. */
+    @Test
+    fun `the line of a command that ran is spoken first and only once`() = runTest {
+        val presynthesis = VoicePresynthesis(controller, this)
+        val lead = "The torch is off."
+        presynthesis.startTurn(lead = lead)
+
+        presynthesis.onStreamedText(first + second, eligible = true, toolCalled = false)
+        advanceUntilIdle()
+        val taken = presynthesis.take()
+
+        assertTrue(queued.first().startsWith(lead), "$queued")
+        assertEquals(streamedSpeechChunks("$lead $first$second"), queued)
+        assertEquals(queued, taken?.streamedChunks)
+    }
+
+    /** #3187: "I haven't sent anything." comes when the claim is read, after the first sentence was spoken. */
+    @Test
+    fun `a line that comes late ends the streamed speech, so the whole reply is spoken from its start`() = runTest {
+        val presynthesis = VoicePresynthesis(controller, this)
+        presynthesis.startTurn()
+        presynthesis.onStreamedText("$first Sun", eligible = true, toolCalled = false)
+        advanceUntilIdle()
+
+        presynthesis.onStreamedText("I haven't sent anything.\n\n$first$second Done", eligible = true, toolCalled = false)
+        advanceUntilIdle()
+
+        assertEquals(streamedSpeechChunks("$first Sun"), queued)
+        assertEquals(1, cancels)
+        assertNull(presynthesis.take())
+    }
+
     @Test
     fun `later sentences queue in order and the session is released only once`() = runTest {
         val presynthesis = VoicePresynthesis(controller, this)
@@ -259,5 +291,26 @@ class VoicePresynthesisTest {
 
         assertTrue(queued.isNotEmpty())
         presynthesis.discard()
+    }
+
+    /** #2956: a true claim of a memory save may be spoken early. Any other claim may not, and nor may this one with no save. */
+    @Test
+    fun `a claim of a memory save streams only when the memory was stored`() = runTest {
+        suspend fun streams(text: String, saved: Boolean): Boolean {
+            queued.clear()
+            val presynthesis = VoicePresynthesis(controller, this)
+            presynthesis.startTurn(userAskedForDataChange = true, savedMemory = "my gate code is 7719".takeIf { saved })
+            presynthesis.onStreamedText("$text Stay", eligible = true, toolCalled = false)
+            advanceUntilIdle()
+            presynthesis.discard()
+            advanceUntilIdle()
+            return queued.isNotEmpty()
+        }
+        val claim = "I've saved that for you now, so please stay still and keep as warm as you can."
+        assertTrue(streams(claim, saved = true))
+        assertTrue(!streams(claim, saved = false))
+        assertTrue(!streams("I've saved your reminder for you now, so please stay still and keep as warm as you can.", saved = true))
+        assertTrue(!streams("I've turned on the heater for you now, so please stay still and keep warm.", saved = true))
+        assertTrue(!streams("It's not in the saved memory anymore. Please stay still and keep as warm as you can for now.", saved = true))
     }
 }

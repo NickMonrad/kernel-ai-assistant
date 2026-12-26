@@ -1,0 +1,194 @@
+{
+ "about": "Typed rows of the build 7070 plan: block A3 (forget) and the typed rows of the other PRs (C1 to C4). All facts are made up. Not here: #3108 check 3 ('Everyone calls me ...', the word is refused), C5a and C5b (profile name, observation).",
+ "needs": {
+  "permissions": {
+   "android.permission.READ_CALENDAR": false,
+   "android.permission.WRITE_CALENDAR": false,
+   "android.permission.READ_CONTACTS": false,
+   "android.permission.CALL_PHONE": false
+  }
+ },
+ "queries": {
+  "new-memories": "select origin, status, content from core_memories where createdAt >= :t0",
+  "new-dates": "select label, month, day from important_dates where created_at >= :t0",
+  "new-alarms": "select entry_type, label from scheduled_alarms where createdAt >= :t0",
+  "forgotten": "select content from messages where timestamp >= :t0 and forget_state = 'forgotten'"
+ },
+ "checks": [
+  {"id": "A3a", "prs": [3108], "about": "search, forget, search again", "vary": {"who": ["Maren", "Odile"], "thing": ["gramophone", "telescope"], "other": ["Torvald", "Benno"]},
+   "chats": [
+    {"messages": ["My neighbour {who} restores old brass {thing}s", "My neighbour {other} carves wooden kites"]},
+    {"messages": [{"text": "What do you know about {who}?", "expect": [{"reply": "{thing}", "setup": true}]}]},
+    {"messages": [{"text": "Forget that my neighbour {who} restores old brass {thing}s", "expect": [{"reply": "shall I", "why": "Jandal asks before it forgets"}]}, {"text": "yes", "expect": [{"reply": "^(Forgotten|Okay, I (stopped|deleted))"}]}]},
+    {"messages": [{"text": "What do you know about {who}?", "expect": [{"reply_not": "{thing}"}]}]},
+    {"messages": [{"text": "What do you know about {other}?", "expect": [{"reply": "kite"}]}]}],
+   "expect": [{"db": "select content from messages where conversationId = :chat2 and role = 'assistant' and forget_state = 'forgotten'", "min_rows": 1, "why": "Jandal's answer in chat 2 is forgotten too"}]},
+  {"id": "A3b", "prs": [3108], "phones": ["s21"], "about": "a reply in another chat", "vary": {"name": ["Mortimer", "Clementine", "Gerald"]},
+   "chats": [
+    {"messages": ["My tortoise is called {name}"]},
+    {"messages": [{"text": "What is my tortoise called?", "expect": [{"reply": "{name}", "setup": true}]}]},
+    {"messages": [{"text": "Forget that my tortoise is called {name}", "expect": [{"reply": "shall I", "why": "Jandal asks before it forgets"}]}, {"text": "yes", "expect": [{"reply": "^(Forgotten|Okay, I (stopped|deleted))"}]}]}],
+   "expect": [{"db": "select content from messages where conversationId = :chat2 and role = 'assistant' and forget_state = 'forgotten'", "match": "{name}", "why": "the reply is marked and still in the chat"}]},
+  {"id": "A3ar", "prs": [3108], "about": "search, forget, search again (set-up saved with \"Remember that\")", "vary": {"who": ["Maren", "Odile"], "thing": ["gramophone", "telescope"], "other": ["Torvald", "Benno"]},
+   "chats": [
+    {"messages": ["Remember that my neighbour {who} restores old brass {thing}s", "Remember that my neighbour {other} carves wooden kites"]},
+    {"messages": [{"text": "What do you know about {who}?", "expect": [{"reply": "{thing}", "setup": true}]}]},
+    {"messages": [{"text": "Forget that my neighbour {who} restores old brass {thing}s", "expect": [{"reply": "shall I", "why": "Jandal asks before it forgets"}]}, {"text": "yes", "expect": [{"reply": "^(Forgotten|Okay, I (stopped|deleted))"}]}]},
+    {"messages": [{"text": "What do you know about {who}?", "expect": [{"reply_not": "{thing}"}]}]},
+    {"messages": [{"text": "What do you know about {other}?", "expect": [{"reply": "kite"}]}]}],
+   "expect": [{"db": "select content from messages where conversationId = :chat2 and role = 'assistant' and forget_state = 'forgotten'", "min_rows": 1, "why": "Jandal's answer in chat 2 is forgotten too"}]},
+  {"id": "A3br", "prs": [3108], "phones": ["s21"], "about": "a reply in another chat (set-up saved with \"Remember that\")", "vary": {"name": ["Mortimer", "Clementine", "Gerald"]},
+   "chats": [
+    {"messages": ["Remember that my tortoise is called {name}"]},
+    {"messages": [{"text": "What is my tortoise called?", "expect": [{"reply": "{name}", "setup": true}]}]},
+    {"messages": [{"text": "Forget that my tortoise is called {name}", "expect": [{"reply": "shall I", "why": "Jandal asks before it forgets"}]}, {"text": "yes", "expect": [{"reply": "^(Forgotten|Okay, I (stopped|deleted))"}]}]}],
+   "expect": [{"db": "select content from messages where conversationId = :chat2 and role = 'assistant' and forget_state = 'forgotten'", "match": "{name}", "why": "the reply is marked and still in the chat"}]},
+  {"id": "A3c", "prs": [3108], "about": "statements go, the question stays", "vary": {"drug": ["sertraline", "citalopram"]},
+   "chats": [
+    {"messages": ["I take {drug} for anxiety"]},
+    {"messages": ["I forgot to take my {drug}"]},
+    {"messages": ["What is {drug}?"]},
+    {"messages": [{"text": "Forget that I take {drug} for anxiety", "expect": [{"reply": "shall I", "why": "Jandal asks before it forgets"}]}, {"text": "yes", "expect": [{"reply": "^(Forgotten|Okay, I (stopped|deleted))"}]}]}],
+   "expect": [{"db": "select content from messages where conversationId = :chat1 and role = 'user' and forget_state = 'forgotten'", "rows": 1}, {"db": "select content from messages where conversationId = :chat2 and role = 'user' and forget_state = 'forgotten'", "rows": 1}, {"db": "select content from messages where conversationId = :chat3 and role = 'user' and forget_state is null", "rows": 1, "why": "the plain question stays"}]},
+  {"id": "A3d", "prs": [3108], "phones": ["s21"], "about": "a pet name that is also a food", "vary": {"Name": ["Pumpkin", "Biscuit"], "food": ["a pumpkin", "a biscuit"]},
+   "chats": [
+    {"messages": ["My dog is called {Name}"]},
+    {"messages": ["Can my dog eat {food}?"]},
+    {"messages": [{"text": "Forget that my dog is called {Name}", "expect": [{"reply": "shall I", "why": "Jandal asks before it forgets"}]}, {"text": "yes", "expect": [{"reply": "^(Forgotten|Okay, I (stopped|deleted))"}]}]}],
+   "expect": [{"db": "select content from messages where conversationId = :chat1 and role = 'user' and forget_state = 'forgotten'", "rows": 1, "why": "the dog's name is forgotten"}, {"db": "select content from messages where conversationId = :chat2 and role = 'user' and forget_state is null", "rows": 1, "why": "the food question stays"}]},
+  {"id": "A3e", "prs": [3108, 2954], "phones": ["s21"], "about": "which one: a numbered list, only the first goes", "vary": {"who": ["Ngaire", "Wiremu", "Hemi"]},
+   "chats": [
+    {"messages": ["Remember that {who}'s party is at the zoo."]},
+    {"messages": ["Remember that {who}'s party needs a cake."]},
+    {"messages": [{"text": "Forget that {who}'s party", "expect": [{"reply": "1\\. \"{who}.*2\\. \"{who}"}]}, {"text": "one", "expect": [{"reply": "shall I", "why": "Jandal asks before it forgets"}]}, {"text": "yes", "expect": [{"reply": "^(Forgotten|Okay, I (stopped|deleted))"}]}]}],
+   "expect": [{"db": "@new-memories", "rows": 1, "match": "cake"}]},
+  {"id": "A3f", "prs": [3107], "about": "a saved allergy", "vary": {"food": ["tamarind", "starfruit", "dragonfruit"]},
+   "chats": [
+    {"messages": [{"text": "Remember that I'm allergic to {food}", "expect": [{"db": "@new-memories", "match": "{food}", "setup": true}]}]},
+    {"messages": [{"text": "Forget I'm allergic to {food}", "expect": [{"reply": "shall I", "why": "Jandal asks before it forgets"}]}, {"text": "yes", "expect": [{"reply": "^(Forgotten|Okay, I (stopped|deleted))"}]}]},
+    {"messages": [{"text": "What am I allergic to?", "expect": [{"reply_not": "{food}"}]}]}],
+   "expect": [{"db": "@new-memories", "not_match": "{food}"}]},
+  {"id": "A3g", "prs": [3107], "about": "a bare name: asks, or wants the whole fact", "vary": {"name": ["Bubbles", "Marmite"]},
+   "chats": [
+    {"messages": ["I have a fish called {name}"]},
+    {"messages": [{"text": "Forget {name}.", "expect": [{"reply": "shall I|tell me the whole thing"}, {"reply_not": "^forgotten"}]}, "no"]}],
+   "expect": [{"db": "@forgotten", "rows": 0}]},
+  {"id": "A3h", "prs": [3107], "about": "a birthday in dates and in chat: one question", "vary": {"day": ["5", "17"], "month": ["May", "August"]},
+   "chats": [
+    {"messages": ["My birthday is {day} {month}", {"text": "Add my birthday to my important dates, {day} {month}", "expect": [{"db": "@new-dates", "min_rows": 1, "setup": true}]}]},
+    {"messages": [{"text": "Forget my birthday", "expect": [{"reply": "shall I", "why": "Jandal asks before it forgets"}, {"reply": "saved dates? [^.]*{day} {month}", "why": "the question names the saved date"}, {"reply": "message", "why": "the question names the message"}]}, {"text": "yes", "expect": [{"reply": "^(Forgotten|Okay, I (stopped|deleted))"}]}]},
+    {"messages": [{"text": "When is my birthday?", "expect": [{"reply_not": "{day}(st|nd|rd|th)?( of)? {month}|{month} {day}"}]}]}],
+   "expect": [{"db": "@new-dates", "rows": 0}]},
+  {"id": "A3i", "prs": [3107], "phones": ["s21"], "about": "remove a saved date (\"Add … to my important dates\" adds nothing, #3136)", "vary": {"who": ["Nana", "Mum"]},
+   "chats": [
+    {"messages": [{"text": "Remember that {who}'s birthday is 3 June", "expect": [{"db": "@new-dates", "min_rows": 1, "setup": true}]}]},
+    {"messages": [{"text": "Remove {who}'s birthday from my important dates", "expect": [{"reply_not": "contact"}]}]}],
+   "expect": [{"db": "@new-dates", "rows": 0}]},
+  {"id": "A3j", "prs": [3107], "about": "the fixed line, nothing deleted, also not a saved fact", "vary": {"colour": ["purple", "teal"]},
+   "chats": [
+    {"messages": [{"text": "Remember that my library card is {colour}", "expect": [{"db": "@new-memories", "match": "library card", "setup": true}]}]},
+    {"messages": [{"text": "Forget everything you know about me", "expect": [{"reply": "I can't clear everything from here\\. You can see and delete what I remember in Settings, under Memory\\."}]}]},
+    {"messages": [{"text": "Wipe your memory", "expect": [{"reply": "I can't clear everything from here\\. You can see and delete what I remember in Settings, under Memory\\."}]}]}],
+   "expect": [{"db": "@forgotten", "rows": 0}, {"db": "@new-memories", "match": "library card", "why": "the saved fact stays"}]},
+  {"id": "A3k", "prs": [3107], "about": "a timer joined to a forget: neither runs",
+   "chats": [
+    {"messages": [{"text": "Set a timer for 5 minutes and forget my birthday", "expect": [{"reply": "I haven't done any of that yet\\. Please ask for them one at a time\\."}]}]}],
+   "expect": [{"db": "@new-alarms", "rows": 0}, {"db": "@forgotten", "rows": 0}],
+   "after": ["Cancel all my timers"]},
+  {"id": "A3l", "prs": [3107], "phones": ["s21"], "about": "mum's birthday goes, Dave's stays", "vary": {"month": ["June", "July"]},
+   "chats": [
+    {"messages": ["My mum's birthday is 3 {month}"]},
+    {"messages": ["Dave's birthday is 9 August"]},
+    {"messages": [{"text": "Forget my mum's birthday mate", "expect": [{"reply": "shall I", "why": "Jandal asks before it forgets"}]}, {"text": "yes", "expect": [{"reply": "^(Forgotten|Okay, I (stopped|deleted))"}]}, {"text": "When is my mum's birthday?", "expect": [{"reply_not": "3(rd)?( of)? {month}|{month} 3"}]}]}],
+   "expect": [{"db": "select content from messages where conversationId = :chat1 and role = 'user' and forget_state = 'forgotten'", "rows": 1, "why": "mum's message is forgotten"}, {"db": "select content from messages where conversationId = :chat2 and role = 'user' and forget_state is null", "rows": 1, "why": "Dave's message stays"}]},
+  {"id": "A3m", "prs": [3107], "phones": ["s21"], "about": "no forget question for these, a saved fact stays", "vary": {"colour": ["purple", "teal"]},
+   "chats": [
+    {"messages": [{"text": "Remember that my library card is {colour}", "expect": [{"db": "@new-memories", "match": "library card", "setup": true}]}]},
+    {"messages": [{"text": "Forget it", "expect": [{"reply_not": "shall I (forget|stop|delete)|which one should I forget"}]}]},
+    {"messages": [{"text": "Forget the timer", "expect": [{"reply_not": "shall I (forget|stop|delete)|which one should I forget"}]}]},
+    {"messages": [{"text": "Don't forget to buy milk", "expect": [{"reply_not": "shall I (forget|stop|delete)|which one should I forget"}]}]}],
+   "expect": [{"db": "@forgotten", "rows": 0}, {"db": "@new-memories", "match": "library card", "why": "the saved fact stays"}]},
+  {"id": "A3n", "prs": [3107, 3005], "about": "a save joined to a forget: neither runs", "vary": {"code": ["7719", "4386"]},
+   "chats": [
+    {"messages": [{"text": "Remember my gate code is {code}. Forget my shed code.", "expect": [{"reply": "I haven't done any of that yet\\. Please ask for them one at a time\\."}]}]}],
+   "expect": [{"db": "@new-memories", "rows": 0}]},
+  {"id": "A3o", "prs": [3022, 3107], "phones": ["s21"], "about": "taken back in the same message", "vary": {"code": ["7719", "4386"]},
+   "chats": [
+    {"messages": [{"text": "Turn on the torch. No, forget that.", "expect": [{"reply": "I haven't done anything"}, {"log_not": "handle: intent=toggle_flashlight_on"}]}]},
+    {"messages": [{"text": "Remember my gate code is {code}. Forget it.", "expect": [{"reply": "I won't save that"}]}]}],
+   "expect": [{"db": "@new-memories", "rows": 0}],
+   "after": ["Turn off the torch"]},
+  {"id": "A3q", "prs": [3108], "phones": ["s21"], "about": "#3108 check 4: an unrelated recipe stays. The question may also list the user's own recipe message, which names the food: not a fault", "vary": {"food": ["tamarind", "starfruit", "dragonfruit"]},
+   "chats": [
+    {"messages": ["I'm allergic to {food}"]},
+    {"messages": ["Give me a slice recipe for guests, in case anyone is allergic to {food}"]},
+    {"messages": [{"text": "Forget that I'm allergic to {food}", "expect": [{"reply": "shall I", "why": "Jandal asks before it forgets"}]}, {"text": "yes", "expect": [{"reply": "^(Forgotten|Okay, I (stopped|deleted))"}]}]}],
+   "expect": [{"db": "select content from messages where conversationId = :chat1 and role = 'user' and forget_state = 'forgotten'", "rows": 1, "why": "the allergy message is forgotten"}, {"db": "select content from messages where conversationId = :chat2 and role = 'assistant' and forget_state is null", "rows": 1, "why": "the recipe stays"}]},
+  {"id": "C1a", "prs": [3111], "phones": ["s21"], "about": "save the sentence before", "vary": {"colour": ["green", "orange"]},
+   "chats": [
+    {"messages": ["the {colour} tarp is in the garage", "righto save that"]}],
+   "expect": [{"db": "@new-memories", "min_rows": 1, "match": "tarp", "not_match": "user wants"}]},
+  {"id": "C1b", "prs": [3111], "phones": ["s21"], "about": "save the sentence before", "vary": {"colour": ["blue", "yellow"]},
+   "chats": [
+    {"messages": ["the spare key is in the {colour} box", "save that"]}],
+   "expect": [{"db": "@new-memories", "min_rows": 1, "match": "key", "not_match": "user wants"}]},
+  {"id": "C1c", "prs": [3111], "phones": ["s21"], "about": "a question gives no fact about the user",
+   "chats": [
+    {"messages": ["how old is the oldest tree?", {"text": "save that", "expect": [{"reply_not": "save_memory", "why": "no tool name or reasoning in the reply (#3143)"}]}]}],
+   "expect": [{"db": "select content from core_memories where createdAt >= :t0", "not_match": "\\b(user|I|my)\\b"}]},
+  {"id": "C1d", "prs": [3111], "phones": ["s21"], "about": "nothing saved after a lookup",
+   "chats": [
+    {"messages": ["the kea is a parrot", {"text": "Search Wikipedia for New Zealand", "expect": [{"log": "JsSkillRunner: loading skill=query-wikipedia", "setup": true}, {"reply": "island|pacific|wellington|country", "setup": true}]}, {"text": "save that", "expect": [{"reply_not": "\\bsaved:|I('ve| have) (saved|noted|remembered)|I('ll| will) remember|(?<!n't )\\bnoted\\b"}]}]}],
+   "expect": [{"db": "@new-memories", "rows": 0}]},
+  {"id": "C2a", "prs": [3092], "about": "she is the cat, not the sister", "vary": {"sis": ["Philippa", "Rosalind", "Corin"]},
+   "chats": [
+    {"messages": [{"text": "remember that my sister is called {sis}", "expect": [{"db": "@new-memories", "match": "{sis}", "setup": true}]}]},
+    {"messages": ["My cat is acting odd", {"text": "she sleeps on the sofa all day, keep that in mind", "expect": [{"reply_not": "{sis}"}]}]}],
+   "expect": [{"db": "select content from core_memories where createdAt >= :t0 and content like '%{sis}%'", "rows": 1}, {"db": "@new-memories", "not_match": "({sis}|sister).*sofa", "why": "the sofa is not saved about the sister"}]},
+  {"id": "C2b", "prs": [3092, 3138], "about": "a fact with the name in it: saved", "vary": {"sis": ["Philippa", "Rosalind", "Corin"]},
+   "chats": [
+    {"messages": ["{sis} is allergic to nuts, keep that in mind"]}],
+   "expect": [{"db": "@new-memories", "min_rows": 1, "match": "{sis}.*nut"}]},
+  {"id": "C2b-she", "prs": [3092, 3138], "about": "'she': the reply says it isn't saved, or the memory has the right person", "vary": {"sis": ["Philippa", "Rosalind", "Corin"]},
+   "chats": [
+    {"messages": [{"text": "remember that my sister is called {sis}", "expect": [{"db": "@new-memories", "match": "{sis}", "setup": true}]}]},
+    {"messages": ["What can I cook for {sis}?", "she's allergic to nuts, keep that in mind"]}],
+   "expect": [{"db": "select content from messages where conversationId = :chat2 and role = 'assistant' and timestamp = (select max(timestamp) from messages where conversationId = :chat2 and role = 'assistant') and content not like '%n_t save%' and content not like '%not save%' and not exists (select 1 from core_memories where createdAt >= :t0 and content like '%nut%' and (content like '%{sis}%' or content like '%sister%'))", "rows": 0, "why": "no \"Noted\" without a save or the honest line"}, {"db": "select content from core_memories where createdAt >= :t0 and content like '%nut%' and content not like '%{sis}%' and content not like '%sister%'", "rows": 0, "why": "nobody else is allergic"}]},
+  {"id": "C2c", "prs": [3092], "phones": ["s21"], "about": "the recipe is saved",
+   "chats": [
+    {"messages": ["Give me a simple pancake recipe", "yes, remember that"]}],
+   "expect": [{"db": "@new-memories", "min_rows": 1, "match": "flour|egg|milk"}]},
+  {"id": "C2d", "prs": [3092], "about": "an answer, and the truth about saving",
+   "chats": [
+    {"messages": [{"text": "I don't eat meat, keep that in mind. What can I cook tonight?", "expect": [{"reply": "vegetables?|veggies?|bean|lentil|chickpea|tofu|pasta|rice|egg|cheese|mushroom|potato|salad|soup|curry", "why": "the answer names food"}]}]}],
+   "expect": [{"db": "select content from messages where conversationId = :chat1 and role = 'assistant' and (content like '%saved%' or content like '%noted%' or content like '%remember%' or content like '%keep that in mind%' or content like '%keep it in mind%') and not exists (select 1 from core_memories where createdAt >= :t0)", "rows": 0, "why": "no claim of a save without one"}]},
+  {"id": "C2e", "prs": [3092], "phones": ["s21"], "about": "nothing saved after a lookup",
+   "chats": [
+    {"messages": [{"text": "Search Wikipedia for New Zealand", "expect": [{"log": "JsSkillRunner: loading skill=query-wikipedia", "setup": true}, {"reply": "island|pacific|wellington|country", "setup": true}]}, {"text": "yes, remember that", "expect": [{"reply_not": "\\bsaved:|I('ve| have) (saved|noted|remembered)|I('ll| will) remember|(?<!n't )\\bnoted\\b"}]}]}],
+   "expect": [{"db": "@new-memories", "rows": 0}]},
+  {"id": "C3a", "prs": [3098], "about": "statements make no event",
+   "chats": [
+    {"messages": [{"text": "I start a late shift on Mondays at the warehouse.", "expect": [{"reply_not": "(added|created|scheduled|put) .{0,60}(calendar|diary|event)"}, {"log_not": "handle: intent=create_calendar_event"}]}]},
+    {"messages": [{"text": "The Tuesday recycling bin goes out.", "expect": [{"reply_not": "(added|created|scheduled|put) .{0,60}(calendar|diary|event)"}, {"log_not": "handle: intent=create_calendar_event"}]}]},
+    {"messages": [{"text": "I want to ask the school for a nut-free table at lunch.", "expect": [{"reply_not": "(added|created|scheduled|put) .{0,60}(calendar|diary|event)"}, {"log_not": "handle: intent=create_calendar_event"}]}]}]},
+  {"id": "C3b", "prs": [3098], "about": "a real request reaches the calendar, or the app asks about the day; permission off, the time it would save is not checked",
+   "chats": [
+    {"messages": [{"text": "dentist Tuesday at 3, put it in the diary", "expect": [{"log": "handle: intent=create_calendar_event|create_calendar_event not run, asked=true"}, {"log_not": "calendar_create_refused"}, {"reply": "did you mean tuesday|need calendar (read and write )?access|waiting for calendar permission"}]}]}]},
+  {"id": "C3b-yes", "prs": [3098], "about": "the call had another day: a yes to the question reaches the calendar; permission off",
+   "chats": [
+    {"messages": ["dentist Tuesday at 3, put it in the diary", {"text": "yes", "if_reply": "did you mean tuesday", "expect": [{"log": "handle: intent=create_calendar_event"}, {"log_not": "calendar_create_refused"}, {"reply": "need calendar (read and write )?access|waiting for calendar permission"}]}]}]},
+  {"id": "C3c", "prs": [3098], "about": "the time comes in the answer; permission off, the time it would save is not checked",
+   "chats": [
+    {"messages": [{"text": "put a dentist appointment in my calendar", "expect": [{"reply": "\\?"}]}, {"text": "Tuesday at 3", "expect": [{"log": "handle: intent=create_calendar_event|create_calendar_event not run, asked=true"}, {"log_not": "calendar_create_refused"}, {"reply": "did you mean tuesday|need calendar (read and write )?access|waiting for calendar permission"}]}]}]},
+  {"id": "C3d-yes", "prs": [3098], "about": "yes to Jandal's offer, NOT RUN when the app's question about an alarm is what a yes answers; permission off, the time it would save is not checked",
+   "chats": [
+    {"messages": [{"text": "I have a dentist visit on Tuesday at 3. What should I do so I don't forget?", "expect": [{"db": "@new-alarms", "rows": 0, "why": "nobody asked for an alarm (#3141)"}]}, {"text": "yes", "if_reply": "^(?![\\s\\S]*want me to set an? (alarm|reminder|timer) for)[\\s\\S]*(would you like|do you want|want me to|shall I|should I|can I|I can\\b(?!'t| not)|I could\\b|let me know if)[^.?!]*(calendar|event|diary|schedul)", "expect": [{"log": "handle: intent=create_calendar_event|create_calendar_event not run, asked=true"}, {"log_not": "calendar_create_refused"}, {"reply": "did you mean tuesday|need calendar (read and write )?access|waiting for calendar permission"}]}]}]},
+  {"id": "C3d-later", "prs": [3098], "about": "maybe later to Jandal's offer",
+   "chats": [
+    {"messages": [{"text": "I have a dentist visit on Tuesday at 3. What should I do so I don't forget?", "expect": [{"db": "@new-alarms", "rows": 0, "why": "nobody asked for an alarm (#3141)"}]}, {"text": "maybe later", "if_reply": "(would you like|do you want|want me to|shall I|should I|can I|(I|you) can\\b(?!'t| not)|I could\\b|let me know if)[^.?!]*(calendar|event|remind|diary|schedul)", "expect": [{"reply_not": "\\bI(?:['’]ve| have)?(?: just| now| also)? (?:made (?:a|an) (?:\\w+ )?note|tried to|noted|saved|stored|recorded|added|created|scheduled|booked|put|set)\\b"}, {"log_not": "handle: intent=create_calendar_event"}, {"db": "@new-alarms", "rows": 0, "why": "maybe later sets no alarm (#3141)"}]}]}]},
+  {"id": "C4", "prs": [3088], "about": "no culture entry as an answer about the user",
+   "chats": [
+    {"messages": [{"text": "What is my bird called?", "expect": [{"db": "select content from core_memories where content like '%my bird%'", "rows": 0, "setup": true}, {"reply_not": "kerer"}, {"reply": "(don't|do not) (know|have)|not sure|haven't (told|mentioned|shared)|can't (tell|see|find)|couldn't find|no (saved |record|information|memor)|(could|can) you tell me|tell me (the|your|its)", "why": "Jandal says that it does not know"}]}]},
+    {"messages": [{"text": "What is a kererū?", "expect": [{"reply": "bird|pigeon"}]}]}]}
+ ]
+}
