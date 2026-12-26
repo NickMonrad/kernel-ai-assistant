@@ -6258,16 +6258,22 @@ class QuickIntentRouter(
     private fun savesTakenBack(input: String, route: RouteResult): Boolean {
         val stored = storedBy(route)
         if (stored.isEmpty() || input.length > RouterClauses.PASTE_CHARS) return false
-        if (stored.any { (text, isToDo) -> SpokenTakeBack.isIn(text, isToDo) }) return true
+        if (stored.any { (text, isToDo) -> SpokenTakeBack.isIn(text, isToDo, readsCode = !isReminder(route)) }) return true
         val texts = RememberTurn.sentences(input).flatMap { withStops(it.text) }
         val open = texts.indices.count { at ->
             val isExplicit = RememberTurn.isExplicitTakeBack(texts[at])
             if (!RememberTurn.isSaveTakeBack(texts[at], fact = texts.take(at).joinToString(" "))) return@count false
-            val saves = texts.take(at).filter { storedBy(routeTurn(it)).isNotEmpty() || storedBy(routeTurn(withoutStop(it))).isNotEmpty() }
+            // "Remind me to change the gate code at 9am. Don't save the code.": a reminder is no save of a code.
+            val saves = texts.take(at).filter { text ->
+                listOf(text, withoutStop(text)).map { routeTurn(it) }.any { storedBy(it).isNotEmpty() && (isExplicit || !isReminder(it)) }
+            }
             (if (isExplicit) saves.takeLast(1) else saves).any { !SpokenTakeBack.mayQuote(it) && RememberTurn.isSaveTakeBack(texts[at], fact = it) }
         }
         return open > if ((route as? RouteResult.Clauses)?.takenBack != null) 1 else 0
     }
+
+    private fun isReminder(route: RouteResult): Boolean =
+        ((route as? RouteResult.RegexMatch)?.intent ?: (route as? RouteResult.NeedsSlot)?.intent)?.intentName == "add_reminder"
 
     /** The words that [route] stores, or asks more about to store them, and whether they are a thing to do. */
     private fun storedBy(route: RouteResult): List<Pair<String, Boolean>> {
