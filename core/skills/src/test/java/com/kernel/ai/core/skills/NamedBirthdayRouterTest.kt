@@ -1,0 +1,66 @@
+package com.kernel.ai.core.skills
+
+import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import com.kernel.ai.core.skills.natives.parseImportantDateInput
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Test
+
+/** #2844: "Aroha's birthday is 14 May" went to the model, which said that it noted the day and saved nothing. Only this one sentence is saved. */
+class NamedBirthdayRouterTest {
+
+    private val router = QuickIntentRouter()
+
+    private fun saved(input: String): Pair<String?, String?>? = (router.route(input) as? RouteResult.RegexMatch)?.intent
+        ?.takeIf { it.intentName == "save_important_date" }?.params?.let { it["label"] to it["date"] }
+
+    @Test
+    fun `a named person's birthday is saved when it is the whole message`() {
+        val rows = listOf(
+            Triple("Aroha's birthday is jan fifth", "Aroha's birthday", "jan fifth"),
+            Triple("Aroha's birthday is the 14th of May.", "Aroha's birthday", "14th of May"),
+            Triple("aroha\u2019s birthday is on 14 may", "aroha's birthday", "14 may"),
+            Triple("Hemi's birthday is May 14th", "Hemi's birthday", "May 14th"),
+            Triple("hine-moa's birthday is december twentieth", "hine-moa's birthday", "december twentieth"),
+            Triple("Mum's birthday is 3 March", "Mum's birthday", "3 March"),
+        )
+        for ((said, label, date) in rows) {
+            assertEquals(label to date, saved(said), said)
+            assertNotNull(parseImportantDateInput(date), date)
+        }
+    }
+
+    @Test
+    fun `anything else about a birthday is not saved as a date`() {
+        listOf(
+            "Aroha's birthday is in 2 weeks", "Aroha's birthday is 2 weeks away", "Aroha's birthday is on Friday", "Aroha's birthday is tomorrow", "Aroha's birthday is in May",
+            "Aroha's birthday was amazing", "Is Aroha's birthday on 14 May", "Aroha's birthday is 14 May?", "When is Aroha's birthday", "Her birthday is 14 May",
+            "I think Aroha's birthday is 14 May", "Jo said Aroha's birthday is 14 May", "If Aroha's birthday is 14 May I'll be away", "Aroha's birthday isn't 14 May",
+            "Aroha's birthday party is 14 May", "What's planned if Aroha's birthday is 14 May", "Whose birthday is 14 May", "Maybe Aroha's birthday is 14 May", "Next year's birthday is 14 May",
+            "Today's birthday is 14 May", "Who's birthday is 14 May", "arohas birthday is 14 may", "Our anniversary is 3 March", "Aroha's birthday is 14 May 2015",
+        ).forEach { assertEquals(null, saved(it), it) }
+    }
+
+    /** An opener or a verb before the name, or anything after the date: as before this change. */
+    @Test
+    fun `words before or after are not read as a birthday`() {
+        for (before in listOf("Yes", "No", "Delete", "Suppose", "If", "Maybe", "Text Mum", "Sorry", "Turn on the torch.", "Set a reminder."))
+            assertEquals(null, saved("$before Aroha's birthday is 14 May"), before)
+        for (after in listOf(
+            ". Don't save that.", " don't save that", ". Never mind.", ". Remember that.", " remember that", ", remember that", ". Set a reminder.", " set a reminder",
+            ". She loves cake.", ". What should I get her?", " and turn on the torch", ". Turn on the torch.",
+        )) {
+            val result = router.route("Aroha's birthday is 14 May$after")
+            val ran = listOf(result) + (result as? RouteResult.Clauses)?.clauses.orEmpty().map { it.result }
+            assertFalse(ran.any { (it as? RouteResult.RegexMatch)?.intent?.intentName == "save_important_date" }, after)
+        }
+    }
+
+    @Test
+    fun `long text is read fast`() {
+        val started = System.nanoTime()
+        for (unit in listOf("a's ", "and ", "aroha ", "birthday ", "is 14 ")) router.route("our " + unit.repeat(5_000) + "birthday is 14 may x")
+        assertFalse((System.nanoTime() - started) / 1_000_000 > 4_000)
+    }
+}

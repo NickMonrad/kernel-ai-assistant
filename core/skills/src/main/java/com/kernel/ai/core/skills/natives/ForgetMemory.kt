@@ -197,7 +197,8 @@ object ForgetMemoryMatcher {
         }
     }
 
-    private fun requestParts(text: String): List<String> {
+    /** The clauses of a forget request: the forget clause first, and everything that is said beside it. */
+    internal fun requestParts(text: String): List<String> {
         val sentences = sentenceParts(singleSpaced(text))
         return firstSentenceParts(sentences.firstOrNull() ?: return emptyList()) + sentences.drop(1)
     }
@@ -344,14 +345,24 @@ object ForgetMemoryMatcher {
     /**
      * The core memories that [query] names, best first (#2954): those that [strictMatches] finds, or, when it finds none,
      * those that share enough words. A wrong offer costs the user one "no"; a miss leaves the fact in every later search.
+     *
+     * [newValue] is what was just saved in place of "my old address". Only then is the old one also searched for without "old" (#3051).
      */
-    fun coreMatches(query: String, core: List<ForgetMemoryCandidate>, userName: Set<String>): List<ForgetMemoryCandidate> {
+    fun coreMatches(query: String, core: List<ForgetMemoryCandidate>, userName: Set<String>, newValue: String? = null): List<ForgetMemoryCandidate> {
         val asked = ForgetText(query)
         val memories = core.map { it to ForgetText(it.text) }
         val strict = strictMatches(asked, memories, userName)
         // A request about the name itself has no looser form: "Nick's cat's name" is not Nick's name.
-        return if (strict.isNotEmpty() || asked.isAboutMyName(userName)) strict else looseMatches(asked, memories, userName)
+        val found = if (strict.isNotEmpty() || asked.isAboutMyName(userName)) strict else looseMatches(asked, memories, userName)
+        if (found.isNotEmpty() || newValue == null) return found
+        // "My old address" was saved as "my address": it became old later. A memory of the new one is not it, with or without its town.
+        val value = newValue.substringBefore(',')
+        val plain = OLD_RE.replace(query, "$1 ")
+        return if (plain == query) found else coreMatches(plain, core.filterNot { NEW_RE.containsMatchIn(it.text) || it.text.contains(value, ignoreCase = true) }, userName)
     }
+
+    private val OLD_RE = Regex("^((?:$OWNER|(?:$W )?\\p{L}+['’]s)) (?:old|previous|former) (?=\\S)", RegexOption.IGNORE_CASE)
+    private val NEW_RE = Regex("\\bnew\\b", RegexOption.IGNORE_CASE)
 
     /** All the words count, naming words too, and a general verb is a word like any other. Never an opposite. */
     private fun looseMatches(
@@ -714,6 +725,12 @@ object ForgetMemoryReplies {
         val quote = statements.singleOrNull()?.trimEnd('.', '!', ',')?.takeIf { it.length <= MAX_REST_QUOTE }
         return " I haven't saved the rest" + (if (quote == null) " of your message." else ": \"$quote\".") + " Say it again if you want me to remember it."
     }
+
+    /** Before the question or the "no match", when the new thing in the request was saved (#3051). */
+    fun replaced(content: String): String = "I've saved: \"$content\". "
+
+    /** The request to forget and the new thing in it were taken back in the same message (#3051). */
+    const val TAKEN_BACK = "OK, I haven't forgotten or saved anything."
 
     private const val MAX_REST_QUOTE = 80
 
