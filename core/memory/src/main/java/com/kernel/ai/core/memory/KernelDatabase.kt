@@ -7,6 +7,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.kernel.ai.core.memory.dao.ContactAliasDao
 import com.kernel.ai.core.memory.dao.ConversionHistoryDao
+import com.kernel.ai.core.memory.dao.ChatSummaryDao
 import com.kernel.ai.core.memory.dao.ConversationDao
 import com.kernel.ai.core.memory.dao.CoreMemoryDao
 import com.kernel.ai.core.memory.dao.CurrencyFavouriteDao
@@ -41,6 +42,7 @@ import com.kernel.ai.core.memory.dao.StopwatchDao
 import com.kernel.ai.core.memory.dao.UserProfileDao
 import com.kernel.ai.core.memory.dao.WorldClockDao
 import com.kernel.ai.core.memory.entity.ContactAliasEntity
+import com.kernel.ai.core.memory.entity.ChatSummaryEntity
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.ConversionHistoryEntity
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
@@ -83,6 +85,7 @@ import java.time.ZoneId
         ConversationEntity::class,
         MessageEntity::class,
         MessageEmbeddingEntity::class,
+        ChatSummaryEntity::class,
         UserProfileEntity::class,
         EpisodicMemoryEntity::class,
         CoreMemoryEntity::class,
@@ -117,7 +120,7 @@ import java.time.ZoneId
         FavouriteShortcutEntity::class,
         RecentShortcutEntity::class,
     ],
-    version = 66,
+    version = 67,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 3, to = 4),
@@ -127,6 +130,7 @@ abstract class KernelDatabase : RoomDatabase() {
     abstract fun conversationDao(): ConversationDao
     abstract fun messageDao(): MessageDao
     abstract fun messageEmbeddingDao(): MessageEmbeddingDao
+    abstract fun chatSummaryDao(): ChatSummaryDao
     abstract fun userProfileDao(): UserProfileDao
     abstract fun episodicMemoryDao(): EpisodicMemoryDao
     abstract fun coreMemoryDao(): CoreMemoryDao
@@ -1148,6 +1152,20 @@ abstract class KernelDatabase : RoomDatabase() {
             }
         }
 
+        /** #2881: summaries of a chat's earlier messages. Only a new, empty table: no existing row is read or changed. */
+        val MIGRATION_66_67 = object : Migration(66, 67) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `chat_summaries` (`row_id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`conversation_id` TEXT NOT NULL, `first_message_id` TEXT NOT NULL, `last_message_id` TEXT NOT NULL, " +
+                        "`generation` INTEGER NOT NULL, `schema_version` INTEGER NOT NULL, `text` TEXT NOT NULL, " +
+                        "`created_at` INTEGER NOT NULL, `vectorized` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`conversation_id`) REFERENCES `conversations`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_summaries_conversation_id` ON `chat_summaries` (`conversation_id`)")
+            }
+        }
+
         /** Every hand-written migration, oldest first. The app and the full-chain test both use this list. */
         val ALL_MIGRATIONS: Array<Migration>
             get() = arrayOf(
@@ -1213,6 +1231,7 @@ abstract class KernelDatabase : RoomDatabase() {
                 MIGRATION_63_64,
                 MIGRATION_64_65,
                 MIGRATION_65_66,
+                MIGRATION_66_67,
             )
     }
 }

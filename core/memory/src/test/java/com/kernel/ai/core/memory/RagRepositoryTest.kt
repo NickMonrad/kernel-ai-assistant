@@ -62,6 +62,7 @@ class RagRepositoryTest {
             episodicMemoryDao = episodicMemoryDao,
             indexMigration = indexMigration,
             jandalPersona = jandalPersona,
+            chatSummaryDao = mockk { coEvery { latest(any()) } returns null },
         )
     }
 

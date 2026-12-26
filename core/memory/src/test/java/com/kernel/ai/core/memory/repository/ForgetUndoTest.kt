@@ -70,7 +70,7 @@ class ForgetUndoTest {
         index = EmbeddingIndexMigration(
             embeddingEngine = engine, messageDao = db.messageDao(), messageEmbeddingDao = db.messageEmbeddingDao(),
             coreMemoryDao = db.coreMemoryDao(), episodicMemoryDao = db.episodicMemoryDao(), kiwiMemoryDao = db.kiwiMemoryDao(),
-            vectorStore = vectors, modelPreferences = prefs, context = context,
+            chatSummaryDao = db.chatSummaryDao(), vectorStore = vectors, modelPreferences = prefs, context = context,
         ).also { it.elapsedMs = { now } }
         memory = MemoryRepositoryImpl(
             db.episodicMemoryDao(), db.coreMemoryDao(), db.kiwiMemoryDao(), index, vectors, db, db.messageDao(), db.messageEmbeddingDao(),
@@ -419,6 +419,7 @@ class ForgetUndoTest {
         }
         listOf(7L, 8L).forEach { vectors.upsert(EmbeddingIndexMigration.EPISODIC_TABLE, it, floatArrayOf()) }
         vectors.createTable(EmbeddingIndexMigration.KIWI_TABLE, 1)
+        vectors.createTable(EmbeddingIndexMigration.CHAT_SUMMARY_TABLE, 1)
         db.memorySourceDao().insertAll(
             listOf("dog" to "m1", "old" to "m0", "other" to "m1").map { (id, message) ->
                 MemorySourceEntity(coreMemoryId = id, messageId = message, conversationId = "chat", saidAt = 10L)

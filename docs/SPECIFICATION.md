@@ -203,13 +203,14 @@ All sections are conditionally included — omitted entirely if no results meet 
 
 - **Vector store:** sqlite-vec (compiled via NDK for arm64-v8a), bundled as `libkernelvec.so`
 - **Embedding model:** Arctic Embed M v1.5 — normalized 768-dim vectors; query-only retrieval prefix; document vectors are unprefixed.
-- **Four cosine vec0 tables:**
+- **Five cosine vec0 tables:**
   - `core_memories_vec` — permanent facts about the user and NZ cultural truths (Settings → Core Memories)
   - `episodic_memories_vec` — distilled conversation summaries from `EpisodicDistillationUseCase` (Settings → Episodic Memories)
   - `kiwi_memories_vec` — Jandal/NZ cultural corpus
   - `message_embeddings` — per-message vectors for intra-conversation fuzzy recall (Settings → Message History (RAG))
+  - `chat_summaries_vec` — the summary of a chat's earlier messages, for recall in that chat only (#2881). Nothing writes one yet (#2882)
 - **Retrieval:** cosine distance `1 - cosine_similarity`; lower values are more similar and score is `1 - distance`. Phase B uses separately calibrated message (`0.650`), user-core (`0.789`), episodic (`0.666`), identity-by-vibe (`0.759` / `0.764` / `0.737` / `0.720` / `0.691`) and Kiwi-by-vibe (`0.564` / `0.731` / `0.667` / `0.620` / `0.500`) limits. Calibration and held-out evidence, fixture hashes and limitations: [`1559-arctic-phase-b-calibration.md`](research/1559-arctic-phase-b-calibration.md).
-- **Index identity and migration:** a persisted Arctic model SHA, vocabulary SHA, 768-dimension and cosine-version identity prevents querying stale vectors. On mismatch, the app recreates all four derived indexes and re-embeds canonical Room content; failed rebuilds remain retryable and do not delete Room data.
+- **Index identity and migration:** a persisted Arctic model SHA, vocabulary SHA, 768-dimension and cosine-version identity prevents querying stale vectors. On mismatch, the app recreates all five derived indexes and re-embeds canonical Room content; failed rebuilds remain retryable and do not delete Room data.
 - **Separate databases:** Room (`kernel_db.db`) remains canonical relational storage; native SQLite (`kernel_vectors.db`) stores derived vectors (Room doesn't support vec0 virtual tables).
 - **Archiving (#1828):** `prune()` runs on every write. It deletes no memory because of age or number:
   1. **Orphan pass** — deletes episodic memories whose conversation no longer exists, with their vectors. The daily archive clean-up runs this pass too.
@@ -218,6 +219,11 @@ All sections are conditionally included — omitted entirely if no results meet 
   - An archived memory keeps its row, source links and vector. It is not recalled: search passes only the active row IDs. The Memory screen lists it as archived. Deleting it, forgetting it or deleting its chat removes the row, the links and the vector. The archive has no size limit, because nothing is deleted automatically (#1817).
   - Core memories: never archived or deleted automatically. Only the user deletes them (#2940; a review prompt past a soft limit is still open in #1828).
 - **Deleting a chat:** deleting a chat, or auto-deleting an archived chat past retention, removes its episodic memory rows in the same Room transaction as the chat. Their vectors live in a separate database, so they are removed after that commit, not in the same transaction; a failed vector delete leaves a stray vector, which is never recalled; nothing sweeps those yet (#2940). Core memories are kept, including core memories saved from the chat. Archiving or restoring a chat deletes nothing. Recall reads only episodic rows whose conversation still exists (#2941).
+
+- **Chat summaries (#2881, ADR-0025):** the `chat_summaries` table holds at most one summary per chat, with its first and last source message, generation and schema version. It is prompt state: never an episodic memory or a user fact, and not on the Memory screens. The messages stay as they are.
+  - A confirmed forget deletes every chat's summary in its own transaction, because a summary can state a fact in words that no message has. Hiding or deleting a covered message deletes that chat's summary, and so does an undo that brings one back. The undo does not restore a summary. Deleting a chat deletes its summary. The vector goes after the commit.
+  - A summary is saved only if no forget or undo ran, and none of its messages was hidden or deleted, since its messages were read.
+  - Recall leaves out the messages that the summary in the prompt covers, and a stored summary that covers nothing more.
 
 #### 3.3.1 Core Memory Schema
 

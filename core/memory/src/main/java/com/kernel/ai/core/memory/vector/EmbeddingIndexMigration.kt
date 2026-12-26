@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.prefs.ModelPreferences
+import com.kernel.ai.core.memory.dao.ChatSummaryDao
 import com.kernel.ai.core.memory.dao.CoreMemoryDao
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.KiwiMemoryDao
@@ -36,7 +37,7 @@ import kotlinx.coroutines.withContext
  * - CURRENT: the identity matches, every table exists and every row has a vector.
  * - REPAIR: a row has no vector, or a table is missing but no row claims one. Only those rows are embedded.
  * - REBUILD: a definite answer that the indexes are for another model (identity differs), or a table is gone while
- *   rows still claim vectors. The four tables are cleared and everything is embedded again.
+ *   rows still claim vectors. Every table is cleared and everything is embedded again.
  * - UNKNOWN: the store could not answer. Nothing changes, the answer is false, and the next attempt waits out a back-off.
  *
  * Callers never wait for a repair: work starts in the background and the chat path answers at once.
@@ -55,6 +56,7 @@ class EmbeddingIndexMigration @Inject constructor(
     private val coreMemoryDao: CoreMemoryDao,
     private val episodicMemoryDao: EpisodicMemoryDao,
     private val kiwiMemoryDao: KiwiMemoryDao,
+    private val chatSummaryDao: ChatSummaryDao,
     private val modelPreferences: ModelPreferences,
     @param:ApplicationContext private val context: Context,
 ) {
@@ -107,6 +109,17 @@ class EmbeddingIndexMigration @Inject constructor(
                 markIfContent = { rowId, content -> kiwiMemoryDao.markVectorizedIfContent(rowId, content) },
                 markVectorized = { kiwiMemoryDao.markVectorized(it) },
                 markAllUnvectorized = { kiwiMemoryDao.markAllUnvectorized() },
+            ),
+            RowAccess(
+                table = CHAT_SUMMARY_TABLE,
+                allRowIds = { chatSummaryDao.getAllRowIds() },
+                vectorizedRowIds = { chatSummaryDao.getVectorizedRowIds() },
+                markUnvectorized = { chatSummaryDao.markUnvectorizedByRowIds(it) },
+                unvectorizedRowIds = { chatSummaryDao.getUnvectorizedRowIds() },
+                contentOf = { chatSummaryDao.getTextByRowId(it) },
+                markIfContent = { rowId, text -> chatSummaryDao.markVectorizedIfText(rowId, text) },
+                markVectorized = { chatSummaryDao.markVectorized(it) },
+                markAllUnvectorized = { chatSummaryDao.markAllUnvectorized() },
             ),
         )
     }
@@ -218,6 +231,7 @@ class EmbeddingIndexMigration @Inject constructor(
 
     private suspend fun inspectOrThrow(): State {
         if (modelPreferences.getEmbeddingIndexIdentity() != INDEX_IDENTITY) return State.REBUILD
+        ensureSummaryTable()
         val missing = TABLES.filterNot { vectorStore.hasTable(it) }
         if (missing.isNotEmpty()) {
             // A table gone while its rows still claim vectors lost them: only a rebuild restores those.
@@ -227,10 +241,25 @@ class EmbeddingIndexMigration @Inject constructor(
         return if (hasUnvectorizedRows()) State.REPAIR else State.CURRENT
     }
 
+    /**
+     * Makes the chat summary table (#2881) when it is missing, as it is once on every phone that updates. An empty table needs
+     * no embedder, so an update starts no repair. A lost table costs only its own vectors, never a rebuild of the others.
+     */
+    private suspend fun ensureSummaryTable() {
+        if (vectorStore.hasTable(CHAT_SUMMARY_TABLE)) return
+        chatSummaryDao.markAllUnvectorized()
+        try {
+            vectorStore.createTable(CHAT_SUMMARY_TABLE, DIMENSIONS)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not make the chat summary table; a repair tries again: ${e.message}")
+        }
+    }
+
     private suspend fun claimsVectors(table: String): Boolean = when (table) {
         CORE_TABLE -> coreMemoryDao.hasVectorized()
         EPISODIC_TABLE -> episodicMemoryDao.hasVectorized()
         KIWI_TABLE -> kiwiMemoryDao.hasVectorized()
+        CHAT_SUMMARY_TABLE -> false // see ensureSummaryTable
         else -> messageEmbeddingDao.hasAny()
     }
 
@@ -590,6 +619,7 @@ class EmbeddingIndexMigration @Inject constructor(
         const val CORE_TABLE = "core_memories_vec"
         const val EPISODIC_TABLE = "episodic_memories_vec"
         const val KIWI_TABLE = "kiwi_memories_vec"
+        const val CHAT_SUMMARY_TABLE = "chat_summaries_vec"
         const val DIMENSIONS = 768
         const val INDEX_IDENTITY =
             "arctic-embed-m-v1.5:768:" +
@@ -618,6 +648,6 @@ class EmbeddingIndexMigration @Inject constructor(
             "sentencepiece.model",
         )
         private const val TAG = "EmbeddingIndexMigration"
-        private val TABLES = listOf(MESSAGE_TABLE, CORE_TABLE, EPISODIC_TABLE, KIWI_TABLE)
+        private val TABLES = listOf(MESSAGE_TABLE, CORE_TABLE, EPISODIC_TABLE, KIWI_TABLE, CHAT_SUMMARY_TABLE)
     }
 }

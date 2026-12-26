@@ -301,6 +301,7 @@ class ChatViewModelIndexExclusionTest : ChatViewModelTestFixture() {
             coreMemoryDao = mockk(relaxed = true),
             episodicMemoryDao = mockk(relaxed = true),
             kiwiMemoryDao = mockk(relaxed = true),
+            chatSummaryDao = mockk(relaxed = true),
             modelPreferences = mockk(relaxed = true) {
                 coEvery { getEmbeddingIndexIdentity() } answers { identity }
                 coEvery { setEmbeddingIndexIdentity(any()) } answers { identity = firstArg() }

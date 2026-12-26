@@ -13,6 +13,7 @@ import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
 import com.kernel.ai.core.memory.turn.LiveTurnRegistry
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.VectorStore
+import com.kernel.ai.core.memory.vector.dropStraySummaryVectors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -126,9 +127,11 @@ class ConversationRepository @Inject constructor(
         val rowIds = markAndDropRows(ids) {
             messageDao.markForgetState(ids, state)
             db.memorySourceDao().deleteForMessages(ids)
+            db.chatSummaryDao().deleteCovering(ids)
         }
         ForgetState.changed()
         dropVectors(rowIds)
+        vectorStore.dropStraySummaryVectors(db.chatSummaryDao())
     }
 
     /**
@@ -236,6 +239,7 @@ class ConversationRepository @Inject constructor(
             // A forget before this can no longer be undone: what it held may be from this chat (#2960).
             ForgetUndo.clear()
             deleteEpisodicVectors(episodicRowIds)
+            vectorStore.dropStraySummaryVectors(db.chatSummaryDao())
         }
     }
 
@@ -298,6 +302,7 @@ class ConversationRepository @Inject constructor(
             val episodicRowIds = conversationDao.deleteArchivedOlderThanWithEpisodic(cutoffMs)
             if (ids.isNotEmpty()) ForgetUndo.clear()
             deleteEpisodicVectors(episodicRowIds)
+            vectorStore.dropStraySummaryVectors(db.chatSummaryDao())
         }
     }
 

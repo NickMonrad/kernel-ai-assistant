@@ -63,6 +63,7 @@ class ForgetMessagesAndroidTest {
             coreMemoryDao = database.coreMemoryDao(),
             episodicMemoryDao = database.episodicMemoryDao(),
             kiwiMemoryDao = database.kiwiMemoryDao(),
+            chatSummaryDao = database.chatSummaryDao(),
             vectorStore = store,
             modelPreferences = prefs,
             context = context,
@@ -310,6 +311,7 @@ class ForgetMessagesAndroidTest {
             coreMemoryDao = database.coreMemoryDao(),
             episodicMemoryDao = database.episodicMemoryDao(),
             kiwiMemoryDao = database.kiwiMemoryDao(),
+            chatSummaryDao = database.chatSummaryDao(),
             modelPreferences = ModelPreferences(context),
             context = context,
         )

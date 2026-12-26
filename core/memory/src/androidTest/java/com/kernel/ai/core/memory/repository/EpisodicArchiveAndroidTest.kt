@@ -162,6 +162,7 @@ class EpisodicArchiveAndroidTest {
             coreMemoryDao = database.coreMemoryDao(),
             episodicMemoryDao = dao,
             kiwiMemoryDao = database.kiwiMemoryDao(),
+            chatSummaryDao = database.chatSummaryDao(),
             modelPreferences = prefs,
             context = context,
         )
