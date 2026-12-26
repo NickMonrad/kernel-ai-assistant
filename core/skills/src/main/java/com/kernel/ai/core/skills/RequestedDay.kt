@@ -115,6 +115,12 @@ internal sealed interface RequestedDay {
             RegexOption.IGNORE_CASE,
         )
 
+        /** "Renew my licence, it expires" or "it runs out", right before the day. Not "take it upstairs", "return that dress" or "pick it up". */
+        private val IT_EXPIRES = Regex(
+            "\\b(?:it|that) (?!(?:this|as|its|always|sometimes|perhaps|bus|gas|\\w+(?:stairs|doors|wards|seas)) )[a-z]*[a-rt-z]s(?: (?!at )[a-z]+)?(?: on)? $",
+            RegexOption.IGNORE_CASE,
+        )
+
         /**
          * True when the "day after tomorrow" or "in two days" of [message] belongs to what is reminded of: "at 5pm to tell mum I'm back in
          * two days". After a time and "to", "in two days" is nearly always about the item, and "the day after tomorrow" about the reminder,
@@ -126,7 +132,7 @@ internal sealed interface RequestedDay {
             val head = SET_WITH.find(before)
             val item = if (head == null) before else before.substring(head.range.last + 1).substringAfter(" to ", "")
             val hasLeadingTime = head != null && item.isNotEmpty() && LEADING_TIME.containsMatchIn(before.removeSuffix(item))
-            return CLAUSE.containsMatchIn(item) || (hasLeadingTime && (day.groupValues[1].isNotEmpty() || item.endsWith("for ", ignoreCase = true)))
+            return CLAUSE.containsMatchIn(item) || IT_EXPIRES.containsMatchIn(item) || (hasLeadingTime && (day.groupValues[1].isNotEmpty() || item.endsWith("for ", ignoreCase = true)))
         }
 
         /** [message] with a word in place of "the day after tomorrow" that no pattern reads as a day, and the words it stands for. */

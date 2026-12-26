@@ -82,6 +82,32 @@ class DayAfterTomorrowTest {
         assertEquals(listOf("wednesday", title, "2pm"), params(route(text, it)).let { p -> listOf(p["date"], p["title"], p["time"]) })
     }
 
+    /** What expires or closes on that day is part of the item, so only the time is asked. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "renew my licence, it expires in three days", "renew my licence it expires the day after tomorrow",
+            "buy milk, it runs out in two days", "hand in the form, that closes the day after tomorrow",
+            "pay the bill, it's due in two days", "go to the library, they close the day after tomorrow",
+            "use the voucher that expires in two days",
+        ],
+    )
+    fun `the day that something expires`(item: String) = clocks.forEach {
+        val ask = route("remind me to $item", it) as RouteResult.NeedsSlot
+        assertEquals("time" to mapOf("item" to item), ask.missingSlot.name to ask.intent.params)
+        assertEquals(item to emptyMap<String, String>(), parseReminderSlotReply(item, "item", emptyMap(), it).let { r -> r.value to r.schedule })
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "renew my licence, in three days | thursday", "renew my licence in three days | thursday", "pick it up the day after tomorrow | wednesday",
+            "pay it off in two days | wednesday", "take it upstairs the day after tomorrow | wednesday", "return that dress in two days | wednesday",
+        ],
+    )
+    fun `the day to do it`(said: String, day: String) = clocks.forEach { assertEquals(day, params(route("remind me to $said", it))["day"]) }
+
     /** Speech writes "p.m." with dots. */
     @ParameterizedTest
     @CsvSource(
