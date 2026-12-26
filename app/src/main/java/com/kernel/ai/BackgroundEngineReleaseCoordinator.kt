@@ -209,8 +209,8 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
     }
 
     /**
-     * The voice handoff, a held wake transcript and the speed-check lock have no flow, so they are polled every [BACKGROUND_RELEASE_RECHECK_MS], but only while the
-     * app is backgrounded and the engine is ready (LOW-3, #2674). After release, or in the foreground, the poll
+     * The voice handoff, a held wake transcript and the speed-check lock have no flow, so they are polled every
+     * [BACKGROUND_RELEASE_RECHECK_MS], but only while the app is backgrounded and the engine is ready (LOW-3, #2674). After release, or in the foreground, the poll
      * stops, so nothing ticks all night. The ticks only re-evaluate the combined state; they do not restart the delay.
      */
     private fun blockerTicks(): Flow<Unit> =
