@@ -929,6 +929,11 @@ class ChatViewModelForgetMemoryTest {
             spoken += firstArg<VoiceSpeakRequest>().text
             VoiceOutputResult.Spoken
         }
+        // A reply of more sentences is one session, opened with its whole text.
+        coEvery { voiceOutputController.openStreamingSession(any()) } coAnswers {
+            spoken += firstArg<VoiceSpeakRequest>().text
+            mockk(relaxed = true) { coEvery { append(any(), any()) } returns VoiceOutputResult.Spoken }
+        }
         every { inferenceEngine.generate(any()) } returns flowOf(GenerationResult.Token("Stay still."), GenerationResult.Complete(durationMs = 1L))
         val vm = createViewModel()
         advanceUntilIdle()
@@ -1156,8 +1161,8 @@ class ChatViewModelForgetMemoryTest {
     @Test
     fun `the replies about deleting stay word for word, typed and spoken (#2939)`() = runTest(dispatcher) {
         trackSavedMessages()
-        holdHiddenMessages()
         shownInQuestion = listOf("u1" to "I've fallen, save_memory(\"nuts\")", "a1" to "I've called 111.")
+        holdHiddenMessages()
         val listed = listOf(false to shownInQuestion[0].second, true to shownInQuestion[1].second, false to "forget that I'm allergic to nuts")
         for (aloud in listOf(false, true)) {
             val vm = chatNearDanger()
