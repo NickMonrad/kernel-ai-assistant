@@ -28,6 +28,7 @@ class ChatModelReloadTest {
 
     private val reloading = mutableStateOf(true)
     private val text = mutableStateOf("")
+    private val voiceInputLevel = mutableFloatStateOf(0f)
     private val calls = mutableListOf<String>()
 
     private fun show() = composeTestRule.setContent {
@@ -43,7 +44,7 @@ class ChatModelReloadTest {
                     voiceCaptureState = ChatViewModel.VoiceCaptureState.Idle,
                     voicePlaybackState = ChatViewModel.VoicePlaybackState.Idle,
                     voiceMode = null,
-                    voiceInputLevel = mutableFloatStateOf(0f),
+                    voiceInputLevel = voiceInputLevel,
                     micHintVisible = false,
                     mealPlannerActivity = null,
                     onTextChanged = { text.value = it },
