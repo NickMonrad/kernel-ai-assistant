@@ -19,31 +19,53 @@ internal object SpokenTakeBack {
     private const val MAX_CHARS = 400
 
     private const val AP = "['\u2019]?"
-    private val HEAD_RE = Regex("^.{0,60}?\\bremember\\s+(?!to\\b)(?:that\\s+)?", RegexOption.IGNORE_CASE)
+    private val HEAD_RE = Regex(
+        "^.{0,60}?\\b(?:remember|don['\u2019]?t\\s+forget|note|save|store|memori[sz]e|make\\s+a\\s+note|keep\\s+in\\s+mind)\\s+(?:that\\s+)?",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TO_DO_RE = Regex("^to\\s+", RegexOption.IGNORE_CASE)
     private val WORD_RE = Regex("\\S+")
 
-    /** [input] with a stop before the take-back that ends it. Null when it ends in none. */
+    /** The one sentence [input] with a stop before the take-back that ends it. Null when it ends in none. */
     fun withStop(input: String): String? {
         if (input.length > MAX_CHARS) return null
         val sentence = RememberTurn.sentences(input).singleOrNull() ?: return null
         val lead = RouterLeads.strip(sentence.text).text
-        if (!RememberTurn.isRememberHead(lead) || !RouterClauses.isExplicitSave(lead) || mayQuote(input)) return null
+        val asksToSave = if (RememberTurn.isRememberHead(lead)) RouterClauses.isExplicitSave(lead) else RememberTurn.isOtherSaveHead(lead)
+        if (!asksToSave || mayQuote(input)) return null
         val from = HEAD_RE.find(input)?.let { it.range.last + 1 } ?: return null
         val at = WORD_RE.findAll(input, from).map { it.range.first }.firstOrNull { at ->
             val fact = input.substring(from, at).trim()
-            isTakeBack(input.substring(at).trim(), fact) && isWholeFact(fact)
+            isTakeBack(input.substring(at).trim(), fact) && (isWholeFact(fact) || isWholeToDo(fact))
         } ?: return null
         return input.substring(0, at).trimEnd(' ', ',', '-', '\u2013', '\u2014') + ". " + input.substring(at)
     }
+
+    /**
+     * True when [saved], the words of a save, still holds a take-back of its own: "my gate code is 7719, actually don't save that and set an
+     * alarm". It is read as in [withStop], but it names the save, and it may also end at a comma, a stop or an "and".
+     */
+    fun isIn(saved: String, isToDo: Boolean): Boolean {
+        if (saved.length > MAX_CHARS || mayQuote(saved)) return false
+        return WORD_RE.findAll(saved).drop(1).any { word ->
+            val at = word.range.first
+            val fact = saved.substring(0, at).trim()
+            CUT_RE.findAll(saved, at).takeWhile { it.range.first - at <= PHRASE_CHARS }.any { cut -> saved.substring(at, cut.range.first).let { RememberTurn.isSaveTakeBack(it, fact) && isTakeBack(it, fact) } } &&
+                (isWholeFact(fact) || (isToDo && isWholeToDo("to $fact")))
+        }
+    }
+
+    private val CUT_RE = Regex("[,.!?;]|\\s+(?:and|then|but)\\b|$", RegexOption.IGNORE_CASE)
+    private const val PHRASE_CHARS = 80
 
     /** [text] holds words that are not the user's own: a quote, a title, or what someone said. "Never mind" in it may be one of them. */
     fun mayQuote(text: String): Boolean = QUOTE_RE.containsMatchIn(text)
 
     private fun isTakeBack(rest: String, fact: String): Boolean {
-        if (RememberTurn.takeBack(rest) != "") return false
+        if (RememberTurn.takeBack(rest) != "" && !RememberTurn.isSaveTakeBack(rest, fact)) return false
         val afterComma = fact.lastOrNull()?.let { it in ",-\u2013\u2014" } == true
         val endsInNumber = fact.trimEnd(' ', ',', '-', '\u2013', '\u2014').lastOrNull()?.isDigit() == true
-        if (!RememberTurn.isExplicitTakeBack(rest)) return afterComma && (CLEAR_LEAD_RE.containsMatchIn(rest) || endsInNumber)
+        if (!RememberTurn.isSaveTakeBack(rest, fact)) return afterComma && (CLEAR_LEAD_RE.containsMatchIn(rest) || endsInNumber)
         val hasLead = LEAD_RE.containsMatchIn(rest)
         // "The milk is off, don't save it" may be about the milk.
         if (afterComma && (hasLead || endsInNumber)) return true
@@ -76,6 +98,12 @@ internal object SpokenTakeBack {
             "|i|you|we|they|he|she|people)$",
         RegexOption.IGNORE_CASE,
     )
+
+    /** "to buy milk". Not "to actually" or "to tell mum that". */
+    private fun isWholeToDo(text: String): Boolean {
+        val words = TO_DO_RE.replaceFirst(text, "").takeIf { it != text }?.split(' ', ',', '\n')?.filter { it.isNotEmpty() } ?: return false
+        return words.size >= 2 && !OPEN_END_RE.matches(words.last())
+    }
 
     /** "my gate code is 7719", "i can't eat satay". Not "my dog is called". */
     private fun isWholeFact(text: String): Boolean {

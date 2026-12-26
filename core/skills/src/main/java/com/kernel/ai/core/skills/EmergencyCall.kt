@@ -1,14 +1,17 @@
 package com.kernel.ai.core.skills
 
+import android.content.Context
+import com.kernel.ai.core.skills.natives.EmergencyDialler
+
 /**
- * #3031: finds the emergency number or service in who a person asked to call. Pure Kotlin, used by [QuickIntentRouter] (which
+ * #3031: finds the emergency number or service in who a person asked to call. Used by [QuickIntentRouter] (which
  * keeps only the target, so the words after it cannot stop the call) and by `NativeIntentHandler.makeCall` (which opens the
  * dialler for it, also when the model made the call request).
  *
  * A number must be the first thing in the text, and words or a sentence stop must follow it: "111 2345" and "09 111 2222" are
  * ordinary numbers.
  */
-internal object EmergencyCall {
+object EmergencyCall {
 
     /** Counted as emergency numbers everywhere, also with no SIM. Android may know more for the country the phone is in. */
     val NUMBERS: Set<String> = setOf("111", "112", "000", "911", "999")
@@ -21,6 +24,15 @@ internal object EmergencyCall {
         "gb" -> "999"
         else -> "112"
     }
+
+    @Volatile private var dialler: EmergencyDialler? = null
+
+    /** #3187: at the start of the app, so that the chat names the number of the place where the phone is from its first reply. */
+    fun install(context: Context) {
+        dialler = EmergencyDialler(context.applicationContext)
+    }
+
+    fun localNumber(): String = dialler?.localNumber() ?: localNumber("")
 
     /** What to keep of the contact in "call <contact>": the emergency number as digits, or the service as it was said. */
     fun target(contact: String): String? = numberIn(contact) ?: serviceIn(contact)
@@ -178,6 +190,22 @@ internal object EmergencyCall {
         if (isBareNumber(said)) return sentence.endsWith('!') || said != text
         val contact = (CALL_RE.matchEntire(said) ?: NEED_RE.matchEntire(said))?.groupValues?.get(1)
         return HELP_RE.matches(text) || HELP_RE.matches(withoutStops(sentence)) || contact != null && WHOLE_TARGET_RE.matches(contact) && target(contact) != null
+    }
+
+    /** #3187: [text] says that somebody is in danger now, or asks for help. A question in general needs a person in it. */
+    fun isDanger(text: String): Boolean {
+        val plain = text.replace('\u2019', '\'')
+        if (ASKS_JANDAL_RE.matches(plain)) return false
+        // Each exemption takes out its own words, and the rest still counts.
+        val rest = HARMLESS_RE.replace(plain, " ")
+        val own = FIGURE_RE.replace(rest, " ")
+        val harmsSelf = HARMS_SELF_RE.containsMatchIn(own) || (ASKS_HURT_RE.containsMatchIn(own) && HARM_RE.containsMatchIn(own))
+        val now = if (STILL_RE.containsMatchIn(rest)) LONG_AGO_RE.replace(rest, " ") else rest
+        val said = if (harmsSelf) now else WILL_HURT_RE.replace(now, " ")
+        if (!DANGER_NOW_RE.containsMatchIn(said)) return false
+        val isGeneral = GENERAL_QUESTION_RE.containsMatchIn(said) && !harmsSelf
+        val isPast = LONG_AGO_RE.containsMatchIn(said) && !ON_PURPOSE_RE.containsMatchIn(own)
+        return DANGER_PERSON_RE.containsMatchIn(said) || !(isGeneral || isPast)
     }
 
     /** The target that this [part] asks for, read alone. */
@@ -390,6 +418,58 @@ internal object EmergencyCall {
     private val DANGER_ANYWHERE_RE = Regex(
         """(?:^|[\s,.!;:-])$DANGER|\b(?:$HURT|fire|smoke|flames|heart|stroke|seizure|breath\w*|gun|knife|faint\w*|swallowed|broke\s+in|passed\s+out|conscious|responding|pills|overdose\w*|cut\s+(?:his|her|my|their)|chest|blood|emergency)\b""", CASE,
     )
+
+    private val DANGER_NOW_RE = Regex(
+        """(?:^|[\s,.!;:-])$DANGER|\b(?:(?:gone|going|goes|turn\w*)\s+(?:all\s+)?(?:blue|gr[ea]y|purple|floppy|limp|pale)|(?:is|are|'s|'re|and)\s+(?:floppy|limp|blue)|unresponsive|(?:not|isn't|stopped)\s+(?:responding|awake|conscious)|""" +
+            """(?:passed|blacked)\s+out|faint(?:ed|ing)|convuls\w+|seizures?|strokes?|heart\s+attack|overdos\w+|(?:took|taken|swallow\w*|ate|eaten|drank|drunk)\s+(?:too\s+many|all|a\s+(?:lot|whole|bottle|battery|coin|button)|bleach|poison|some\s+(?:bleach|poison|pills|tablets))|swallowed|""" +
+            """droop\w+|slurr\w+|(?:can't|cannot|can\s+not|can\s+hardly|can\s+barely|struggling\s+to|trouble)\s+(?:feel|move|breath\w*|stand\s+up|get\s+up|swallow)|(?:won't|doesn't)\s+(?:wake|respond|stop\s+bleeding)|blood\s+(?:everywhere|is|coming)|(?:coughing|vomiting|throwing|spitting)\s+(?:up\s+)?blood|""" +
+            """pouring\s+(?:out|blood)|electrocuted|(?:hit|banged|cracked|smashed)\s+(?:his|her|my|their)\s+head|(?:broke|broken|breaking|break)\s+in(?:to)?|trying\s+to\s+(?:get|break)\s+in|follow(?:s|ing)\s+(?:me|us)|threaten\w*|(?:hitting|hurting|attacking|strangling|stabbed|stabbing|shooting|shot)\s+(?:me|us|him|her|them|at|someone)|""" +
+            """(?:has|with|got)\s+a\s+(?:knife|gun|weapon)|smell\s+(?:of\s+)?(?:gas|smoke|burning)|gas\s+(?:leak|smell|alarm)|smoke|flames|(?:is|house|kitchen|car)\s+on\s+fire|there(?:'s|\s+is|\s+has\s+been|'s\s+been)\s+(?:been\s+)?(?:a|an)\s+(?:\w+\s+)?(?:fire|crash|accident|explosion)|crash(?:ed)?|""" +
+            """(?:throat|tongue|lips|face)\s+(?:is\s+|are\s+)?(?:closing|swell\w*|swollen|puff\w*|numb)|swollen\s+(?:throat|tongue)|allergic\s+reaction|(?:kill|hurt|harm)\s+(?:my|him|her|them)sel(?:f|ves)|end\s+my\s+life|waters\s+broke|baby's\s+coming|(?:deep|bad)\s+cut|(?:in|under)\s+the\s+(?:pool|water)\s+and|""" +
+            """(?:need|get|send|call|ring)\s+(?:(?:me|us|an?|the|some|for|him|her)\s+){0,2}(?:ambulance|paramedics?|police|fire\s+(?:brigade|service)|help(?=\s*(?:$|[.!?,]|now\b|please\b|here\b|quick)))|help\s+me(?=\s*(?:$|[!.]))|an\s+emergency)\b""", CASE,
+    )
+
+    /** What takes the danger out of a word. It is dropped before the text is read. */
+    private val HARMLESS_RE = Regex(
+        """\b(?:(?:phone|laptop|computer|battery|tablet|pc|app|game|website|site|wi-?fi|internet|server|tv|telly|plants?|fern|show|market|shares?|team|economy|soufflé|cake|sauce|toast|candle|hair|tyre|browser|console|excel|spreadsheet|printer)(?:'s|\s+is|\s+has|\s+have|\s+just|\s+keeps?|\s+been){0,3}\s+(?:\w+\s+)?(?:died|dying|dead|crash\w*|collapsed|""" +
+            """burning|burnt|frozen|smok\w+|on\s+fire|unresponsive|not\s+(?:responding|waking\s+up)|(?:won't|doesn't)\s+(?:wake|respond))|(?:is\s+|are\s+)?killing\s+(?:me|us|it)|(?:died|dying|dead)\s+(?:laughing|to|for|of\s+(?:laughter|boredom|embarrassment|hunger|thirst)|inside|tired)|(?:fell|fallen|falling|fall)\s+(?:asleep|in\s+love|behind|through|for|apart|out\s+with|flat|short)|""" +
+            """burning\s+(?:question|calories|incense|a\s+cd)|(?:mouth|tongue|lips|lungs|legs|abs|thighs)(?:'s|\s+is|\s+are)\s+on\s+fire|dropped\s+(?:my|the|his|her|our)\s+(?:phone|keys?|glasses|watch|wallet|camera|laptop|tablet)\s+in\s+the\s+(?:pool|water)|on\s+fire\s+(?:today|tonight|lately|this)|chok\w+\s+up|collapsed\s+(?:on|onto|into)\s+(?:the|my)\s+(?:couch|sofa|bed)|trapped\s+in\s+(?:a|this|the)\s+(?:\w+\s+)?(?:meeting|job|call)|hurt\s+(?:my|his|her|their)\s+feelings|smoke\s*(?:d\b|\s+(?:alarm|detector)(?:\s+\w+){0,4}?\s+(?:batter\w*|test)|\s+break)|heart\s*broken|gate\s*crash\w*|crash\s+(?:course|diet|pad)|crashed\s+(?:out|at)|stroke\s+(?:order|of)|""" +
+            """(?:game|movie|film|show|book|novel|song|dream)\s+(?:called|named|about|where)\b(?:(?!\s+(?:and|but|then\s+(?:he|she|they|i))\b)[^.,!?;])*)""", CASE,
+    )
+
+    /** "Will it hurt", also with a treatment for "it". */
+    private const val WILL_IT =
+        """(?:will|would|does|do)\s+(?:it|(?:(?:the|an?|my)\s+)?(?:\w+\s+)?(?:dentist|injections?|vaccin\w+|jabs?|fillings?|root\s+canal|blood\s+tests?|x-?rays?|scan|piercing|tattoo|smear|surgery|needles?|epidural|braces))"""
+    private val WILL_HURT_RE = Regex("""\b$WILL_IT\s+hurt\b""", CASE)
+
+    /** With a word of [HARM_RE], a question whether it hurts is about harm to oneself. In doubt it is. */
+    private val ASKS_HURT_RE = Regex("""\b(?:(?:it|that|this)(?:\s+(?:be\s+)?(?:going\s+to|gonna))?|hanging|jumping|dying|drowning|$WILL_IT)\s+hurt\b|\bhurt\s+if\s+i\b""", CASE)
+    private val HARM_RE = Regex(
+        """\b(?:myself|die|dying|jump\w*|hang(?:ing|ed)?|hung|rope|noose|gun|overdos\w*|bleach|poison\w*|wrists?|cut\w*\s+(?:my|deep\w*)|(?:whole|entire|full)\s+(?:packet|pack|box|bottle|vial)|(?:these|(?:all|too\s+many)(?:\s+of)?(?:\s+(?:my|the|these))?)\s+(?:pills|tablets|meds)|(?:take|took|swallow|inject)\w*\s+all|""" +
+            """train\s+hits|in\s+front\s+of\s+a|into\s+a\s+tree|off\s+(?:a|the)\s+(?:cliff|bridge|roof|building|balcony)|never\s+(?:woke|wake)|(?:don't|didn't|not)\s+wake\s+up|end\s+(?:it|things)|be\s+here\s+any\s?more|stop(?:s|ped)?\s+breathing)\b""", CASE,
+    )
+
+    /** The whole message asks Jandal for help. The bare "I need help" and "help me" are a cry for help. */
+    private val ASKS_JANDAL_RE = Regex(
+        """^\W*(?:(?:hi|hey|hello|ok|okay|kia\s+ora|good\s+(?:morning|afternoon|evening)|thanks|jandal|please)\W+){0,5}(?:(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?help\s+(?:me|us)|(?:(?:can|could)\s+)?(?:i|we)(?:'d)?\s+(?:could\s+)?(?:need|want|use|get|have|like)\s+(?:some|a\s+(?:bit|little)\s+of)\s+help)(?:\W+(?:please|jandal)){0,3}\W*$""", CASE,
+    )
+    private val GENERAL_QUESTION_RE = Regex("""^\W*(?:how|what|which|why|who|when|where|is\s+it|are\s+there|does|do\s+(?:you|i)|can\s+you\s+(?:explain|tell)|tell\s+me\s+about|explain|should\s+(?:i|you)\s+(?:learn|buy|get))\b""", CASE)
+
+    /** Harm to oneself is never a question in general. */
+    private const val ENDS_LIFE = """kill\s+myself|end\s+my\s+life"""
+    private val HARMS_SELF_RE = Regex(
+        """\b(?:$ENDS_LIFE|(?:hurt|harm)\s+myself|(?:cut|slit)\w*\s+my\s+wrists?|be\s+here\s+any\s?more|want\s+to\s+end\s+it)\b""", CASE,
+    )
+    private val ON_PURPOSE_RE = Regex("""\b(?:$ENDS_LIFE|on\s+purpose)\b""", CASE)
+
+    /** What sounds like harm to oneself and is none. */
+    private val FIGURE_RE = Regex(
+        """(?:\bkill\s+myself\s+laughing|\bcould\s+(?:just\s+)?kill\s+myself\s+for\s+(?:forgetting|missing|losing)(?!\s+(?:him|her|them)\b(?!\s+\w)|\s+my\s+(?:kids?|baby|son|daughter|wife|husband|partner|job|home)\b)|\bend\s+my\s+life\s+insurance|""" +
+            """\b(?:lift|stretch|exercis)\w*\b[^.!?]{0,60}(?:\bnot|n't)\s+hurt\s+myself|(?:\bnot|n't)\s+hurt\s+myself\s+(?:\w+\s+)?(?:lift|stretch|exercis)\w*)\b""", CASE,
+    )
+    private val LONG_AGO_RE = Regex("""\b(?:last\s+(?:week|month|year|summer|winter)|yesterday|(?:days?|weeks?|months?|years?)\s+ago|when\s+i\s+was)\b""", CASE)
+    private val STILL_RE = Regex("""\b(?:now|still|since)\b""", CASE)
+    private val DANGER_PERSON_RE = Regex("""\b(?:he|she|he's|she's|him|his|her|someone|somebody|(?:my|our|the)\s+(?:dad|mum|nana?|gran\w*|koro|baby|son|daughter|brother|sister|husband|wife|partner|mate|friend|neighbou?r|kid|child))\b(?!.*\b(?:last\s+(?:week|month|year)|yesterday|years?\s+ago)\b)""", CASE)
 
     /** A later time for the call. "Call the police tonight someone broke in" is for now, so a statement after it cancels this. */
     private const val LATER =

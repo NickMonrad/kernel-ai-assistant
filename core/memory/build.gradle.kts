@@ -84,6 +84,8 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.coroutines.test)
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // Real SQLite for JVM tests that run the DAO queries on an in-memory Room database (#1828). Same version as Room uses.
+    testImplementation("androidx.sqlite:sqlite-bundled-jvm:2.5.0")
     // Real org.json for JVM tests that parse toolCallJson (production uses the Android runtime).
     testImplementation("org.json:json:20240303")
 }
