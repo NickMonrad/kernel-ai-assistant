@@ -58,6 +58,42 @@ class ReminderItemTimeTest {
         assertEquals(text.removePrefix("remind me ").removePrefix("friday ").removePrefix("to "), done.params["item"])
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "tell mum the bus leaves at 8", "let dad know I'm leaving at 5pm",
+            "visit mum before the shop shuts at 5:30 tomorrow", "ring the bank before it closes at 4:30",
+        ],
+    )
+    fun `the question the user sees is a whole sentence`(item: String) {
+        val ask = QuickIntentRouter(clock = { LocalDateTime.parse("2026-12-14T15:00:00") }).route("remind me to $item") as RouteResult.NeedsSlot
+        assertEquals("What time should I remind you to $item?", ask.missingSlot.buildPrompt(ask.intent.params))
+    }
+
+    /** Said at 3 pm, "at 8" was read as 8 am, which has passed, so the router took tomorrow. That day goes with the time. */
+    @ParameterizedTest
+    @CsvSource(
+        "remind me to feed the cat before we leave at 8,",
+        "remind me to tell mum the bus leaves at 8,",
+        "remind me to tell mum today's game starts at 8,",
+        "remind me to feed the cat before we leave at 8 tomorrow, tomorrow",
+        "remind me tomorrow to feed the cat before we leave at 8, tomorrow",
+        "remind me to feed the cat before we leave at 8 today, today",
+        "remind me to feed the cat before we leave at 8 tonight, today",
+        "remind me on Saturday to feed the cat before we leave at 8, saturday",
+        "remind me to feed the cat before we leave on Saturday at 8, saturday",
+        "remind me to feed the cat before we leave at 8 on the 20th, 20th",
+    )
+    fun `only a day the user named is kept`(text: String, day: String?) {
+        val now = LocalDateTime.parse("2026-12-14T15:00:00")
+        val ask = QuickIntentRouter(clock = { now }).route(text) as RouteResult.NeedsSlot
+        assertEquals(day, ask.intent.params["day"])
+        val manager = SlotFillerManager(IntentContractRegistry())
+        manager.startSlotFill("c", PendingSlotRequest(ask.intent.intentName, ask.intent.params, ask.missingSlot))
+        val done = manager.onUserReply("c", "6pm", now = now) as SlotFillResult.Completed
+        assertEquals("18:00" to day, done.params["time"] to done.params["day"])
+    }
+
     @Test
     fun `long input stays fast`() {
         val items = listOf("before the ", "tell mum that ", "mum's ", "when a", "leaves ", "before it's ", "before a b ").map { it.repeat(5_000).trim() }

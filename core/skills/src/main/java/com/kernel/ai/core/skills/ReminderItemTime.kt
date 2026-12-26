@@ -36,4 +36,17 @@ internal object ReminderItemTime {
         if (!MESSAGE_RE.containsMatchIn(item) && !CLAUSE_RE.containsMatchIn(item)) return null
         return said.substring(start)
     }
+
+    private val TOMORROW_RE = Regex("\\btomorrow\\b", RegexOption.IGNORE_CASE)
+    private val TODAY_RE = Regex("\\b(?:today|tonight|this)\\b", RegexOption.IGNORE_CASE)
+
+    /**
+     * False when the router took [day] from the time alone: at 3 pm, "at 8" is 8 am tomorrow. That day goes with the time. Only today and
+     * tomorrow are ever taken that way; a weekday or a date is always the user's.
+     */
+    fun isDaySaid(input: String, day: String?): Boolean = when (day) {
+        "tomorrow" -> TOMORROW_RE.containsMatchIn(input)
+        "today" -> TODAY_RE.containsMatchIn(input)
+        else -> true
+    }
 }
