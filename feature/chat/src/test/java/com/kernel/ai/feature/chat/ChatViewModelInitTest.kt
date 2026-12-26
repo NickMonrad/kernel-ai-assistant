@@ -1238,6 +1238,33 @@ class ChatViewModelInitTest {
     }
 
     @Test
+    fun `a released model loads again only when the chat itself stays on screen`() = runTest(dispatcher) {
+        // #3264: the "Hey Jandal" pop-up opens the app over a chat left behind. A timer needs no model.
+        val ready = MutableStateFlow(true)
+        val epoch = MutableStateFlow(0L)
+        val evictions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        stubEpochChat(mutableListOf(), ready, epoch, evictions)
+        coEvery { inferenceEngine.initialize(any()) } coAnswers { ready.value = true }
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+
+        viewModel.onScreenStopped(screenOff = false)
+        ready.value = false
+        evictions.emit(Unit)
+        advanceUntilIdle()
+        // The command passes over the chat on its way to Quick Actions.
+        viewModel.onScreenResumed()
+        advanceTimeBy(100)
+        viewModel.onScreenStopped(screenOff = false)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { inferenceEngine.initialize(any()) }
+
+        viewModel.onScreenResumed()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { inferenceEngine.initialize(any()) }
+    }
+
+    @Test
     fun `a chat that was shown keeps its messages and draft while the model loads again`() = runTest(dispatcher) {
         // #3264: the background release makes a reload common, and it takes 20 to 25 s for E-4B.
         val ready = MutableStateFlow(true)
@@ -1266,6 +1293,7 @@ class ChatViewModelInitTest {
 
         ready.value = false
         evictions.emit(Unit)
+        advanceTimeBy(CHAT_RELOAD_SETTLE_MS + 1)
         runCurrent()
 
         val reloading = states.last() as ChatUiState.Ready
