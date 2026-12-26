@@ -1103,6 +1103,13 @@ class LiteRtInferenceEngine @Inject constructor(
      */
     private var float32MarkerWrittenThisProcess = false
 
+    /**
+     * #3264: a FLOAT32 engine survived in this process. Later loads write no marker: reloads are common since the background
+     * release, and Android killing the cached app soon after one would read as a FLOAT32 init that died.
+     */
+    @Volatile
+    private var float32ProvenThisProcess = false
+
     /** The model currently loaded by the engine, from the resolved [initialize] config. */
     override val loadedModelPath: String? get() = chatConfig?.modelPath
 
@@ -3378,9 +3385,10 @@ class LiteRtInferenceEngine @Inject constructor(
 
     /**
      * Marks the start of a FLOAT32 init (#2665). commit(), not apply(): the marker must reach disk
-     * before a possible lmkd kill, which leaves no exception behind.
+     * before a possible lmkd kill, which leaves no exception behind. Not written once this process has proven FLOAT32 (#3264).
      */
     private fun markFloat32InitStarted() {
+        if (float32ProvenThisProcess) return
         float32MarkerWrittenThisProcess = true
         val editor = context.getSharedPreferences(FLOAT32_KILL_GUARD_PREFS, Context.MODE_PRIVATE).edit()
         editor.putBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, true)
@@ -3409,6 +3417,7 @@ class LiteRtInferenceEngine @Inject constructor(
     private fun clearFloat32KillGuardProof() {
         if (!killGuardFloat32ProofPending) return
         killGuardFloat32ProofPending = false
+        float32ProvenThisProcess = true
         // L1: a successful FLOAT32 run resets the back-off retries with the marker.
         persistFloat32KillGuard(float32KillGuardSurvived())
     }

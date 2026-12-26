@@ -346,6 +346,40 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
     }
 
     @Test
+    fun `a kill soon after a reload does not guard the next launch once FLOAT32 was proven in the process`() = runBlocking {
+        // #3264: reply, release in the background, return (reload), leave again, Android kills the cached app.
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
+        every { anyConstructed<Engine>().createConversation(any()) } returns conversation
+        every {
+            conversation.sendMessageAsync(any<Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        } answers { callbacks.trySend(secondArg<MessageCallback>()).getOrThrow() }
+        engine.initialize(testConfig())
+        assertEquals(true, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED])
+        val results = async { engine.generate("hello").toList() }
+        nextCallback().onDone()
+        withTimeout(5_000) { results.await() }
+
+        engine.releaseForMemoryPressure()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && getPrivateField(engine, "engine") != null) Thread.sleep(25)
+        assertEquals(null, getPrivateField(engine, "engine"), "the teardown must release the engine")
+        engine.initialize(testConfig())
+        assertTrue(engine.isReady.value)
+        assertEquals(false, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED], "the reload must not write the marker again")
+
+        // The process dies here: a new engine on the same prefs is the next launch.
+        val mark = mark()
+        val nextLaunch = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        nextLaunch.float32KillGuardSurvivalOverrideMs = 3_600_000L
+        nextLaunch.initialize(testConfig())
+        val ready = readyLineSince(mark)
+        assertTrue(ready.contains("activation=FLOAT32"), ready)
+        // Launch-kill-launch protection stays: the new process has proven nothing yet, so it writes the marker.
+        assertEquals(true, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED])
+    }
+
+    @Test
     fun `a stale survival timer from a previous engine does not clear the new engine's marker`() = runBlocking {
         val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
         engine.float32KillGuardSurvivalOverrideMs = 100
