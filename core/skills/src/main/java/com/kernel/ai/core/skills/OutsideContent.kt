@@ -15,7 +15,7 @@ object OutsideContent {
 
     /** Tools whose result is only Jandal's own words, the phone's state or what the user asked for. Any other tool is outside content. */
     private val LOCAL_TOOLS = setOf(
-        "load_skill", "save_memory", "forget_memory", "confirm_forget_memory",
+        "load_skill", "save_memory", "forget_memory", "confirm_forget_memory", "undo_forget",
         "get_system_info", "get_time", "get_date", "get_battery", "get_date_diff",
         "toggle_flashlight_on", "toggle_flashlight_off", "toggle_dnd_on", "toggle_dnd_off", "toggle_wifi", "toggle_bluetooth",
         "toggle_airplane_mode", "toggle_hotspot", "set_volume", "set_brightness",

@@ -157,7 +157,7 @@ class RunIntentSkill @Inject constructor(
             }
         }
 
-        internal val CHAT_ONLY_INTENTS = setOf("forget_memory", "confirm_forget_memory")
+        internal val CHAT_ONLY_INTENTS = setOf("forget_memory", "confirm_forget_memory", "undo_forget")
 
         internal val MODEL_EXCLUDED_INTENTS = linkedMapOf(
             "get_weather" to "Dedicated top-level tool; use get_weather.",
@@ -165,6 +165,7 @@ class RunIntentSkill @Inject constructor(
             "save_memory" to "Dedicated top-level tool; use save_memory.",
             "forget_memory" to "Chat only: the user says 'forget that ...' and confirms in chat.",
             "confirm_forget_memory" to "Chat only: follows the user's yes in chat.",
+            "undo_forget" to "Chat only: the user says 'undo the forget' in chat.",
             "convert_currency" to "Dedicated top-level tool; use convert_currency.",
             "smart_home_on" to "Non-callable stub; integration unavailable.",
             "smart_home_off" to "Non-callable stub; integration unavailable.",

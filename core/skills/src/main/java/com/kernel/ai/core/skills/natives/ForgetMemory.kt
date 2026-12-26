@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills.natives
 
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
+import com.kernel.ai.core.memory.repository.ForgetUndone
 import com.kernel.ai.core.skills.QuickIntentRouter
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -9,8 +10,8 @@ import javax.inject.Singleton
 /** A saved memory the forget intent can match: a core memory or an episodic one (#2581). */
 data class ForgetMemoryCandidate(val id: String, val text: String, val isCore: Boolean, val conversationId: String? = null)
 
-/** What a forget turn did: a question to answer yes to, a forget that ran, or nothing (#2939). */
-enum class ForgetOutcome { QUESTION, FORGOTTEN, NOT_ACTED }
+/** What a forget turn did: a question to answer yes to, a forget that ran, one that was undone (#2960), or nothing (#2939). */
+enum class ForgetOutcome { QUESTION, FORGOTTEN, UNDONE, NOT_ACTED }
 
 /**
  * The memories a "forget that …" question is waiting on (#2581). Set by forget_memory when it finds matches. Held
@@ -83,6 +84,7 @@ class ForgetMemoryPending @Inject constructor() {
         const val PARAM_IDS = "memory_ids"
         const val PARAM_MEMORY_COUNT = "memory_count"
         const val PARAM_CHOICE = "choice"
+        const val PARAM_REPLY_ID = "reply_id"
     }
 }
 
@@ -762,31 +764,32 @@ object ForgetMemoryReplies {
     /**
      * The question before a yes (#2581, #2939, #2954). It mentions everything that a yes, or any answer it offers, would
      * delete or stop using: a summary that says more than the fact in full, the rest by quote or by count.
-     * [changes] is what is new since the last question. The wording is checked to read well aloud.
+     * [changes] is what is new since the last question. The wording is checked to read well aloud. On screen it quotes every
+     * message that a yes would hide; [spoken] is shorter and says how many more the screen shows (#2960).
      */
-    fun question(ask: ForgetAsk, changes: ForgetChanges = ForgetChanges.NONE): String {
+    fun question(ask: ForgetAsk, changes: ForgetChanges = ForgetChanges.NONE, spoken: Boolean = false): String {
         val d = ask.deletion
         val matches = d.memories
         val lead = changesNote(changes)
         // At most five are listed. The rest stay, and the user is told (#2954).
         val more = ask.plan.unlisted.let { if (it == 0 || ask.picked != null) "" else " There ${if (it == 1) "is" else "are"} $it more." }
-        if (ask.mustChoose && ask.plan.aboutDate) return lead + whichDay(ask)
+        if (ask.mustChoose && ask.plan.aboutDate) return lead + whichDay(ask, spoken)
         val profileNote = if (d.profile.isEmpty()) "" else " It also removes ${quoted(d.profile)} from your profile."
         if (matches.isEmpty() && d.dates.isEmpty()) {
             if (d.messages.isEmpty() && d.summaries.isEmpty() && d.profile.isNotEmpty()) {
                 val them = if (d.profile.distinctBy { it.text }.size == 1) "it" else "them"
                 return "${lead}I found no saved memory about that, but your profile says ${quoted(d.profile)}. Shall I remove $them from your profile? Say yes."
             }
-            return lead + withoutMemory(d.messages, d.summaries) + profileNote
+            return lead + withoutMemory(d.messages, d.summaries, spoken) + profileNote
         }
         if (ask.mustChoose) {
-            return "${lead}I found ${matches.size} memories about that: ${numbered(matches) { ask.plan.deletion(setOf(it.id)) }}$more " +
+            return "${lead}I found ${matches.size} memories about that: ${numbered(matches, spoken) { ask.plan.deletion(setOf(it.id)) }}$more " +
                 "Which one should I forget? Say the number, or say all of them." +
                 (if (d.dates.isEmpty()) "" else " All of them also deletes ${savedDates(d.dates)}.") +
                 onlyWithAll(ask, matches)
         }
         val notes = summaryNote(d.summaries) + if (d.messages.isEmpty()) "" else {
-            " It also stops using ${chatMessages(d.messages.size)} that ${mentionVerb(d.messages.size)} it${mentionList(d.messages)}."
+            " It also stops using ${chatMessages(d.messages.size)} that ${mentionVerb(d.messages.size)} it${mentionList(d.messages, spoken)}."
         } + profileNote
         if (matches.isEmpty()) {
             val them = if (d.dates.size == 1) "it" else "them"
@@ -801,13 +804,13 @@ object ForgetMemoryReplies {
     }
 
     /** Two people with one name, or two dates for one person: "1. "Dave's birthday, 3 June" (1 memory, 1 chat message)." (#2958). */
-    private fun whichDay(ask: ForgetAsk): String {
+    private fun whichDay(ask: ForgetAsk, spoken: Boolean): String {
         val list = ask.offered.take(ForgetMemoryMatcher.MAX_MATCHES).withIndex().joinToString(" ") { (i, day) ->
             val d = ask.plan.deletion(setOf(day.id))
             val parts = listOfNotNull(
                 (if (d.memories.size == 1) "1 memory" else "${d.memories.size} memories").takeIf { d.memories.isNotEmpty() },
                 "the saved date".takeIf { d.dates.isNotEmpty() },
-                chatMessages(d.messages.size).takeIf { d.messages.isNotEmpty() },
+                (chatMessages(d.messages.size) + if (spoken) "" else allQuotes(d.messages)).takeIf { d.messages.isNotEmpty() },
                 chatSummaries(d.summaries.size).takeIf { d.summaries.isNotEmpty() },
                 inProfile(d),
             )
@@ -834,9 +837,9 @@ object ForgetMemoryReplies {
     private fun inProfile(d: ForgetDeletion): String? = if (d.profile.isEmpty()) null else "your profile: ${quoted(d.profile)}"
 
     /** No saved memory: only chat messages, chat summaries or both. */
-    private fun withoutMemory(messages: List<ForgetMessageCandidate>, summaries: List<ForgetSummary>): String {
+    private fun withoutMemory(messages: List<ForgetMessageCandidate>, summaries: List<ForgetSummary>, spoken: Boolean): String {
         val n = messages.size
-        val mention = "${chatMessages(n)} ${mentionVerb(n)} it${mentionList(messages)}."
+        val mention = "${chatMessages(n)} ${mentionVerb(n)} it${mentionList(messages, spoken)}."
         val stop = "stop using ${if (n == 1) "it" else "them"}"
         if (summaries.isEmpty()) return "I found no saved memory about that, but $mention Shall I $stop? Say yes."
         val s = summaries.size
@@ -889,17 +892,19 @@ object ForgetMemoryReplies {
 
     /**
      * "1. "…" (2 chat messages like "…", 1 chat summary)." for a which-one question, where each number takes its own
-     * [goingWith]. One short quote each, of what says more if anything does, so the user can tell the choices apart (#3050).
+     * [goingWith]. On screen each lists all its messages (#2960). Spoken, one short quote each, of what says more if anything
+     * does, so the user can tell the choices apart (#3050).
      */
     private fun numbered(
         matches: List<ForgetMemoryCandidate>,
+        spoken: Boolean = false,
         goingWith: (ForgetMemoryCandidate) -> ForgetDeletion? = { null },
     ): String = matches.withIndex().joinToString(" ") { (i, memory) ->
         val going = goingWith(memory)
         val messages = going?.messages.orEmpty()
         val summaries = going?.summaries.orEmpty()
         val parts = listOfNotNull(
-            messages.takeIf { it.isNotEmpty() }?.let { m -> "${chatMessages(m.size)}${like(m.size)}\"${(m.firstOrNull { it.saysMore } ?: m[0]).quote}\"" },
+            messages.takeIf { it.isNotEmpty() }?.let { m -> if (!spoken) chatMessages(m.size) + allQuotes(m) else "${chatMessages(m.size)}${like(m.size)}\"${(m.firstOrNull { it.saysMore } ?: m[0]).quote}\"" },
             summaries.takeIf { it.isNotEmpty() }?.let { s ->
                 chatSummaries(s.size) + if (messages.isNotEmpty()) "" else "${like(s.size)}\"${ForgetMessageMatcher.shorten((s.firstOrNull { it.saysMore } ?: s[0]).row.text)}\""
             },
@@ -956,6 +961,49 @@ object ForgetMemoryReplies {
         return "$head$summaryPart$msgPart$tail"
     }
 
+    /** Added once to the reply after a forget, not to its questions (#2960). It gives no time: the app can end sooner. */
+    const val CAN_UNDO = " Say \"undo the forget\" soon if you want it back."
+
+    /** Nothing was forgotten, the time is over, it was undone already, or the app was closed since. */
+    const val NOTHING_TO_UNDO = "There's nothing I can bring back now."
+    const val UNDO_FAILED = "I couldn't bring it back. Say \"undo the forget\" to try again."
+
+    /**
+     * The reply after an undo (#2960): what is back, and exactly what is not. [showsContent] is false on a locked phone: then it
+     * counts, but quotes and names nothing.
+     */
+    fun undone(done: ForgetUndone, dates: List<ForgetDate>, lostDates: List<ForgetDate>, showsContent: Boolean): String {
+        fun datesNamed(d: List<ForgetDate>) = if (showsContent) savedDates(d) else if (d.size == 1) "1 saved date" else "${d.size} saved dates"
+        fun quotes(texts: List<String>) = listed(texts.distinct().map { "\"${it.trimEnd('.', '!')}\"" })
+        val profile = if (showsContent && done.profile.isNotEmpty()) quotes(done.profile) else "what I removed"
+        val memories = done.memories
+        val back = listOfNotNull(
+            when {
+                memories.isEmpty() -> null
+                memories.size > 1 -> "${memories.size} memories"
+                showsContent -> "the memory ${quotes(memories)}"
+                else -> "1 memory"
+            },
+            chatSummaries(done.summaries).takeIf { done.summaries > 0 },
+            dates.takeIf { it.isNotEmpty() }?.let(::datesNamed),
+            "$profile in your profile".takeIf { done.profile.isNotEmpty() && !done.isProfileLost },
+        )
+        val messages = "the ${chatMessages(done.messages).removePrefix("1 ")}"
+        val head = when {
+            back.isNotEmpty() -> "Okay, I've brought back ${listed(back)}." + if (done.messages == 0) "" else " I'll also use $messages again."
+            done.messages > 0 -> "Okay, I'll use $messages again."
+            else -> "I couldn't bring it back."
+        }
+        val gone = listOfNotNull(
+            chatSummaries(done.lostSummaries).takeIf { done.lostSummaries > 0 }, chatMessages(done.lostMessages).takeIf { done.lostMessages > 0 },
+        )
+        return head +
+            (if (gone.isEmpty()) "" else " I couldn't bring back ${listed(gone)}, because the chat was deleted.") +
+            (if (!done.isProfileLost) "" else " I couldn't put $profile back in your profile, because it has changed since.") +
+            (if (lostDates.isEmpty()) "" else " I couldn't bring back ${datesNamed(lostDates)}. You can add ${if (lostDates.size == 1) "it" else "them"} again under Important dates in Settings.") +
+            done.replacement?.let { if (showsContent) " \"$it\" is still saved too." else " What I saved in its place is still saved too." }.orEmpty()
+    }
+
     private fun chatMessages(count: Int): String = if (count == 1) "1 chat message" else "$count chat messages"
 
     private fun mentionVerb(count: Int): String = if (count == 1) "mentions" else "mention"
@@ -965,15 +1013,21 @@ object ForgetMemoryReplies {
 
     /**
      * ": "x", "y" and 2 more", or an empty string when there is nothing to quote. A message that says more than the fact,
-     * or is about someone else, is always quoted, first; the others only up to [MAX_QUOTES] (#2954).
+     * or is about someone else, is always quoted, first (#2954). The others all follow on screen, and up to [MAX_QUOTES] when
+     * [spoken] (#2960).
      */
-    private fun mentionList(messages: List<ForgetMessageCandidate>): String {
+    private fun mentionList(messages: List<ForgetMessageCandidate>, spoken: Boolean): String {
         if (messages.isEmpty()) return ""
+        if (!spoken) return allQuotes(messages)
         val (more, same) = messages.partition { it.saysMore }
         val shown = (more + same.take((MAX_QUOTES - more.size).coerceAtLeast(0))).map { "\"${it.quote}\"" }
         val rest = messages.size - shown.size
-        return ": " + if (rest > 0) shown.joinToString(", ") + " and $rest more" else listed(shown)
+        return ": " + if (rest > 0) shown.joinToString(", ") + " and $rest more on the screen" else listed(shown)
     }
+
+    /** ": "x", "y" and "z"": every message, what says more first (#2960). */
+    private fun allQuotes(messages: List<ForgetMessageCandidate>): String =
+        if (messages.isEmpty()) "" else ": " + listed(messages.sortedByDescending { it.saysMore }.map { "\"${it.quote}\"" })
 
     /** "a", "a and b", "a, b and c". */
     private fun listed(items: List<String>): String =

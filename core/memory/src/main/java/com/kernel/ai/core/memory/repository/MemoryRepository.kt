@@ -136,6 +136,8 @@ interface MemoryRepository {
      * The only way to delete a user's memory: "forget X" and the Memory screen both end here (#3116).
      *
      * [profile] takes sentences out of the user profile in the same transaction (#3009): either all of it goes or none.
+     *
+     * With [undo], what goes is held in memory for a short time, so [undoForget] can bring it back (#2960).
      * @throws ForgetProfileChangedException with nothing changed, when the profile is no longer the text that was matched.
      */
     suspend fun forgetMemoriesAndMessages(
@@ -143,7 +145,15 @@ interface MemoryRepository {
         episodicIds: List<String>,
         messageIds: List<String>,
         profile: ForgetProfileEdit? = null,
+        undo: ForgetUndoNote? = null,
     )
+
+    /**
+     * Brings back what the last forget removed, in one Room transaction (#2960). Vectors are made again after it. Null when
+     * nothing is held: see [ForgetUndo]. [replyId]: only when that message is the reply to that forget. A failure changes
+     * nothing, and what is held stays for another try.
+     */
+    suspend fun undoForget(replyId: String? = null): ForgetUndone?
 }
 
 /**

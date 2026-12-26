@@ -64,6 +64,10 @@ interface MessageDao {
     @Query("UPDATE messages SET forget_state = :state WHERE id IN (:ids) AND forget_state IS NULL")
     suspend fun markForgetState(ids: List<String>, state: String): Int
 
+    /** The undo of a forget (#2960). A forget command stays one. Returns how many are used again. */
+    @Query("UPDATE messages SET forget_state = NULL WHERE id IN (:ids) AND forget_state = 'forgotten'")
+    suspend fun unmarkForgotten(ids: List<String>): Int
+
     /** Records that a finished distillation run read these messages (#1828). */
     @Query("UPDATE messages SET distilled_at = :distilledAtMs WHERE id IN (:ids)")
     suspend fun markDistilled(ids: List<String>, distilledAtMs: Long)
