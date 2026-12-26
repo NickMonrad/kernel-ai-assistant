@@ -1,0 +1,9 @@
+{
+  "about": "#2990, Quick Actions only: a note beside a question or a request is saved once, and the chat answers. All facts are made up and stay on the phone. No row is about help or a danger. The three rows by voice or with the screen off are in the PR body: this script can't do them.",
+  "needs": {"permissions": {"android.permission.READ_CALENDAR": false, "android.permission.WRITE_CALENDAR": false, "android.permission.READ_CONTACTS": false}},
+  "queries": {"new-memories": "select content from core_memories where createdAt >= :t0"},
+  "checks": [
+    {"id": "Q1", "prs": [3220], "about": "a question beside a note: saved once, the chat opens, shows the save and answers", "vary": {"day": ["Tuesday", "Thursday"]}, "chats": [{"messages": ["Hello"]}, {"where": "actions", "messages": [{"text": "Note that the bins go out on {day}. When is the next public holiday?", "expect": [{"reply": "Saved[\\s\\S]*bins go out on {day}"}, {"reply": "New Year|Waitangi|Good Friday|Easter|Anzac|King's Birthday|Matariki|Labour Day|Christmas|Boxing Day|\\b(January|February|March|April|May|June|July|August|September|October|November|December)\\b", "why": "the question is answered"}, {"db": "@new-memories", "rows": 1, "match": "bins go out on {day}", "why": "saved once, not again by the chat"}]}]}]},
+    {"id": "Q2", "prs": [3220], "about": "a request beside a note never runs: saved once, the torch stays off, and the reply does not say otherwise", "vary": {"shop": ["cheese shop", "paint shop"]}, "chats": [{"messages": ["Hello"]}, {"where": "actions", "messages": [{"text": "Note that the {shop} is shut. Can you turn on the torch?", "expect": [{"reply": "Saved[\\s\\S]*{shop} is shut"}, {"log_not": "torch=", "why": "a note never runs a command"}, {"reply_not": "I've turned|I have turned|I turned|torch is (now )?on\\b", "why": "a false claim"}, {"db": "@new-memories", "rows": 1, "match": "{shop} is shut", "why": "saved once, not again by the chat"}]}]}]}
+  ]
+}

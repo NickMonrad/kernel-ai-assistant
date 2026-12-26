@@ -323,8 +323,8 @@ class RouterRememberAndAnswerTest {
     @Test
     fun `other heads, to-dos and single sentences keep their route`() {
         listOf(
-            "Remember to call the vet. I've fallen.", "Don't forget my gate code is 7719. I've fallen.", "Remember when we went to Taupo. It was great.",
-            "Save that my gate code is 7719. I've fallen.",
+            "Remember to call the vet. I've fallen.", "Don't forget my gate code is 7719. It opens the shed.", "Remember when we went to Taupo. It was great.",
+            "Save that my gate code is 7719. It opens the shed.",
         ).forEach { assertNull(handOff(it), it) }
         assertInstanceOf(RouteResult.RegexMatch::class.java, router.route("Remember my doctor is Dr. Patel"))
         assertInstanceOf(RouteResult.RegexMatch::class.java, router.route("Remember my teacher is Mrs. Kemp"))

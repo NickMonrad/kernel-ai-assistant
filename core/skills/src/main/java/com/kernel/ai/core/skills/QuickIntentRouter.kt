@@ -6392,13 +6392,16 @@ class QuickIntentRouter(
             codeRefused.set(true)
             return it
         }
-        val routed = withoutUntrueLines(answerBesideRemember(input, route))
+        val routed = withoutUntrueLines(besideSave.apply(input, answerBesideRemember(input, route)))
         if (frameBypass()) return routed
         val beforeTakeBack = commandTakeBack.withHelp(input, routed)
         val result = commandTakeBack.apply(input, beforeTakeBack)
         // A turn with a take-back is not changed again.
         return if (result === beforeTakeBack) overheardSpeech.apply(input, result) else result
     }
+
+    /** #2990: "Note that the bins go out on Tuesday. I've fallen." is saved, and the model answers "I've fallen." */
+    private val besideSave = BesideSave(::route, ::routeTurn, emergencyFirst)
 
     /** #3167: "Turn off the torch. Wonder who's there for" turns off the torch. */
     private val overheardSpeech = OverheardSpeech(::routeTurn)

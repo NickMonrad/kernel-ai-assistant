@@ -131,6 +131,13 @@ class FakePhone:
             return
         self.screen = "list"
         handed = answer == "CHAT"
+        if answer == "SAVED, CHAT":  # the save has its own row, and the chat takes the words later
+            self.db.execute("insert into quick_actions values (?,?,?,?)", (text, "save_memory", "Saved.", self.ms()))
+            self.sent.pop()
+            self.replies = {**self.replies, text: "From the chat."}
+            self.screen = "chat"
+            self.events.append((self.now + 6, lambda: self.take(text)))
+            return
         self.db.execute("insert into quick_actions values (?,?,?,?)",
                         (text, "llm_fallthrough" if handed else "tool", "Sending to Jandal" if handed else answer, self.ms()))
         if handed:
@@ -504,6 +511,13 @@ class Turns(Base):
             "after": ["Cancel all my alarms"]})
         self.assertEqual("", got["why"])
         self.assertEqual("Cancel all my alarms", phone.sent[-1])
+
+    def test_a_note_saved_by_a_quick_action_waits_for_the_answer_of_the_chat(self):
+        phone = FakePhone({"Note this. Why?": "SAVED, CHAT", "Note this. Fine.": "Saved."})
+        got = self.run_rows(phone, {**row("x"), "chats": [
+            {"where": "actions", "messages": [{"text": "Note this. Why?", "expect": [{"reply": "from the chat"}]}]},
+            {"where": "actions", "messages": [{"text": "Note this. Fine.", "expect": [{"reply": "^saved"}]}]}]})
+        self.assertEqual("", got["why"])
 
 
 class Safety(Base):
