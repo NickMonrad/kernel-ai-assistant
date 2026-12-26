@@ -1325,7 +1325,7 @@ class MealPlannerCoordinator @Inject constructor(
         }
         return try {
             // #2692: the job makes several generateOnce calls, with the generation mutex free between them. Hold the
-            // engine for the whole job so a background LOW_POWER release cannot land in a gap. try/finally releases
+            // engine for the whole job so a background release cannot land in a gap. try/finally releases
             // the hold on success, failure and cancellation.
             inferenceEngine.beginEngineHold()
             try {

@@ -188,6 +188,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -260,6 +261,12 @@ private fun launchOutlivingTitle(block: suspend CoroutineScope.() -> Unit) {
 /** True only when a permission request returned results and all were granted. A cancelled request returns an empty map. */
 internal fun calendarPermissionsGranted(results: Map<String, Boolean>): Boolean =
     results.isNotEmpty() && results.values.all { it }
+
+/**
+ * #3264: how long a chat must be on screen before a released model loads again. A command from the "Hey Jandal" pop-up opens
+ * the app on this chat for under 0.1 s on the way to another screen.
+ */
+internal const val CHAT_RELOAD_SETTLE_MS = 500L
 
 /**
  * Suspends until the process is eligible to start foreground services.
@@ -1033,6 +1040,9 @@ class ChatViewModel @Inject constructor(
      */
     private var backgroundPaused = false
 
+    /** #3264: false from the chat screen's ON_STOP until its next ON_RESUME. */
+    private val chatOnScreen = MutableStateFlow(true)
+
     /** #2673: the reply now speaking is a held locked action's question; its end opens the lock-screen answer mic. */
     private var answerMicAfterSpeech = false
 
@@ -1208,6 +1218,9 @@ class ChatViewModel @Inject constructor(
             gatedModels.zip(array.asList()) { model, status -> model to status }
                 .toMap()
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    /** #3264: this chat was on screen with a ready model once. A later reload then keeps it there instead of [ChatUiState.Loading]. */
+    private var chatShown = false
+
     /** Base uiState without visual prefs (9-input combine). */
     private val baseUiState: StateFlow<ChatUiState> = combine(
         engineState,
@@ -1268,8 +1281,8 @@ class ChatViewModel @Inject constructor(
             !archived && modelInitializationError != null &&
                 (!engine.isReady || !engine.conversationInitialized) ->
                 ChatUiState.ModelInitializationFailed(modelInitializationError)
-            !archived && (!engine.isReady || !engine.conversationInitialized) -> ChatUiState.Loading
             !engine.conversationInitialized -> ChatUiState.Loading
+            !archived && !engine.isReady && !chatShown -> ChatUiState.Loading
             else -> ChatUiState.Ready(
                 conversationId = conversationId ?: "",
                 conversationTitle = input.conversationTitle,
@@ -1282,6 +1295,7 @@ class ChatViewModel @Inject constructor(
                 error = input.error,
                 errorRecovery = input.errorRecovery,
                 isLoadingModel = engine.isLoadingModel,
+                isReloadingModel = !archived && !engine.isReady,
                 isPreparingResponse = engine.isPreparingResponse,
                 showThinkingProcess = showThinking,
                 modelCapabilities = activeModel?.capabilities,
@@ -1299,7 +1313,7 @@ class ChatViewModel @Inject constructor(
                 wallpaperType = "none",
                 wallpaperColor = null,
                 wallpaperImageUri = null,
-            )
+            ).also { chatShown = true }
         }
     }.stateIn(
         scope = viewModelScope,
@@ -1614,7 +1628,10 @@ class ChatViewModel @Inject constructor(
                         cont.invokeOnCancellation { lifecycle.removeObserver(observer) }
                     }
                 }
-                Log.i("ChatViewModel", "App opened by user — re-initializing engine after eviction")
+                // #3264: the "Hey Jandal" pop-up also counts as the app being open. Only the chat itself, on screen, needs its
+                // model back: a load behind a timer request blocks the GPU, and with it the screen and the answer, for 6 s.
+                chatOnScreen.mapLatest { shown -> if (shown) delay(CHAT_RELOAD_SETTLE_MS); shown }.first { it }
+                Log.i("ChatViewModel", "Chat opened by user — re-initializing engine after eviction")
                 initEngineWhenReady()
             }
         }
@@ -3422,14 +3439,24 @@ class ChatViewModel @Inject constructor(
         if (!inferenceEngine.isGenerating.value) sendMessage() else emergencyCallEndsTurn(_inputText.value.trim(), SubmitMode.Text)
     }
 
+    /** Send from the keyboard while the model loads again (#3264): only a call for help goes out, the draft stays for the rest. */
+    fun sendCallForHelpWhileReloading() {
+        // The load can end just before the tap: then this is an ordinary send.
+        if (inferenceEngine.isReady.value) {
+            sendMessage()
+        } else {
+            emergencyCallEndsTurn(_inputText.value.trim(), SubmitMode.Text, modelReloading = true)
+        }
+    }
+
     /**
      * #3126: a call for help never waits for the profile, the model or a reset. In the intro chat, while the model loads or answers,
      * and for a command that comes with a reset, this opens the phone app through the make_call path and returns true. Every other
      * turn returns false and routes as before. A running answer goes on (without speech). The intro question stays open, and a due
      * reset is left for the next message.
      */
-    private fun emergencyCallEndsTurn(text: String, submitMode: SubmitMode): Boolean {
-        val busy = inferenceEngine.isGenerating.value || _isLoadingModel.value || _isPreparingResponse.value
+    private fun emergencyCallEndsTurn(text: String, submitMode: SubmitMode, modelReloading: Boolean = false): Boolean {
+        val busy = modelReloading || inferenceEngine.isGenerating.value || _isLoadingModel.value || _isPreparingResponse.value
         if (!busy && !pendingIntro && !needsConversationReset) return false
         val convId = conversationId ?: return false
         // A due reset drops the open question before routing, so the words are not an answer to it.
@@ -6254,6 +6281,7 @@ class ChatViewModel @Inject constructor(
      */
     fun onScreenStopped(screenOff: Boolean) {
         backgroundPaused = true
+        chatOnScreen.value = false
         if (screenOff) {
             // Screen off: a reply still generating is spoken when it completes, and speech keeps playing.
             // Only the mic closes; pendingVoiceReply and awaitingVoicePlaybackCompletion stay set (#1927).
@@ -6275,6 +6303,7 @@ class ChatViewModel @Inject constructor(
     /** Chat screen ON_RESUME (#1927): automatic mic paths may run again. */
     fun onScreenResumed() {
         backgroundPaused = false
+        chatOnScreen.value = true
         stoppedByHome = false
     }
 

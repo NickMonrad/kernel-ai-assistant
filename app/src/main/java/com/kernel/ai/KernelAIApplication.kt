@@ -336,8 +336,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
             },
             loadChatModel = { chatModelLoader.ensureLoaded().toKokoroChatModelState() },
         )
-        // #2674: on LOW_POWER devices, release the inference engine promptly when the app leaves the
-        // foreground, so background anonymous RSS + swap stays under the 1 GB limit. No-op on other tiers.
+        // #2674, #3264: release the inference engine a set time after the app leaves the foreground, on every tier.
         backgroundEngineReleaseCoordinator.start()
         // Speed gate (#2370): the Sherpa speed measurement runs only while the app is in the foreground. The controller is built
         // on the first foreground change, so a process started for boot or the wake word does not build it.
@@ -362,10 +361,9 @@ class KernelAIApplication : Application(), Configuration.Provider {
      * switches to another app. Releasing here would wipe the KV cache and destroy conversation
      * context on every app switch — not a memory emergency, just a visibility change.
      *
-     * LOW_POWER background release (#2674): this path is not the only background release. On LOW_POWER
-     * devices [BackgroundEngineReleaseCoordinator] releases the engine on its own timer once the app has
-     * been backgrounded with the engine ready and idle for LOW_POWER_BACKGROUND_RELEASE_DELAY_MS. It does
-     * not wait for BACKGROUND (40+). FLAGSHIP and MID_RANGE have no timer and rely on this path alone.
+     * This path is not the only background release (#2674, #3264). [BackgroundEngineReleaseCoordinator] releases the engine
+     * on its own timer once the app has been backgrounded with the engine ready and idle, and does not wait for
+     * BACKGROUND (40+), which can come late or never.
      * Both paths call the same [InferenceEngine.releaseForMemoryPressure]. Overlap is safe: the engine claims
      * its ready flag with a compare-and-set under generationMutex (LOW-4, #2674), so only one caller tears
      * the engine down, and the other is a no-op.

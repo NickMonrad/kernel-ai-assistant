@@ -208,9 +208,9 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         initJob.join()
 
         assertTrue(initJob.isCancelled)
-        // M1: a cancel is not a kill, but the active guard must survive it.
+        // M1: the active guard survives a cancelled caller. The load itself ran to READY (#3264), so it counts as a clean launch.
         assertEquals(true, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED])
-        verify(exactly = 0) { editor.apply() }
+        assertEquals(1, killGuardStore[FLOAT32_KILL_GUARD_CLEAN_LAUNCHES])
     }
 
     @Test
@@ -343,6 +343,40 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         // guarded launch would write.)
         verify(exactly = 2) { editor.commit() }
         verify(exactly = 0) { editor.putInt(FLOAT32_KILL_GUARD_CLEAN_LAUNCHES, 1) }
+    }
+
+    @Test
+    fun `a kill soon after a reload does not guard the next launch once FLOAT32 was proven in the process`() = runBlocking {
+        // #3264: reply, release in the background, return (reload), leave again, Android kills the cached app.
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
+        every { anyConstructed<Engine>().createConversation(any()) } returns conversation
+        every {
+            conversation.sendMessageAsync(any<Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        } answers { callbacks.trySend(secondArg<MessageCallback>()).getOrThrow() }
+        engine.initialize(testConfig())
+        assertEquals(true, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED])
+        val results = async { engine.generate("hello").toList() }
+        nextCallback().onDone()
+        withTimeout(5_000) { results.await() }
+
+        engine.releaseForMemoryPressure()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && getPrivateField(engine, "engine") != null) Thread.sleep(25)
+        assertEquals(null, getPrivateField(engine, "engine"), "the teardown must release the engine")
+        engine.initialize(testConfig())
+        assertTrue(engine.isReady.value)
+        assertEquals(false, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED], "the reload must not write the marker again")
+
+        // The process dies here: a new engine on the same prefs is the next launch.
+        val mark = mark()
+        val nextLaunch = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        nextLaunch.float32KillGuardSurvivalOverrideMs = 3_600_000L
+        nextLaunch.initialize(testConfig())
+        val ready = readyLineSince(mark)
+        assertTrue(ready.contains("activation=FLOAT32"), ready)
+        // Launch-kill-launch protection stays: the new process has proven nothing yet, so it writes the marker.
+        assertEquals(true, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED])
     }
 
     @Test
