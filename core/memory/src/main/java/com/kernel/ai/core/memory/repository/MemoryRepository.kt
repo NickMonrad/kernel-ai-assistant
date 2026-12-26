@@ -156,11 +156,14 @@ interface MemoryRepository {
      */
     suspend fun undoForget(replyId: String? = null): ForgetUndone?
 
-    /** The messages, oldest first, that the forget with the reply [replyId] hid. Empty once it can't be undone any more (#2939). */
-    suspend fun messagesHiddenBy(replyId: String): List<MessageEntity>
+    /**
+     * The messages, oldest first, that the forget with the reply [replyId] hid and that state what was forgotten
+     * ([ForgetUndoNote.messagesToDelete]). Empty once it can't be undone any more (#2939).
+     */
+    suspend fun messagesToDelete(replyId: String): List<MessageEntity>
 
     /**
-     * Deletes [messageIds], which the question showed, and [talkIds]: only those that the forget with the reply [replyId] hid
+     * Deletes [messageIds], which the question showed, and [talkIds]: only those of [messagesToDelete]
      * or that are marked as talk about forgetting. Whole rows, with their index rows and vectors (#2939). They can't come back; an undo still brings
      * back the rest. Null, with nothing deleted, when that forget can't be undone any more. A failure deletes nothing.
      */

@@ -42,6 +42,9 @@ object ForgetUndo {
         /** [ForgetState.forgets] when this forget committed. Another number means that a later forget ran. */
         val forgets: Long,
     ) {
+        /** Those of [messageIds] that may be deleted for good (#2939). */
+        val toDelete: List<String> get() = messageIds.filter { it in note.messagesToDelete }
+
         /** What an undo can still bring back once the messages [ids] are deleted (#2939), or null when that is nothing. */
         fun without(ids: Set<String>): Held? = Held(
             core, episodic, links, linkedText, messageIds.filter { it !in ids }, indexRows.filter { it.messageId !in ids },
@@ -107,10 +110,10 @@ object ForgetUndo {
     @Synchronized
     fun isReply(messageId: String): Boolean = slot?.replyId == messageId
 
-    /** The messages that the forget with the reply [messageId] hid, while it can be undone (#2939). */
+    /** The messages that may be deleted after the forget with the reply [messageId], while it can be undone (#2939). */
     @Synchronized
-    internal fun hiddenMessages(messageId: String): List<String> =
-        slot?.takeIf { it.replyId == messageId && elapsedMs() < it.until && ForgetState.forgets() == it.held.forgets }?.held?.messageIds.orEmpty()
+    internal fun messagesToDelete(messageId: String): List<String> =
+        slot?.takeIf { it.replyId == messageId && elapsedMs() < it.until && ForgetState.forgets() == it.held.forgets }?.held?.toDelete.orEmpty()
 
     /** Takes what is held out, so it is used once. [replyId]: only when that is the reply to this forget; null for any. */
     @Synchronized
@@ -157,6 +160,8 @@ class ForgetUndoNote(
     val summaryIds: Set<String> = emptySet(),
     val dates: List<ImportantDateEntity> = emptyList(),
     val replacement: String? = null,
+    /** The hidden messages that state the forgotten fact. No other hidden message may be deleted (#2939). */
+    val messagesToDelete: Set<String> = emptySet(),
 )
 
 /** The messages that were deleted after a forget (#2939). */

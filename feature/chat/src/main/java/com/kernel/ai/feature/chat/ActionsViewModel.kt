@@ -30,6 +30,7 @@ import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
 import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.ContactChoiceStep
+import com.kernel.ai.core.skills.slot.quietIfLocked
 import com.kernel.ai.core.skills.slot.ReminderSlotReply
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
 import com.kernel.ai.core.skills.slot.SLOT_RETRY_APOLOGY
@@ -2517,7 +2518,7 @@ class ActionsViewModel @Inject constructor(
                 existingParams = existingParams,
                 missingSlot = missingSlot,
                 misses = misses,
-            ),
+            ).quietIfLocked(),
             originalQuery = originalQuery,
             inputMode = inputMode,
             questionId = questionId,

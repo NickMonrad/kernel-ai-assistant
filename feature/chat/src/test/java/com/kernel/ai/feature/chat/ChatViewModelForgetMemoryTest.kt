@@ -1116,7 +1116,7 @@ class ChatViewModelForgetMemoryTest {
         }
         every { ForgetUndo.repliedWith(any()) } answers { replyId = firstArg(); buttonReply.value = replyId }
         every { ForgetUndo.isReply(any()) } answers { firstArg<String>() == replyId }
-        coEvery { memoryRepository.messagesHiddenBy(any()) } returns shownInQuestion.mapIndexed { i, (id, text) ->
+        coEvery { memoryRepository.messagesToDelete(any()) } returns shownInQuestion.mapIndexed { i, (id, text) ->
             MessageEntity(id = id, conversationId = "c", role = if (i == 0) "user" else "assistant", content = text, thinkingText = null, timestamp = i.toLong(), forgetState = "forgotten")
         }
         coEvery { memoryRepository.deleteHiddenMessages(any(), any(), any()) } answers {
@@ -1225,7 +1225,7 @@ class ChatViewModelForgetMemoryTest {
             val vm = chatAfterForget()
             val isTold = second[1] == "yes, delete it"
             // The reply to the second forget has nothing of its own to delete.
-            if (isTold) coEvery { memoryRepository.messagesHiddenBy(any()) } returns emptyList()
+            if (isTold) coEvery { memoryRepository.messagesToDelete(any()) } returns emptyList()
             second.forEach { say(vm, it); advanceUntilIdle() }
             assertEquals(emptyList<Any>(), deleteCalls, "$second")
             assertFalse(vm.getConversationAsText().contains("4417"), "$second")

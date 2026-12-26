@@ -57,6 +57,12 @@ class DeleteMessagesRepliesTest {
         assertEquals("", ForgetMemoryReplies.canDelete(0))
         assertEquals(" To remove it from the chat too, say \"delete that message\" next.", ForgetMemoryReplies.canDelete(1))
         assertTrue(ForgetMemoryReplies.offersDelete("Forgotten." + ForgetMemoryReplies.canDelete(3)))
+        // Fewer than were hidden: it says so, and a hidden message that only shares words is not offered.
+        assertEquals("", ForgetMemoryReplies.canDelete(0, of = 13))
+        assertEquals(
+            " 2 of the messages say it outright. To remove them from the chat too, say \"delete those messages\" next.", ForgetMemoryReplies.canDelete(2, of = 15),
+        )
+        assertTrue(ForgetMemoryReplies.offersDelete(ForgetMemoryReplies.canDelete(1, of = 15)))
         assertFalse(ForgetMemoryReplies.offersDelete("Forgotten." + ForgetMemoryReplies.CAN_UNDO))
         listOf("delete that message", "delete those messages").forEach { assertTrue(ForgetUndoWords.isDeleteMessages(it)) }
     }

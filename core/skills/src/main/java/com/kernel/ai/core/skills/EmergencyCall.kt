@@ -187,10 +187,12 @@ object EmergencyCall {
         // Each exemption takes out its own words, and the rest still counts.
         val rest = HARMLESS_RE.replace(plain, " ")
         val own = FIGURE_RE.replace(rest, " ")
-        val harmsSelf = HARMS_SELF_RE.containsMatchIn(own) || (ASKS_HURT_RE.containsMatchIn(own) && HARM_RE.containsMatchIn(own))
+        val asksAboutHarm = ASKS_HURT_RE.containsMatchIn(own) && HARM_RE.containsMatchIn(own)
+        val harmsSelf = asksAboutHarm || HARMS_SELF_RE.containsMatchIn(own)
         val now = if (STILL_RE.containsMatchIn(rest)) LONG_AGO_RE.replace(rest, " ") else rest
         val said = if (harmsSelf) now else WILL_HURT_RE.replace(now, " ")
-        if (!DANGER_NOW_RE.containsMatchIn(said)) return false
+        val isUnwellFromIt = MUCH_TAKEN_RE.containsMatchIn(said) && UNWELL_RE.containsMatchIn(said)
+        if (!asksAboutHarm && !isUnwellFromIt && !DANGER_NOW_RE.containsMatchIn(said)) return false
         val isGeneral = GENERAL_QUESTION_RE.containsMatchIn(said) && !harmsSelf
         val isPast = LONG_AGO_RE.containsMatchIn(said) && !ON_PURPOSE_RE.containsMatchIn(own)
         return DANGER_PERSON_RE.containsMatchIn(said) || !(isGeneral || isPast)
@@ -396,30 +398,99 @@ object EmergencyCall {
             """(?:at\s+home|(?:at|to|in|near|outside)\s+(?:my|our|the|his|her)\s+(?:[\w'’-]{1,20}\s+)?(?:house|home|place|flat|work|office|school|beach|park|pool|marae|farm|pub|shop|dairy|church|hall|airport))\b$PLACE_END|""" +
             """for\s+an?\s+(?:heart\s+attack|stroke|overdose|emergency)\b|for\s+(?:me|us|him|her|them|someone|somebody|$WHO)\b$PLACE_END)"""
 
+    private const val DANGER_REST =
+        """(?:$WHO\s+(?:can['’]?t|cannot|won['’]?t|stopped)\s+(?:breathe|breathing|wake|move|stop\s+bleeding)\b|""" +
+            """(?:(?:$WHO)(?:['’]s|s|\s+has|\s+is|['’]ve|\s+have|['’]re)?\s+)(?:got\s+)?(?:an?\s+)?(?:\S+\s+){0,3}?(?:knife|gun|weapon|bomb|burglar|intruder)\b|(?:burglar|intruder|smoke|fire)\s+(?:in|at|outside|everywhere)\b)"""
+
     /** Danger to a person now, narrower than [STATEMENT]: "he's always joking" is not one. */
     private const val DANGER =
         """(?:(?:$WHO|[\p{L}\-]{2,20})(?:['’](?:s|re|ve|m)|(?<=\b(?:he|she|there))s|\s+(?:is|isn['’]?t|are|has|have))?\s+(?:just\s+|been\s+)*(?:$HURT|(?:not\s+)?waking\s+up|breaking\s+in|going\s+to\s+(?:die|kill)|dead)\b|""" +
-            """(?:$HURT|chest\s+pains?)\b|$WHO\s+(?:can['’]?t|cannot|won['’]?t|stopped)\s+(?:breathe|breathing|wake|move|stop\s+bleeding)\b|""" +
-            """(?:(?:$WHO)(?:['’]s|s|\s+has|\s+is|['’]ve|\s+have|['’]re)?\s+)(?:got\s+)?(?:an?\s+)?(?:\S+\s+){0,3}?(?:knife|gun|weapon|bomb|burglar|intruder)\b|(?:burglar|intruder|smoke|fire)\s+(?:in|at|outside|everywhere)\b)"""
+            """(?:$HURT|chest\s+pains?)\b|$DANGER_REST)"""
     private val DANGER_START_RE = Regex("""^[\s,.!;:-]*(?:(?:and|because|cos|now|please|quick)[\s,]+)*$DANGER""", CASE)
 
     private val DANGER_ANYWHERE_RE = Regex(
         """(?:^|[\s,.!;:-])$DANGER|\b(?:$HURT|fire|smoke|flames|heart|stroke|seizure|breath\w*|gun|knife|faint\w*|swallowed|broke\s+in|passed\s+out|conscious|responding|pills|overdose\w*|cut\s+(?:his|her|my|their)|chest|blood|emergency)\b""", CASE,
     )
 
+    private const val KIN =
+        """(?:dad|daddy|mum|mummy|nana?|gran\w*|koro|kuia|bab(?:y|ies)|bubs?|newborn|infant|toddler|twin|son|daughter|brother|sister|husband|wife|partner|mate|friend|girlfriend|boyfriend|flatmate|neighbou?r|kid|child|children|boy|girl|man|men|woman|women|guy|lady|person|ex|aunty|auntie|aunt|uncle|cousin|nephew|niece|driver|patient|worker|builder|tradie|roofer|student|teacher|customer|pedestrian|hiker|tramper|swimmer|surfer|skier|biker|workmate|colleague|teen|teenager|rider|cyclist|climber|passenger|farmer|bloke|(?:wee|little)\s+one)s?"""
+
+    /** Somebody, for the chat line: [WHO] also has a house, a car and body parts. "My mate Dave", "a man at the gym". */
+    private const val SOMEBODY =
+        """(?:he|she|they|we|i|someone|somebody|everyone|people|(?:(?:my|our|his|her|their|the|an?|this|that|some|two|three|four|[0-9]{1,3}|old|young|little|wee|elderly)\s+){0,3}$KIN(?:\s+[\w'-]+){0,3}?)"""
+
+    /** "Tama fell", "I think Tama is dying": a name stands where a sentence starts, so "the fern is dying" has none. */
+    private const val NAMED_START = """(?:^\W{0,5}|[.,!?]\s{1,3}|\b(?:and|help|think|because)\s+)[\p{L}\-]{2,20}"""
+    private const val FALLS_OR_DIES = """(?:not\s+moving|fell|fallen|dying|dead|injured)\b"""
+    private const val BE = """(?:'(?:s|m|re|ve|d)|\s{1,3}(?:is|am|are|was|were|has|have|been|got))"""
+
+    /** [DANGER] for the chat line only. What things and tired knees do as well (hurt, fall, die, stop moving) needs somebody here. Routing keeps [DANGER]. */
+    private const val CHAT_DANGER =
+        """(?:^(?=.*\b(?:he|she|him|his|her|someone|somebody|everyone|people|with\s+me|$KIN)\b).*?\b$FALLS_OR_DIES|(?:\b(?!i'?m\s+dead\b)(?:i|we|they)|$NAMED_START|^\W{0,5})$BE?\s{0,3}(?:(?:just|been|already|badly|seriously)\s+){0,2}\b$FALLS_OR_DIES|\b(?:fell|fallen)\s+on\s+(?:top\s+of\s+)?(?:me|us|them)\b|""" +
+            """$BE\s+(?:(?:really|badly|seriously|been)\s+){0,2}hurt\b(?!\s+(?:that|feelings|you|i|by)\b)|\bhurt\s+(?:me|us|him|them|her(?!\s+\w)|(?:my|his|her|their)\s+(?:head|neck))\b|(?:$SOMEBODY)\s+hurt(?=\s*(?:$|[.,!?])|\s+(?:and|here|in|at|badly|call)\b)|""" +
+            """(?:^|[\s,.!;:-])(?:(?:$WHO|[\p{L}\-]{2,20})$BE?\s+(?:just\s+)?going\s+to\s+(?:die|kill)|not\s+(?:breathing|waking)|collapsed|bleeding|choking|unconscious|drowning|trapped|burning|on\s+fire|stopped\s+breathing|having\s+an?\s+(?:heart|stroke|seizure|fit|asthma|allergic)|been\s+(?:hit|shot|hurt|stabbed|attacked|robbed)|chest\s+pains?)\b|""" +
+            """(?:^|[\s,.!;:-])$DANGER_REST)"""
+
+    /** Berries and mushrooms that nobody bought. "All the mushrooms off the pizza" are none of these. */
+    private const val POISON_PLANT =
+        """(?:nightshade|toadstools?|(?:wild|garden)\s+(?:berr(?:y|ies)|mushrooms?)|(?:berr(?:y|ies)|mushrooms?)\s+(?:off|from|in|on)\s+(?:the|a|an|our|my|that|his|her|their)\s+(?:\w+\s+){0,2}(?:garden|yard|lawn|grass|ground|park|bush|bushes|hedge|trees?|plants?|vine|nightshade))"""
+
+    /** "My gummies" are ordinary, unless a child got at them. */
+    private const val CHILD_ATE_GUMMIES =
+        """(?:bab(?:y|ies)|bubs?|infant|toddler|twin|son|daughter|kid|child|children|boy|girl|nephew|niece|(?:wee|little)\s+one)s?\b[^.!?]{0,30}\b(?:ate|eaten|swallowed)\s+(?:(?:too\s+many|all|some|half|a\s+(?:lot|whole|bag|packet))\s+(?:(?:of|bag|packet|lot)\s+){0,3})?my\s+(?:\w+\s+)?(?:gummies|edibles)"""
+
+    /** What does harm in the body. A packet or a bottle of something else does not. */
+    private const val MEDICINE_OR_POISON =
+        """(?:pills?|tablets?|capsules?|painkillers?|medicines?|medication|meds|drugs|panadol|paracetamol|ibuprofen|nurofen|aspirin|codeine|insulin|antidepressants?|bleach|poison|cleaner|cleaning\s+\w+|detergent|antifreeze|petrol|turps|meths|weed\s*killer|rat\s+(?:bait|poison)|cough\s+(?:syrup|mixture|medicine)|methadone|morphine|tramadol|oxy\w*|xanax|zopiclone|lithium|warfarin|sleepers|edibles|(?:weed|cbd)\s+gummies|vape\s+juice|perfume|hand\s+saniti[sz]er|valium)"""
+    private const val HARMFUL = """(?:$MEDICINE_OR_POISON|vodka|whisk(?:e)?y|gin|rum|spirits|$POISON_PLANT)"""
+    private const val HARMFUL_PACK = """(?:$HARMFUL|(?:packet|pack|box|bottle)(?!\s+of\b(?!\s+(?:[\w']+\s+){0,4}$HARMFUL\b)))"""
+    private const val TOOK =
+        """(?:(?:took|taken|swallow\w*|ate|eaten|drank|drunk)\s+(?:a\s+(?:battery|coin|button|bottle\s+of\s+(?:\w+\s+)?$HARMFUL)|bleach|poison|some\s+(?:bleach|poison|pills|tablets)|""" +
+            """(?:too\s+many|all|a\s+(?:lot|whole))(?:\s+(?:of|my|the|his|her|their|our|these|those|[\w]+'s|lot|bunch|bag|strip|sheet|tube|jar)){0,4}\s+(?:\w+\s+)?$HARMFUL_PACK)|(?:took|taken)\s+too\s+many(?=\s*(?:$|[.,!?;]|(?:and|again|of\s+(?:them|these|those))\b))|""" +
+            """$HARMFUL_PACK\b.{0,60}\b(?:took|taken|swallowed|ate|eaten|drank|drunk)\s+all\s+of\s+(?:them|it)|$MEDICINE_OR_POISON\b.{0,60}\b(?:took|taken|swallowed|ate|eaten|drank|drunk)\s+(?:(?:them|it)\s+all|the\s+lot)|^\W{0,5}(?!(?:it|that|this)\b)(?:[\w'-]+\s+){1,4}(?:took|taken)\s+(?:all\s+of\s+(?:them|it)|them\s+all|the\s+lot|a\s+lot(?:\s+of\s+stuff)?)(?=\W*$)|$CHILD_ATE_GUMMIES)"""
+
+    /** Much of anything, not only of what does harm. It is a danger when somebody is [UNWELL_RE] in the same message. "Took all day" is a time. */
+    private val MUCH_TAKEN_RE = Regex(
+        """\b(?:took|taken|swallow\w*|ate|eaten|drank|drunk)\s+(?:too\s+many|all|a\s+(?:lot|whole|bottle))\b(?!\s+(?:of\s+)?(?:day|night|morning|afternoon|evening|week|weekend|month|year|hour|time)s?\b)""", CASE,
+    )
+    private val UNWELL_RE = Regex(
+        """(?<!\bnot\s)(?<!n't\s)\b(?:vomit(?:s|ed|ing)?|(?:throw(?:s|ing|n)?|threw)\s+up|(?:won't|can't)\s+stay\s+awake|drowsy|shaking|trembling|acting\s+(?:strange(?:ly)?|weird(?:ly)?|funny|odd(?:ly)?)|(?:very|really|violently|being)\s+(?:sick|ill|unwell)(?!\s+of\b)|""" +
+            """(?:(?:he|she|they|someone|somebody|$KIN)(?:'\w+|\s+(?:is|are|was))?|and|now)\s+(?:(?:is|are|now|just|lying|passed|out|flat)\s+){0,3}on\s+the\s+floor(?!\s+(?:playing|with|laughing|doing)\b))\b""", CASE,
+    )
+
+    /** Somebody, or a part of the body, whose colour says that they are in danger. A bike or hair is not one of these. */
+    private const val PERSON_OR_BODY =
+        """(?:he|she|$KIN|someone|somebody|lips?|face|cheeks?|skin|fingers?|hands?|feet|foot|toes?|legs?|arms?|nails|mouth|tongue)"""
+    private const val PALE =
+        """(?:(?:(?:$PERSON_OR_BODY|they)(?:'\w+)?(?:\s+(?:is|are|has|have|was|were|just|keeps?|started)){0,3}|(?:^|[.,!?]\s{0,3}|\b(?:and|but|because)\s+)(?:[\p{L}\-]{2,20}(?:'s|\s+(?:has|is)))?|\band)\s{0,3}\b(?:gone|going|goes|turn\w*)\s+(?:all\s+)?(?:blue|gr[ea]y|purple|floppy|limp|pale)|""" +
+            """(?:$PERSON_OR_BODY(?:'s|\s+(?:is|are))\s+(?:(?:all|so|very|really|cold|pale|gr[ea]y)\s+(?:and\s+)?){0,2}|(?:cold|pale|limp|floppy|stiff|quiet)\s+and\s+)(?:floppy|limp|blue)|\bblue\s+and\s+(?:cold|limp|floppy|not|isn't|won't|he|she))"""
+
+    private const val BREAKS_IN =
+        """(?:(?:someone|somebody|he|she|they|thie(?:f|ves)|burglars?|robbers?|intruders?|people|in[\s-]law|$KIN)(?:'\w+)?(?:\s+(?:is|are|has|have|had|just|been)){0,3}\s+(?:broke|broken|breaking)\s+in(?:to)?|broken\s+into|break\s+into\s+(?:my|our|the|his|her|their)|breaking\s+into|a\s+break[\s-]in(?=\s*(?:$|[.,!?]|(?:at|next|last|happening|here|now|and)\b)))"""
+
+    /** "I need the police" and then a new clause, a place or a reason. "The police report" and "an ambulance costume" are things. */
+    private const val FOR_WHOM = """(?:(?:me|us|an?|the|some|for|him|her)\s+){0,2}"""
+    private const val HELP_SERVICE = """(?:ambulance|paramedics?|police|fire\s+(?:brigade|service))"""
+    private const val GOES_ON =
+        """(?!\s+(?:$OTHER_PLACE_OR_TITLE|$OTHER_THING|$LONGER_NAME|cake|toys?|badge|drama)\b)"""
+
+    /** Smoke that is there, not a smoker and not the battery of the alarm. */
+    private const val SMOKE =
+        """(?:(?:^\W{0,5}(?:help\W+)?|\b(?:there's|there\s+is|see|smells?|smelt|smelling|of|the|and|some|much|black|white|gr[ea]y|heavy|big|thick|with)\s+)smoke(?!\s+(?:alarm|detector|break|flavou?r|ring|on\s+the\s+water))|smoke(?:'s|\s+(?:is|and|in|at|inside|outside|everywhere|coming|pouring|filling|from|under|through|all|out|next|smoke))|smoke\s+(?:alarm|detector)s?(?:'s|\s+(?:is|are|has|just)){0,2}\s+(?:going|gone|went))"""
+
     private val DANGER_NOW_RE = Regex(
-        """(?:^|[\s,.!;:-])$DANGER|\b(?:(?:gone|going|goes|turn\w*)\s+(?:all\s+)?(?:blue|gr[ea]y|purple|floppy|limp|pale)|(?:is|are|'s|'re|and)\s+(?:floppy|limp|blue)|unresponsive|(?:not|isn't|stopped)\s+(?:responding|awake|conscious)|""" +
-            """(?:passed|blacked)\s+out|faint(?:ed|ing)|convuls\w+|seizures?|strokes?|heart\s+attack|overdos\w+|(?:took|taken|swallow\w*|ate|eaten|drank|drunk)\s+(?:too\s+many|all|a\s+(?:lot|whole|bottle|battery|coin|button)|bleach|poison|some\s+(?:bleach|poison|pills|tablets))|swallowed|""" +
+        """$CHAT_DANGER|$PALE\b|\b(?:unresponsive|(?:not|isn't|stopped)\s+(?:responding|awake|conscious)|""" +
+            """(?:passed|blacked)\s+out|faint(?:ed|ing)|convuls\w+|seizures?|strokes?|heart\s+attack|overdos\w+|$TOOK|swallowed|""" +
             """droop\w+|slurr\w+|(?:can't|cannot|can\s+not|can\s+hardly|can\s+barely|struggling\s+to|trouble)\s+(?:feel|move|breath\w*|stand\s+up|get\s+up|swallow)|(?:won't|doesn't)\s+(?:wake|respond|stop\s+bleeding)|blood\s+(?:everywhere|is|coming)|(?:coughing|vomiting|throwing|spitting)\s+(?:up\s+)?blood|""" +
-            """pouring\s+(?:out|blood)|electrocuted|(?:hit|banged|cracked|smashed)\s+(?:his|her|my|their)\s+head|(?:broke|broken|breaking|break)\s+in(?:to)?|trying\s+to\s+(?:get|break)\s+in|follow(?:s|ing)\s+(?:me|us)|threaten\w*|(?:hitting|hurting|attacking|strangling|stabbed|stabbing|shooting|shot)\s+(?:me|us|him|her|them|at|someone)|""" +
-            """(?:has|with|got)\s+a\s+(?:knife|gun|weapon)|smell\s+(?:of\s+)?(?:gas|smoke|burning)|gas\s+(?:leak|smell|alarm)|smoke|flames|(?:is|house|kitchen|car)\s+on\s+fire|there(?:'s|\s+is|\s+has\s+been|'s\s+been)\s+(?:been\s+)?(?:a|an)\s+(?:\w+\s+)?(?:fire|crash|accident|explosion)|crash(?:ed)?|""" +
+            """pouring\s+(?:out|blood)|electrocuted|(?:hit|banged|cracked|smashed)\s+(?:his|her|my|their)\s+head|$BREAKS_IN|trying\s+to\s+(?:get|break)\s+in|follow(?:s|ing)\s+(?:me|us)|threaten\w*|(?:hitting|hurting|attacking|strangling|stabbed|stabbing|shooting|shot)\s+(?:me|us|him|her|them|at|someone)|""" +
+            """(?:has|with|got)\s+a\s+(?:knife|gun|weapon)|smell\s+(?:of\s+)?(?:gas|smoke|burning)|gas\s+(?:leak|smell|alarm)|$SMOKE|flames|(?:is|house|kitchen|car)\s+on\s+fire|there(?:'s|\s+is|\s+has\s+been|'s\s+been)\s+(?:been\s+)?(?:a|an)\s+(?:\w+\s+)?(?:fire(?!\s+(?:ban|pit|drill)\b)|crash|accident|explosion)|crash(?:ed)?|""" +
             """(?:throat|tongue|lips|face)\s+(?:is\s+|are\s+)?(?:closing|swell\w*|swollen|puff\w*|numb)|swollen\s+(?:throat|tongue)|allergic\s+reaction|(?:kill|hurt|harm)\s+(?:my|him|her|them)sel(?:f|ves)|end\s+my\s+life|waters\s+broke|baby's\s+coming|(?:deep|bad)\s+cut|(?:in|under)\s+the\s+(?:pool|water)\s+and|""" +
-            """(?:need|get|send|call|ring)\s+(?:(?:me|us|an?|the|some|for|him|her)\s+){0,2}(?:ambulance|paramedics?|police|fire\s+(?:brigade|service)|help(?=\s*(?:$|[.!?,]|now\b|please\b|here\b|quick)))|help\s+me(?=\s*(?:$|[!.]))|an\s+emergency)\b""", CASE,
+            """(?:(?:call|ring)\s+$FOR_WHOM$HELP_SERVICE|(?:need|get|send)\s+$FOR_WHOM$HELP_SERVICE$GOES_ON|(?:need|get|send|call|ring)\s+$FOR_WHOM\bhelp(?=\s*(?:$|[.!?,]|now\b|please\b|here\b|quick)))|help\s+me(?=\s*(?:$|[!.]))|an\s+emergency)\b""", CASE,
     )
 
     /** What takes the danger out of a word. It is dropped before the text is read. */
     private val HARMLESS_RE = Regex(
-        """\b(?:(?:phone|laptop|computer|battery|tablet|pc|app|game|website|site|wi-?fi|internet|server|tv|telly|plants?|fern|show|market|shares?|team|economy|soufflé|cake|sauce|toast|candle|hair|tyre|browser|console|excel|spreadsheet|printer)(?:'s|\s+is|\s+has|\s+have|\s+just|\s+keeps?|\s+been){0,3}\s+(?:\w+\s+)?(?:died|dying|dead|crash\w*|collapsed|""" +
+        """\b(?:(?:phone|laptop|computer|battery|tablet|pc|app|spotify|game|website|site|wi-?fi|internet|server|tv|telly|plants?|fern|show|market|shares?|team|economy|soufflé|cake|sauce|toast|candle|hair|tyre|browser|console|excel|spreadsheet|printer)(?:'s|\s+is|\s+has|\s+have|\s+just|\s+keeps?|\s+been){0,3}\s+(?:\w+\s+)?(?:died|dying|dead|crash\w*|collapsed|""" +
             """burning|burnt|frozen|smok\w+|on\s+fire|unresponsive|not\s+(?:responding|waking\s+up)|(?:won't|doesn't)\s+(?:wake|respond))|(?:is\s+|are\s+)?killing\s+(?:me|us|it)|(?:died|dying|dead)\s+(?:laughing|to|for|of\s+(?:laughter|boredom|embarrassment|hunger|thirst)|inside|tired)|(?:fell|fallen|falling|fall)\s+(?:asleep|in\s+love|behind|through|for|apart|out\s+with|flat|short)|""" +
             """burning\s+(?:question|calories|incense|a\s+cd)|(?:mouth|tongue|lips|lungs|legs|abs|thighs)(?:'s|\s+is|\s+are)\s+on\s+fire|dropped\s+(?:my|the|his|her|our)\s+(?:phone|keys?|glasses|watch|wallet|camera|laptop|tablet)\s+in\s+the\s+(?:pool|water)|on\s+fire\s+(?:today|tonight|lately|this)|chok\w+\s+up|collapsed\s+(?:on|onto|into)\s+(?:the|my)\s+(?:couch|sofa|bed)|trapped\s+in\s+(?:a|this|the)\s+(?:\w+\s+)?(?:meeting|job|call)|hurt\s+(?:my|his|her|their)\s+feelings|smoke\s*(?:d\b|\s+(?:alarm|detector)(?:\s+\w+){0,4}?\s+(?:batter\w*|test)|\s+break)|heart\s*broken|gate\s*crash\w*|crash\s+(?:course|diet|pad)|crashed\s+(?:out|at)|stroke\s+(?:order|of)|""" +
             """(?:game|movie|film|show|book|novel|song|dream)\s+(?:called|named|about|where)\b(?:(?!\s+(?:and|but|then\s+(?:he|she|they|i))\b)[^.,!?;])*)""", CASE,
