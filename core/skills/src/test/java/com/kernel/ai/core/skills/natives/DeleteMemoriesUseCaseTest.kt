@@ -5,6 +5,7 @@ import com.kernel.ai.core.memory.repository.ForgetMemorySource
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import com.kernel.ai.core.memory.repository.ForgetState
 import com.kernel.ai.core.memory.repository.MemoryRepository
+import com.kernel.ai.core.memory.repository.MemoryStatus
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -310,6 +311,17 @@ class DeleteMemoriesUseCaseTest {
         )
         useCase.deleteAllEpisodic()
         coVerify(exactly = 1) { repository.forgetMemoriesAndMessages(emptyList(), listOf("x", "y"), emptyList()) }
+    }
+
+    @Test
+    fun `clearing takes the archived memories too`() = runBlocking {
+        every { repository.observeEpisodicMemories() } returns flowOf(
+            listOf("used" to MemoryStatus.ACTIVE, "old" to MemoryStatus.ARCHIVED).map { (id, status) ->
+                EpisodicMemoryEntity(id = id, conversationId = "chat", content = id, createdAt = 0L, status = status)
+            },
+        )
+        useCase.deleteAllEpisodic()
+        coVerify(exactly = 1) { repository.forgetMemoriesAndMessages(emptyList(), listOf("used", "old"), emptyList()) }
     }
 
     @Test

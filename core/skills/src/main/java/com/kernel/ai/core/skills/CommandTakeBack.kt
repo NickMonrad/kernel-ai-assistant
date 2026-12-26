@@ -432,7 +432,7 @@ internal class CommandTakeBack(private val routeTurn: (String) -> RouteResult) {
     /** "I won't call 111." For "Emergency!" and "Call 111, I've fallen." there is no such short form. */
     private fun wontCall(help: String): String = if (verbOf(help) in CALL_VERBS && ',' !in help) wont(help) else "don't make that call"
 
-    private fun nothingDone(input: String) = RouteResult.Clauses(
+    fun nothingDone(input: String) = RouteResult.Clauses(
         input = input.trim(),
         clauses = emptyList(),
         handOff = null,

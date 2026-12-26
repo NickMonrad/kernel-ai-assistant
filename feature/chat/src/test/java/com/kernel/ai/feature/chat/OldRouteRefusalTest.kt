@@ -33,8 +33,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 /**
- * #3167: a refused call where the whole turn is with the model, not beside a command that ran. The expected lines were written by this
- * test on `dev` before #3167 (`OLD_ROUTE_OUT=<file>`), so what is shown, stored, spoken, run and sent to the model stays as it was.
+ * #3183: a refused call where the whole turn is with the model, not beside a command that ran. The app's line comes first, claims go and
+ * advice stays. To write the expected lines again after a wanted change: `OLD_ROUTE_OUT=<file>`, then read every line of it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OldRouteRefusalTest : ChatViewModelTestFixture() {
@@ -118,7 +118,7 @@ class OldRouteRefusalTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `30 turns are as they were on dev`() = runTest(dispatcher) {
+    fun `30 turns keep the advice and lose the claims`() = runTest(dispatcher) {
         val replies = listOf(
             "", "Lie him down and keep him warm.", "Calling 111 now.", "I've texted Mum.", "An ambulance has been called. Stay with him.",
             "Message sent.", "Is he breathing?", "Done!", "Press on the wound. I've called 111.", "Wait until help is on its way.",
@@ -136,7 +136,7 @@ class OldRouteRefusalTest : ChatViewModelTestFixture() {
         }
         assertEquals(30, lines.size)
         System.getenv("OLD_ROUTE_OUT")?.let { java.io.File(it).writeText(lines.joinToString("\n", postfix = "\n")) }
-        val expected = checkNotNull(javaClass.getResource("/old-route-refusals-3167.txt")).readText().trimEnd().lines()
+        val expected = checkNotNull(javaClass.getResource("/old-route-refusals-3183.txt")).readText().trimEnd().lines()
         assertEquals(expected, lines)
     }
 }

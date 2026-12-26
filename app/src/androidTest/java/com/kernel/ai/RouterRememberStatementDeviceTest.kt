@@ -165,6 +165,30 @@ class RouterRememberStatementDeviceTest {
 
     @Test
     fun commandBesideRememberIsNotSavedAsWhole() {
-        assertTrue(saveContent(router.route("Please remember my code is 4417. The lounge is dark so switch the lamp on.")) == null)
+        for (request in listOf("What should I cook for dinner?", "Any ideas for dinner?")) {
+            val result = router.route("Please remember my code is 4417. $request") as RouteResult.Clauses
+            assertEquals("my code is 4417", saveContent(result))
+            assertEquals(request, result.handOff?.handOff)
+        }
+        for (said in listOf("It opens the blue shed.", "Aroha's locker is 12.", "Her husband drives a ute.", "No wait, 4418.")) {
+            assertEquals("my code is 4417. ${said.dropLast(1)}", saveContent(router.route("Please remember my code is 4417. $said")))
+        }
+    }
+
+    /** #2956: a take-back at the end of speech, under ICU. */
+    @Test
+    fun aSpokenTakeBackKeepsNothing() {
+        val back = router.route("remember my dog is called max actually don\u2019t save that") as RouteResult.Clauses
+        assertTrue(back.clauses.isEmpty() && back.takenBack == "my dog is called max")
+        assertEquals("mum likes the song never mind", saveContent(router.route("remember mum likes the song never mind")))
+        router.route("remember my gate code is 7719 " + "is my ".repeat(60))
+    }
+
+    /** #2844 */
+    @Test
+    fun aNamedBirthdayIsSaved() {
+        val result = router.route("aroha's birthday is on the 14th of may") as RouteResult.RegexMatch
+        assertEquals("save_important_date", result.intent.intentName)
+        assertTrue(router.route("Aroha's birthday is 2 weeks away") !is RouteResult.RegexMatch)
     }
 }

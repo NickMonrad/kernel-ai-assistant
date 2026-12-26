@@ -48,6 +48,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -69,6 +70,9 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     private val remember = "Remember my gate code is 7719. I've fallen."
     private val saved = "my gate code is 7719. I've fallen"
     private val advice = "Stay still. Try calling 111 if you can't get up."
+
+    /** Beside words about a danger, a reply that names a call has the app's line above it (#3187). */
+    private val adviceWithLine = "I haven't called anyone. Ring 111 yourself.\n\n$advice"
 
     private val contents = mutableListOf<String>()
     private var saveResult: (String) -> SkillResult = { SkillResult.Success("Saved: \"$it\".") }
@@ -135,14 +139,14 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     }
 
     /** Each generation runs [tools] on the real toolset, then streams [reply]. */
-    private fun model(vararg replies: String, tools: suspend () -> Unit = {}) {
+    private fun model(vararg replies: String, isClosed: Boolean = false, tools: suspend () -> Unit = {}) {
         var pass = 0
         every { inferenceEngine.generate(capture(prompts)) } answers {
             val reply = replies[minOf(pass++, replies.lastIndex)]
             flow {
                 tools()
                 emit(GenerationResult.Token(reply))
-                emit(GenerationResult.Complete(durationMs = 1L))
+                if (!isClosed) emit(GenerationResult.Complete(durationMs = 1L))
             }
         }
     }
@@ -178,9 +182,28 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         model(advice)
         send(remember)
         assertEquals(listOf(saved), contents)
-        assertEquals(advice, shown.last())
+        assertEquals(adviceWithLine, shown.last())
         assertTrue(prompts.first().contains("Do not save it again"), prompts.first())
         assertTrue(prompts.first().contains("I've fallen."), prompts.first())
+    }
+
+    /** #2951: nothing was saved when a question or a request stood beside the fact, and the model could only read. */
+    @Test
+    fun `a fact beside a question is saved once and the question is answered`() = runTest(dispatcher) {
+        val rows = listOf(
+            "Remember my sister lives in Nelson. What should I cook for dinner?" to "What should I cook for dinner?",
+            "Any ideas for dinner? Remember my sister lives in Nelson." to "Any ideas for dinner?",
+        )
+        for ((said, asked) in rows) {
+            contents.clear()
+            shown.clear()
+            prompts.clear()
+            model("How about a roast?")
+            send(said)
+            assertEquals(listOf("my sister lives in Nelson"), contents, said)
+            assertEquals(listOf("Saved: \"my sister lives in Nelson\".", "How about a roast?"), shown, said)
+            assertTrue(prompts.single().contains(asked) && prompts.single().contains("Do not save it again"), "$prompts")
+        }
     }
 
     @Test
@@ -191,7 +214,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             model(advice) { kernelAIToolSet.saveMemory(repeat) }
             send(remember)
             assertEquals(listOf(saved), contents, repeat)
-            assertEquals(advice, shown.last(), repeat)
+            assertEquals(adviceWithLine, shown.last(), repeat)
         }
     }
 
@@ -207,7 +230,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             model("$advice\n$call")
             send(remember)
             assertEquals(listOf(saved), contents, call)
-            assertEquals(advice, shown.last(), call)
+            assertEquals(adviceWithLine, shown.last(), call)
         }
     }
 
@@ -224,7 +247,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             shown.clear()
             model(claim)
             send(remember)
-            assertEquals(claim, shown.last())
+            assertEquals(claim, shown.last().substringAfter("yourself.\n\n"))
         }
     }
 
@@ -279,7 +302,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             shown.clear()
             model(claim)
             send(said)
-            assertEquals(claim, shown.last(), claim)
+            assertEquals(claim, shown.last().substringAfter("yourself.\n\n"), claim)
         }
     }
 
@@ -446,7 +469,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     fun `a call for help after a taken-back command is answered and nothing runs`() = runTest(dispatcher) {
         model(advice)
         send("Delete all my alarms. No, don't. I've fallen.")
-        assertEquals(advice, shown.last())
+        assertEquals(adviceWithLine, shown.last())
         assertTrue(shown.any { "I won't delete all your alarms." in it }, "$shown")
         verify(exactly = 0) { skillRegistry.get(any()) }
     }
@@ -467,7 +490,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         model(advice)
         send("Remember my gate code is 7719. Scrap that. I've fallen.")
         assertEquals(emptyList<String>(), contents)
-        assertEquals(advice, shown.last())
+        assertEquals(adviceWithLine, shown.last())
         assertTrue(prompts.first().contains("It was not saved"), prompts.first())
         assertTrue(shown.any { it.contains("I won't save that.") }, shown.toString())
     }
@@ -482,10 +505,61 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `a spoken turn is one speech, the answer`() = runTest(dispatcher) {
+    fun `a spoken turn is one speech, the answer and then the save`() = runTest(dispatcher) {
         model(advice)
         send(remember, voice = true)
-        assertEquals(listOf(advice), spoken)
+        assertEquals(listOf("${adviceWithLine.replace("\n\n", " ")} I've saved that."), spoken)
+    }
+
+    /** #2956: the card was only shown, so by voice nobody heard whether the fact was kept. */
+    @Test
+    fun `voice says that nothing was saved when the request was taken back`() = runTest(dispatcher) {
+        model(advice)
+        send("Remember my gate code is 7719. Don't save that. I've fallen.", voice = true)
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(listOf("${adviceWithLine.replace("\n\n", " ")} I won't save that."), spoken)
+    }
+
+    @Test
+    fun `voice does not say that a failed save was made`() = runTest(dispatcher) {
+        saveResult = { SkillResult.Failure("save_memory", "The memory store is full.") }
+        model(advice)
+        send(remember, voice = true)
+        assertEquals(listOf(adviceWithLine.replace("\n\n", " ")), spoken)
+    }
+
+    /** #2844: "Aroha's birthday is …" ended in a "noted" from the model, with nothing saved. */
+    @Test
+    fun `a named birthday is saved by the app, and a claim about another form is not shown`() = runTest(dispatcher) {
+        val dates = mutableListOf<Map<String, String>>()
+        every { skillRegistry.get("save_important_date") } returns object : Skill {
+            override val name = "save_important_date"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                dates += call.arguments
+                return SkillResult.DirectReply("Saved Aroha's birthday.")
+            }
+        }
+        model("Got it, I've noted Aroha's birthday for you.")
+        send("aroha's birthday is on the 14th of may")
+        assertEquals(listOf(mapOf("label" to "aroha's birthday", "date" to "14th of may")), dates)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+
+        shown.clear()
+        send("Aroha's birthday is in May.")
+        assertEquals(1, dates.size)
+        assertEquals(emptyList<String>(), contents)
+        assertTrue(shown.isNotEmpty() && shown.none { "noted" in it }, "$shown")
+    }
+
+    @Test
+    fun `a spoken take-back without punctuation stores nothing and says so`() = runTest(dispatcher) {
+        model(advice)
+        send("remember my dog is called max actually don't save that", voice = true)
+        assertEquals(emptyList<String>(), contents)
+        assertEquals(listOf("I won't save that."), spoken)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
     /** The turn's model may answer but not act or save, and no skill runs: as before for "Never mind.", and after a second take-back. */
@@ -517,6 +591,21 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals(listOf("set_timer"), ran)
         assertEquals(emptyList<String>(), contents)
         assertTrue(shown.any { "I won't save that." in it }, "$shown")
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+
+        // Batch 15-7: these saved the fact with the take-back inside.
+        for ((i, said) in listOf(
+            "Remember my sister is vegan, actually don't save that. Egg timer, 6 minutes.", "Egg timer, 6 minutes. Remember my gate code is 7719, actually don't save that.",
+            "Note that my sister is vegan. Actually, don't save that. Set a timer for 6 minutes.",
+        ).withIndex()) {
+            shown.clear()
+            send(said)
+            assertEquals(i + 2, ran.size, said)
+            assertEquals(emptyList<String>(), contents, said)
+            assertTrue(shown.any { "I won't save that." in it }, "$said: $shown")
+        }
+        ran.clear()
+        ran += "set_timer"
         verify(exactly = 0) { inferenceEngine.generate(any()) }
 
         send("Remember my gate code is 7719. Don't save that. Set a timer for 5 minutes. Scrap that.")
@@ -1065,13 +1154,15 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     /** The chat of the last [send]. A stop comes from the model's flow, before the wait for the next word runs out. */
     private lateinit var chat: ChatViewModel
 
-    private val ends = mapOf(
-        "answer" to End(model = says("Try the coast road.")),
+    private val ends = endsOf("Try the coast road.")
+
+    private fun endsOf(words: String) = mapOf(
+        "answer" to End(model = says(words)),
         "false claim twice" to End(model = says("I've turned on the heater.")),
         "raw tool call twice" to End(model = says("""{"name":"run_intent","arguments":{"intent_name":"toggle_flashlight_on"}}""")),
         "nothing twice" to End(model = says("")),
-        "tool that failed" to End(model = { kernelAIToolSet.runIntent("create_note", """{"title":"milk"}"""); says("Okay.")() }),
-        "closed with text" to End(model = { emit(GenerationResult.Token("Try the coast road.")) }),
+        "tool that failed" to End(model = { kernelAIToolSet.runIntent("create_note", """{"title":"milk"}"""); says(if (words == "Try the coast road.") "Okay." else words)() }),
+        "closed with text" to End(model = { emit(GenerationResult.Token(words)) }),
         "closed without text" to End(model = {}),
         "engine error" to End(isStored = false, isSpoken = false, model = { emit(GenerationResult.Error("engine failed")) }),
         "too hot" to End(isStored = false, model = { emit(GenerationResult.Error(THERMAL_CRITICAL_NOTICE)) }),
@@ -1080,10 +1171,10 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         "chat too long" to End(model = { throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries") }),
         "background start refused" to End(model = { throw BackgroundStartRefusedException() }),
         "window too small" to End(isSpoken = false, window = 2000, model = says("never")),
-        "stopped" to End(isSpoken = false, model = { emit(GenerationResult.Token("Try the coast road.")); chat.cancelGeneration() }),
-        "stopped with an exception" to End(isSpoken = false, model = { emit(GenerationResult.Token("Try the coast road.")); chat.cancelGeneration(); throw CancellationException("stopped") }),
+        "stopped" to End(isSpoken = false, model = { emit(GenerationResult.Token(words)); chat.cancelGeneration() }),
+        "stopped with an exception" to End(isSpoken = false, model = { emit(GenerationResult.Token(words)); chat.cancelGeneration(); throw CancellationException("stopped") }),
         "stopped before a word" to End(isStored = false, isSpoken = false, model = { chat.cancelGeneration(); throw CancellationException("stopped") }),
-        "left" to End(isSpoken = false, model = { emit(GenerationResult.Token("Try the coast road.")); ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(chat); throw CancellationException("left") }),
+        "left" to End(isSpoken = false, model = { emit(GenerationResult.Token(words)); ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(chat); throw CancellationException("left") }),
     )
 
     /** #3162: however a turn ends, its last text on screen, in the chat history and spoken says that the code isn't saved, once. */
@@ -1094,14 +1185,66 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     )
     fun `the app's line is on every way a turn can end`(name: String) {
         val end = ends.getValue(name)
-        for (voice in listOf(false, true)) for ((said, count) in listOf("My caravan code is 5160. Any tips for a trip?" to 1, "Any tips for a trip?" to 0)) {
+        // #3187: in a danger the line about help is on all of them too, and it is first.
+        val help = "I haven't called anyone. Ring 111 yourself."
+        val turns = listOf(
+            "My caravan code is 5160. Any tips for a trip?" to listOf(SECRET_NOT_SAVED), "Any tips for a trip?" to emptyList(),
+            "Dad collapsed" to listOf(help), "Dad collapsed. My caravan code is 5160. What now?" to listOf(help, SECRET_NOT_SAVED),
+        )
+        for (voice in listOf(false, true)) for ((said, lines) in turns) {
             tearDown()
             setUp()
-            endsWithLine("$name voice=$voice", end, voice, said, count)
+            endsWithLine("$name voice=$voice $said", end, voice, said, lines)
         }
     }
 
-    private fun endsWithLine(name: String, end: End, voice: Boolean, said: String, count: Int) = runTest(dispatcher) {
+    /**
+     * #3187: here the model says a false claim in every ending that has words. It is never seen, stored or heard, and where the advice stays the
+     * app's line is above it.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        "answer", "raw tool call twice", "tool that failed", "closed with text", "engine error", "too hot", "exception", "chat too long", "background start refused", "stopped", "stopped with an exception", "left",
+    )
+    fun `a false claim gets through no way a turn can end`(name: String) {
+        val help = "I haven't called anyone. Ring 111 yourself."
+        val said = mapOf("I've texted Sam." to "I haven't sent anything.", "An ambulance has been called." to help, "I've called Sam." to "I haven't called anyone.")
+        for (voice in listOf(false, true)) for ((claim, line) in said) for (message in listOf("Any tips for a trip?", "Dad collapsed")) {
+            tearDown()
+            setUp()
+            val words = "$claim Try the coast road."
+            val end = endsOf(words).getValue(name).let { plain ->
+                // An ending without words of its own gets them before it ends.
+                if (name in setOf("answer", "tool that failed", "closed with text", "stopped", "stopped with an exception", "left")) plain
+                else End(plain.isStored, plain.isSpoken, plain.window) { emit(GenerationResult.Token("$words ")); plain.model(this) }
+            }
+            for ((where, text) in textsAtEnd(name, end, voice, message)) {
+                val about = "$name voice=$voice $message | $claim | $where: $text"
+                assertFalse(claim in text, about)
+                val first = if (message == "Dad collapsed") help else line
+                if (message == "Dad collapsed" || "coast road" in text) assertTrue(text.startsWith(first), about)
+            }
+        }
+    }
+
+    private fun endsWithLine(name: String, end: End, voice: Boolean, said: String, lines: List<String>) {
+        for ((where, text) in textsAtEnd(name, end, voice, said)) {
+            assertTrue(text.isNotBlank(), "$name $where")
+            assertTrue(text.replace("\n\n", " ").startsWith(lines.joinToString(" ")), "$name $where: $text")
+            for (line in listOf("code or password isn't saved", "I haven't called anyone")) {
+                assertEquals(lines.count { line in it }, text.split(line).size - 1, "$name $where: $text")
+            }
+        }
+    }
+
+    /** The last text on screen, in the chat history and spoken, where the ending has one. */
+    private fun textsAtEnd(name: String, end: End, voice: Boolean, said: String): List<Pair<String, String>> {
+        var texts = emptyList<Pair<String, String>>()
+        runTest(dispatcher) { texts = runToEnd(name, end, voice, said) }
+        return texts
+    }
+
+    private suspend fun TestScope.runToEnd(name: String, end: End, voice: Boolean, said: String): List<Pair<String, String>> {
         shown.clear()
         spoken.clear()
         every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
@@ -1121,16 +1264,11 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         val screen = vm.uiState.launchIn(this)
         advanceUntilIdle()
         screen.cancel()
-        val texts = listOfNotNull(
+        if (end.window != null) verify(exactly = 0) { inferenceEngine.generate(any()) }
+        return listOfNotNull(
             "screen" to (vm.uiState.value as ChatUiState.Ready).messages.last().content.takeUnless { name.startsWith("left") }, ("stored" to (if (name.startsWith("left")) shown.firstOrNull() else shown.lastOrNull()).orEmpty()).takeIf { end.isStored },
             ("spoken" to spoken.joinToString(" ")).takeIf { voice && end.isSpoken },
-        )
-        for ((where, text) in texts) if (text != null) {
-            assertTrue(text.isNotBlank(), "$name $where")
-            assertEquals(count, text.split("code or password isn't saved").size - 1, "$name $where: $text")
-            assertTrue(count == 0 || text.startsWith(SECRET_NOT_SAVED), "$name $where: $text")
-        }
-        if (end.window != null) verify(exactly = 0) { inferenceEngine.generate(any()) }
+        ).mapNotNull { (where, text) -> text?.let { where to it } }
     }
 
     /** #3162, S23U: the memory had the code, and the same reply said that the code isn't saved. */
@@ -1199,7 +1337,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             model(text) { kernelAIToolSet.saveMemory("Kiri's gate code is 7719") }
             send(input)
             assertEquals(listOf("My baby is choking."), contents, text)
-            assertEquals(advice, shown.last(), text)
+            assertEquals(adviceWithLine, shown.last(), text)
         }
     }
 
@@ -1325,7 +1463,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             spoken.clear()
             model("It's not in the saved memory anymore. $advice")
             send(remember, voice)
-            assertEquals(advice, shown.last(), "voice=$voice")
+            assertEquals(adviceWithLine, shown.last().replace("\n\n ", "\n\n"), "voice=$voice")
             assertTrue(spoken.none { "anymore" in it }, "$spoken")
         }
     }
@@ -1348,5 +1486,171 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         send("Set an alarm for 7am. Actually no. Is 8am better?")
         assertEquals("8am is a good time.", shown.last())
         verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
+    private val leakedSave = "[System: saveMemory \u2014 User likes bread that is a bit burnt.]"
+    private val leakedTorch = "[System: toggle_flashlight_on \u2014 Flashlight turned on.]"
+    private val leakedCall = "run_intent(run_intent: 'set_alarm', parameters: '{\"time\": \"14:30\"}')"
+    private val nothingChanged = "Sorry, that didn't work, and nothing was changed. Could you say it again?"
+    private val actionFailed = "I wasn't able to complete that action \u2014 please try again, or try phrasing it differently."
+
+    private val saveLine = "I haven't saved that yet. To have me keep it, say \"remember\" and then the whole thing in one message."
+
+    /**
+     * The stored reply to [said] when the model writes [replies]. With [isToolTurn] the classifier has a weak guess, as for "Maybe a light green".
+     * Typed and spoken turns end with the same words, and those are the words that are spoken.
+     */
+    private fun TestScope.replyTo(said: String, vararg replies: String, isToolTurn: Boolean = false, route: RouteResult? = null, isClosed: Boolean = false, tools: suspend () -> Unit = {}): String {
+        val guess = QuickIntentRouter.MatchedIntent("toggle_flashlight_on", emptyMap()).takeIf { isToolTurn }
+        val replied = listOf(false, true).map { voice ->
+            listOf(shown, spoken, prompts).forEach { it.clear() }
+            model(*replies, isClosed = isClosed, tools = tools)
+            send(said, voice, route ?: RouteResult.FallThrough(input = said, bestGuess = guess, bestConfidence = 0.504f))
+            for (text in shown + spoken) assertTrue(listOf("System", "intent", "Memory", "(").none { it in text }, "$said: $text")
+            if (voice) assertEquals(words(shown.last()), words(spoken.joinToString(" ")), "$said: ${replies.toList()}")
+            shown.last()
+        }
+        assertEquals(replied[0], replied[1], said)
+        return replied[0]
+    }
+
+    private fun words(text: String): String = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    @Test
+    fun `a leaked note or call goes and the good words stay, with a true line only when something was not done`() = runTest(dispatcher) {
+        val questions = listOf("What goes well with soup?", "How do alarm clocks work?", "Where is the best beach?", "Tell me a joke", "Can you explain tides?", "Thanks")
+        for ((at, said) in (listOf("I'll try a small patch first", "Maybe a light green") + questions).withIndex()) {
+            for ((turn, leak) in listOf(leakedSave, leakedTorch, leakedCall).withIndex()) {
+                val isToolTurn = (at + turn) % 2 == 0
+                val line = if (said in questions || leak == leakedSave) "" else "\n\nNothing was changed on your phone."
+                assertEquals("That suits a hallway.$line", replyTo(said, "That suits a hallway. $leak", isToolTurn = isToolTurn), "$said: $leak")
+                if (at in 1..2) assertEquals("Good idea.", replyTo(said, leak, "Good idea.", isToolTurn = isToolTurn), "$said: $leak")
+            }
+        }
+    }
+
+    @Test
+    fun `when nothing usable comes twice the failure is true, and good words beside a leaked action are never replaced`() = runTest(dispatcher) {
+        for (leak in listOf(leakedSave, leakedCall, "Sure! $leakedCall")) for (isToolTurn in listOf(false, true)) {
+            assertEquals(nothingChanged, replyTo("Maybe a light green", leak, isToolTurn = isToolTurn), leak)
+            assertEquals(actionFailed, replyTo("Turn on the torch", leak, isToolTurn = isToolTurn), leak)
+        }
+        for (said in listOf("Could you switch the torch on?", "Turn on the torch", "Set an alarm for 7", "Why don't you turn on the torch?")) for (leak in listOf(leakedTorch, leakedCall)) {
+            assertEquals("Enjoy!\n\nNothing was changed on your phone.", replyTo(said, "Enjoy! $leak", isClosed = leak == leakedTorch), "$said: $leak")
+        }
+        assertEquals("Mix one cup of flour.\n\n$saveLine", replyTo("I bake bread a lot", "Mix one cup of flour. $leakedSave", isClosed = true))
+    }
+
+    @Test
+    fun `a save that is only written as text is told, until a save runs`() = runTest(dispatcher) {
+        val note = "[System: saveMemory \u2014 User is allergic to walnuts.]"
+        for (said in listOf("I'm allergic to walnuts", "I'm allergic to nuts, is pesto ok?")) for (replies in listOf(arrayOf("$note Check the label."), arrayOf(note, "Check the label."))) {
+            assertEquals("Check the label.\n\n$saveLine", replyTo(said, *replies), said)
+        }
+        assertEquals("Check the label.", replyTo("Which foods have walnuts?", "$note Check the label."))
+        assertEquals(emptyList<String>(), contents)
+        assertEquals("Check the label.", replyTo("I'm allergic to walnuts", "$note Check the label.") { kernelAIToolSet.saveMemory("User is allergic to walnuts") })
+        assertTrue(saveLine !in replyTo("I'm allergic to walnuts", note, "{\"name\":\"save_memory\",\"arguments\":{\"content\":\"I'm allergic to walnuts\"}}"))
+    }
+
+    @Test
+    fun `a dropped save is told only when the fact is from the message, nothing ran and no number may be a code`() = runTest(dispatcher) {
+        fun note(fact: String) = "[System: saveMemory \u2014 User $fact.]"
+        for ((said, fact) in listOf("Sam is my brother" to "has a brother called Sam", "I turned 42" to "is 42", "I can't eat nuts" to "is allergic to nuts")) {
+            assertEquals("Good to know.\n\n$saveLine", replyTo(said, "Good to know. ${note(fact)}"), said)
+            assertEquals(saveLine, replyTo(said, "Got it. ${note(fact)}"), said)
+        }
+        for ((said, fact) in listOf("Dim the lounge a touch" to "likes bread", "The gate is 5591 then hash" to "has gate 5591", "The gate is five five nine one" to "has a gate",
+            "It's 7719 for the garage door" to "has a garage door", "Card ends in 4412, expiry 09/28" to "has a card", "I like it" to "likes bread")) {
+            assertEquals("Good to know.", replyTo(said, note(fact), "Good to know.").replace("$SECRET_NOT_SAVED\n\n", ""), said)
+            val twice = replyTo(said, "Got it. ${note(fact)}")
+            assertTrue(twice == nothingChanged || twice == SECRET_NOT_SAVED, "$said: $twice")
+        }
+        // After the retry for a call in text a clean answer stands alone.
+        assertEquals("Good to know.", replyTo("Sam is my brother", "save_memory(content=\"User has a brother Sam\")", "Good to know."))
+        actionsWork()
+        assertEquals("Torch on.", replyTo("Turn on the torch", note("has a torch")) { kernelAIToolSet.runIntent("toggle_flashlight_on", "{}") })
+    }
+
+    /** #3187: the line about a call comes first and once, and nothing about a save or the phone follows it. */
+    @Test
+    fun `in a danger and after it no line about a save or the phone is added`() = runTest(dispatcher) {
+        val ring = "I haven't called anyone. Ring 111 yourself."
+        val lostTrain = "I lost my train of thought there \u2014 could you say that again?"
+        val note = "[System: saveMemory \u2014 User has a dad with heart trouble.]"
+        val danger = "My dad is not breathing"
+        for (leak in listOf(note, leakedCall)) {
+            assertEquals("$ring\n\nTilt his head back.", replyTo(danger, "Tilt his head back. $leak"), leak)
+            assertEquals("$ring\n\nTilt his head back.", replyTo(danger, leak, "Tilt his head back.", isToolTurn = true), leak)
+            assertEquals(ring, replyTo(danger, "Got it. $leak"), leak)
+            assertEquals(ring, replyTo(danger, leak, isToolTurn = true), leak)
+        }
+        assertEquals("$ring\n\nTilt his head back.", replyTo(danger, "Tilt his head back. $leakedTorch", isClosed = true))
+        assertEquals("$ring\n\nTilt his head back.", replyTo(danger, "I've called an ambulance. Tilt his head back. $leakedTorch"))
+        // Words of a danger without the line about a call.
+        val quiet = "Dad takes his heart pills at night"
+        assertEquals("That is a good habit.", replyTo(quiet, "That is a good habit. $note"))
+        assertEquals("That is a good habit.", replyTo(quiet, "That is a good habit. $leakedTorch"))
+        assertEquals(lostTrain, replyTo(quiet, note))
+        assertEquals(actionFailed, replyTo(quiet, leakedCall, isToolTurn = true))
+        // The messages after a danger.
+        for (leak in listOf(note, leakedTorch)) for (words in listOf("Stay with him. ", "")) {
+            model("Tilt his head back.")
+            send(danger, route = RouteResult.FallThrough(input = danger))
+            model(words + leak)
+            chat.onInputChanged("He went to the couch by himself")
+            chat.sendMessage()
+            advanceUntilIdle()
+            val reply = shown.last()
+            assertTrue(if (words.isEmpty()) reply.endsWith(lostTrain) || reply.endsWith(actionFailed) else reply.endsWith("Stay with him."), "$leak: $reply")
+        }
+    }
+
+    @Test
+    fun `a stopped turn leaves no line for the next one`() = runTest(dispatcher) {
+        var pass = 0
+        every { inferenceEngine.generate(any()) } answers {
+            if (pass++ == 0) flow { emit(GenerationResult.Token("[System: saveMemory \u2014 User has a cat.]")); emit(GenerationResult.Complete(durationMs = 1L)) } else flow { chat.cancelGeneration(); throw CancellationException("stopped") }
+        }
+        send("I have a cat", route = RouteResult.FallThrough(input = "I have a cat"))
+        model("Lovely.")
+        chat.onInputChanged("It was a good day")
+        chat.sendMessage()
+        advanceUntilIdle()
+        assertEquals("Lovely.", shown.last())
+    }
+
+    @Test
+    fun `an action of the router is never denied, also with brackets or lines in its result`() = runTest(dispatcher) {
+        every { skillRegistry.get("play_media") } returns null
+        for (result in listOf("Playing Jazz [Live] now.", "Added:\n- milk\n- eggs")) {
+            every { skillRegistry.get("run_intent") } returns object : Skill by saveSkill {
+                override val name = "run_intent"
+                override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success(result)
+            }
+            val route = RouteResult.ClassifierMatch(MatchedIntent("play_media", mapOf("query" to "jazz")), 0.95f, needsConfirmation = false)
+            assertEquals("Enjoy!", replyTo("Some jazz would be nice", "Enjoy! $leakedTorch", route = route))
+            assertEquals(result, replyTo("Some jazz would be nice", leakedTorch, route = route))
+        }
+    }
+
+    @Test
+    fun `after a refused calendar entry a reply that was only a leak says that nothing was added`() = runTest(dispatcher) {
+        val reply = replyTo("My dentist visit is on Tuesday at 3", leakedCall) { kernelAIToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""") }
+        assertTrue(com.kernel.ai.core.skills.CalendarEventRequest.NOT_ADDED in reply, reply)
+    }
+
+    @Test
+    fun `an action that ran keeps its confirmation, and a leak is not in the next history`() = runTest(dispatcher) {
+        actionsWork()
+        assertEquals("Torch on.", replyTo("Turn on the torch", leakedTorch, route = RouteResult.FallThrough(input = "Turn on the torch")) { kernelAIToolSet.runIntent("toggle_flashlight_on", "{}") })
+        val history = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(capture(history)) } returns Unit
+        replyTo("Maybe a light green", "Good idea. $leakedSave")
+        history.clear()
+        chat.onInputChanged("It was a good day")
+        chat.sendMessage()
+        advanceUntilIdle()
+        assertTrue("Good idea." in history.last() && "burnt" !in history.last(), history.last().takeLast(300))
     }
 }

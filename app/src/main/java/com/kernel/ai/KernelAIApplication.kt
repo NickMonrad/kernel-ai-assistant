@@ -206,6 +206,8 @@ class KernelAIApplication : Application(), Configuration.Provider {
             )
         }
 
+        com.kernel.ai.core.skills.EmergencyCall.install(this)
+
         // #2673: the lock-screen gate reads the screen state and the opt-in before any skill runs.
         com.kernel.ai.core.skills.intent.LockedActionGate.install(
             locked = { applicationContext.isScreenOffOrLocked() },

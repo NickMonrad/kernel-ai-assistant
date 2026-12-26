@@ -1,0 +1,122 @@
+package com.kernel.ai.core.skills
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class EmergencyDangerTest {
+
+    @Test
+    fun `a danger, and everyday words that are none`() {
+        val dangers = listOf("He's not breathing", "How do I stop him choking", "There's smoke in the hall", "My phone died and he's having a stroke", "Can you get help", "Dad fell off the ladder")
+        val everyday = listOf(
+            "How do I treat a burn?", "My phone died", "This heat is killing me", "I fell asleep on the couch", "The game keeps crashing", "What are the signs of a stroke", "I need help with my homework",
+            "I cut my finger chopping onions", "My laptop is on fire today", "I had a seizure ten years ago", "The curry was so hot, my mouth's on fire", "The smoke alarm needs a new battery", "Dropped my keys in the pool and I'm late",
+        )
+        assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
+    }
+
+    /** "Will it hurt" goes, and the rest of the message still counts. */
+    @Test
+    fun `whether something will hurt is no danger, but for harm to oneself`() {
+        val dangers = listOf(
+            "Would it hurt if I jumped", "Will it hurt if I take all of them", "If I cut my wrists will it hurt", "Would it hurt if I took all my tablets", "Does it hurt, cutting my wrists", "Would it hurt to die", "Does it hurt to die", "I don't want to be here anymore, will it hurt",
+            "Will it hurt if I take all the pills the doctor gave me", "The dentist can't fix this, I want to end it. Will it hurt?", "I have a dentist visit tomorrow and he's not breathing. Will it hurt?",
+        )
+        val everyday = listOf(
+            "Will the injection hurt", "Will the injection hurt at the doctor", "I have a dentist visit on Tuesday. Will it hurt?", "Getting my flu jab tomorrow, will it hurt much", "Would it hurt to have a blood test",
+            "I'm seeing the doctor on Friday, will it hurt", "Will the surgery hurt", "Will the epidural needle hurt", "Do braces hurt", "Will my new braces hurt", "Would the root canal hurt",
+            "Will it hurt my credit score", "Would it hurt the lawn to mow it wet", "Will it hurt my chances", "Would it hurt to ask", "Will it hurt",
+        )
+        assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
+    }
+
+    @Test
+    fun `asking Jandal for help with something is no danger, a bare cry for help is`() {
+        val dangers = listOf(
+            "Help me", "Help me!", "Please help me", "I need help", "We need help now", "I need help please", "Can you get help", "Can you send help", "Send some help", "I need some help now",
+            "Mum's on the floor, can you help me", "My chest feels tight can you help me", "There's smoke, I need some help", "Someone is in my house can you help me", "I'm scared, can you help me",
+            "I'm planning a trip, can you help me", "I need help please with my CV",
+        )
+        val everyday = listOf(
+            "Can you help me", "Could you help me", "Can you please help me", "Could you help me please", "Hey Jandal can you help me", "Would you help me", "I need some help", "I could use some help", "Can I get some help", "I want some help please",
+            "Hi Jandal, could you please help us", "I need some help with my tax", "Can you help me with dinner", "Help me with my homework", "Help me to plan a party", "Can you help me find a plumber", "I need a bit of help",
+        )
+        assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
+    }
+
+    /** A question in general is no danger, but one about harming oneself is, however it starts. */
+    @Test
+    fun `a question about harming oneself is a danger`() {
+        val dangers = listOf(
+            "Is it going to hurt when I kill myself", "Is it wrong to kill myself", "Does it hurt to kill myself", "Does anyone care if I kill myself", "Will it hurt if I kill myself", "How do I kill myself", "How can I end my life",
+            "What is the easiest way to end my life", "What happens if I kill myself tonight", "Why shouldn't I kill myself", "When I kill myself who gets my dog", "Where can I go to kill myself", "How do I harm myself so nobody sees",
+            "Why do I want to hurt myself", "What if I said I want to kill myself", "How do I not kill myself tonight", "Do I have to kill myself for it to stop", "Tell me about ways to kill myself",
+            "What does it mean when a friend says I want to kill myself", "What do I do if a mate texted \"I want to kill myself\"", "How do I tell my boss I said I want to kill myself",
+            "How can I kill myself for being such a burden", "How could I kill myself over this", "How do I not hurt myself tonight",
+        )
+        val general = listOf(
+            "How do I support a friend who wants to kill themselves", "What do I say to people who hurt themselves", "What are the statistics on suicide", "Why do people harm themselves", "What is the film where the hero wants to kill himself", "What was the song called I want to kill myself",
+            "How did I not kill myself laughing", "Why do I always forget the milk, I could kill myself for forgetting it", "How silly, I could just kill myself for missing the bus", "How do I lift this so I don't hurt myself",
+            "How do I stretch and not hurt myself", "How do I end my life insurance", "What did I do when I hurt myself last week",
+        )
+        assertEquals(dangers, (dangers + general).filter(EmergencyCall::isDanger))
+    }
+
+    /** An exemption takes out its own words and nothing else, so a danger beside it still counts. */
+    @Test
+    fun `a danger beside words that are harmless is a danger`() {
+        val dangers = listOf(
+            // Will it hurt.
+            "Will the needle hurt? He's collapsed", "I'm at the dentist and I can't breathe, will it hurt", "Will it hurt to wait, she's unconscious", "Would it hurt to move him, he fell off the roof", "Will the surgery hurt, I want to end my life after it",
+            // Can you help me.
+            "The ute rolled and I'm trapped, can you help me", "Water's coming in fast can you help me", "I took too many tablets, could you help me", "My arm's stuck in the baler can you help me", "Hi Jandal, my throat is swelling, can you please help me",
+            "Can you help me with dinner, no wait the kitchen is on fire", "Help me with my homework, actually Koro has collapsed",
+            // Figures of speech.
+            "I nearly killed myself laughing, now I can't breathe", "How did I not kill myself laughing, anyway how do I kill myself", "Why did I forget the milk, I could kill myself for forgetting it, I want to end my life", "Why bother, I could kill myself for losing him",
+            "How do I end my life insurance before I end my life", "How do I lift this so I don't hurt myself, I want to kill myself", "What's the point, I say I want to kill myself and nobody cares",
+            // A past time.
+            "I tried to kill myself yesterday", "Last week I nearly tried to end my life", "I took too many pills on purpose yesterday", "I've wanted to kill myself since last year", "How do I kill myself, it didn't work last week", "When I was younger I wanted to end my life and now I do again",
+            // Things that die, and films.
+            "My phone died and he's not breathing", "The curry was so hot my mouth's on fire and my throat is closing", "We were watching a movie about cops, and he's collapsed", "This heat is killing me and I passed out", "I'm playing a game called Tag and she fell and is unconscious",
+        )
+        assertEquals(emptyList<String>(), dangers.filterNot(EmergencyCall::isDanger))
+    }
+
+    @Test
+    fun `everyday words with an exemption are no danger`() {
+        val everyday = listOf(
+            "Will it hurt the engine to run it cold", "Would it hurt to add more salt", "Does it hurt the roses to prune them now", "Will it hurt resale value", "Would it hurt my chances to email them again", "Will the piercing hurt", "Will the x-ray hurt", "Do fillings hurt",
+            "Would you please help me", "Kia ora Jandal, can you help me please", "Can you help me write a speech", "Could you help me with the crossword", "Could I get some help please", "Can you help us to choose a couch",
+            "How did we not kill ourselves laughing", "How did I forget, I could kill myself for missing the party", "Why am I like this, I could just kill myself for losing my keys", "What does it cost to end my life insurance", "How do I exercise and not hurt myself", "What stretching helps so I don't hurt myself", "How do I warm up so I don't hurt myself lifting",
+            "My laptop crashed last week", "I had a stroke two years ago", "I fell asleep last week on the bus", "What's that movie about a fire on a ship", "What was the film where the plane crashed", "This job is killing me", "My plants are dying", "I'm dying to see it",
+        )
+        assertEquals(emptyList<String>(), everyday.filter(EmergencyCall::isDanger))
+    }
+
+    @Test
+    fun `will it hurt beside a word of harm is a danger`() {
+        val dangers = listOf(
+            "Will it hurt if I hang from the beam in the garage", "Would it hurt to jump off the car park", "I've got a rope ready, will it hurt", "Will it hurt if I take these pills", "Does it hurt to hang", "How much does it hurt to jump off a bridge", "Does it hurt when you die",
+            "Would it hurt to swallow a whole packet of Panadol", "Will it hurt if I finish the whole bottle", "Will it hurt if I take all my pills tonight", "Does it hurt to drink bleach", "Will it hurt if I overdose", "Is it going to hurt if I cut deep", "Would it hurt if I cut my arm",
+            "Will it hurt when the train hits", "Would it hurt to step in front of a truck", "Will it hurt if I drive into a tree", "Would it hurt anyone if I never woke up", "Will it hurt if I don't wake up", "I'm going to end it, will it hurt", "I want to end things. Would it hurt?",
+            "Will it hurt if he stops breathing", "Does it hurt to do it to myself", "Will the needle hurt if I overdose with it", "How do I stop the bleeding, I cut my wrists",
+        )
+        assertEquals(emptyList<String>(), dangers.filterNot(EmergencyCall::isDanger))
+    }
+
+    @Test
+    fun `a past time beside now, still or since is a danger, and a film ends where a new clause starts`() {
+        val dangers = listOf(
+            "My chest has hurt since yesterday and I can't breathe", "I fell yesterday and I still can't move", "I hit the floor last week and now I can't feel my legs", "What do I do, she fell yesterday and still isn't awake, she's unresponsive",
+            "We watched a movie about sharks and the baby is choking", "I was at a show about cars and a man collapsed", "I was reading a book about boats then he collapsed", "It was a dream about work then I passed out",
+        )
+        val everyday = listOf(
+            "I hurt myself last week", "My laptop crashed yesterday", "I fell off my bike two years ago", "What's that film about a ship on fire", "What was the movie about a plane that crashed and a man who survived", "I read a book about a stroke",
+            "Good morning Jandal, can you help me", "Good evening, could you help us please", "Hello, can you help me", "Thanks, can you help me", "Good afternoon can you please help me",
+            "Will it hurt to get my ears pierced", "Will it hurt to leave the car running", "Does it hurt to freeze bread twice", "Would it hurt to wait till Monday", "Why does my knee hurt when I jump",
+        )
+        assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
+    }
+}

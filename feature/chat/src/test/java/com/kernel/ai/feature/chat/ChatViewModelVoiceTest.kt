@@ -45,6 +45,7 @@ import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.ToolPresentation
 import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.StartedContacts
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
 import com.kernel.ai.core.skills.slot.SlotFillResult
 import com.kernel.ai.core.skills.slot.SlotFillerManager
@@ -5493,6 +5494,14 @@ class ChatViewModelVoiceTest {
         assertEquals(listOf(mapOf("contact" to "the police", "dialler_only" to "true")), calls)
         assertTrue(viewModel.getConversationAsText().startsWith("You: call the police"))
         assertEquals("", inputTextOf(viewModel))
+        // The last look over a reply (#3187) leaves the app's own text, and the opened dialler ends the danger.
+        coVerify(exactly = 1) {
+            conversationRepository.addMessage(
+                any(), "assistant", "Press call to ring 111.", any(),
+                match { json -> StartedContacts.of(json).single().isEmergency }, any(),
+            )
+        }
+        assertEquals("Press call to ring 111.", streamedChunks.joinToString(" ") { it.first }.trim())
         coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
         ui.cancel()
     }
