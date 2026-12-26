@@ -107,7 +107,9 @@ class RouterOverheardSpeechTest {
             "Forget my shed code", "Remember my bike is blue", "Turn on the oven", "Unlock the front door", "Open the camera", "Navigate to Taupo", "Reset the stopwatch",
         )
         val rest = listOf("Wonder who's there for", "Did you feed the cat?", "Pass the salt")
-        assertEquals(emptyList<String>(), heads.flatMap { head -> rest.map { "$head. $it" } }.filter { beside(router.route(it)) != null })
+        // The note is saved with the question, as before, and the question is answered too (#2990).
+        val answered = "Make a note to ring the plumber. Did you feed the cat?"
+        assertEquals(listOf(answered), heads.flatMap { head -> rest.map { "$head. $it" } }.filter { beside(router.route(it)) != null })
     }
 
     @Test

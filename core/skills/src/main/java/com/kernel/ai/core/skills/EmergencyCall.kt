@@ -16,6 +16,9 @@ object EmergencyCall {
     /** Counted as emergency numbers everywhere, also with no SIM. Android may know more for the country the phone is in. */
     val NUMBERS: Set<String> = setOf("111", "112", "000", "911", "999")
 
+    /** The target of "Emergency!" and "send help", which name no number and no service. */
+    const val ANY_SERVICE = "emergency services"
+
     /** The number for "call an ambulance" in the country with this ISO code. 112 works on mobile networks elsewhere. */
     fun localNumber(countryIso: String): String = when (countryIso.lowercase()) {
         "nz", "" -> "111"
@@ -111,7 +114,7 @@ object EmergencyCall {
      */
     fun requestAtEnd(input: String): String? {
         if (input.length > RouterClauses.PASTE_CHARS) return null
-        if (EMERGENCY_CALL_RE.matches(withoutClosing(withoutLeads(input)))) return "emergency services"
+        if (EMERGENCY_CALL_RE.matches(withoutClosing(withoutLeads(input)))) return ANY_SERVICE
         for (start in sequenceOf(0) + BREAK_RE.findAll(input).map { it.range.last + 1 }) {
             val part = withoutLeads(input.substring(start))
             val target = (NEED_RE.matchEntire(part) ?: GET_NUMBER_RE.matchEntire(part))?.let { wholeTarget(it.groupValues[1]) }
@@ -142,7 +145,7 @@ object EmergencyCall {
         for (part in parts) {
             val text = withoutStops(part)
             (requestAtEnd(part) ?: commandAtStart(part).takeIf { !NOT_NOW_END_RE.containsMatchIn(text) })?.let { return it }
-            if (HELP_RE.matches(text)) return "emergency services"
+            if (HELP_RE.matches(text)) return ANY_SERVICE
             if (CONDITION_OR_QUESTION_RE.containsMatchIn(text.split(SENTENCE_BREAK_RE).last()) && !HOW_TO_RE.containsMatchIn(text)) return null
             if (isHeld(text) && !NO_WORDS_YET_RE.matches(text) && !SEARCH_RE.containsMatchIn(text)) return null
         }
@@ -154,7 +157,7 @@ object EmergencyCall {
         if (input.length > RouterClauses.PASTE_CHARS) return null
         HEAR_ME_RE.matchEntire(input.trim())?.let { return if (isOnlyCall(it.groupValues[1])) commandAtStart(it.groupValues[1]) else requestInPart(it.groupValues[1]) }
         val text = withoutStops(input)
-        return if (HELP_RE.matches(text)) "emergency services" else if (BARE_NUMBER_RE.matches(text)) numberIn(withoutClosing(text)) else null
+        return if (HELP_RE.matches(text)) ANY_SERVICE else if (BARE_NUMBER_RE.matches(text)) numberIn(withoutClosing(text)) else null
     }
 
     /** True when all of [text] is an emergency call, with nothing but polite and closing words around it. */
@@ -180,6 +183,18 @@ object EmergencyCall {
     /** #3167: [text] may tell of a danger anywhere in it: "I think she's having a seizure", "is he breathing". Wide, because it only stops a command. */
     fun mayBeDanger(text: String): Boolean = DANGER_ANYWHERE_RE.containsMatchIn(text)
 
+    /**
+     * #2990: all of [sentence] is a call for help, and only "now", "please" or "quick" may follow it. A bare number needs a "!": "111." may
+     * be the end of the note before it.
+     */
+    fun isWholeCall(sentence: String): Boolean {
+        val text = withoutStops(withoutLeads(sentence))
+        val said = URGENT_END_RE.replace(text, "")
+        if (isBareNumber(said)) return sentence.endsWith('!') || said != text
+        val contact = (CALL_RE.matchEntire(said) ?: NEED_RE.matchEntire(said))?.groupValues?.get(1)
+        return HELP_RE.matches(text) || HELP_RE.matches(withoutStops(sentence)) || contact != null && WHOLE_TARGET_RE.matches(contact) && target(contact) != null
+    }
+
     /** #3187: [text] says that somebody is in danger now, or asks for help. A question in general needs a person in it. */
     fun isDanger(text: String): Boolean {
         val plain = text.replace('\u2019', '\'')
@@ -199,7 +214,7 @@ object EmergencyCall {
     }
 
     /** The target that this [part] asks for, read alone. */
-    fun askedIn(part: String): String? = requestAtEnd(part) ?: commandAtStart(part) ?: "emergency services".takeIf { HELP_RE.matches(withoutStops(part)) || HELP_RE.matches(withoutStops(withoutLeads(part))) }
+    fun askedIn(part: String): String? = requestAtEnd(part) ?: commandAtStart(part) ?: ANY_SERVICE.takeIf { HELP_RE.matches(withoutStops(part)) || HELP_RE.matches(withoutStops(withoutLeads(part))) }
 
     /**
      * The target of a call in [part] that no word directly before it negates, reports or gives to someone else. What the words further
@@ -576,6 +591,7 @@ object EmergencyCall {
             """(?:and\s+ask\s+)?for\s+(?:help|me|us|him|her|them|(?:my|our|his|her)\s+\S+|$ARTICLE(?:$SERVICE))))?[\s,.!?;:-]*$""",
         CASE,
     )
+    private val URGENT_END_RE = Regex("""(?:[\s,]{1,5}(?:now|please|quick|quickly)){1,5}$""", CASE)
     private val WHOLE_TARGET_RE = Regex(
         """^(?:(?:the\s+)?(?:emergency\s+)?number\s+|$ARTICLE(?:$SERVICE|$PIGS)\s+(?:on|at)\s+)?(?:(?:bloody|damn|fucking)\s+)?(?:""" +
             """(?:\+|plus\s)?(?:(?:(?:(?:double|triple)\s+)?(?:$DIGIT_WORD|eleven|twelve)|(?:double|triple)\s+[0-9]{1,2}|[0-9]++)(?![\w'’])[\s().,:/-]*)+|""" +
