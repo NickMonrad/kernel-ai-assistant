@@ -6885,7 +6885,11 @@ class QuickIntentRouter(
      * question keeps the user's words.
      */
     private fun routeDaysAhead(input: String): RouteResult? {
-        val text = RequestedDay.asWeekday(input, calendarClock()) ?: return null
+        val weekday = RequestedDay.asWeekday(input, calendarClock())
+        val hidden = weekday?.takeIf { RequestedDay.isInItem(input) }?.let { RequestedDay.hidden(input) }
+        // "Tomorrow, at 5pm" is "tomorrow at 5pm": the comma kept the day in the item, and the reminder was set for today.
+        val text = (hidden?.first ?: weekday ?: input).replace(DAY_COMMA_RE, "$1 ")
+        if (text == input) return null
         val routed = correctedTimeRoute(text) ?: routeSingleUncorrected(text)
         val intent = (routed as? RouteResult.RegexMatch)?.intent ?: (routed as? RouteResult.NeedsSlot)?.intent ?: return null
         val day = when (intent.intentName) {
@@ -6893,8 +6897,18 @@ class QuickIntentRouter(
             "create_calendar_event" -> intent.params["date"]
             else -> null
         }
-        return routed.takeIf { day != null }
+        if (hidden == null) return routed.takeIf { day != null }
+        // The day belongs to the item ("to text Sam that we fly out the day after tomorrow"), so its words stay there.
+        val params = intent.params.mapValues { (_, value) -> value.replace(RequestedDay.HIDDEN, hidden.second) }
+        return when {
+            intent.intentName != "add_reminder" -> null
+            routed is RouteResult.NeedsSlot -> routed.copy(intent = intent.copy(params = params))
+            else -> RouteResult.RegexMatch(intent.copy(params = params))
+        }
     }
+
+    private val DAY_COMMA_RE =
+        Regex("""\b(today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day),\s+(?=at\s+\d)""", RegexOption.IGNORE_CASE)
 
     /**
      * The single-request route without the self-correction step (#2659). The payload command block and the smart-home guard

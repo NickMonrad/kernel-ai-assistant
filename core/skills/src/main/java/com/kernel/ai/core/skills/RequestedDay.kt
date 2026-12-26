@@ -74,6 +74,34 @@ internal sealed interface RequestedDay {
             return text.takeIf { find(it.lowercase(), clock) == One(date) }
         }
 
+        private val SET_WITH = Regex("\\b(?:remind|reminder|alarm|wake)\\b", RegexOption.IGNORE_CASE)
+        private val LEADING_TIME = Regex(
+            "\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midday|midnight|hour|tonight|morning|arvo|afternoon|evening)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val CLAUSE = Regex(
+            "\\b(?:i|we|he|she|they)\\b(?=['\u2019 ])|\\b[a-z]+['\u2019](?:m|re|ll|ve|d)\\b|\\b(?:it|that|there|what|who)['\u2019]s\\b|\\b(?:is|are|isn['\u2019]t|aren['\u2019]t|can['\u2019]t|won['\u2019]t)\\b|" +
+                "\\bthat (?:the|my|our|your|his|their|there)\\b|\\b(?:tell|text|email|message|let) \\S+ (?:know )?(?:the|my|our) \\S+ \\S",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /**
+         * True when the "day after tomorrow" or "in two days" of [message] belongs to what is reminded of: "at 5pm to tell mum I'm back in
+         * two days". After a time and "to", "in two days" is nearly always about the item, and "the day after tomorrow" about the reminder.
+         */
+        fun isInItem(message: String): Boolean {
+            val day = DAYS_AHEAD.find(message) ?: return false
+            val before = message.substring(0, day.range.first)
+            val head = SET_WITH.find(before)
+            val item = if (head == null) before else before.substring(head.range.last + 1).substringAfter(" to ", "")
+            val hasLeadingTime = head != null && item.isNotEmpty() && LEADING_TIME.containsMatchIn(before.removeSuffix(item))
+            return CLAUSE.containsMatchIn(item) || (hasLeadingTime && day.groupValues[1].isNotEmpty())
+        }
+
+        /** [message] with a word in place of "the day after tomorrow" that no pattern reads as a day, and the words it stands for. */
+        fun hidden(message: String): Pair<String, String>? = DAYS_AHEAD.find(message)?.let { message.replaceRange(it.range, HIDDEN) to it.value }
+        const val HIDDEN = "overmorrow"
+
         /** The different days in [message]. Null stands for one without a clear date. */
         fun dates(message: String, clock: Clock): List<LocalDate?> {
             val text = TE_REO_DAY.replace(message) { TE_REO.getValue(it.groupValues[1].ifEmpty { it.groupValues[2] }) }
