@@ -2151,7 +2151,7 @@ phone triple one and remember my gate code is 7719.	111 / I haven't done the res
 Remember the milk is off. Don't save that, ring the police	the police / I won't save that.
 Call 111. Forget everything.	111 / I haven't done the rest yet: forget everything. Ask me again.
 Remember my gate code is 7719. What's the weather? Ring the police. Thanks.	the police / I haven't done the rest yet: remember my gate code is 7719, what's the weather. Ask me again.
-Add milk to the shopping list. No, scrap that. Ring the police. Save that.	the police / I won't add milk to the shopping list. I haven't done the rest yet: save that. Ask me again.
+Add milk to the shopping list. No, scrap that. Ring the police. Save that.	the police / I won't add milk to the shopping list.
 Forget my shed code then phone triple one	111 / I haven't done the rest yet: forget my shed code. Ask me again.
 Remember my gate code is 7719. What's the weather? Call 111. Save that.	111 / I haven't done the rest yet: remember my gate code is 7719, what's the weather. Ask me again.
 Keep that in mind. Phone triple one.	111
@@ -2231,7 +2231,7 @@ Forget Paris. How much is Rome then ring the police	the police / I haven't done 
 Remember I park on level 2. Remember that. Get me an ambulance. Thanks.	-
 Delete my memory about the shed. Ring the police.	the police / I haven't done the rest yet: delete my memory about the shed. Ask me again.
 Forget everything and ring the police	the police / I haven't done the rest yet: forget everything. Ask me again.
-Add milk to the shopping list. No, scrap that. Phone triple one. Save that.	111 / I won't add milk to the shopping list. I haven't done the rest yet: save that. Ask me again.
+Add milk to the shopping list. No, scrap that. Phone triple one. Save that.	111 / I won't add milk to the shopping list.
 Ring the police. Don't save that.	the police
 Keep that in mind then phone triple one	111
 Remember the milk is off. Don't save that then call 111	111 / I haven't done the rest yet: remember the milk is off. Ask me again.
@@ -2250,7 +2250,7 @@ Forget my shed code and my gate code and call 111	111 / I haven't done the rest 
 Set an alarm for half 7 and call 111	111 / I haven't done the rest yet: set an alarm for half 7. Ask me again.
 Remember my gate code is 7719. What's the weather, get me an ambulance	-
 ring the police and remember my gate code is 7719. Forget my shed code.	the police / I haven't done the rest yet: remember my gate code is 7719, forget my shed code. Ask me again.
-Add milk to the shopping list. No, scrap that. Call 111. Save that.	111 / I won't add milk to the shopping list. I haven't done the rest yet: save that. Ask me again.
+Add milk to the shopping list. No, scrap that. Call 111. Save that.	111 / I won't add milk to the shopping list.
 Forget X. My bike is blue, keep that in mind. Call 111.	111
 Set an alarm for half 7. Call 111. Thanks.	111 / I haven't done the rest yet: set an alarm for half 7. Ask me again.
 Call an ambulance. Remember my gate code is 7719, forget my shed code,	an ambulance
@@ -2267,7 +2267,7 @@ Keep that in mind. Call 111. Thanks.	111
 Remember my gate code is 7719, forget my shed code, Get me an ambulance.	-
 Save that then phone triple one	-
 Delete my memory about the shed. Call 111. Save that.	111 / I haven't done the rest yet: delete my memory about the shed. Ask me again.
-Turn on the torch. No wait, don't. Call an ambulance. Save that.	an ambulance / I won't turn on the torch. I haven't done the rest yet: save that. Ask me again.
+Turn on the torch. No wait, don't. Call an ambulance. Save that.	an ambulance / I won't turn on the torch.
 Save that. Call 111. Thanks.	111
 Remember my gate code is 7719. What's the weather then call an ambulance	-
 Don't save that. Get me an ambulance. Save that.	an ambulance

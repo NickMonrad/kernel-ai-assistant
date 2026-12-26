@@ -86,7 +86,7 @@ class NamedBirthdayRouterTest {
     /** "By the way" is a lead, but "call me Nick" after it tells a name and never dials. */
     @Test
     fun `by the way call me a name is no phone call`() {
-        for (said in listOf("By the way, call me Nick.", "By the way, please call me Nick", "By the way, call me Nick not Nicholas", "by the way call me Nick", "Oh, by the way, can you just call me Nick?"))
+        for (said in listOf("By the way, call me Nick.", "By the way, please call me Sam", "By the way, call me Sam not Samuel", "by the way call me Nick", "Oh, by the way, can you just call me Nick?"))
             assertTrue(router.route(said) is RouteResult.FallThrough, said)
         val call = router.route("By the way, call Mum") as RouteResult.RegexMatch
         assertEquals("make_call", call.intent.intentName)
