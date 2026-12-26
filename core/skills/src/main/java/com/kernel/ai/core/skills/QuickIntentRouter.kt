@@ -6955,7 +6955,7 @@ class QuickIntentRouter(
     private fun routeClausesUnchecked(input: String, allowStatementJoin: Boolean): RouteResult? {
         if (frameBypass()) return null
         val text = RouterLeads.strip(input).text.trim()
-        val parts = RouterClauses.split(text)
+        val parts = withPurposes(text, RouterClauses.split(text))
         if (parts.size <= 1) return null
         // More than three clauses, or more than three command heads (a bare comma is not a separator, so
         // "turn on the torch, set a timer, stop the music and open the camera" would otherwise lose two commands): the
@@ -7054,7 +7054,7 @@ class QuickIntentRouter(
         val skipped = parts.indices.filter { results[it].let { r -> r is RouteResult.FallThrough && r.frame == FallThroughFrame.Negation } }
             .map { parts[it] }
         if (kept.size == 1 && skipped.isEmpty()) return results[kept.single()]
-        val clauses = kept.map { RouteResult.Clauses.Clause(parts[it], results[it]) }
+        val clauses = kept.map { RouteResult.Clauses.Clause(parts[it], withoutSaves(parts[it], results[it])) }
         // handOff stays null here: the chat hands the fall-through clauses to the model itself (ClauseTurnRunner). Only
         // answerBesideRemember sets it, for words that are in no fall-through clause (#2956).
         return RouteResult.Clauses(input = text, clauses = clauses, handOff = null, skipped = skipped)
@@ -7062,6 +7062,37 @@ class QuickIntentRouter(
 
     /** A clause that the router reads but can't run, so the model answers it beside the commands that run. */
     private fun leftToModel(part: String): Boolean = RouterFrames.isRemindThat(part) || RouterFrames.isMessageForModel(part)
+
+    /**
+     * #2918: "Remember my shed code is 4417. That is set to cancel the alarm." says what the code is for: the second sentence belongs to
+     * the save before it, and the command in it does not run. [parts] are the clauses of [text].
+     */
+    private fun withPurposes(text: String, parts: List<String>): List<String> {
+        if (parts.size < 2 || parts.none { RouterClauses.isPurposeStatement(it) }) return parts
+        val kept = mutableListOf<String>()
+        var start = 0
+        var end = 0
+        for (part in parts) {
+            val at = text.indexOf(part, end)
+            end = at + part.length
+            val whole = text.substring(start, end)
+            if (kept.isNotEmpty() && RouterClauses.isPurposeStatement(part) && isMemorySave(routeSingle(kept.last())) && isMemorySave(routeSingle(whole))) {
+                kept[kept.lastIndex] = whole
+            } else {
+                kept += part
+                start = at
+            }
+        }
+        return kept
+    }
+
+    /**
+     * #2918: "Forget about the reminder and set an alarm for 7am": only the classifier knows the first clause, so the model gets it after
+     * the alarm. It must not save what the user asks to forget. Everything else it may do stays as it was.
+     */
+    private fun withoutSaves(part: String, result: RouteResult): RouteResult =
+        if (result !is RouteResult.ClassifierMatch || !ForgetWording.opensRequest(part)) result
+        else RouteResult.FallThrough(input = part, framedIntents = setOf(FramedTurnGate.SAVE_MEMORY_SKILL))
 
     /**
      * "Remember my gate code is 7719. My shed code is 3302. My dog is called Max.": alone, "My shed code is 3302." is no request to save
