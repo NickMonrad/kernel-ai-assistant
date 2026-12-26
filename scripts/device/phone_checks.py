@@ -60,6 +60,8 @@ TURN_OVER = re.compile(
     r"ADB_ROUTE_DECISION .*result=(?:needs_slot|slot_validation_blocked)")
 SLOT_OPEN = re.compile(r"ADB_SLOT_STATE action=create")
 HANDED_TO_CHAT = re.compile(r"handoff|fallthrough")
+TWO_SENTENCES = re.compile(r"[.!?]\s+\S")
+CHAT_OPENS_IN = 15  # seconds that a quick action gives a chat to take the words after it saved a note
 CRASH = re.compile(r"FATAL EXCEPTION[\s\S]{0,300}?Process: " + re.escape(PACKAGE) + r"\b")
 SUMMARY_GOING_ON = re.compile(r"distillation (?:budget|condensing|deferred|dropped|input too long|call exceeded)")
 MODEL_FILE = re.compile(r"Initializing engine\b.*?/([^/\s]+)\.litertlm")
@@ -516,15 +518,18 @@ class Runner:
     def read_turn(self, text, since, where, conv, log):
         """The finished turn, or None while it is still running."""
         db = self.pull_db()
-        if where == "actions":
-            row = db.execute("select skillName, resultText from quick_actions where timestamp >= ? order by timestamp desc limit 1",
+        user = db.execute("select id, conversationId, timestamp from messages where role = 'user' and timestamp >= ? and "
+                          "lower(trim(content)) = lower(?) order by timestamp desc limit 1", (since, text.strip())).fetchone()
+        if where == "actions" and not user:
+            row = db.execute("select skillName, resultText, timestamp from quick_actions where timestamp >= ? order by timestamp desc limit 1",
                              (since,)).fetchone()
             if row and not HANDED_TO_CHAT.search(row[0] or ""):
+                # "Note that X. When is Y?": the note is saved first, then a chat takes the words and answers (#2990).
+                if TWO_SENTENCES.search(text) and self.phone_ms() - row[2] < CHAT_OPENS_IN * 1000:
+                    return None
                 return Turn(text, row[1])
             if not row and SLOT_OPEN.search(log):
                 return Turn(text, " ".join(n["text"] for n in self.nodes() if n["text"]), slot=True)
-        user = db.execute("select id, conversationId, timestamp from messages where role = 'user' and timestamp >= ? and "
-                          "lower(trim(content)) = lower(?) order by timestamp desc limit 1", (since, text.strip())).fetchone()
         if not user:
             return None
         if conv and user[1] != conv:

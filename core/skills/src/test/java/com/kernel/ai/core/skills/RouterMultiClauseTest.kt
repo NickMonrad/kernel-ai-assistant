@@ -37,15 +37,13 @@ class RouterMultiClauseTest {
             val (result, _) = RouterGolden.routeRow(row)
             if (result !is RouteResult.Clauses) continue
             joined++
-            // A call for help keeps the whole message as its text, with the parts that did not run (#3064). It is no clause to say alone.
-            if (result.emergencyNote != null) continue
             val clock: LocalDateTime = row.config.clock
             for (clause in result.clauses) {
-                val alone = QuickIntentRouter(clock = { clock }).route(clause.text)
-                // "Remember X. It opens the shed.": the memory keeps the statement after X, and the model answers it too (#2956).
-                val kept = ((clause.result as? RouteResult.RegexMatch)?.intent?.params?.get("content")).orEmpty()
-                val fact = ((alone as? RouteResult.RegexMatch)?.intent?.params?.get("content")).orEmpty()
-                if (result.handOff != null && fact.isNotEmpty() && kept.startsWith("$fact. ")) continue
+                val alone = QuickIntentRouter(clock = { clock }).route(clause.text).let { (it as? RouteResult.Clauses)?.emergencyCall ?: it }
+                // A note keeps every word of the message, also those that the model answers (#2956, #2990).
+                val kept = (clause.result as? RouteResult.RegexMatch)?.intent?.params?.get("content").orEmpty()
+                val note = (alone as? RouteResult.RegexMatch)?.intent?.params?.get("content").orEmpty()
+                if (result.handOff != null && note.isNotEmpty() && kept.startsWith("$note. ")) continue
                 assertEquals(
                     RouterGolden.describe(alone),
                     RouterGolden.describe(clause.result),
