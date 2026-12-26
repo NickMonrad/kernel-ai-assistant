@@ -777,6 +777,7 @@ class QuickIntentRouter(
         .replace(Regex("""^buying\b\s*""", RegexOption.IGNORE_CASE), "buy ")
 
     private fun normalizeImportantDateLabel(raw: String): String = raw.trim()
+        .replace(Regex("""^it(?:['’]s|\s+is)\s+""", RegexOption.IGNORE_CASE), "")
         .replace(Regex("""^(?:my|the)\s+""", RegexOption.IGNORE_CASE), "")
         .replace(Regex("""^(?:an?\s+)?important\s+(?:date|day)(?:\s+for)?\s+""", RegexOption.IGNORE_CASE), "")
         .replace(Regex("""^(?:an?\s+)?important\s+(?:date|day)(?:\s+for)?$""", RegexOption.IGNORE_CASE), "")
@@ -6358,7 +6359,10 @@ class QuickIntentRouter(
     /** The save of a birthday or an anniversary with a real date that [text] is without its stop, or null. */
     private fun savedDate(text: String): RouteResult? {
         val saved = (routeMessage(withoutStop(text)) as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_important_date" }
-        return saved?.takeIf { DATE_NOUN_END_RE.containsMatchIn(it.intent.params["label"].orEmpty()) && parseImportantDateInput(it.intent.params["date"].orEmpty()) != null }
+        val label = saved?.intent?.params?.get("label").orEmpty()
+        // "Remember to call Mum on her birthday on 3 March." is something to do.
+        if (label.startsWith("to ", ignoreCase = true)) return null
+        return saved?.takeIf { DATE_NOUN_END_RE.containsMatchIn(label) && parseImportantDateInput(it.intent.params["date"].orEmpty()) != null }
     }
 
     private val IT_IS_BIRTHDAY_RE = Regex("^it(?:'?s| is) (.{1,60}\\b(?:birthday|anniversary)) on ", RegexOption.IGNORE_CASE)

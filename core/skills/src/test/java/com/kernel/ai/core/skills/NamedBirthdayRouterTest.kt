@@ -5,6 +5,7 @@ import com.kernel.ai.core.skills.natives.parseImportantDateInput
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** #2844: "Aroha's birthday is 14 May" went to the model, which said that it noted the day and saved nothing. Only this one sentence is saved. */
@@ -72,6 +73,23 @@ class NamedBirthdayRouterTest {
             "My birthday is 3 March?", "My birthday is in March.", "My birthday cake is on level 3.", "Remember the birthday party is on 3 March.", "My locker is number 40.", "My flight is on 3 March.", "Remember my mum's birthday.",
             "My birthday is 3 March. I'm turning forty.", "Remember my dog is Max. My birthday is 3 March.", "My birthday is 3 March. Don't save that.",
         )) assertEquals(null, saved(said), said)
+    }
+
+    @Test
+    fun `something to do on a birthday is not a date, and it's is not part of the name`() {
+        for (said in listOf("Remember to call Mum on her birthday on 3 March.", "Remember to buy flowers for our anniversary on 3 March."))
+            assertEquals(null, saved(said), said)
+        for (said in listOf("Remember it's Aroha's birthday on 14 May", "Remember it's Aroha's birthday on 14 May.", "Remember that it’s Aroha's birthday on 14 May."))
+            assertEquals("Aroha's birthday", saved(said)?.first, said)
+    }
+
+    /** "By the way" is a lead, but "call me Nick" after it tells a name and never dials. */
+    @Test
+    fun `by the way call me a name is no phone call`() {
+        for (said in listOf("By the way, call me Nick.", "By the way, please call me Nick", "By the way, call me Nick not Nicholas", "by the way call me Nick", "Oh, by the way, can you just call me Nick?"))
+            assertTrue(router.route(said) is RouteResult.FallThrough, said)
+        val call = router.route("By the way, call Mum") as RouteResult.RegexMatch
+        assertEquals("make_call", call.intent.intentName)
     }
 
     /** An opener or a verb before the name, or anything after the date: as before this change. */
