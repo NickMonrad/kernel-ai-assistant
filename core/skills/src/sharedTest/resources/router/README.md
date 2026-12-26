@@ -117,6 +117,7 @@ the pass rate per pattern, split tuned vs hold-out. The full catalogue and expec
 | `pattern:later` | a command with a condition that is not here yet ("after lunch", "before bed"): it is asked about, not run (#2703) |
 | `pattern:list_alarms` | the user references alarm state and expects the alarms set to be read back; only a `decision` row carries it, so it is unscored and does not appear in the summary |
 | `pattern:days_ahead` | a day counted from today ("the day after tomorrow", "in two days") |
+| `pattern:calendar_day` | a calendar question about a named day ("on Wednesday", "for the 3rd") |
 
 A slang variant of a phrase is tagged `slang` plus `region:nz` or `region:au` (the region the slang term belongs
 to). It is a hold-out row like its parent.

@@ -98,7 +98,7 @@ class DayAfterTomorrowTest {
         "what's on my calendar tomorrow, tomorrow",
         "what do I have on tomorrow and the day after tomorrow, tomorrow",
         "what's on my calendar next week, next_week",
-        "what's on my calendar in three days,",
+        "what's on my calendar in three days, 2026-12-17",
     )
     fun `a question about the calendar`(text: String, range: String?) = clocks.forEach {
         val route = route(text, it) as RouteResult.RegexMatch

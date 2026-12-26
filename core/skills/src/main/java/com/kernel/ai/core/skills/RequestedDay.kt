@@ -74,6 +74,20 @@ internal sealed interface RequestedDay {
             return text.takeIf { find(it.lowercase(), clock) == One(date) }
         }
 
+        private val NEXT_WEEKDAY = Regex("\\bnext (?=$WEEKDAY\\b)")
+        private val ON_NUMBER = Regex("\\bon (?=\\d)")
+
+        /**
+         * The day that a question about the calendar names (#3242): "on Wednesday", "for the 3rd", "in three days". "Next Wednesday" is
+         * the same day here as when an event is added.
+         */
+        fun inQuestion(question: String, clock: Clock): RequestedDay {
+            val text = ClockRequest.normalize(question).let { asWeekday(it, clock) ?: it }
+                .replace(" for ", " on ").replace(ON_NUMBER, "on the ").replace(NEXT_WEEKDAY, "")
+                .replace("this " + LocalDate.now(clock).dayOfWeek.name.lowercase(), "today")
+            return find(text, clock)
+        }
+
         /** The different days in [message]. Null stands for one without a clear date. */
         fun dates(message: String, clock: Clock): List<LocalDate?> {
             val text = TE_REO_DAY.replace(message) { TE_REO.getValue(it.groupValues[1].ifEmpty { it.groupValues[2] }) }

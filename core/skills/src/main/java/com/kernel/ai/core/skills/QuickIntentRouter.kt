@@ -8,6 +8,7 @@ import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.MoneyArithmetic
 import com.kernel.ai.core.skills.natives.ScaleWordArithmetic
+import com.kernel.ai.core.skills.natives.UNCLEAR_CALENDAR_DAY
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import android.util.Log
 import kotlinx.coroutines.delay
@@ -5873,11 +5874,18 @@ class QuickIntentRouter(
         val range = when {
             RequestedDay.asWeekday(raw, calendarClock())?.contains(inTwoDays, ignoreCase = true) == true -> "day_after_tomorrow"
             Regex("""\bnext\s+week\b""").containsMatchIn(lower) -> "next_week"
-            Regex("""\bthis\s+week\b""").containsMatchIn(lower) -> "this_week"
+            Regex("""\b(?:this|rest\s+of\s+the)\s+week\b""").containsMatchIn(lower) -> "this_week"
+            Regex("""\b(?:this|the)\s+weekend\b""").containsMatchIn(lower) -> "this_weekend"
             Regex("""\btomorrow\b""").containsMatchIn(lower) -> "tomorrow"
             Regex("""\btoday\b""").containsMatchIn(lower) -> "today"
-            Regex("""\b(?:coming\s+up|upcoming)\b""").containsMatchIn(lower) -> "upcoming"
-            else -> null
+            Regex("""\b(?:coming\s+up|upcoming|next\s+(?:7|seven)\s+days)\b""").containsMatchIn(lower) -> "upcoming"
+            keyword != null -> null
+            // #3242: any other day. The reader says so when it is not clear which one, and never shows today instead.
+            else -> when (val day = RequestedDay.inQuestion(raw, calendarClock())) {
+                RequestedDay.None -> null
+                RequestedDay.Unclear -> UNCLEAR_CALENDAR_DAY
+                is RequestedDay.One -> if (day.date == clock().toLocalDate()) "today" else day.date.toString()
+            }
         }
         return buildMap {
             range?.let { put("range", it) }
