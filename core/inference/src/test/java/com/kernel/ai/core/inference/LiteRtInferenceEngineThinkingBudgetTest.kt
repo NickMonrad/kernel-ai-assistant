@@ -7,6 +7,7 @@ import android.util.Log
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
@@ -21,6 +22,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.runs
+import io.mockk.slot
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
@@ -153,7 +155,7 @@ class LiteRtInferenceEngineThinkingBudgetTest {
 
     @Test
     fun `a budget is not sent while the cap is off, so the two decisions agree`() = runBlocking {
-        every { Settings.Global.getLong(any<ContentResolver>(), "pr2884_thinking_cap", 0L) } returns 0L
+        every { Settings.Global.getLong(any<ContentResolver>(), "pr2884_thinking_cap", 0L) } returns 2L
         val results = async(Dispatchers.Default) {
             inferenceEngine.generateWithThinkingBudget("hi", thinkingTokenBudget = 512).toList()
         }
@@ -174,6 +176,23 @@ class LiteRtInferenceEngineThinkingBudgetTest {
         withTimeout(3_000) { results.await() }
 
         assertNull(sendConfigs.single())
+    }
+
+    @Test
+    fun `the prompt names the think tags only while they are the channel's tags`() = runBlocking {
+        for ((setting, tagsNamed) in listOf(1L to false, 2L to true)) {
+            every { Settings.Global.getLong(any<ContentResolver>(), "pr2884_thinking_cap", 0L) } returns setting
+            val installed = slot<ConversationConfig>()
+            every { engineFake.createConversation(capture(installed)) } returns fakeConversation()
+
+            inferenceEngine.updateSystemPrompt("You are Jandal. Run $setting.")
+
+            val prompt = installed.captured.systemInstruction?.contents?.filterIsInstance<Content.Text>()?.joinToString("") { it.text }.orEmpty()
+            val channel = installed.captured.channels.orEmpty().single()
+            assertEquals(tagsNamed, prompt.contains("<|think|>"), prompt)
+            assertEquals(tagsNamed, channel.start == "<|think|>", channel.start)
+            assertTrue(prompt.contains("Your final answer must come AFTER"), prompt)
+        }
     }
 
     private fun toolCall(name: String): Message =

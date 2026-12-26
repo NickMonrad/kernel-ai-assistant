@@ -2070,9 +2070,9 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `device action the router misses at native 3800 on a 7000 window succeeds after one rebuild`() = runTest(dispatcher) {
+    fun `device action the router misses at native 4800 on a 7000 window succeeds after one rebuild`() = runTest(dispatcher) {
         // N1 (#1703): "Turn on the hotspot" falls through to the model, which calls load_skill then run_intent. Native
-        // 3800 leaves no room for the load_skill envelope beside the live history, so the chat must reset first; the
+        // 4800 (3800 before the #2879 prompt diet, which freed about 700 tokens) leaves no room for the load_skill envelope beside the live history, so the chat must reset first; the
         // action then runs on the replayed history and does not abort.
         every { downloadManager.areRequiredModelsDownloaded() } returns true
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
@@ -2086,7 +2086,7 @@ class ChatViewModelRetryStateMachineTest {
         val installs = mutableListOf<String>()
         coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { installs += firstArg<String>() }
         every { inferenceEngine.generate(any()) } returnsMany listOf(
-            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 3800)),
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 4800)),
             toolChainFlow(
                 tokens = listOf("Hotspot on."),
                 chain = {
@@ -2218,7 +2218,7 @@ class ChatViewModelRetryStateMachineTest {
             val text = firstArg<String>()
             when {
                 text.contains("Run the load_skill native continuation probe.") -> 1_495
-                text.startsWith("You are Jandal") -> 2_400
+                text.startsWith("You are Jandal") -> 440
                 else -> (text.length / 4).coerceAtLeast(1)
             }
         }
@@ -2253,11 +2253,16 @@ class ChatViewModelRetryStateMachineTest {
         assertTrue(debugProbeTraceId != null)
         assertTrue(budgetLog.contains("generation_id=$debugProbeTraceId"))
         assertTrue(budgetLog.contains("app_context_window=4000"))
-        assertTrue(budgetLog.contains("estimated_prior_fixed_tokens=2400"))
+        val declarationTokens = FixedPromptTokenBudget.fallbackDeclarationTokens(KernelAIToolSet.nativeDeclarationText())
+        assertTrue(budgetLog.contains("estimated_prior_fixed_tokens=${440 + declarationTokens}"), budgetLog)
         assertTrue(budgetLog.contains("current_prompt_excluding_rag_tokens=1495"))
         val budget = Regex("max_tool_result_tokens=(\\d+)")
             .find(budgetLog)?.groupValues?.get(1)?.toInt()
-        assertEquals(576, budget)
+        // The probe excludes its own prompt, so the budget is the headroom after the fixed prompt alone.
+        assertEquals(
+            ContextWindowManager.promptFitHeadroom(windowSize = 4_000, fixedPromptTokens = 440 + declarationTokens, promptTokens = 0).coerceAtLeast(0),
+            budget,
+        )
         verify(exactly = 1) { inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(any()) }
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
@@ -2884,11 +2889,11 @@ class ChatViewModelRetryStateMachineTest {
 
         val shrink = logs.single { it.startsWith("pre_send_shrink ") }
         assertTrue(shrink.contains("history_shrunk=true"), shrink)
-        assertEquals(listOf("anaphora", "tool_rules"), droppedSections(shrink), shrink)
+        assertEquals(listOf("anaphora"), droppedSections(shrink), shrink)
         assertEquals(1, logs.count { it.startsWith("history_replay_selection reason=preSendShrink") }, logs.joinToString("\n"))
         val sent = prompts.last()
         assertFalse("[Context: previous exchange]" in sent, sent)
-        assertFalse("[Tool Use]" in sent, sent)
+        assertTrue("[Tool Use]" in sent, sent)
         assertTrue("This is a follow-up tool turn" in sent, sent)
         assertTrue(sent.endsWith("Save that to my list"), sent)
     }
@@ -2913,9 +2918,9 @@ class ChatViewModelRetryStateMachineTest {
 
         val shrink = logs.single { it.startsWith("pre_send_shrink ") }
         assertTrue(shrink.contains("history_shrunk=true"), shrink)
-        assertEquals(listOf("rag", "anaphora"), droppedSections(shrink), shrink)
+        assertEquals(listOf("rag"), droppedSections(shrink), shrink)
         assertTrue(warns.none { it.startsWith("pre_send_window_refused ") }, warns.joinToString())
-        assertFalse("[Context: previous exchange]" in prompts.last(), prompts.last().take(300))
+        assertTrue("[Context: previous exchange]" in prompts.last(), prompts.last().take(300))
         assertFalse("[RAG]" in prompts.last(), prompts.last().take(300))
         assertTrue(prompts.last().endsWith("What is that called in New Zealand?"), prompts.last().takeLast(300))
     }
@@ -3162,6 +3167,10 @@ class ChatViewModelRetryStateMachineTest {
      * Turn 1 states a list. Turn 2 is the probe: its first pass is blank. Every system-prompt install bumps the epoch,
      * as the real engine does. Returns the captured system prompts in install order.
      */
+    /** The load_skill result budget of the last pass, from the debug log. */
+    private fun loadSkillBudget(): Int =
+        debugLogMessages.last { it.contains("max_tool_result_tokens=") }.substringAfter("max_tool_result_tokens=").takeWhile(Char::isDigit).toInt()
+
     private fun setUpBlankRetryScenario(): MutableList<String> {
         every { downloadManager.areRequiredModelsDownloaded() } returns true
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
@@ -3298,8 +3307,9 @@ class ChatViewModelRetryStateMachineTest {
     @Test
     fun `blank retry on a near-full window shrinks history to zero before refusing`() = runTest(dispatcher) {
         // #2404 review: RARE keeps a 512-token floor, so a long prompt could be refused although a zero-history retry fits.
+        // #2879 sweep on this scenario: lengths 5,600 to 6,050 repeats reach the shrink; 5,500 to 5,550 fit with history kept;
+        // 6,100 and above are refused before any model call. 5,825 is the middle of the range.
         setUpBlankRetryScenario()
-        every { skillRegistry.buildNativeDeclarations() } returns "d".repeat(7500)
         coEvery { conversationRepository.getMessagesOnce("conv-restored") } returns listOf(
             com.kernel.ai.core.memory.entity.MessageEntity(
                 id = "m1",
@@ -3326,7 +3336,7 @@ class ChatViewModelRetryStateMachineTest {
         val viewModel = createViewModel(SavedStateHandle(mapOf("conversationId" to "conv-restored")))
         viewModel.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
-        viewModel.onInputChanged("Please explain this text " + "w ".repeat(2600))
+        viewModel.onInputChanged("Please explain this text " + "w ".repeat(5_825))
         viewModel.sendMessage()
         advanceUntilIdle()
 
@@ -3339,6 +3349,47 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    @Test
+    fun `a message above the blank-retry range is refused honestly, with no model call`() = runTest(dispatcher) {
+        // #2404 review: RARE keeps a 512-token floor, so a long prompt could be refused although a zero-history retry fits.
+        // #2879 sweep on this scenario: lengths 5,600 to 6,050 repeats reach the shrink; 5,500 to 5,550 fit with history kept;
+        // 6,100 and above are refused before any model call. 5,825 is the middle of the range.
+        setUpBlankRetryScenario()
+        coEvery { conversationRepository.getMessagesOnce("conv-restored") } returns listOf(
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "m1",
+                conversationId = "conv-restored",
+                role = "user",
+                content = "u".repeat(2400),
+                thinkingText = null,
+                timestamp = 1L,
+            ),
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "m2",
+                conversationId = "conv-restored",
+                role = "assistant",
+                content = "a".repeat(2400),
+                thinkingText = null,
+                timestamp = 2L,
+            ),
+        )
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Complete(durationMs = 0)), // first pass: blank
+            flowOf(GenerationResult.Token("Here is the explanation."), GenerationResult.Complete(durationMs = 0)), // retry
+        )
+
+        val viewModel = createViewModel(SavedStateHandle(mapOf("conversationId" to "conv-restored")))
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Please explain this text " + "w ".repeat(6_100))
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { inferenceEngine.generate(any()) }
+        assertTrue(savedContents.last().contains("too long for this chat's context window"), savedContents.last())
+        assertFalse(savedContents.any { it.isBlank() }, savedContents.toString())
+    }
 
     @Test
     fun `thinking-only first pass retries with thinking off and shows the visible reply`() = runTest(dispatcher) {
@@ -3364,8 +3415,9 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `turn under the thinking headroom runs as off until the cap is verified (#2884)`() = runTest(dispatcher) {
+    fun `turn under the thinking headroom runs as off while the cap is off (#2884)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
+        every { inferenceEngine.thinkingCapDebugOverride } returns false
         // 5000 native tokens on a 7000 window leaves 976 tokens after the reserve: under THINKING_MIN_HEADROOM_TOKENS, so CAPPED at 512.
         coEvery { inferenceEngine.generate(any()) } returns
             // Not a claim of a saved list (#2864): "Noted." with no tool would be replaced and add a history replay.
@@ -3375,7 +3427,7 @@ class ChatViewModelRetryStateMachineTest {
 
         sendBlankRetryTurns()
 
-        // Production: CAPPED is applied as OFF, on dev's path, until a phone run verifies the cap.
+        // CAPPED is applied as OFF, the path without a cap.
         coVerify(exactly = 1) { inferenceEngine.generate(any()) }
         coVerify(exactly = 0) { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) }
         coVerify(exactly = 1) { inferenceEngine.generateWithoutThinking(any(), any(), false) }
@@ -3385,8 +3437,9 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `thinking setting off with low room runs thinking-off on dev's path, not thinking on (#2884)`() = runTest(dispatcher) {
+    fun `thinking setting off with low room runs thinking-off, also with the cap on (#2884)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
+        every { inferenceEngine.thinkingCapDebugOverride } returns true
         coEvery { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Here is your list: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
         coEvery { inferenceEngine.generateWithoutThinking(any(), any(), any()) } returns
@@ -3402,9 +3455,9 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `debug build with the forced cap runs the under-headroom turn capped (#2884)`() = runTest(dispatcher) {
+    fun `a turn under the thinking headroom runs capped, and its thought comes off the load_skill budget (#2884)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
-        every { inferenceEngine.thinkingCapDebugOverride } returns true
+        every { inferenceEngine.thinkingCapDebugOverride } returns null
         coEvery { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Here is your list: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
         coEvery { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) } returns
@@ -3414,7 +3467,30 @@ class ChatViewModelRetryStateMachineTest {
 
         coVerify(exactly = 1) { inferenceEngine.generateWithThinkingBudget(any(), 512, any()) }
         coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
-        assertTrue(infoLogs.any { it.contains("thinking_plan choice=CAPPED applied=CAPPED budget=512") }, infoLogs.toString())
+        val plan = infoLogs.single { it.contains("thinking_plan choice=CAPPED applied=CAPPED budget=512") }
+        fun logged(name: String) = Regex("$name=(\\d+)").find(plan)!!.groupValues[1].toInt()
+        val headroom = ContextWindowManager.promptFitHeadroom(7000, logged("fixed"), logged("prompt"))
+        assertEquals(headroom - 512, loadSkillBudget())
+    }
+
+    @Test
+    fun `a tool turn with room for the cap but not for load_skill as well runs with thinking off (#2884)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        every { inferenceEngine.thinkingCapDebugOverride } returns null
+        coEvery { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Here is your list: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 4500))
+        coEvery { inferenceEngine.generateWithoutThinking(any(), any(), any()) } returns
+            flowOf(GenerationResult.Token("Which list do you mean?"), GenerationResult.Complete(durationMs = 0))
+
+        sendBlankRetryTurns(probePrompt = "add milk to my shopping list")
+
+        coVerify(exactly = 0) { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) }
+        val plan = infoLogs.last { it.contains("thinking_plan ") }
+        fun logged(name: String) = Regex("$name=(\\d+)").find(plan)!!.groupValues[1].toInt()
+        assertTrue(plan.contains("choice=OFF applied=OFF"), plan)
+        assertTrue(logged("headroom") in 512 until 512 + ContextWindowManager.COMPACT_RUN_INTENT_ENVELOPE_TOKENS, plan)
+        // The whole headroom stays with the load_skill result, as without the cap.
+        assertEquals(ContextWindowManager.promptFitHeadroom(7000, logged("fixed"), logged("prompt")), loadSkillBudget())
     }
 
     @Test

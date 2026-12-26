@@ -15,21 +15,23 @@ The blank-response and overflow retries call `generateWithoutThinking(finalRetry
 
 ## Thinking cap near the context limit (#2884)
 
-`chooseThinkingPlan` (`ThinkingTokenPlan.kt`) picks one of three choices per pass from the window headroom (`promptFitHeadroom`) and the blank-response retry only. The user's thinking setting is not an input: the engine applies it, as on dev.
+`chooseThinkingPlan` (`ThinkingTokenPlan.kt`) picks one of three choices per pass from the window headroom (`promptFitHeadroom`), the blank-response retry, and the room that a tool turn needs for `load_skill`:
 
 - **ON**: headroom at or above 2,048. Thinking is on, with no budget.
-- **CAPPED**: headroom under 2,048 but at least 512. The initial send carries `ThinkingConfig(true, safeTokenCount(budget))` per send (`sendMessageAsync(..., thinkingConfig = ...)`). The conversation is not rebuilt, and a tool continuation carries no thinking config and no `enable_thinking` extra, as on dev.
-- **OFF**: headroom under 512, a blank-response retry, or the user's setting is off. `generateWithoutThinking(finalRetry = false)`, no rebuild.
+- **CAPPED**: less headroom, but at least 512 (`THINKING_CAP_TOKENS`). A tool turn needs 1,390: the 512 plus the 878 tokens of the compact `load_skill` instructions. The budget is always 512. The initial send carries `ThinkingConfig(true, safeTokenCount(512))` per send (`sendMessageAsync(..., thinkingConfig = ...)`). The conversation is not rebuilt, and a tool continuation carries no thinking config and no `enable_thinking` extra. The `load_skill` result budget of the pass is the headroom less the 512.
+- **OFF**: less headroom than that, or a blank-response retry. `generateWithoutThinking(finalRetry = false)`, no rebuild.
 
-**One decision for the cap and the delimiters.** `thinkingCapState(debugOverride)` in `ThinkingTokenPlan.kt` returns `capped = THINKING_CAP_VERIFIED || debugOverride`. The ViewModel applies CAPPED only when `capped` is true. The engine registers the real delimiters only when `capped` is true. Both read the same function, so they cannot disagree. A test checks the flag and the delimiters for every combination.
+**The user's thinking setting** is not part of that choice. While it is off, a CAPPED plan is applied as OFF, and an ON plan does not think because the engine applies the setting.
 
-**Production runs CAPPED as OFF.** `THINKING_CAP_VERIFIED = false`. The log line is `thinking_plan choice=CAPPED applied=OFF`. Flipping the constant turns on the cap and the real delimiters together, so it is only done after the phone run in #3021 passes.
+**Why only 512.** The watchdog cuts a silent thought at 4,608 characters or 100 seconds, and a cut costs a blank retry with a rebuild. A budget of 1,536 tokens is about 4,500 to 6,900 characters, so the cut could come first. 512 is the only budget proven on a phone. The 100 seconds can still come first on a phone that decodes fewer than about 5 tokens a second.
 
-**Delimiters.** LiteRT-LM 0.19.1 takes the budget's delimiters from the conversation's first `Channel` (read from the source, not measured). Production registers `Channel("thought", "<|think|>", "<|/think|>")`, which do not match Gemma-4's real thought block (`<|channel>thought` … `<channel|>`). From the source, the native cap therefore never engages on production. Reading the source also suggests thoughts may stay in the KV cache; that is not measured. Tracked in #3033.
+**One decision for the cap and the delimiters.** `thinkingCapState(debugOverride)` in `ThinkingTokenPlan.kt` returns `capped = debugOverride ?: THINKING_CAP_VERIFIED`. The ViewModel applies CAPPED only when `capped` is true. The engine registers the real delimiters only when `capped` is true, and then the system prompt names no `<|think|>` tags. Both read the same function, so they cannot disagree. A test checks the flag and the delimiters for every combination.
+
+**Delimiters.** LiteRT-LM 0.19.1 takes the budget's delimiters from the conversation's first `Channel` (read from the source, not measured). With the cap off, the app registers `Channel("thought", "<|think|>", "<|/think|>")`, which does not match Gemma-4's real thought block (`<|channel>thought` … `<channel|>`). From the source, the native cap therefore never engages with these. Reading the source also suggests thoughts may stay in the KV cache; that is not measured. Tracked in #3033.
 
 **Debug-only switch (never in a release build).** Global settings, read by `LiteRtInferenceEngine` only when `BuildConfig.DEBUG`:
 
-- `pr2884_thinking_cap = 1`: turns the cap on, and so the real delimiters.
+- `pr2884_thinking_cap`: `1` forces the cap and the real delimiters on, `2` forces them off. Unset follows `THINKING_CAP_VERIFIED`.
 - `pr2884_thinking_cap_budget = 512`: forces the budget, so a short chat can exercise the cap without a long one.
 
 The delimiters are fixed when the conversation is created. After changing either setting, force-stop the app and reopen it.

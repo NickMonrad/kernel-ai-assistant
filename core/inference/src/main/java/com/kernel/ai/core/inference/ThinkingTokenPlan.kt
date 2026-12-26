@@ -11,11 +11,11 @@ enum class ThinkingChoice { ON, CAPPED, OFF }
 data class ThinkingPlan(val choice: ThinkingChoice, val budgetTokens: Int?)
 
 /**
- * False until a phone run proves that LiteRT-LM applies a per-send thinking budget to Gemma-4's real thought delimiters (#2884).
- * While false, a CAPPED pass runs as OFF, on dev's path, and the conversation keeps the production delimiters. A debug build can
- * force the cap on for the device run. Both decisions go through [thinkingCapState], so they cannot disagree.
+ * Whether the thinking cap ships on (#2884). While false, a CAPPED pass runs as OFF and the conversation keeps the production
+ * delimiters. A debug build can force either state for a device run. Both decisions go through [thinkingCapState], so they
+ * cannot disagree.
  */
-const val THINKING_CAP_VERIFIED = false
+const val THINKING_CAP_VERIFIED = true
 
 /**
  * Whether the thinking cap is on, and which thought delimiters the conversation registers (#2884). The ViewModel applies CAPPED
@@ -29,47 +29,35 @@ data class ThinkingCapState(
     val delimiterName: String,
 )
 
-fun thinkingCapState(debugOverride: Boolean, verified: Boolean = THINKING_CAP_VERIFIED): ThinkingCapState =
-    if (verified || debugOverride) {
+/** [debugOverride] forces the cap on or off in a debug build; null leaves it to [verified]. */
+fun thinkingCapState(debugOverride: Boolean?, verified: Boolean = THINKING_CAP_VERIFIED): ThinkingCapState =
+    if (debugOverride ?: verified) {
         ThinkingCapState(capped = true, open = THINKING_CHANNEL_HEADER, close = THINKING_CLOSE_MARKER, delimiterName = "real")
     } else {
         ThinkingCapState(capped = false, open = "<|think|>", close = "<|/think|>", delimiterName = "production")
     }
 
-/** The smallest budget worth a thought. With less room than this, thinking is off for the pass (#2884). */
-internal const val THINKING_MIN_BUDGET_TOKENS = 512
-
 /**
- * Budgets are whole multiples of this, so a budget does not follow the headroom token by token. The budget rides on each
- * initial send (#2884); it does not rebuild the conversation.
+ * The one budget of a capped pass, and so the least room it needs (#2884). It is far below the [THINKING_BUDGET_TOKENS] cut, so
+ * the cap ends the thought first; a cut would cost a blank retry and a rebuild. Larger budgets are not proven on a phone.
  */
-internal const val THINKING_BUDGET_STEP_TOKENS = 512
+internal const val THINKING_CAP_TOKENS = 512
 
 /**
  * Chooses how one pass thinks from the room left in the window (#2884).
  *
  * [headroomTokens] is [ContextWindowManager.promptFitHeadroom]: the room after the fixed prompt, the prompt sent this turn and
- * the reply reserve ([ContextWindowManager.RESPONSE_RESERVE]). Then:
- * - thinking off for the user, or the blank-response retry: OFF;
+ * the reply reserve ([ContextWindowManager.RESPONSE_RESERVE]). [toolResultReserve] is the room that this pass must keep for a
+ * load_skill result, because the thought and the result share the headroom. Then:
+ * - the blank-response retry: OFF;
  * - full room ([ContextWindowManager.THINKING_MIN_HEADROOM_TOKENS] or more): ON, with no cap (as before #2884);
- * - less room: CAPPED, at the largest whole [THINKING_BUDGET_STEP_TOKENS] that fits both the room and [normalBudgetTokens];
- * - less than [THINKING_MIN_BUDGET_TOKENS] of room: OFF.
+ * - less room: CAPPED at [THINKING_CAP_TOKENS] when that and [toolResultReserve] both fit, otherwise OFF.
  */
-fun chooseThinkingPlan(
-    headroomTokens: Int,
-    thinkingEnabled: Boolean,
-    blankRetry: Boolean = false,
-    normalBudgetTokens: Int = THINKING_BUDGET_TOKENS,
-): ThinkingPlan {
-    if (!thinkingEnabled || blankRetry) return ThinkingPlan(ThinkingChoice.OFF, null)
-    if (headroomTokens >= ContextWindowManager.THINKING_MIN_HEADROOM_TOKENS) return ThinkingPlan(ThinkingChoice.ON, null)
-    val room = minOf(headroomTokens, normalBudgetTokens)
-    val budget = room / THINKING_BUDGET_STEP_TOKENS * THINKING_BUDGET_STEP_TOKENS
-    return if (budget >= THINKING_MIN_BUDGET_TOKENS) {
-        ThinkingPlan(ThinkingChoice.CAPPED, budget)
-    } else {
-        ThinkingPlan(ThinkingChoice.OFF, null)
-    }
+fun chooseThinkingPlan(headroomTokens: Int, blankRetry: Boolean = false, toolResultReserve: Int = 0): ThinkingPlan = when {
+    blankRetry -> ThinkingPlan(ThinkingChoice.OFF, null)
+    headroomTokens >= ContextWindowManager.THINKING_MIN_HEADROOM_TOKENS -> ThinkingPlan(ThinkingChoice.ON, null)
+    headroomTokens - toolResultReserve >= THINKING_CAP_TOKENS -> ThinkingPlan(ThinkingChoice.CAPPED, THINKING_CAP_TOKENS)
+    else -> ThinkingPlan(ThinkingChoice.OFF, null)
 }
 
 /**

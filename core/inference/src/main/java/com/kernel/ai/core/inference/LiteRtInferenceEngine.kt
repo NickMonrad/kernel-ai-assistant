@@ -93,10 +93,10 @@ private const val DEBUG_GPU_RESTART_SETTING = "pr1756_gpu_restart"
 /** Debug-only global setting (ms): a shorter thinking wall clock, so a device run can force the cut and retry (#2419). */
 private const val DEBUG_THINKING_WALL_CLOCK_SETTING = "pr2419_thinking_wallclock_ms"
 
-/** Debug-only global setting: 1 turns on the thinking cap and the real delimiters `<|channel>thought` / `<channel|>` (#2884). */
+/** Debug-only global setting: 1 forces the thinking cap and the real delimiters on, 2 forces them off (#2884). */
 private const val DEBUG_THINKING_CAP_SETTING = "pr2884_thinking_cap"
 
-/** Debug-only global setting: a forced thinking budget in tokens, applied when [DEBUG_THINKING_CAP_SETTING] is 1 (#2884). */
+/** Debug-only global setting: a forced thinking budget in tokens, applied while the cap is on (#2884). */
 private const val DEBUG_THINKING_CAP_BUDGET_SETTING = "pr2884_thinking_cap_budget"
 /** Historical #1293 cadence, retained only for the debug comparison. */
 private const val GPU_ENGINE_RESTART_INTERVAL = 5
@@ -1618,13 +1618,13 @@ class LiteRtInferenceEngine @Inject constructor(
     /** Debug builds only: the [DEBUG_THINKING_WALL_CLOCK_SETTING] override in ms, or null when unset (#2419). */
     private fun debugThinkingWallClockMs(): Long? = debugSettingMs(DEBUG_THINKING_WALL_CLOCK_SETTING)
 
-    /** Debug builds only: the thinking cap is on, with the real Gemma-4 thought delimiters (#2884). Never in a release build. */
-    private fun debugThinkingCapEnabled(): Boolean =
-        BuildConfig.DEBUG && debugSettingMs(DEBUG_THINKING_CAP_SETTING) == 1L
+    /** Debug builds only: the forced state of the thinking cap, or null when [DEBUG_THINKING_CAP_SETTING] is unset (#2884). */
+    private fun debugThinkingCap(): Boolean? =
+        if (BuildConfig.DEBUG) debugSettingMs(DEBUG_THINKING_CAP_SETTING)?.let { it == 1L } else null
 
     /** Debug builds only: a forced thinking budget in tokens, or null when unset (#2884). */
     private fun debugThinkingCapBudget(): Int? =
-        if (BuildConfig.DEBUG && debugThinkingCapEnabled()) debugSettingMs(DEBUG_THINKING_CAP_BUDGET_SETTING)?.toInt() else null
+        if (BuildConfig.DEBUG) debugSettingMs(DEBUG_THINKING_CAP_BUDGET_SETTING)?.toInt() else null
 
     /** Debug builds only: the [DEBUG_IDLE_AFTER_TEXT_SETTING] override in ms, or null when unset (#2595). */
     private fun debugIdleAfterTextMs(): Long? = debugSettingMs(DEBUG_IDLE_AFTER_TEXT_SETTING)
@@ -1893,8 +1893,8 @@ class LiteRtInferenceEngine @Inject constructor(
             finalRetry = finalRetry,
         )
 
-    override val thinkingCapDebugOverride: Boolean
-        get() = debugThinkingCapEnabled()
+    override val thinkingCapDebugOverride: Boolean?
+        get() = debugThinkingCap()
 
     override fun generateWithThinkingBudget(
         userMessage: String,
@@ -2138,7 +2138,7 @@ class LiteRtInferenceEngine @Inject constructor(
         val thinkingContext: Map<String, Any> =
             if (thinkingEnabledForGeneration) mapOf("enable_thinking" to true) else emptyMap()
         // The cap rides on the initial send only, per send (#2884). A tool continuation carries none, as on dev. Debug builds may force a budget.
-        val capState = thinkingCapState(debugThinkingCapEnabled())
+        val capState = thinkingCapState(debugThinkingCap())
         val cappedBudget = if (capState.capped && thinkingEnabledForGeneration && !finalRetry) {
             debugThinkingCapBudget() ?: thinkingTokenBudget
         } else {
@@ -3556,11 +3556,18 @@ class LiteRtInferenceEngine @Inject constructor(
         val channels = if (config.thinkingEnabled) {
             // Append thinking-channel instructions to the system prompt so the model
             // knows to close the thought channel before outputting the final answer.
-            val thinkingInstruction = "\n\nIMPORTANT: When responding, place your reasoning between <|think|> and <|/think|> tags. Your final answer must come AFTER the <|/think|> tag.\n"
+            val cap = thinkingCapState(debugThinkingCap())
+            // With the cap on, the channel is Gemma's own thought block, so the text names no other tags (#2884). It does not
+            // spell out the real markers either: they are control tokens, and the chat template writes them.
+            val thinkingInstruction = if (cap.capped) {
+                "\n\nIMPORTANT: When responding, reason in your thought block first. Your final answer must come AFTER it.\n"
+            } else {
+                "\n\nIMPORTANT: When responding, place your reasoning between <|think|> and <|/think|> tags. Your final answer must come AFTER the <|/think|> tag.\n"
+            }
             val enhancedSystemPrompt = (config.systemPrompt ?: "") + thinkingInstruction
             systemInstruction = enhancedSystemPrompt.takeIf { it.isNotBlank() }?.let { Contents.of(Content.Text(it)) }
             // The same decision as the ViewModel's CAPPED: real Gemma-4 delimiters when the cap is on, production otherwise (#2884).
-            thinkingCapState(debugThinkingCapEnabled()).let { cap -> listOf(Channel("thought", cap.open, cap.close)) }
+            listOf(Channel("thought", cap.open, cap.close))
         } else {
             emptyList()
         }
