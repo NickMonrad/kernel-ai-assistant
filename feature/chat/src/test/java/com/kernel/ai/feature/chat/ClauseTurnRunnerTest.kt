@@ -341,4 +341,17 @@ class ClauseTurnRunnerTest {
         val exec = FakeExecutor(mapOf("save_memory" to ClauseOutcome.Answered("save_memory", "Which recipe?")))
         assertTrue(ClauseTurnRunner().run("ask", clauses(save, handOff = help), exec)!!.ranIntents.isEmpty())
     }
+
+    @Test
+    fun `a forget clause for the model keeps its refusal of saves in the hand-off`() = runTest {
+        val forget = RouteResult.Clauses.Clause(
+            "forget the reminder",
+            RouteResult.FallThrough("forget the reminder", framedIntents = setOf("save_memory")),
+        )
+        val exec = FakeExecutor(mapOf("set_timer" to done("set_timer")))
+        val hand = ClauseTurnRunner().run("s1", clauses(forget, timerClause), exec)!!.handOff!!
+        assertEquals("forget the reminder", hand.handOff)
+        assertNull(hand.frame)
+        assertEquals(setOf("save_memory"), hand.framedIntents)
+    }
 }

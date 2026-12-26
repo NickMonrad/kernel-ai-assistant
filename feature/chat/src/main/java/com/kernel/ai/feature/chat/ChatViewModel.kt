@@ -728,8 +728,35 @@ class ChatViewModel @Inject constructor(
 
     /** #3141: a held call lives for one message in one chat. Anything but a yes drops it, before any path that ends the turn early. */
     private fun dropHeldClockUnlessConfirmed(convId: String, text: String) {
-        val held = pendingConfirmationIntent?.takeIf { it.source == KernelAIToolSet.HELD_CLOCK_SOURCE } ?: return
-        if (heldClockChat != convId || !confirmsPendingIntent(held, text)) pendingConfirmationIntent = null
+        val held = pendingConfirmationIntent?.takeIf { clockQuestionIsOpen() } ?: return
+        val isAnswer = confirmsPendingIntent(held, text) || (held.source == LATER_SOURCE && ClockRequest.isNo(text))
+        if (heldClockChat != convId || !isAnswer) pendingConfirmationIntent = null
+    }
+
+    /** #2703: the command that a yes to "Do you want me to start it now?" runs. It routes as if the user had said it now. */
+    private fun takeLaterAction(text: String): String? {
+        val held = pendingConfirmationIntent?.takeIf { it.source == LATER_SOURCE && confirmsPendingIntent(it, text) } ?: return null
+        // On a locked phone only a clear yes counts (#2673); the confirmation path below drops the question.
+        if (LockedActionGate.isLockedNow() && !LockedActionPolicy.isYes(text)) return null
+        pendingConfirmationIntent = null
+        return held.params[LATER_REQUEST]
+    }
+
+    /** #2703: asks whether to run a command now that was wanted later, or answers the no to that question. True ends the turn. */
+    private suspend fun laterActionEndsTurn(convId: String, text: String, route: QuickIntentRouter.RouteResult?): Boolean {
+        if (pendingConfirmationIntent?.source == LATER_SOURCE && ClockRequest.isNo(text)) {
+            pendingConfirmationIntent = null
+            appendAssistantMessage(convId, "Okay, I'll leave it.", shouldIndex = false)
+            return true
+        }
+        val later = (route as? QuickIntentRouter.RouteResult.FallThrough)?.later ?: return false
+        // The reply is stored with what waits, so a dictated message is not read as something the user told Jandal (#2922).
+        pendingConfirmationIntent = later.intent.copy(params = later.intent.params + (LATER_REQUEST to later.action), source = LATER_SOURCE)
+        forgetMemoryPending?.clear()
+        heldClockChat = convId
+        val question = if (LockedActionGate.isLockedNow()) "${later.question} Unlock your phone to answer." else later.question
+        appendAssistantMessage(convId, question, shouldIndex = false)
+        return true
     }
 
     /**
@@ -763,12 +790,14 @@ class ChatViewModel @Inject constructor(
         return true
     }
 
-    private fun clockQuestionIsOpen(): Boolean = pendingConfirmationIntent?.source == KernelAIToolSet.HELD_CLOCK_SOURCE
+    /** The app's own question whether to run a command is open (#3141, #2703). */
+    private fun clockQuestionIsOpen(): Boolean =
+        pendingConfirmationIntent?.source.let { it == KernelAIToolSet.HELD_CLOCK_SOURCE || it == LATER_SOURCE }
 
     /** A yes, or for a forget question a yes or a which-one choice, dispatches the held intent (#2584). */
     private fun confirmsPendingIntent(pending: QuickIntentRouter.MatchedIntent, text: String): Boolean =
         QuickIntentRouter.isAffirmation(text) ||
-            (pending.source == KernelAIToolSet.HELD_CLOCK_SOURCE && ClockRequest.isYes(text)) ||
+            (pending.source in setOf(KernelAIToolSet.HELD_CLOCK_SOURCE, LATER_SOURCE) && ClockRequest.isYes(text)) ||
             (pending.intentName == "confirm_forget_memory" && (ForgetMemoryReplies.isYes(text) || ForgetMemoryReplies.choice(text) != null))
 
     /**
@@ -4810,7 +4839,7 @@ class ChatViewModel @Inject constructor(
             // #2413: a cancel word ends a place question with nothing acted on, as it does a slot question. A yes or no
             // ("no thanks") is still an answer to it (H1).
             if (placeAnswer == PlaceDidYouMeanAnswer.Other && endPlaceQuestionOnCancelWord(convId, text)) return@launch
-            val routedText = placeQuestion?.let { question ->
+            val routedText = takeLaterAction(text) ?: placeQuestion?.let { question ->
                 when (placeAnswer) {
                     PlaceDidYouMeanAnswer.Yes -> question.suggestedText
                     PlaceDidYouMeanAnswer.No -> question.originalText
@@ -4861,7 +4890,8 @@ class ChatViewModel @Inject constructor(
                 !isLoadSkillAbortProbeFollowUp &&
                 mealPlanSessionRepository.hasActiveSessionForConversation(convId)
             // ADR 0023 PR 2a: a framed turn never starts or continues the planner, which writes meal-plan state.
-            val framedRoute = (mealPlannerRoute as? QuickIntentRouter.RouteResult.FallThrough)?.frame != null
+            // A command for later (#2703) goes to an active planner, as every message does.
+            val framedRoute = (mealPlannerRoute as? QuickIntentRouter.RouteResult.FallThrough)?.takeIf { it.later == null }?.frame != null
             if (!safeRunIntentTest &&
                 !isLoadSkillAbortProbeFollowUp &&
                 !framedRoute &&
@@ -4902,7 +4932,7 @@ class ChatViewModel @Inject constructor(
             // NZ place name is confirmed first. Only a yes acts on the suggested place.
             // Review r1 H3: while a slot question is open, its reply is the answer, so no place question is opened here.
             if (!safeRunIntentTest && !placeCheckSkipped && !slotFillerManager.hasPendingFor(convId)) {
-                val question = placeDidYouMeanQuestionFor(mealPlannerRoute, text)
+                val question = placeDidYouMeanQuestionFor(mealPlannerRoute, routedText)
                 if (question != null) {
                     pendingPlaceDidYouMean = question
                     // #2876: this turn returns before the non-affirmation clear below, so a classifier
@@ -5031,7 +5061,7 @@ class ChatViewModel @Inject constructor(
             // needed confirmation, dispatch zero-param intents directly. Parameterized
             // intents (no extracted params) inject systemContext for E4B extraction.
             // #2584 — a "no" to a forget question keeps the memories with a fixed reply; the model never sees it.
-            if (!safeRunIntentTest && keepForgetMemoryOnNegation(convId, text)) return@launch
+            if (!safeRunIntentTest && (keepForgetMemoryOnNegation(convId, text) || laterActionEndsTurn(convId, text, routerRoute))) return@launch
             val pendingConfirmation = if (safeRunIntentTest) null else pendingConfirmationIntent
             // #2673: on a locked phone a clear no to a held confirmation cancels it and ends the turn with the cancel text.
             if (pendingConfirmation != null && LockedActionGate.isLockedNow() && LockedActionPolicy.isNo(text)) {
@@ -9214,6 +9244,10 @@ class ChatViewModel @Inject constructor(
         slotFillerManager.startSlotFill(convId, request.copy(isRecovery = recoveryOrigin))
     }
 }
+
+/** #2703: a command that waits for a yes to "Do you want me to start it now?". */
+private const val LATER_SOURCE = "later_action"
+private const val LATER_REQUEST = "request"
 
 /** Replay reasons for rebuilds not caused by the context filling up. They use the RARE budget (#1703). */
 private val RARE_REPLAY_REASONS = setOf(
