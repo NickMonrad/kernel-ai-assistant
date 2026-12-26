@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -69,6 +70,9 @@ class BackgroundReleaseAlarm @Inject constructor(
             Log.w("KernelAI", "Background release alarm could not be set (#3264)", e)
         }
     }
+
+    /** Whether the screen is off (Doze display included). */
+    fun isScreenOff(): Boolean = context.getSystemService(PowerManager::class.java)?.isInteractive == false
 
     fun cancel() = alarmManager.cancel(pendingIntent)
 

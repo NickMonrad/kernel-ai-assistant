@@ -56,6 +56,19 @@ internal const val BACKGROUND_RELEASE_DELAY_MS = 60_000L
  */
 internal const val BACKGROUND_RELEASE_RECHECK_MS = 1_000L
 
+/**
+ * #3264: with the screen off the release starts this much earlier. On the S23U, Samsung's own freezer stopped the app 55 to
+ * 65 s after the screen went off, just as the 60 s release began to close the engine (up to 5.4 s), and the memory stayed held.
+ */
+internal const val BACKGROUND_RELEASE_SCREEN_OFF_LEAD_MS = 10_000L
+
+/**
+ * #3264: first alarm while the engine closes. A close that a freeze stopped halfway goes on when the alarm thaws the process.
+ * Each further wait doubles, up to [BACKGROUND_RELEASE_DELAY_MS], for at most [BACKGROUND_RELEASE_CLOSE_ALARMS] alarms.
+ */
+internal const val BACKGROUND_RELEASE_CLOSE_RECHECK_MS = 10_000L
+internal const val BACKGROUND_RELEASE_CLOSE_ALARMS = 10
+
 /** #3264: longest time one alarm keeps the process thawed for the teardown (about 3 s on the S21) or for running work. */
 internal const val BACKGROUND_RELEASE_ALARM_HOLD_MS = 8_000L
 
@@ -86,8 +99,8 @@ private fun isVoiceTurnPending(): Boolean = InferenceGenerationService.isVoiceHa
     WakeOverlayChannel.state.value is WakeOverlayState.Active ||
     WakeWordHandoff.heldTranscript != null
 
-/** What the coordinator does with the engine now. */
-private enum class ReleaseState { INACTIVE, BUSY, RELEASABLE }
+/** What the coordinator does with the engine now. CLOSING: released, but its native close has not returned yet. */
+private enum class ReleaseState { INACTIVE, BUSY, RELEASABLE, CLOSING }
 
 /**
  * Releases the inference engine once the app has stayed in the background with the engine ready and idle for
@@ -110,7 +123,8 @@ private enum class ReleaseState { INACTIVE, BUSY, RELEASABLE }
  *
  * Every wait runs on a coroutine timer and on [BackgroundReleaseAlarm], whichever ends first (#3264). The timer is exact
  * but stands still while Android has the cached process frozen; the alarm thaws it. The alarm is also set while work
- * blocks the release, so work that was frozen midway continues and the engine is not kept for good.
+ * blocks the release, so work that was frozen midway continues and the engine is not kept for good. It stays set until the
+ * native close has returned, because a freeze can also stop the close halfway.
  */
 @Singleton
 class BackgroundEngineReleaseCoordinator @Inject constructor(
@@ -144,6 +158,7 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
                 listOf(
                     foreground,
                     inferenceEngine.isReady,
+                    inferenceEngine.activeBackend,
                     inferenceEngine.isGenerating,
                     speechStopCoordinator.isSpeaking,
                     inferenceEngine.isHeld,
@@ -152,37 +167,64 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
             ) { releaseState() }
                 .distinctUntilChanged()
                 .collectLatest { state ->
-                    if (state == ReleaseState.INACTIVE) return@collectLatest
-                    try {
-                        var waitMs = delayMs
-                        while (true) {
-                            waitOrAlarm(waitMs)
-                            waitMs = delayMs
-                            // While BUSY this only keeps the alarm set: the end of the work changes the state and starts
-                            // the full delay. Otherwise re-read the live state: nothing suspends between the check and
-                            // the release. A blocker too short for the poll to see just costs another full delay.
-                            if (state == ReleaseState.RELEASABLE && releaseState() == ReleaseState.RELEASABLE) {
-                                Log.i(TAG, "Background: releasing inference engine, tier=$tier delayMs=$delayMs (#2674, #3264)")
-                                inferenceEngine.releaseForMemoryPressure()
-                                // MED-1 (#2674): the call is skipped while the generation mutex is held and leaves the
-                                // engine ready. The state did not change, so nothing emits again: retry soon.
-                                if (inferenceEngine.isReady.value) waitMs = BACKGROUND_RELEASE_RECHECK_MS
-                            }
-                        }
-                    } finally {
+                    // Cancelled here only, not when one wait replaces another: the process must never sit without an alarm
+                    // between the release and the end of the close.
+                    if (state == ReleaseState.INACTIVE) {
                         releaseAlarm.cancel()
+                        return@collectLatest
+                    }
+                    if (state == ReleaseState.CLOSING) {
+                        awaitClose()
+                        return@collectLatest
+                    }
+                    var waitMs = delayMs
+                    while (true) {
+                        waitOrAlarm(waitMs)
+                        waitMs = delayMs
+                        // While BUSY this only keeps the alarm set: the end of the work changes the state and starts
+                        // the full delay. Otherwise re-read the live state: nothing suspends between the check and
+                        // the release. A blocker too short for the poll to see just costs another full delay.
+                        if (state == ReleaseState.RELEASABLE && releaseState() == ReleaseState.RELEASABLE) {
+                            Log.i(TAG, "Background: releasing inference engine, tier=$tier delayMs=$delayMs (#2674, #3264)")
+                            releaseAlarm.schedule(BACKGROUND_RELEASE_CLOSE_RECHECK_MS)
+                            inferenceEngine.releaseForMemoryPressure()
+                            // MED-1 (#2674): the call is skipped while the generation mutex is held and leaves the
+                            // engine ready. The state did not change, so nothing emits again: retry soon.
+                            if (inferenceEngine.isReady.value) waitMs = BACKGROUND_RELEASE_RECHECK_MS
+                        }
                     }
                 }
         }
     }
 
-    /** Waits [ms], by the coroutine timer or by the alarm if the process was frozen or the CPU slept meanwhile (#3264). */
+    /**
+     * Keeps an alarm set while the released engine closes. The end of the close, or the user coming back, changes the state
+     * and ends this. A close that never returns stops costing alarms after [BACKGROUND_RELEASE_CLOSE_ALARMS].
+     */
+    private suspend fun awaitClose() {
+        var waitMs = BACKGROUND_RELEASE_CLOSE_RECHECK_MS
+        repeat(BACKGROUND_RELEASE_CLOSE_ALARMS) {
+            waitOrAlarm(waitMs)
+            waitMs = (waitMs * 2).coerceAtMost(BACKGROUND_RELEASE_DELAY_MS)
+        }
+        Log.w(TAG, "Background: the released engine has not closed (#3264)")
+    }
+
+    /**
+     * Waits [ms], by the coroutine timer or by the alarm if the process was frozen or the CPU slept meanwhile (#3264).
+     * The long delay ends [BACKGROUND_RELEASE_SCREEN_OFF_LEAD_MS] early if the screen is off then.
+     */
     private suspend fun waitOrAlarm(ms: Long) {
         val deadline = elapsedRealtime() + ms
         releaseAlarm.schedule(ms)
-        // An alarm set for an earlier wait can still arrive; it must not shorten this one.
-        withTimeoutOrNull(ms) { alarmFired.first { elapsedRealtime() >= deadline } }
+        val leadMs = if (ms >= BACKGROUND_RELEASE_DELAY_MS) BACKGROUND_RELEASE_SCREEN_OFF_LEAD_MS else 0L
+        if (leadMs > 0L && (alarmWithin(ms - leadMs, deadline) || releaseAlarm.isScreenOff())) return
+        alarmWithin(if (leadMs > 0L) leadMs else ms, deadline)
     }
+
+    /** True when the alarm came within [ms]. An alarm set for an earlier wait can still arrive; it must not shorten this one. */
+    private suspend fun alarmWithin(ms: Long, deadline: Long): Boolean =
+        withTimeoutOrNull(ms) { alarmFired.first { elapsedRealtime() >= deadline } } != null
 
     /** Wakes the current wait, then keeps the process thawed until the engine is closed, the user is back, or the cap. */
     internal suspend fun onAlarm() {
@@ -195,10 +237,13 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
 
     /**
      * RELEASABLE when the app is backgrounded, the engine is ready, and nothing uses it: no turn, speech or voice turn,
-     * no speed check (#3264), and no multi-call job that holds it (#2692). A model load is INACTIVE: not ready yet.
+     * no speed check (#3264), and no multi-call job that holds it (#2692). A model load is INACTIVE: not ready, no backend.
+     * CLOSING ends when activeBackend turns null, which is only after the native close, unlike isReady.
      */
     private fun releaseState(): ReleaseState = when {
-        foreground.value || !inferenceEngine.isReady.value -> ReleaseState.INACTIVE
+        foreground.value -> ReleaseState.INACTIVE
+        !inferenceEngine.isReady.value ->
+            if (inferenceEngine.activeBackend.value != null) ReleaseState.CLOSING else ReleaseState.INACTIVE
         inferenceEngine.isHeld.value || backgroundReleaseBlocked(
             isGenerating = inferenceEngine.isGenerating.value,
             isSpeaking = speechStopCoordinator.isSpeaking.value,

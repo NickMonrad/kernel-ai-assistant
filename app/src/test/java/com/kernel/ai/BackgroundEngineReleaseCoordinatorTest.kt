@@ -11,11 +11,13 @@ import com.kernel.ai.core.voice.SpeechStopCoordinator
 import com.kernel.ai.core.voice.WakeOverlayChannel
 import com.kernel.ai.core.voice.WakeWordHandoff
 import com.kernel.ai.core.voice.voiceSpeedCheckLock
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -346,6 +348,83 @@ class BackgroundEngineReleaseCoordinatorTest {
         h.backend.value = null
         runCurrent()
         assertTrue(hold.isCompleted)
+    }
+
+    @Test
+    fun `the alarm stays set until the native close is done, however often it is frozen`() = onLargerTiers { h ->
+        h.foreground.value = false
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS)
+        runCurrent()
+        verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+        // Set before the release, so there is no moment without an alarm, and again by the wait for the close.
+        verifyOrder {
+            h.alarm.schedule(BACKGROUND_RELEASE_CLOSE_RECHECK_MS)
+            h.engine.releaseForMemoryPressure()
+        }
+        clearMocks(h.alarm, answers = false)
+
+        // Frozen halfway through the close: the alarm thaws the process, holds it, and the next alarm is set already.
+        cpuSleptMs = BACKGROUND_RELEASE_CLOSE_RECHECK_MS
+        val hold = launch { h.coordinator.onAlarm() }
+        runCurrent()
+        verify(exactly = 1) { h.alarm.schedule(2 * BACKGROUND_RELEASE_CLOSE_RECHECK_MS) }
+        verify(exactly = 0) { h.alarm.cancel() }
+        assertTrue(hold.isActive)
+
+        h.backend.value = null
+        runCurrent()
+        assertTrue(hold.isCompleted)
+        verify(exactly = 1) { h.alarm.cancel() }
+        clearMocks(h.alarm, answers = false)
+        advanceTimeBy(3 * BACKGROUND_RELEASE_DELAY_MS)
+        verify(exactly = 0) { h.alarm.schedule(any()) }
+        verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+        cpuSleptMs = 0L
+    }
+
+    @Test
+    fun `the alarm is removed when the user is back during the close, and the reloaded engine is released again`() =
+        onLargerTiers { h ->
+            h.foreground.value = false
+            advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS)
+            runCurrent()
+            clearMocks(h.alarm, answers = false)
+
+            h.foreground.value = true
+            runCurrent()
+            verify(exactly = 1) { h.alarm.cancel() }
+            h.backend.value = null // the close ends, then the chat loads the model again
+            runCurrent()
+            h.backend.value = BackendType.GPU
+            h.ready.value = true
+            advanceTimeBy(3 * BACKGROUND_RELEASE_DELAY_MS)
+            verify(exactly = 0) { h.alarm.schedule(any()) }
+
+            h.foreground.value = false
+            advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS)
+            runCurrent()
+            verify(exactly = 2) { h.engine.releaseForMemoryPressure() }
+        }
+
+    @Test
+    fun `a close that never returns stops setting alarms`() = onLargerTiers { h ->
+        h.foreground.value = false
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS + (BACKGROUND_RELEASE_CLOSE_ALARMS + 1) * BACKGROUND_RELEASE_DELAY_MS)
+        clearMocks(h.alarm, answers = false)
+        advanceTimeBy(10 * BACKGROUND_RELEASE_DELAY_MS)
+        verify(exactly = 0) { h.alarm.schedule(any()) }
+    }
+
+    @Test
+    fun `with the screen off the release starts 10 s earlier`() = onLargerTiers { h ->
+        every { h.alarm.isScreenOff() } returns true
+        h.foreground.value = false
+        runCurrent()
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS - BACKGROUND_RELEASE_SCREEN_OFF_LEAD_MS - 1)
+        verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+        advanceTimeBy(1)
+        runCurrent()
+        verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
     }
 
     @Test

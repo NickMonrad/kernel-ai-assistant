@@ -130,5 +130,7 @@ headroom. Measurements on #3264 say otherwise. On the S23U (12 GB, E-4B) `TRIM_M
   26 Dec 2026, recorded on #3264.
 - More work blocks the release: a "Hey Jandal" question being captured or held for a tap, and a voice speed check.
 - A coroutine timer stands still while Android has the cached process frozen, so an inexact alarm backs it up
-  (`BackgroundReleaseAlarm`).
+  (`BackgroundReleaseAlarm`). The alarm stays set until the native close has returned.
+- With the screen off the release starts 10 s earlier, at 50 s. On the S23U, Samsung's freezer stops the app 55 to 65 s after
+  the screen goes off. In 7 of 9 tries it hit the release or came just before it, and the memory stayed held.
 - The teardown after a release runs under `initializationMutex`.
