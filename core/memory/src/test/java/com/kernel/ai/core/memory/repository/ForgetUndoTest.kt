@@ -87,6 +87,8 @@ class ForgetUndoTest {
     fun tearDown() {
         ForgetUndo.clear()
         ForgetUndo.checkMs = 5_000L
+        // The index check reads the database in the background. Closing it meanwhile crashes the test process in native code.
+        runBlocking { index.joinBackground() }
         unmockkStatic("androidx.room.RoomDatabaseKt")
         db.close()
     }
