@@ -1519,6 +1519,18 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
+    /** #3229. */
+    @Test
+    fun `a take-back that names the code stores nothing and says so, typed and spoken`() = runTest(dispatcher) {
+        model(advice)
+        send("Remember my gate code is 7719. Don't save the code.")
+        assertEquals(listOf("I won't save that."), shown)
+        send("remember my gate code is 7719 don't save the code", voice = true)
+        assertEquals(listOf("I won't save that."), spoken)
+        assertEquals(emptyList<String>(), contents)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
     @Test
     fun `a real take-back beside the same fact stores nothing and says so`() = runTest(dispatcher) {
         model(advice)

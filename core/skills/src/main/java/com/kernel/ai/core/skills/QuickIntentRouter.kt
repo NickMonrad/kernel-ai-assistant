@@ -6151,7 +6151,7 @@ class QuickIntentRouter(
         if (frameBypass()) return routeMessage(rawInput)
         // #2960: only words that name the forget. A bare "undo" is read by the chat, which knows what it follows.
         if (ForgetUndoWords.isExplicit(rawInput)) return RouteResult.RegexMatch(MatchedIntent(intentName = "undo_forget", params = emptyMap(), source = "regex"))
-        val withStop = SpokenTakeBack.withStop(rawInput)
+        val withStop = SpokenTakeBack.withStop(rawInput).let { codeTakenBack(it ?: rawInput) ?: it }
         if (withStop != null) {
             routeMessage(withStop).let { if (it is RouteResult.Clauses && it.takenBack != null) return it.copy(input = rawInput.trim()) }
         }
@@ -6164,6 +6164,14 @@ class QuickIntentRouter(
             route.frame == FallThroughFrame.UnsafeClauses -> forgetTakenBack(rawInput) ?: route
             else -> route
         }
+    }
+
+    /** #3229: "Remember my gate code is 7719. Don't save the code." with "Don't save that." in its place. Null beside a command. */
+    private fun codeTakenBack(input: String): String? {
+        val sentences = if (input.length > RouterClauses.PASTE_CHARS) return null else RememberTurn.sentences(input)
+        val (fact, back) = sentences.takeIf { it.size > 1 } ?: return null
+        if (!asksToSave(fact.text) || RememberTurn.isExplicitTakeBack(back.text) || !RememberTurn.isSaveTakeBack(back.text, fact.text)) return null
+        return if (sentences.drop(2).any { isOtherCommand(routeTurn(it.text)) }) null else input.replaceRange(back.range, "Don't save that. ")
     }
 
     /**
@@ -6263,18 +6271,22 @@ class QuickIntentRouter(
     private fun savesTakenBack(input: String, route: RouteResult): Boolean {
         val stored = storedBy(route)
         if (stored.isEmpty() || input.length > RouterClauses.PASTE_CHARS) return false
-        if (stored.any { (text, isToDo) -> SpokenTakeBack.isIn(text, isToDo) }) return true
+        if (stored.any { (text, isToDo) -> SpokenTakeBack.isIn(text, isToDo, readsCode = !isReminder(route)) }) return true
         val texts = RememberTurn.sentences(input).flatMap { withStops(it.text) }
-        // "Remember my gate code is 7719. Don't save the code." alone goes to the model beside the save.
-        val isBesideMore = (route as? RouteResult.Clauses)?.let { it.clauses.size > 1 } == true
         val open = texts.indices.count { at ->
             val isExplicit = RememberTurn.isExplicitTakeBack(texts[at])
-            if (!isExplicit && !(isBesideMore && RememberTurn.isSaveTakeBack(texts[at], fact = texts.take(at).joinToString(" ")))) return@count false
-            val saves = texts.take(at).filter { storedBy(routeTurn(it)).isNotEmpty() || storedBy(routeTurn(withoutStop(it))).isNotEmpty() }
+            if (!RememberTurn.isSaveTakeBack(texts[at], fact = texts.take(at).joinToString(" "))) return@count false
+            // "Remind me to change the gate code at 9am. Don't save the code.": a reminder is no save of a code.
+            val saves = texts.take(at).filter { text ->
+                listOf(text, withoutStop(text)).map { routeTurn(it) }.any { storedBy(it).isNotEmpty() && (isExplicit || !isReminder(it)) }
+            }
             (if (isExplicit) saves.takeLast(1) else saves).any { !SpokenTakeBack.mayQuote(it) && RememberTurn.isSaveTakeBack(texts[at], fact = it) }
         }
         return open > if ((route as? RouteResult.Clauses)?.takenBack != null) 1 else 0
     }
+
+    private fun isReminder(route: RouteResult): Boolean =
+        ((route as? RouteResult.RegexMatch)?.intent ?: (route as? RouteResult.NeedsSlot)?.intent)?.intentName == "add_reminder"
 
     /** The words that [route] stores, or asks more about to store them, and whether they are a thing to do. */
     private fun storedBy(route: RouteResult): List<Pair<String, Boolean>> {
