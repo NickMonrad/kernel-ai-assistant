@@ -3192,6 +3192,7 @@ class ChatViewModelVoiceTest {
         }
 
         val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
         advanceUntilIdle()
         viewModel.startVoiceInput()
         advanceUntilIdle()
@@ -3216,6 +3217,45 @@ class ChatViewModelVoiceTest {
         assertEquals(listOf(true, true), marks)
         assertEquals("", inputTextOf(viewModel))
         verify(exactly = 0) { slotFillerManager.onUserReply(any(), any(), any(), any()) }
+        ui.cancel()
+    }
+
+    // #2877: an unfinished answer hands over to the offline recogniser; when that hears nothing, the question is asked aloud again.
+    @Test
+    fun `a free-text question is re-asked when the offline recogniser then hears nothing (#2877)`() = runTest(dispatcher) {
+        stubPendingSlotForEcho(
+            PendingSlotRequest(
+                intentName = "add_reminder",
+                existingParams = emptyMap(),
+                missingSlot = SlotSpec(name = "item", promptTemplate = "What would you like me to remind you about?"),
+            ),
+            VoiceCaptureMode.SlotReply,
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputNotices.emit(VoiceNotice(1L, "Android speech stopped responding."))
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.SlotReply,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            voiceOutputController.speak(
+                match { it.text == "Sorry, I didn't catch that. What would you like me to remind you about?" },
+            )
+        }
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
     }
 
     @Test

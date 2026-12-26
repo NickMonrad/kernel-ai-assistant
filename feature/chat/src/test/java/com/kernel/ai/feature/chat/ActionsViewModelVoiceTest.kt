@@ -4591,9 +4591,9 @@ class ActionsViewModelVoiceTest {
         assertEquals(listOf(false), retryFlags)
     }
 
-    // #2877: the first ask and every re-ask of a free-text question are marked; the shared cap ends the question aloud.
+    // #2877: the first ask and every re-ask of a free-text question are marked; the shared cap ends the question.
     @Test
-    fun `an unfinished free-text answer is re-asked twice, then the question ends with a spoken line (#2877)`() =
+    fun `an unfinished free-text answer is re-asked twice, then the question ends (#2877)`() =
         runTest(dispatcher) {
             every { quickIntentRouter.route("send a message to Bob") } returns QuickIntentRouter.RouteResult.NeedsSlot(
                 intent = QuickIntentRouter.MatchedIntent(intentName = "send_sms", params = mapOf("contact" to "Bob")),
@@ -4635,7 +4635,7 @@ class ActionsViewModelVoiceTest {
             assertEquals(listOf(true, true, true), marks)
             coVerify(exactly = 2) { voiceOutputController.speak(match { it.text == reask }) }
             coVerify(exactly = 1) {
-                voiceOutputController.speak(match { it.text == com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY })
+                quickActionDao.insert(match<QuickActionEntity> { it.resultText == com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY })
             }
             assertEquals(null, viewModel.pendingSlot.value)
         }
