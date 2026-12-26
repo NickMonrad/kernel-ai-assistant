@@ -169,4 +169,22 @@ class LeadInWordsRouteTest {
             assertTimeoutPreemptively(Duration.ofSeconds(5)) { route(text) }
         }
     }
+
+    /** #3220: a call beside a fact is the call, and the line names the fact. "Get me an ambulance" is no trip, and no unknown command either. */
+    @ParameterizedTest
+    @ValueSource(strings = ["Get me an ambulance.", "Get me the police.", "Call an ambulance."])
+    fun `a call for help beside a fact`(call: String) {
+        val route = route("Remember the bins go out on Tuesday. $call") as RouteResult.Clauses
+        assertEquals("make_call", (route.clauses.single().result as RouteResult.RegexMatch).intent.intentName)
+        assertEquals("I haven't done the rest yet: remember the bins go out on Tuesday. Ask me again.", route.emergencyNote)
+    }
+
+    /** The second sentence was a trip to "a recipe for pancakes". Now the model answers it, and the fact is saved as before. */
+    @ParameterizedTest
+    @ValueSource(strings = ["Get me a recipe for pancakes.", "Get me a coffee.", "Take me through the recipe."])
+    fun `a fact is saved beside a request for the model`(request: String) {
+        val route = route("Remember the bins go out on Tuesday. $request") as RouteResult.Clauses
+        assertEquals("save_memory", (route.clauses.single().result as RouteResult.RegexMatch).intent.intentName)
+        assertEquals(request, route.handOff?.handOff)
+    }
 }

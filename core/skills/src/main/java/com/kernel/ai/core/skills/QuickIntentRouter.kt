@@ -4247,10 +4247,12 @@ class QuickIntentRouter(
         // ── Navigation ──
         // #3024: only with "to", or with a word or an address that is a place by itself. "Get me a coffee", "take me through the
         // recipe" and "drive carefully" are for the model. "From …" is left out, because Maps starts where the user is.
+        // "Get me an ambulance" stays one here: the emergency step turns it into the call and names the rest, as beside "Remember X." (#3220).
         *listOf(
             """(?:$NAV_ME|(?:get\s+me\s+)?directions?)(?:\s+from\s+.+?)?(?:\s+(?:back|straight))?\s+to\s+(.+?)""",
             """(?:navigate|directions?)\s+(?!(?:me|us|to|from|on|for|about|in|how|back|straight)\b)(.+?)""",
             """(?!get\s+me\s+\d)(?:$NAV_ME|directions?)\s+(?:(?:back|straight)\s+)?(home|there|downtown|into\s+(?:town|the\s+city)|\d[\d/]*\w?\s+\p{L}+\s+\p{L}.*?)""",
+            """get\s+me\s+((?:an?|the)\s+(?:ambulance|paramedics?|police|cops|fire\s+(?:brigade|service|department)))(?:\s+please)?""",
         ).map { place ->
             IntentPattern(
                 intentName = "navigate_to",
@@ -6541,7 +6543,11 @@ class QuickIntentRouter(
 
     /** A question, a request or words about a danger: the model answers it, and nobody expects to find it in the memory. */
     private fun asks(text: String): Boolean =
-        text.trimEnd().endsWith("?") || (RouterClauses.hasHead(text) && !RememberTurn.startsLikeCorrection(text)) || EmergencyCall.mayBeDanger(text)
+        text.trimEnd().endsWith("?") || (RouterClauses.hasHead(text) && !RememberTurn.startsLikeCorrection(text)) || EmergencyCall.mayBeDanger(text) ||
+            GET_ME_RE.containsMatchIn(RouterLeads.strip(text).text)
+
+    /** #3024: "Remember I like tea. Get me a recipe for pancakes.": the fact is still saved, now that the second sentence is no trip. */
+    private val GET_ME_RE = Regex("""^(?:get|take)\s+me\s""", RegexOption.IGNORE_CASE)
 
     /** "And remember she hates mushrooms." asks for a second save, which the model beside the first one can't make. */
     private val SAVE_WORD_RE = Regex("\\b(?:remember|save|store|note|memori[sz]e|keep)\\b", RegexOption.IGNORE_CASE)
