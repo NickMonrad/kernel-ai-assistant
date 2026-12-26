@@ -253,6 +253,21 @@ class ChatSummaryRepositoryTest {
     }
 
     @Test
+    fun `deleting the messages after a forget removes a summary around them, and no other`() = runBlocking {
+        chat("c", messages = 6)
+        val note = ForgetUndoNote(emptySet(), messagesToDelete = setOf("c3"))
+        memory.forgetMemoriesAndMessages(emptyList(), emptyList(), listOf("c3"), undo = note)
+        ForgetUndo.repliedWith("reply")
+        summarise("c", through = "c6")!!
+        val other = summarise("b", through = "b2")!!
+
+        assertEquals(1, memory.deleteHiddenMessages("reply", listOf("c3"), emptyList())!!.count)
+
+        assertEquals(listOf(other.rowId), db.chatSummaryDao().getAllRowIds())
+        assertEquals(setOf(other.rowId), vectors.rowIds(TABLE))
+    }
+
+    @Test
     fun `a message hidden after the summary was made removes it, and a message after it does not`() = runBlocking {
         val kept = summarise("b", through = "b2")!!
         summarise("a", through = "a2")

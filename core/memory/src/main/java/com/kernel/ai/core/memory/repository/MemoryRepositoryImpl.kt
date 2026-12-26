@@ -648,6 +648,8 @@ class MemoryRepositoryImpl @Inject constructor(
                 val ids = rows.map { it.id }
                 // The forget dropped their index rows and vectors already. This also gets a vector that it failed to drop.
                 vectorRows = messageEmbeddingDao.getRowIdsForMessages(ids) + slot.held.indexRows.filter { it.messageId in ids }.map { it.rowId }
+                // Before the rows go: it needs their place in the chat (#2881).
+                db.chatSummaryDao().deleteCovering(ids)
                 messageDao.deleteByIds(ids)
                 val chats = rows.map { it.conversationId }.distinct().mapNotNull { db.conversationDao().getById(it) }
                 val (untitled, titled) = chats.filter { it.title != null }.partition { chat -> rows.any { it.isTitleOf(chat) } }
@@ -667,6 +669,7 @@ class MemoryRepositoryImpl @Inject constructor(
         val ids = rows.map { it.id }.toSet()
         slot.held.without(ids)?.let { ForgetUndo.putBackRest(slot, it) }
         ForgetState.remove(ids)
+        vectorStore.dropStraySummaryVectors(db.chatSummaryDao())
         vectorRows.distinct().forEach { runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, it) } }
         Log.i(TAG, "Deleted ${result.count} forgotten messages and ${ids.size - result.count} about forgetting them")
         result
