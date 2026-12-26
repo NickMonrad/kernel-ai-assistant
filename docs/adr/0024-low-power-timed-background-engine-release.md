@@ -126,8 +126,8 @@ The alternative "Apply the timed release on every tier" was rejected because lar
 headroom. Measurements on #3264 say otherwise. On the S23U (12 GB, E-4B) `TRIM_MEMORY_BACKGROUND` did not arrive within
 10 minutes, 2 to 5 GB stayed taken, and Android closed other apps.
 
-- MID_RANGE and FLAGSHIP now release after `BACKGROUND_RELEASE_DELAY_MS`. Its value (60 s) is a placeholder until the
-  owner chooses one. LOW_POWER keeps 10 s.
+- MID_RANGE and FLAGSHIP now release after `BACKGROUND_RELEASE_DELAY_MS`, 60 s. LOW_POWER keeps 10 s. Owner decision,
+  26 Dec 2026, recorded on #3264.
 - More work blocks the release: a "Hey Jandal" question being captured or held for a tap, and a voice speed check.
 - A coroutine timer stands still while Android has the cached process frozen, so an inexact alarm backs it up
   (`BackgroundReleaseAlarm`).

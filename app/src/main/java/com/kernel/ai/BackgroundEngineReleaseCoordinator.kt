@@ -44,7 +44,7 @@ internal const val LOW_POWER_BACKGROUND_RELEASE_DELAY_MS = 10_000L
 /**
  * #3264: how long the app must stay backgrounded before the release fires on MID_RANGE and FLAGSHIP phones.
  *
- * Placeholder: the owner is choosing the value. A longer delay keeps 2 to 6 GB from other apps for longer; a shorter one
+ * Owner decision, 26 Dec 2026 (#3264): 60 s. A longer delay keeps 2 to 6 GB from other apps for longer; a shorter one
  * makes more returns wait for a reload (about 19 to 25 s for E-4B on the S23U). Below EPISODIC_SWEEP_IDLE_MS (20 s) the
  * background episodic sweep would never find the engine loaded.
  */

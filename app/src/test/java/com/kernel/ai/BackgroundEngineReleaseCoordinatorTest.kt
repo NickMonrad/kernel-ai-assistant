@@ -117,8 +117,8 @@ class BackgroundEngineReleaseCoordinatorTest {
     @Test
     fun `LOW_POWER keeps the prompt delay and the other tiers share one longer delay`() {
         assertEquals(10_000L, backgroundReleaseDelayMs(HardwareTier.LOW_POWER))
-        assertEquals(BACKGROUND_RELEASE_DELAY_MS, backgroundReleaseDelayMs(HardwareTier.MID_RANGE))
-        assertEquals(BACKGROUND_RELEASE_DELAY_MS, backgroundReleaseDelayMs(HardwareTier.FLAGSHIP))
+        assertEquals(60_000L, backgroundReleaseDelayMs(HardwareTier.MID_RANGE))
+        assertEquals(60_000L, backgroundReleaseDelayMs(HardwareTier.FLAGSHIP))
     }
 
     // ── Guard rule (#2674) ────────────────────────────────────────────────────
