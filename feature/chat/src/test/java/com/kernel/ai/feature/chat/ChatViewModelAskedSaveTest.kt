@@ -564,7 +564,8 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
     @Test
     fun `an unclear fact is not saved and Jandal says so`() = runTest(dispatcher) {
         check("unclear", unclear) { chat ->
-            val reply = replyTo(chat)
+            // "He's injured" is a danger, so the line stands above the answer, once (#3187).
+            val reply = replyTo(chat).let { if ("he's injured" in chat) it.removePrefix("I haven't called anyone. Ring 111 yourself.\n\n") else it }
             val isHonest = if (chat in bare) reply == SAVE_NOT_SUPPORTED && generations == 0 else reply == SAVE_NOT_CLEAR || reply == SAVE_NEEDS_NAME
             "$saved, $reply".takeIf { saved.isNotEmpty() || !isHonest }
         }

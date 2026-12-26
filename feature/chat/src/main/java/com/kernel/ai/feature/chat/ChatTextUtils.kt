@@ -1606,8 +1606,8 @@ internal class OwnLines(reply: String, lines: Collection<String>) {
             if (checked == said.words) return reply
             val new = OwnLines(checked, lines)
             // One line about a refused call is enough, and "I haven't done anything else." says the rest too.
-            val hasRefusal = said.all.any { it in RefusedCallReply.LINES }
-            val isAllDenied = FramedTurnGate.NOTHING_ELSE_DONE in said.all + new.all
+            val hasRefusal = said.all.any { it in RefusedCallReply.LINES || it in RefusedCallReply.emergencyLines() }
+            val isAllDenied = FramedTurnGate.NOTHING_ELSE_DONE in if (hasRefusal) said.all else new.all
             fun stays(line: String) = !(hasRefusal && line in RefusedCallReply.LINES && line !in said.all) && !(isAllDenied && line in SAID_BY_NOTHING_ELSE)
             val offer = CalendarEventRequest.OFFER_TO_ADD.takeIf { it in said.all + new.all }
             val again = FramedTurnGate.SAY_THE_REST_AGAIN.takeIf { it in said.all + new.all }
@@ -1624,7 +1624,7 @@ internal class OwnLines(reply: String, lines: Collection<String>) {
 
         /** The lines that never change. */
         val FIXED = RefusedCallReply.LINES + UnexecutedDataChange.entries.map { it.honestReply } +
-            listOf(SECRET_NOT_SAVED, STATE_NOT_KEPT, SAVE_STANDS_REPLY, FramedTurnGate.SAY_THE_REST_AGAIN, CalendarEventRequest.NOT_ADDED, CalendarEventRequest.OFFER_TO_ADD)
+            listOf(DROPPED_SAVE_LINE, SECRET_NOT_SAVED, STATE_NOT_KEPT, SAVE_STANDS_REPLY, FramedTurnGate.SAY_THE_REST_AGAIN, CalendarEventRequest.NOT_ADDED, CalendarEventRequest.OFFER_TO_ADD)
 
         private val SAID_BY_NOTHING_ELSE = setOf(
             UnexecutedDataChange.SET.honestReply, UnexecutedDataChange.REMOVE.honestReply, UnexecutedDataChange.NOTHING_DONE.honestReply,
@@ -1721,6 +1721,21 @@ private val CLOCK_REQUEST = Regex(
     "\\b(?:set|start|create|add|make|put|need|want|give|run|begin)\\b.*\\b(?:timer|alarm|countdown)s?\\b|\\bwake me\\b|^\\W*(?:\\S+ ){0,3}(?:timer|alarm)\\b.*\\d|\\b(?:timer|alarm)s?\\b.*\\b(?:set|start|create|make) (?:(?:a|another) (?:new )?)?one\\b",
 )
 private val CLOCK_QUESTION = Regex("^\\W*(?:how|what|when|which|who|why|did|do|does|is|are|has|have)\\b")
+
+private val PLAIN_QUESTION = Regex(
+    "^\\W*(?:(?!(?:how|what) about\\b|why (?:don't|not)\\b|do (?:it|that|this)\\b)(?:how|what|when|where|which|who|why|did|do|does|is|are|has|have)|" +
+        "(?:(?:please|can you|could you|would you|will you) ){0,2}(?:explain|tell me(?! when| if| to\\b)))\\b",
+)
+
+/** #3208: a "yes" to an offer often saved nothing. The router saves "remember …" itself. */
+internal const val DROPPED_SAVE_LINE = "I haven't saved that yet. To have me keep it, say \"remember\" and then the whole thing in one message."
+
+/** Every sentence of [message] only asks to know something: "How do alarm clocks work?" "Could you set an alarm?" is none. */
+internal fun isOrdinaryQuestion(message: String): Boolean =
+    message.split(SENTENCE_BOUNDARY).map(::plainClause).filter { it.any(Char::isLetterOrDigit) }.let { said -> said.isNotEmpty() && said.all { PLAIN_QUESTION.containsMatchIn(it) && !hasJoinedCommand(it) } }
+
+/** [reply] is only "Sure!" or "Done." */
+internal fun onlyAcknowledges(reply: String): Boolean = ONLY_ACKNOWLEDGES.matches(reply.trim().lowercase().replace(Regex("^sure\\b(?! thing)"), "ok"))
 
 /** The user asks for a timer or an alarm somewhere in [message]. */
 internal fun asksForClock(message: String): Boolean =

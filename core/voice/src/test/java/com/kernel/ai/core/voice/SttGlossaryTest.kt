@@ -48,6 +48,32 @@ class SttGlossaryTest {
     }
 
     @Test
+    fun `corrects the f forms of Whakatane and its close forms`() {
+        assertEquals("Whakatāne", glossary.apply("Fakatane"))
+        assertEquals("Whakatāne", glossary.apply("fakatani"))
+        assertEquals("Whakatāne", glossary.apply("fakatarni"))
+        assertEquals("What what's the weather in Whakatāne", glossary.apply("What what's the weather in Fakatane"))
+    }
+
+    @Test
+    fun `corrects the f forms of other Wh place names`() {
+        assertEquals("Whangamatā", glossary.apply("fangamata"))
+        assertEquals("Whanganui", glossary.apply("fanganui"))
+        assertEquals("Whangaparāoa", glossary.apply("fangaparaoa"))
+        assertEquals("Whangārei", glossary.apply("fangarei"))
+        assertEquals("Whakarewarewa", glossary.apply("fakarewarewa"))
+        assertEquals("Whitianga", glossary.apply("fitianga"))
+        assertEquals("Navigate to Whitianga", glossary.apply("Navigate to Fitianga"))
+    }
+
+    @Test
+    fun `ordinary words that start with f stay as they are`() {
+        listOf("fact", "fan", "fare", "fit", "fitting", "fanatic", "fangs", "fake tan", "fakatava").forEach { phrase ->
+            assertEquals(phrase, glossary.apply(phrase), phrase)
+        }
+    }
+
+    @Test
     fun `corrects Jandal words inside a sentence`() {
         assertEquals("Kia ora Jandal", glossary.apply("kyotogendo"))
         assertEquals("Can I wear my Jandals to Raglan", glossary.apply("Can I wear my jandles to Raglan"))

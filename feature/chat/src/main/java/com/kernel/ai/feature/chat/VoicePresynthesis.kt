@@ -123,6 +123,8 @@ internal class VoicePresynthesis(
         if (current.sent.isEmpty() && BuildConfig.DEBUG) {
             Log.d(TAG, "firstStreamedChunk epochMs=${System.currentTimeMillis()} chars=${chunks.first().length}")
         }
+        // #3187: a line that came late stands before words that were spoken, so the reply is spoken from its start.
+        if (chunks.take(current.sent.size) != current.sent) return disableForTurn()
         for (chunk in chunks.drop(current.sent.size)) {
             current.sent += chunk
             current.chunks.trySend(chunk)

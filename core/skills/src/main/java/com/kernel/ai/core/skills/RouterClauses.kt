@@ -153,8 +153,8 @@ internal object RouterClauses {
 
     private val PRESENT_STATEMENT_RE = Regex(
         "^(?:(?:he|she|it)\\s+(?:(?:also|always|usually|often|only|still|never|just)\\s+)?[a-z]{2,}s\\b" +
-            "|(?!$NO_NAME)(?:(?:my|our|his|her|their)\\s+(?:[a-z'\u2019-]+\\s+)?)?[a-z][a-z'\u2019-]*\\s+$THIRD_PERSON_VERB\\b" +
-            "|(?!$NO_NAME)[a-z][a-z-]*['\u2019]s\\s+(?:[a-z'\u2019-]+\\s+){1,3}?(?:is|are|was|were|has|had)\\b)",
+            "|(?!$NO_NAME)(?:(?:my|our|his|her|their)\\s+(?:[\\p{L}'\u2019-]+\\s+)?)?\\p{L}[\\p{L}'\u2019-]*\\s+$THIRD_PERSON_VERB\\b" +
+            "|(?!$NO_NAME)\\p{L}[\\p{L}-]*['\u2019]s\\s+(?:[\\p{L}'\u2019-]+\\s+){1,3}?(?:is|are|was|were|has|had)\\b)",
         RegexOption.IGNORE_CASE,
     )
 
