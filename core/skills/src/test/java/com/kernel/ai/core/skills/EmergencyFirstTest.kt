@@ -175,7 +175,7 @@ class EmergencyFirstTest {
         assertEquals("the police", opens("Emergency, I need the police"))
         assertEquals("911", opens("Call the police, call 911"))
         assertEquals("111 / I haven't done the rest yet: turn on the torch. Ask me again.", opens("Emergency, call 111 and turn on the torch"))
-        for (phrase in listOf("Emergency!", "This is an emergency", "Send help", "Emergency, don't call 105", "Emergency. If it isn't urgent, call 105", "Emergency, he said run and call 105", "Emergency, text Tom: call 105"))
+        for (phrase in listOf("Emergency!", "This is an emergency", "Send help", "Emergency, don't call 105", "Emergency. If it isn't urgent, call 105", "Emergency, she told him to run and call 105", "Emergency, text Tom: call 105"))
             assertEquals("emergency services", opens(phrase)?.substringBefore(" /"), phrase)
     }
 
