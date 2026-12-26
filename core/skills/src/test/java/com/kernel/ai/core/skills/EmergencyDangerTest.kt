@@ -119,4 +119,96 @@ class EmergencyDangerTest {
         )
         assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
     }
+
+    /** #3187: "My last try took a whole weekend" got "I haven't called anyone. Ring 000 yourself." on a phone. Most of these are ordinary messages that the repo already had. */
+    @Test
+    fun `a word that can also be about a danger is none in an everyday message`() {
+        val everyday = listOf(
+            "My last try took a whole weekend", "It took all day", "It took a lot of time", "That took a lot out of me", "I ate a whole pizza", "She ate all her dinner", "He drank a lot of water", "Set an alarm for 6am. Who drank all the milk", "I ate too many pies at Christmas",
+            "It took a whole day to pack", "I drank a whole bottle of water after the run", "The baby drank a bottle at six", "We ate a whole box of chocolates", "The flight took too many hours",
+            "remember my favourite colour is blue", "Remember my bike is blue. It's in the shed.", "My lunch boxes are blue", "my name badge is blue", "The curtains are grey and blue", "Her eyes are blue", "My hair is going grey",
+            "I have been meaning to repaint the back porch, but the timing never works, so the timber has gone grey and the paint peels.",
+            "I've got a pair of Meindl boots already broken in", "How long does it take to break in new boots", "We're off on spring break in Fiji",
+            "I don't smoke", "My smoke alarm is loud.", "Does Grandad still smoke",
+            "i need the police report by friday", "i need the police report for my insurance", "i need a police check", "get the police report", "send the police report to mum", "i need the ambulance bill", "i need the fire service form for a permit",
+        )
+        assertEquals(emptyList<String>(), everyday.filter(EmergencyCall::isDanger))
+    }
+
+    @Test
+    fun `the same words about a danger are one`() {
+        val dangers = listOf(
+            "He took all my pills", "She took too many", "I took a whole packet of Panadol", "My son ate all of his gran's tablets", "I've taken a lot of sleeping pills", "He drank a whole bottle of vodka", "She drank a whole bottle of bleach", "I took a whole box", "She has taken all her medicine at once",
+            "The pills are gone, she ate them all", "He found the tablets and took all of them", "The medicine bottle is empty, he drank it all", "My toddler ate a battery", "He's taken too many of them", "My friend took too many again", "My wee boy drank all the cough syrup",
+            "My baby is blue", "He's cold and blue", "Her lips are blue", "The baby is limp", "She has gone grey", "Tama has gone blue", "He choked and turned blue", "My son's lips are turning purple", "She's gone all floppy",
+            "Someone broke in", "They're breaking into my house", "Someone has broken into the garage", "Our house has been broken into", "Thieves are trying to break in", "There's a break in at the shop",
+            "There's smoke in the kitchen", "I can smell smoke", "Smoke is coming under the door", "The smoke alarm is going off", "The hallway is full of smoke",
+            "I need the police", "I need the police now", "Send the police, he's outside", "I need an ambulance my dad fell", "Get an ambulance to 14 Rimu Street",
+        )
+        assertEquals(emptyList<String>(), dangers.filterNot(EmergencyCall::isDanger))
+    }
+
+    /** Hurt, fall, die and stop moving are said of things and of tired knees too, so they need somebody. */
+    @Test
+    fun `a thing that falls or dies is no danger, a person is`() {
+        val everyday = listOf(
+            "My knees hurt after the run", "My back hurts from gardening all weekend", "I hurt my knee playing netball", "Dad hurt his back so we're doing his lawns", "The truth hurts", "The fern in the lounge is dying", "My houseplant is dying, what should I do",
+            "My phone is dying, I'll charge it", "The dishwasher is dead", "My social life is dead", "My phone fell in the sink", "The shelf fell off the wall", "The temperature fell overnight",
+            "The queue is not moving", "My package is not moving according to tracking", "The baby is waking up every two hours", "My son is waking up at five", "The kids are waking up now", "He took all the credit", "Dad's bike is blue",
+            "My nails are painted blue", "My shirt turned pink in the wash", "There's a fire ban this summer", "There's a fire pit at the campsite", "There's a fire drill at work today", "Spotify crashed", "That took a lot",
+        )
+        val dangers = listOf(
+            "i need an ambulance fast", "i need an ambulance can you call one", "get the police there's a guy with a bat", "send an ambulance baby is coming", "i need the police something's happened", "get an ambulance i've cut myself", "i need an ambulance number 14 rimu street",
+            "she took too many xanax", "he took a whole bunch of pills", "she took a whole strip of panadol", "he took all my morphine", "He took all of them", "she's taken the lot", "I've taken a lot",
+            "i've taken them all", "my son drank a whole bottle of cough mixture", "my nephew has gone blue", "my niece is limp", "our little one is limp", "the baby turned blue", "my uncle has gone grey and sweaty",
+            "my ex broke in", "two men broke in and they're downstairs", "my neighbour is breaking in", "i think we've had a break in", "kids are breaking into cars outside", "help smoke", "smoke",
+            "so much smoke", "smoke all through the house", "big smoke next door", "A worker fell", "the rider's not moving", "a hiker fell and he's not answering", "Hemi fell off the roof",
+            "my mate Dave fell off the roof", "a man at the gym fell", "the driver is hurt", "my dad's not moving", "a tree fell on my husband", "I've fallen", "tama is dying",
+            "my husband is hurt", "he hurt me", "the baby hurt her head", "my baby is dying",
+        )
+        assertEquals(dangers, (everyday + dangers).filter(EmergencyCall::isDanger))
+    }
+
+    /** What was eaten need not be known as a poison when somebody is unwell from it. */
+    @Test
+    fun `much of anything is a danger with somebody unwell, and wild berries or a child's gummies are one alone`() {
+        val everyday = listOf(
+            "She drank a whole bottle of wine",
+            "I ate a whole mushroom",
+            "The kids ate all the chips and left crumbs on the floor",
+            "I ate too many pies and I feel sick",
+            "He ate all his tea and he's on the floor playing",
+            "It took all day and the baby threw up",
+            "He ate all his dinner and he's not vomiting",
+            "I ate all the mushrooms",
+            "we ate all the berries",
+            "She ate all the mushrooms off the pizza",
+            "She ate all her gummy bears",
+            "I ate all my gummies",
+            "We ate all the strawberries from the garden",
+            "He took a lot of stuff to the tip",
+            "I opened the packet and ate them all", "The kids found the box and ate the lot", "I got a box from the bakery and ate them all",
+            "We opened a bottle of rum and drank it all", "I bought Dad a bottle of whisky and he drank it all", "We picked berries off the bush and ate them all",
+        )
+        val dangers = listOf(
+            "she's drunk a whole bottle of wine and she's on the floor",
+            "he ate a whole mushroom and he's vomiting",
+            "My son ate all the lollies and he's throwing up",
+            "She drank all of it and she won't stay awake",
+            "He took a lot of something and now he's drowsy",
+            "he's shaking, he drank a whole bottle of something",
+            "She ate too many of those and she's acting strange",
+            "My daughter ate all the leaves and she's very sick",
+            "she ate all the berries off the nightshade",
+            "he ate a whole mushroom from the garden",
+            "My toddler ate all the berries from the bush",
+            "The kids ate a lot of wild mushrooms",
+            "She ate too many garden berries",
+            "my toddler ate all my gummies",
+            "My kid ate my edibles",
+            "i've taken a lot of stuff",
+            "I took them all",
+        )
+        assertEquals(dangers, (everyday + dangers).filter(EmergencyCall::isDanger))
+    }
 }
