@@ -101,7 +101,8 @@ class ReplayCadenceSimulationTest {
                 replayNext = turn.tool
             }
             val rag = GemmaLikeTokenizer.count(turn.rag)
-            val thinks = !turn.tool && ContextWindowManager.thinkingHasRoom(WINDOW, context, rag + userEstimate)
+            val thinks = !turn.tool &&
+                ContextWindowManager.promptFitHeadroom(WINDOW, context, rag + userEstimate) >= ContextWindowManager.THINKING_MIN_HEADROOM_TOKENS
             val notReplayed = INSTRUCTIONS + turn.rag + if (thinks) turn.thinking else ""
             val growth = turn.exchange + GemmaLikeTokenizer.count(notReplayed) + if (turn.tool) TOOL_RULES else 0
             context += growth

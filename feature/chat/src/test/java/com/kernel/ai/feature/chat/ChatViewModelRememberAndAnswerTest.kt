@@ -621,9 +621,14 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals(listOf(mapOf("label" to "aroha's birthday", "date" to "14th of may")), dates)
         verify(exactly = 0) { inferenceEngine.generate(any()) }
 
+        send("Our anniversary is on 3 March.")
+        send("My birthday is 3 March.")
+        assertEquals(listOf(mapOf("label" to "Our anniversary", "date" to "3 March"), mapOf("label" to "birthday", "date" to "3 March")), dates.drop(1))
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+
         shown.clear()
         send("Aroha's birthday is in May.")
-        assertEquals(1, dates.size)
+        assertEquals(3, dates.size)
         assertEquals(emptyList<String>(), contents)
         assertTrue(shown.isNotEmpty() && shown.none { "noted" in it }, "$shown")
     }
@@ -1519,6 +1524,18 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
+    /** #3229. */
+    @Test
+    fun `a take-back that names the code stores nothing and says so, typed and spoken`() = runTest(dispatcher) {
+        model(advice)
+        send("Remember my gate code is 7719. Don't save the code.")
+        assertEquals(listOf("I won't save that."), shown)
+        send("remember my gate code is 7719 don't save the code", voice = true)
+        assertEquals(listOf("I won't save that."), spoken)
+        assertEquals(emptyList<String>(), contents)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
     @Test
     fun `a real take-back beside the same fact stores nothing and says so`() = runTest(dispatcher) {
         model(advice)
@@ -1614,6 +1631,25 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
             assertEquals("Enjoy!\n\nNothing was changed on your phone.", replyTo(said, "Enjoy! $leak", isClosed = leak == leakedTorch), "$said: $leak")
         }
         assertEquals("Mix one cup of flour.\n\n$saveLine", replyTo("I bake bread a lot", "Mix one cup of flour. $leakedSave", isClosed = true))
+    }
+
+    /** #2844: the router leaves these to the model, which said "I'll make a note of that" and saved nothing. */
+    @Test
+    fun `a claim to have noted a birthday is told as not saved, unless the save ran`() = runTest(dispatcher) {
+        for (said in listOf("It's Aroha's birthday on Friday", "Aroha was born on 14 May", "Aroha's birthday is in May", "Our anniversary is in June.")) {
+            for (claim in listOf("I'll make a note of that.", "Noted!", "I'll note that down.", "Thanks, I'll keep that in mind.")) {
+                assertEquals(saveLine, replyTo(said, claim), "$said: $claim")
+                assertEquals("I hope there is cake!\n\n$saveLine", replyTo(said, "$claim I hope there is cake!"), "$said: $claim")
+                assertEquals("I hope there is cake!\n\n$saveLine", replyTo(said, "I hope there is cake! $claim"), "$said: $claim")
+            }
+            for (reply in listOf("Lovely! Any plans?", "I hope there is cake!")) assertEquals(reply, replyTo(said, reply), said)
+        }
+        assertEquals("Lovely. I'll keep that in mind.", replyTo("Aroha's birthday is in May", "Lovely. I'll keep that in mind.") { kernelAIToolSet.saveMemory("Aroha's birthday is in May") })
+        for (said in listOf("When is Aroha's birthday?", "I like birthday cake", "I had a long day")) {
+            assertEquals("I'll keep that in mind.", replyTo(said, "I'll keep that in mind."), said)
+        }
+        val danger = replyTo("It's Aroha's birthday today and she is not breathing", "I'll keep that in mind. Start CPR.")
+        assertTrue(saveLine !in danger, danger)
     }
 
     @Test

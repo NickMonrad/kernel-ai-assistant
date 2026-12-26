@@ -44,13 +44,14 @@ internal object SpokenTakeBack {
     /**
      * True when [saved], the words of a save, still holds a take-back of its own: "my gate code is 7719, actually don't save that and set an
      * alarm". It is read as in [withStop], but it names the save, and it may also end at a comma, a stop or an "and".
+     * Without [readsCode] only words that name the save count: "don't save the code" is no word about a reminder.
      */
-    fun isIn(saved: String, isToDo: Boolean): Boolean {
+    fun isIn(saved: String, isToDo: Boolean, readsCode: Boolean): Boolean {
         if (saved.length > MAX_CHARS || mayQuote(saved)) return false
         return WORD_RE.findAll(saved).drop(1).any { word ->
             val at = word.range.first
             val fact = saved.substring(0, at).trim()
-            CUT_RE.findAll(saved, at).takeWhile { it.range.first - at <= PHRASE_CHARS }.any { cut -> saved.substring(at, cut.range.first).let { RememberTurn.isSaveTakeBack(it, fact) && isTakeBack(it, fact) } } &&
+            CUT_RE.findAll(saved, at).takeWhile { it.range.first - at <= PHRASE_CHARS }.any { cut -> saved.substring(at, cut.range.first).let { (readsCode || RememberTurn.isExplicitTakeBack(it)) && RememberTurn.isSaveTakeBack(it, fact) && isTakeBack(it, fact) } } &&
                 (isWholeFact(fact) || (isToDo && isWholeToDo("to $fact")))
         }
     }
@@ -66,10 +67,13 @@ internal object SpokenTakeBack {
         val afterComma = fact.lastOrNull()?.let { it in ",-\u2013\u2014" } == true
         val endsInNumber = fact.trimEnd(' ', ',', '-', '\u2013', '\u2014').lastOrNull()?.isDigit() == true
         if (!RememberTurn.isSaveTakeBack(rest, fact)) return afterComma && (CLEAR_LEAD_RE.containsMatchIn(rest) || endsInNumber)
+        // "Because the kids don't remember the code" is a reason: a code after "remember" needs a lead, a comma or a number like the rest.
+        val namesCode = !RememberTurn.isExplicitTakeBack(rest)
+        if (namesCode && !REMEMBER_RE.containsMatchIn(rest)) return true
         val hasLead = LEAD_RE.containsMatchIn(rest)
         // "The milk is off, don't save it" may be about the milk.
         if (afterComma && (hasLead || endsInNumber)) return true
-        if (!THAT_RE.containsMatchIn(rest)) return false
+        if (!namesCode && !THAT_RE.containsMatchIn(rest)) return false
         if (afterComma) return true
         // "The kids actually don't remember that."
         val isOwnWords = if (REMEMBER_RE.containsMatchIn(rest)) !rest.startsWith("actually", ignoreCase = true) else true

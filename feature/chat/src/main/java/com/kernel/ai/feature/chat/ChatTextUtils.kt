@@ -1733,6 +1733,17 @@ private val PLAIN_QUESTION = Regex(
 /** #3208: a "yes" to an offer often saved nothing. The router saves "remember …" itself. */
 internal const val DROPPED_SAVE_LINE = "I haven't saved that yet. To have me keep it, say \"remember\" and then the whole thing in one message."
 
+private val STATES_BIRTHDAY = Regex("""\b(?:birthday|anniversary) (?:is|on|in|today|tomorrow)\b|\bborn on\b""")
+private val KEEPS_IN_MIND = Regex("""\bi(?:'ll| will) keep (?:that|it|this) in mind\b""")
+
+/** A sentence of [message] tells a birthday or an anniversary (#2844): "It's Aroha's birthday on Friday". A question tells none. */
+internal fun statesBirthday(message: String): Boolean =
+    message.split(SENTENCE_BOUNDARY).any { !it.trim().endsWith("?") && !isOrdinaryQuestion(it) && STATES_BIRTHDAY.containsMatchIn(plainClause(it)) }
+
+/** [reply] says that the model noted what it was told: "I'll make a note of that", "Noted!", "I'll keep that in mind" (#2844). */
+internal fun claimsToNote(reply: String): Boolean =
+    unexecutedDataChange(reply, userAskedForDataChange = true) == UnexecutedDataChange.SAVE || KEEPS_IN_MIND.containsMatchIn(reply.lowercase().replace('\u2019', '\''))
+
 /** Every sentence of [message] only asks to know something: "How do alarm clocks work?" "Could you set an alarm?" is none. */
 internal fun isOrdinaryQuestion(message: String): Boolean =
     message.split(SENTENCE_BOUNDARY).map(::plainClause).filter { it.any(Char::isLetterOrDigit) }.let { said -> said.isNotEmpty() && said.all { PLAIN_QUESTION.containsMatchIn(it) && !hasJoinedCommand(it) } }

@@ -59,6 +59,7 @@ import com.kernel.ai.core.skills.DAY_CONFLICT_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.EmergencyCall
+import com.kernel.ai.core.skills.RequestedDay
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.StoreListCatalog
@@ -5976,6 +5977,8 @@ internal fun isPastCalendarDateReply(dateStr: String, clock: Clock): Boolean =
     readCalendarDateReplyUnchecked(dateStr, clock)?.date?.isBefore(LocalDate.now(clock)) == true
 
 private fun readCalendarDateReplyUnchecked(dateStr: String, clock: Clock): CalendarDateReply? {
+    // #3240: read here, so Quick Actions, the chat and the model's own call agree. "In two days" is still asked again (#2982).
+    if (dateStr.contains("tomorrow", ignoreCase = true)) RequestedDay.asWeekday(dateStr, clock)?.let { return readCalendarDateReplyUnchecked(it, clock) }
     // Trailing sentence punctuation ("Christmas at midnight.") is not part of the reply.
     val unpunctuated = dateStr.trim().trimEnd { it == '.' || it == ',' || it == '!' || it == '?' }
     val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(unpunctuated)

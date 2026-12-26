@@ -10,6 +10,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.ContextWindowManager
+import com.kernel.ai.core.inference.ThinkingChoice
+import com.kernel.ai.core.inference.thinkingCapState
+import com.kernel.ai.core.inference.ThinkingPlan
+import com.kernel.ai.core.inference.chooseThinkingPlan
 import com.kernel.ai.core.inference.ReplayBudgetMode
 import com.kernel.ai.core.inference.exchangeReplayTokens
 import com.kernel.ai.core.inference.InferenceGenerationService
@@ -2165,7 +2169,7 @@ class ChatViewModel @Inject constructor(
         debugGenerationId: String?,
         abortProbe: Boolean,
         continuationProbe: Boolean,
-        thinkingOff: Boolean,
+        thinkingPlan: ThinkingPlan,
         finalRetry: Boolean,
         turnGate: FramedTurnGate?,
         memorySourceIds: List<String>,
@@ -2175,10 +2179,15 @@ class ChatViewModel @Inject constructor(
         val source = when {
             abortProbe -> inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
             continuationProbe -> inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(debugTraceId = debugGenerationId)
-            thinkingOff -> inferenceEngine.generateWithoutThinking(
+            thinkingPlan.choice == ThinkingChoice.OFF -> inferenceEngine.generateWithoutThinking(
                 prompt,
                 debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
                 finalRetry = finalRetry,
+            )
+            thinkingPlan.budgetTokens != null -> inferenceEngine.generateWithThinkingBudget(
+                prompt,
+                thinkingTokenBudget = checkNotNull(thinkingPlan.budgetTokens),
+                debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
             )
             BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
             else -> inferenceEngine.generate(prompt)
@@ -2209,6 +2218,7 @@ class ChatViewModel @Inject constructor(
         val removalsBefore: Long,
     ) {
         val savedMemory: String? get() = gate?.savedMemory
+        val statesBirthday: Boolean = statesBirthday(message)
     }
 
     /** The checks of the model turn that runs or ran last, for [finalReplyText]. Null before its message is read. */
@@ -2230,9 +2240,9 @@ class ChatViewModel @Inject constructor(
         forgetMessage = text.takeIf { forget != ForgetWording.Asked.NO }
         // What the router removed in this turn is told to the model, so voice may start with it.
         val removalForVoice = if (RemovalRuns.count() > removalsBefore) RemovalAsked.NO else claims.removal
-        voicePresynthesis.startTurn(dataChange, gate?.savedMemory, forget, removalForVoice, lead = pendingLeadSpeech)
-        val isRequest = dataChange || forget != ForgetWording.Asked.NO || claims.removal > RemovalAsked.ORDINARY
-        streamedClaims = StreamedClaimGuard(holdsEverySentence = isRequest, isOff = !isRequest && claims.removal == RemovalAsked.NO) { withoutFalseClaims(it, claims) }
+        voicePresynthesis.startTurn(dataChange, gate?.savedMemory, forget, removalForVoice, lead = pendingLeadSpeech, statesBirthday = claims.statesBirthday)
+        val isRequest = claims.statesBirthday || dataChange || forget != ForgetWording.Asked.NO || claims.removal > RemovalAsked.ORDINARY
+        streamedClaims = StreamedClaimGuard(holdsEverySentence = isRequest, isOff = !isRequest && claims.removal == RemovalAsked.NO) { text -> withoutFalseClaims(text, claims).let { withoutBirthdayClaim(it) ?: it } }
         return claims
     }
 
@@ -2538,9 +2548,9 @@ class ChatViewModel @Inject constructor(
 
     /** [reply], then the line for a dropped save, because the words before it may be spoken already. A code has its own line, and a question about a held action waits for its own yes. */
     private fun withDroppedSave(reply: String): String {
-        val isDue = saveDropped && !callClaims.isNearDanger && turnClaims?.let(::nothingRan) == true && !kernelAIToolSet.saveFailedInTurn() && !kernelAIToolSet.codeRefusedInTurn() &&
-            LockedActionGate.turnHoldText() == null && !clockQuestionIsOpen()
-        return if (!isDue || DROPPED_SAVE_LINE in reply || UnexecutedDataChange.SAVE.honestReply in reply) reply else "$reply\n\n$DROPPED_SAVE_LINE".trim()
+        if (DROPPED_SAVE_LINE in reply || UnexecutedDataChange.SAVE.honestReply in reply) return reply
+        val left = withoutBirthdayClaim(reply)
+        return if (left == null && !(saveDropped && isUnsavedTurn())) reply else "${left ?: reply}\n\n$DROPPED_SAVE_LINE".trim()
     }
 
     /** The message of this model turn when it asks to forget something, for [withNothingForgotten]. */
@@ -2563,6 +2573,15 @@ class ChatViewModel @Inject constructor(
         requestHistoryReplay("nothingForgotten")
         return "$reply\n\n${if (statesFact) both else forget}"
     }
+
+    /** [reply] without "I'll make a note of that" when the user told a birthday and nothing was saved (#2844), or null when it has no such claim. */
+    private fun withoutBirthdayClaim(reply: String): String? =
+        if (turnClaims?.statesBirthday == true && claimsToNote(reply) && isUnsavedTurn()) replyAfterUnsaved(reply, "") else null
+
+    /** Nothing ran or was saved in this turn, no other line speaks of it, and nobody is in danger. */
+    private fun isUnsavedTurn(): Boolean =
+        !callClaims.isNearDanger && turnClaims?.let(::nothingRan) == true && !kernelAIToolSet.saveFailedInTurn() && !kernelAIToolSet.codeRefusedInTurn() &&
+            LockedActionGate.turnHoldText() == null && !clockQuestionIsOpen()
 
     private fun nothingRan(claims: ClaimChecks): Boolean = routerRan == null && !somethingRan(claims) && claims.gate?.ranIntents.isNullOrEmpty()
 
@@ -2944,21 +2963,34 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * True when a pass sends with thinking off (#2419): the blank-response retry, or a pass with under
-     * THINKING_MIN_HEADROOM_TOKENS of room beyond the reserve. Thinking has no output cap and shares the window with the reply.
+     * The thinking plan for one pass (#2419, #2884). The plan comes from the window headroom and the blank-response retry only,
+     * as on dev. The user's thinking setting is applied by the engine, so it is only used for the log reason here. A CAPPED
+     * plan is applied as OFF unless [thinkingCapState] says the cap is on, which is the same decision the engine uses for the
+     * conversation's delimiters. Logged per turn with the choice, applied choice, budget and headroom.
      */
-    private fun thinkingOffForPass(blankRetry: Boolean, fixedTokens: Int, promptTokens: Int): Boolean {
+    private fun thinkingPlanForPass(blankRetry: Boolean, fixedTokens: Int, promptTokens: Int): ThinkingPlan {
         // The native KV count already holds the fixed prompt and the whole history. Use the larger of it and the estimate,
         // so a long chat is judged on what is really in the window (#2419).
         val usedTokens = maxOf(fixedTokens, nativeContextTokens ?: 0)
-        val lowRoom = !ContextWindowManager.thinkingHasRoom(activeContextWindowSize, usedTokens, promptTokens)
-        if (!blankRetry && !lowRoom) return false
+        val headroom = ContextWindowManager.promptFitHeadroom(activeContextWindowSize, usedTokens, promptTokens)
+        val decided = chooseThinkingPlan(headroomTokens = headroom, thinkingEnabled = true, blankRetry = blankRetry)
+        val capOn = thinkingCapState(debugOverride = inferenceEngine.thinkingCapDebugOverride).capped
+        val applied = if (decided.choice == ThinkingChoice.CAPPED && !capOn) ThinkingPlan(ThinkingChoice.OFF, null) else decided
+        val userOff = !_showThinkingProcess.value
         Log.i(
             "KernelAI",
-            "thinking_off_for_pass reason=${if (blankRetry) "blankResponseRetry" else "lowRoom"} " +
-                "window=$activeContextWindowSize fixed=$fixedTokens prompt=$promptTokens",
+            "thinking_plan choice=${decided.choice} applied=${applied.choice} budget=${decided.budgetTokens ?: "none"} " +
+                "headroom=$headroom window=$activeContextWindowSize fixed=$fixedTokens prompt=$promptTokens blank_retry=$blankRetry",
         )
-        return true
+        if (applied.choice == ThinkingChoice.OFF) {
+            val reason = when {
+                blankRetry -> "blankResponseRetry"
+                userOff -> "userSetting"
+                else -> "lowRoom"
+            }
+            Log.i("KernelAI", "thinking_off_for_pass reason=$reason window=$activeContextWindowSize fixed=$fixedTokens prompt=$promptTokens")
+        }
+        return applied
     }
 
     internal fun buildToolUsePrompt(): String {
@@ -6640,20 +6672,21 @@ class ChatViewModel @Inject constructor(
             var firstTokenLogged = false
             var firstThinkingTextLogged = false
             // Thinking has no output cap and shares the window with the visible reply (#2419). Any retry pass in this turn (the
-            // blank-response retry or the overflow-recovery replay) must produce text, so it runs with thinking off; so does a
-            // pass with under THINKING_MIN_HEADROOM_TOKENS of room left.
-            val thinkingOffForPass = thinkingOffForPass(
+            // blank-response retry or the overflow-recovery replay) must produce text, so it runs with thinking off. A pass with
+            // less room is capped to a budget that fits it, and off only below the minimum budget (#2884).
+            val thinkingPlanForPass = thinkingPlanForPass(
                 blankRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
                 fixedTokens = passFixedTokens,
                 promptTokens = passPromptTokens,
             )
+            val thinkingOffForPass = thinkingPlanForPass.choice == ThinkingChoice.OFF
             // Built outside this coroutine body, which is at the JVM method-size limit.
             val generation = passGeneration(
                 prompt = currentPrompt,
                 debugGenerationId = debugGenerationId,
                 abortProbe = loadSkillAbortProbe,
                 continuationProbe = loadSkillNativeContinuationProbe,
-                thinkingOff = thinkingOffForPass,
+                thinkingPlan = thinkingPlanForPass,
                 finalRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
                 turnGate = turnGate,
                 memorySourceIds = memorySourceIds,

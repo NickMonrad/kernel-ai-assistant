@@ -627,6 +627,38 @@ class ThinkingStreamStateMachineTest {
         assertVisibleDeltasAreSafe(response)
     }
 
+    @Test
+    fun `a tool turn thought stays thinking and the reply after the tool is visible only (#2884)`() {
+        // Tool turn: the thought arrives on the thought channel, the tool call has no text. The continuation's reply
+        // must reach the response, not the thinking (H4: a continuation's reasoning shown as the reply).
+        val tool = collect(
+            ThinkingStreamStateMachine(),
+            listOf("$THINKING_CHANNEL_HEADER\nNeed the skill first" to ""),
+        )
+        assertEquals("Need the skill first", tool.thinking)
+        assertEquals("", tool.response)
+
+        val reply = collect(
+            ThinkingStreamStateMachine(),
+            listOf(null to "The alarm is set."),
+        )
+        assertEquals("", reply.thinking)
+        assertEquals("The alarm is set.", reply.response)
+        assertVisibleDeltasAreSafe(reply.responseDeltas)
+    }
+
+    @Test
+    fun `a thought cut off before its close marker is all thinking and leaks nothing into the reply (#2884)`() {
+        val result = collect(
+            ThinkingStreamStateMachine(),
+            listOf("$THINKING_CHANNEL_HEADER\nHalf a thou" to ""),
+        )
+
+        assertEquals("Half a thou", result.thinking)
+        assertEquals("", result.response)
+        assertVisibleDeltasAreSafe(result.responseDeltas)
+    }
+
     private data class Collected(
         val thinkingDeltas: List<String>,
         val responseDeltas: List<String>,
