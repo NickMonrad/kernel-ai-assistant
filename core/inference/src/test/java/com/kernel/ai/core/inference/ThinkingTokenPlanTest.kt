@@ -28,70 +28,52 @@ class ThinkingTokenPlanTest {
 
     @Test
     fun `full room keeps thinking on with no cap`() {
-        assertEquals(ThinkingPlan(ThinkingChoice.ON, null), chooseThinkingPlan(headroomTokens = 2048, thinkingEnabled = true))
-        assertEquals(ThinkingPlan(ThinkingChoice.ON, null), chooseThinkingPlan(headroomTokens = 6000, thinkingEnabled = true))
+        assertEquals(ThinkingPlan(ThinkingChoice.ON, null), chooseThinkingPlan(headroomTokens = 2048))
+        assertEquals(ThinkingPlan(ThinkingChoice.ON, null), chooseThinkingPlan(headroomTokens = 6000))
     }
 
     @Test
-    fun `just under full room is capped at the normal budget`() {
-        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 1536), chooseThinkingPlan(headroomTokens = 2047, thinkingEnabled = true))
-        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 1536), chooseThinkingPlan(headroomTokens = 1536, thinkingEnabled = true))
+    fun `less than full room is capped at the one proven budget`() {
+        for (headroom in THINKING_CAP_TOKENS until ContextWindowManager.THINKING_MIN_HEADROOM_TOKENS) {
+            assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 512), chooseThinkingPlan(headroomTokens = headroom), "headroom $headroom")
+        }
     }
 
     @Test
-    fun `middle headroom is capped to the largest whole step that fits`() {
-        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 1024), chooseThinkingPlan(headroomTokens = 1535, thinkingEnabled = true))
-        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 1024), chooseThinkingPlan(headroomTokens = 1024, thinkingEnabled = true))
-        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 512), chooseThinkingPlan(headroomTokens = 1023, thinkingEnabled = true))
+    fun `the cap ends a thought before the watchdog cut by size`() {
+        // Measured on the S23U: up to 4.5 characters a token (#2884).
+        assertTrue(THINKING_CAP_TOKENS * 4.5 < THINKING_BUDGET_TOKENS * THINKING_CHARS_PER_TOKEN)
+    }
+
+    @Test
+    fun `a tool turn is capped only when the thought and a load_skill result both fit`() {
+        val reserve = ContextWindowManager.COMPACT_RUN_INTENT_ENVELOPE_TOKENS
+        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 512), chooseThinkingPlan(headroomTokens = 512 + reserve, toolResultReserve = reserve))
+        assertEquals(ThinkingPlan(ThinkingChoice.OFF, null), chooseThinkingPlan(headroomTokens = 511 + reserve, toolResultReserve = reserve))
+        assertEquals(ThinkingPlan(ThinkingChoice.ON, null), chooseThinkingPlan(headroomTokens = 2048, toolResultReserve = reserve))
     }
 
     @Test
     fun `the minimum useful budget is the cut-off between capped and off`() {
-        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 512), chooseThinkingPlan(headroomTokens = 512, thinkingEnabled = true))
-        assertEquals(ThinkingPlan(ThinkingChoice.OFF, null), chooseThinkingPlan(headroomTokens = 511, thinkingEnabled = true))
+        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 512), chooseThinkingPlan(headroomTokens = 512))
+        assertEquals(ThinkingPlan(ThinkingChoice.OFF, null), chooseThinkingPlan(headroomTokens = 511))
     }
 
     @Test
     fun `no room or negative room turns thinking off`() {
-        assertEquals(ThinkingPlan(ThinkingChoice.OFF, null), chooseThinkingPlan(headroomTokens = 0, thinkingEnabled = true))
-        assertEquals(ThinkingPlan(ThinkingChoice.OFF, null), chooseThinkingPlan(headroomTokens = -900, thinkingEnabled = true))
-    }
-
-    @Test
-    fun `a budget never exceeds the room left and is always a whole step`() {
-        for (headroom in THINKING_MIN_BUDGET_TOKENS until ContextWindowManager.THINKING_MIN_HEADROOM_TOKENS) {
-            val plan = chooseThinkingPlan(headroomTokens = headroom, thinkingEnabled = true)
-            val budget = plan.budgetTokens ?: error("no budget at headroom $headroom")
-            assertTrue(budget <= headroom, "budget $budget over headroom $headroom")
-            assertEquals(0, budget % THINKING_BUDGET_STEP_TOKENS, "budget $budget is not a whole step")
-            assertTrue(budget >= THINKING_MIN_BUDGET_TOKENS)
-        }
-    }
-
-    @Test
-    fun `the normal budget caps the budget even with more room`() {
-        assertEquals(
-            ThinkingPlan(ThinkingChoice.CAPPED, 1024),
-            chooseThinkingPlan(headroomTokens = 2000, thinkingEnabled = true, normalBudgetTokens = 1024),
-        )
-    }
-
-    @Test
-    fun `thinking switched off by the user stays off at every headroom`() {
-        for (headroom in listOf(0, 700, 1600, 5000)) {
-            assertEquals(ThinkingPlan(ThinkingChoice.OFF, null), chooseThinkingPlan(headroomTokens = headroom, thinkingEnabled = false))
-        }
+        assertEquals(ThinkingPlan(ThinkingChoice.OFF, null), chooseThinkingPlan(headroomTokens = 0))
+        assertEquals(ThinkingPlan(ThinkingChoice.OFF, null), chooseThinkingPlan(headroomTokens = -900))
     }
 
     @Test
     fun `the blank-response retry runs with thinking off even with full room`() {
         assertEquals(
             ThinkingPlan(ThinkingChoice.OFF, null),
-            chooseThinkingPlan(headroomTokens = 6000, thinkingEnabled = true, blankRetry = true),
+            chooseThinkingPlan(headroomTokens = 6000, blankRetry = true),
         )
         assertEquals(
             ThinkingPlan(ThinkingChoice.OFF, null),
-            chooseThinkingPlan(headroomTokens = 1000, thinkingEnabled = true, blankRetry = true),
+            chooseThinkingPlan(headroomTokens = 1000, blankRetry = true),
         )
     }
 
@@ -99,7 +81,7 @@ class ThinkingTokenPlanTest {
     fun `a long chat near the window keeps thinking capped rather than off`() {
         // The #2419 failure point (window 7000, fixed 4100, 26-token prompt) was off before #2884: 1850 headroom is now capped.
         val headroom = ContextWindowManager.promptFitHeadroom(7000, fixedPromptTokens = 4100, promptTokens = 26)
-        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 1536), chooseThinkingPlan(headroomTokens = headroom, thinkingEnabled = true))
+        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 512), chooseThinkingPlan(headroomTokens = headroom))
     }
 
     @Test
@@ -107,9 +89,9 @@ class ThinkingTokenPlanTest {
         // Moved from ContextWindowManagerReplayBudgetTest with thinkingHasRoom (#2884): 7000 window, 3000 fixed, 928 prompt.
         val full = ContextWindowManager.promptFitHeadroom(7000, fixedPromptTokens = 3000, promptTokens = 928)
         assertEquals(2048, full)
-        assertEquals(ThinkingChoice.ON, chooseThinkingPlan(headroomTokens = full, thinkingEnabled = true).choice)
+        assertEquals(ThinkingChoice.ON, chooseThinkingPlan(headroomTokens = full).choice)
         val oneUnder = ContextWindowManager.promptFitHeadroom(7000, fixedPromptTokens = 3000, promptTokens = 929)
-        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 1536), chooseThinkingPlan(headroomTokens = oneUnder, thinkingEnabled = true))
+        assertEquals(ThinkingPlan(ThinkingChoice.CAPPED, 512), chooseThinkingPlan(headroomTokens = oneUnder))
     }
 
     @Test
@@ -127,8 +109,8 @@ class ThinkingTokenPlanTest {
     }
 
     @Test
-    fun `production cap state is off with the production delimiters`() {
-        val state = thinkingCapState(debugOverride = false, verified = false)
+    fun `an unverified cap is off with the production delimiters`() {
+        val state = thinkingCapState(debugOverride = null, verified = false)
         assertEquals(false, state.capped)
         assertEquals("<|think|>", state.open)
         assertEquals("<|/think|>", state.close)
@@ -146,14 +128,19 @@ class ThinkingTokenPlanTest {
 
     @Test
     fun `a verified cap uses the real delimiters without any debug override`() {
-        val state = thinkingCapState(debugOverride = false, verified = true)
+        val state = thinkingCapState(debugOverride = null, verified = true)
         assertEquals(true, state.capped)
         assertEquals("<|channel>thought", state.open)
     }
 
     @Test
+    fun `a debug override turns a verified cap off`() {
+        assertEquals("production", thinkingCapState(debugOverride = false, verified = true).delimiterName)
+    }
+
+    @Test
     fun `the capped flag and the real delimiters can never disagree`() {
-        for (verified in listOf(false, true)) for (debug in listOf(false, true)) {
+        for (verified in listOf(false, true)) for (debug in listOf(null, false, true)) {
             val state = thinkingCapState(debugOverride = debug, verified = verified)
             assertEquals(state.capped, state.delimiterName == "real", "verified=$verified debug=$debug")
         }

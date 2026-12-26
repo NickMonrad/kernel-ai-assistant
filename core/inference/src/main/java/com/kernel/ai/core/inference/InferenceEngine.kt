@@ -129,8 +129,8 @@ interface InferenceEngine {
         debugTraceId: String? = null,
     ): Flow<GenerationResult>
 
-    /** True in a debug build when the thinking cap is forced on for device runs (#2884). Always false in release. */
-    val thinkingCapDebugOverride: Boolean
+    /** A debug build's forced state of the thinking cap for device runs (#2884): on, off, or null for none. Always null in release. */
+    val thinkingCapDebugOverride: Boolean?
 
     /**
      * DEBUG diagnostic variant of [generate] that correlates app budget estimates with native sends.

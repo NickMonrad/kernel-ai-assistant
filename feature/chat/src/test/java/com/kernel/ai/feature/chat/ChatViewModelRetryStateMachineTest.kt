@@ -3167,6 +3167,10 @@ class ChatViewModelRetryStateMachineTest {
      * Turn 1 states a list. Turn 2 is the probe: its first pass is blank. Every system-prompt install bumps the epoch,
      * as the real engine does. Returns the captured system prompts in install order.
      */
+    /** The load_skill result budget of the last pass, from the debug log. */
+    private fun loadSkillBudget(): Int =
+        debugLogMessages.last { it.contains("max_tool_result_tokens=") }.substringAfter("max_tool_result_tokens=").takeWhile(Char::isDigit).toInt()
+
     private fun setUpBlankRetryScenario(): MutableList<String> {
         every { downloadManager.areRequiredModelsDownloaded() } returns true
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
@@ -3411,8 +3415,9 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `turn under the thinking headroom runs as off until the cap is verified (#2884)`() = runTest(dispatcher) {
+    fun `turn under the thinking headroom runs as off while the cap is off (#2884)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
+        every { inferenceEngine.thinkingCapDebugOverride } returns false
         // 5000 native tokens on a 7000 window leaves 976 tokens after the reserve: under THINKING_MIN_HEADROOM_TOKENS, so CAPPED at 512.
         coEvery { inferenceEngine.generate(any()) } returns
             // Not a claim of a saved list (#2864): "Noted." with no tool would be replaced and add a history replay.
@@ -3422,7 +3427,7 @@ class ChatViewModelRetryStateMachineTest {
 
         sendBlankRetryTurns()
 
-        // Production: CAPPED is applied as OFF, on dev's path, until a phone run verifies the cap.
+        // CAPPED is applied as OFF, the path without a cap.
         coVerify(exactly = 1) { inferenceEngine.generate(any()) }
         coVerify(exactly = 0) { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) }
         coVerify(exactly = 1) { inferenceEngine.generateWithoutThinking(any(), any(), false) }
@@ -3432,8 +3437,9 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `thinking setting off with low room runs thinking-off on dev's path, not thinking on (#2884)`() = runTest(dispatcher) {
+    fun `thinking setting off with low room runs thinking-off, also with the cap on (#2884)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
+        every { inferenceEngine.thinkingCapDebugOverride } returns true
         coEvery { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Here is your list: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
         coEvery { inferenceEngine.generateWithoutThinking(any(), any(), any()) } returns
@@ -3449,9 +3455,9 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `debug build with the forced cap runs the under-headroom turn capped (#2884)`() = runTest(dispatcher) {
+    fun `a turn under the thinking headroom runs capped, and its thought comes off the load_skill budget (#2884)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
-        every { inferenceEngine.thinkingCapDebugOverride } returns true
+        every { inferenceEngine.thinkingCapDebugOverride } returns null
         coEvery { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Here is your list: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
         coEvery { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) } returns
@@ -3461,7 +3467,30 @@ class ChatViewModelRetryStateMachineTest {
 
         coVerify(exactly = 1) { inferenceEngine.generateWithThinkingBudget(any(), 512, any()) }
         coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
-        assertTrue(infoLogs.any { it.contains("thinking_plan choice=CAPPED applied=CAPPED budget=512") }, infoLogs.toString())
+        val plan = infoLogs.single { it.contains("thinking_plan choice=CAPPED applied=CAPPED budget=512") }
+        fun logged(name: String) = Regex("$name=(\\d+)").find(plan)!!.groupValues[1].toInt()
+        val headroom = ContextWindowManager.promptFitHeadroom(7000, logged("fixed"), logged("prompt"))
+        assertEquals(headroom - 512, loadSkillBudget())
+    }
+
+    @Test
+    fun `a tool turn with room for the cap but not for load_skill as well runs with thinking off (#2884)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        every { inferenceEngine.thinkingCapDebugOverride } returns null
+        coEvery { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Here is your list: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 4500))
+        coEvery { inferenceEngine.generateWithoutThinking(any(), any(), any()) } returns
+            flowOf(GenerationResult.Token("Which list do you mean?"), GenerationResult.Complete(durationMs = 0))
+
+        sendBlankRetryTurns(probePrompt = "add milk to my shopping list")
+
+        coVerify(exactly = 0) { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) }
+        val plan = infoLogs.last { it.contains("thinking_plan ") }
+        fun logged(name: String) = Regex("$name=(\\d+)").find(plan)!!.groupValues[1].toInt()
+        assertTrue(plan.contains("choice=OFF applied=OFF"), plan)
+        assertTrue(logged("headroom") in 512 until 512 + ContextWindowManager.COMPACT_RUN_INTENT_ENVELOPE_TOKENS, plan)
+        // The whole headroom stays with the load_skill result, as without the cap.
+        assertEquals(ContextWindowManager.promptFitHeadroom(7000, logged("fixed"), logged("prompt")), loadSkillBudget())
     }
 
     @Test

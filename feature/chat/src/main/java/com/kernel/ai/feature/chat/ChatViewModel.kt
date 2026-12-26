@@ -2901,19 +2901,24 @@ class ChatViewModel @Inject constructor(
 
     /**
      * The thinking plan for one pass (#2419, #2884). The plan comes from the window headroom and the blank-response retry only,
-     * as on dev. The user's thinking setting is applied by the engine, so it is only used for the log reason here. A CAPPED
-     * plan is applied as OFF unless [thinkingCapState] says the cap is on, which is the same decision the engine uses for the
-     * conversation's delimiters. Logged per turn with the choice, applied choice, budget and headroom.
+     * plus the room a [toolTurn] needs for load_skill. A CAPPED plan is applied as OFF when the user's thinking setting is off,
+     * or when [thinkingCapState] says the cap is off, which is the same decision the engine uses for the conversation's
+     * delimiters. An ON plan leaves the setting to the engine. Logged per turn with the choice, applied choice, budget and headroom.
      */
-    private fun thinkingPlanForPass(blankRetry: Boolean, fixedTokens: Int, promptTokens: Int): ThinkingPlan {
+    private fun thinkingPlanForPass(blankRetry: Boolean, fixedTokens: Int, promptTokens: Int, toolTurn: Boolean): ThinkingPlan {
         // The native KV count already holds the fixed prompt and the whole history. Use the larger of it and the estimate,
         // so a long chat is judged on what is really in the window (#2419).
         val usedTokens = maxOf(fixedTokens, nativeContextTokens ?: 0)
         val headroom = ContextWindowManager.promptFitHeadroom(activeContextWindowSize, usedTokens, promptTokens)
-        val decided = chooseThinkingPlan(headroomTokens = headroom, thinkingEnabled = true, blankRetry = blankRetry)
+        // Any tool turn may call load_skill (#1703, N1): a thought must leave room for its compact instructions.
+        val decided = chooseThinkingPlan(
+            headroomTokens = headroom,
+            blankRetry = blankRetry,
+            toolResultReserve = if (toolTurn) ContextWindowManager.COMPACT_RUN_INTENT_ENVELOPE_TOKENS else 0,
+        )
         val capOn = thinkingCapState(debugOverride = inferenceEngine.thinkingCapDebugOverride).capped
-        val applied = if (decided.choice == ThinkingChoice.CAPPED && !capOn) ThinkingPlan(ThinkingChoice.OFF, null) else decided
         val userOff = !_showThinkingProcess.value
+        val applied = if (decided.choice == ThinkingChoice.CAPPED && (!capOn || userOff)) ThinkingPlan(ThinkingChoice.OFF, null) else decided
         Log.i(
             "KernelAI",
             "thinking_plan choice=${decided.choice} applied=${applied.choice} budget=${decided.budgetTokens ?: "none"} " +
@@ -6535,7 +6540,16 @@ class ChatViewModel @Inject constructor(
                             contextWindowManager.estimateTokens(fullText) +
                             contextWindowManager.estimateTokens(thinkingText.orEmpty())
                         )
-                // The load_skill result budget is the same headroom the pre-send check uses (#2410).
+                // Thinking has no output cap and shares the window with the visible reply (#2419). Any retry pass in this turn (the
+                // blank-response retry or the overflow-recovery replay) must produce text, so it runs with thinking off. A pass
+                // with less room is capped, and off only when the cap does not fit (#2884).
+                val thinkingPlanForPass = thinkingPlanForPass(
+                    blankRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
+                    fixedTokens = passFixedTokens,
+                    promptTokens = passPromptTokens,
+                    toolTurn = isToolQueryForTurn,
+                )
+                // The load_skill result budget is the same headroom the pre-send check uses (#2410), less the capped thought (#2884).
                 val loadSkillToolResultTokenBudget = if (loadSkillAbortProbe) {
                     0
                 } else {
@@ -6543,7 +6557,7 @@ class ChatViewModel @Inject constructor(
                         windowSize = activeContextWindowSize,
                         fixedPromptTokens = passFixedTokens,
                         promptTokens = if (loadSkillNativeContinuationProbe) 0 else passPromptTokens,
-                    ).coerceAtLeast(0)
+                    ).minus(thinkingPlanForPass.budgetTokens ?: 0).coerceAtLeast(0)
                 }
                 if (BuildConfig.DEBUG) {
                     logGenerationContextBudget(
@@ -6563,14 +6577,6 @@ class ChatViewModel @Inject constructor(
             JandalEvents.record("generation", "stage", "stage" to GenerationStage.START)
             var firstTokenLogged = false
             var firstThinkingTextLogged = false
-            // Thinking has no output cap and shares the window with the visible reply (#2419). Any retry pass in this turn (the
-            // blank-response retry or the overflow-recovery replay) must produce text, so it runs with thinking off. A pass with
-            // less room is capped to a budget that fits it, and off only below the minimum budget (#2884).
-            val thinkingPlanForPass = thinkingPlanForPass(
-                blankRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
-                fixedTokens = passFixedTokens,
-                promptTokens = passPromptTokens,
-            )
             val thinkingOffForPass = thinkingPlanForPass.choice == ThinkingChoice.OFF
             // Built outside this coroutine body, which is at the JVM method-size limit.
             val generation = passGeneration(
