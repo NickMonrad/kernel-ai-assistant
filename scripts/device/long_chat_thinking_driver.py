@@ -267,6 +267,9 @@ def send_turn(text, dump, tap, sleep=time.sleep, polls=SEND_RETRY_POLLS, log=pri
     raise RuntimeError("Send did not take the message after two taps; stopping (possible app bug, see the dump)")
 
 
+TYPE_PIECE = 250
+
+
 def type_follow_up(serial, text):
     """Types [text] into the open chat's composer and taps Send. Text must be ASCII without quotes. Returns the taps."""
     require_focus(serial, "composer tap")
@@ -283,8 +286,12 @@ def type_follow_up(serial, text):
         if attempt:
             adb(serial, "shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_A")
             adb(serial, "shell", "input", "keyevent", "KEYCODE_DEL")
-        adb(serial, "shell", "input", "text", shlex.quote(text.replace(" ", "%s")))
-        time.sleep(1)
+        # `input text` cuts a long text short (536 of 2,050 digits on an S23U), so long texts go in pieces.
+        for start in range(0, len(text), TYPE_PIECE):
+            adb(serial, "shell", "input", "text", shlex.quote(text[start:start + TYPE_PIECE].replace(" ", "%s")))
+            if len(text) > TYPE_PIECE:
+                require_focus(serial, "typing the next piece")
+        time.sleep(1 if len(text) <= TYPE_PIECE else 3)
         typed = dump_nodes(serial)
         if typed is not None and composer_text(typed) == _norm(text):
             break
@@ -299,6 +306,11 @@ def type_follow_up(serial, text):
     return send_turn(text, lambda: dump_nodes(serial), tap, log=lambda m: print(f"  {m}", flush=True))
 
 
+def app_answered(log):
+    """The app gave a fixed reply of its own (a code that is not saved): routed, but no route line and no model."""
+    return "stage=route_done" in log and not re.search(r"ADB_ROUTE_DECISION|ADB_MODEL_STATE|llm_tools_route|Generation complete", log)
+
+
 def wait_turn(serial, timeout, no_generation_after=None):
     """Waits for the turn to end. With no_generation_after, gives up early when no generation line has appeared by then."""
     start = time.time()
@@ -308,6 +320,8 @@ def wait_turn(serial, timeout, no_generation_after=None):
         time.sleep(15)
         log = adb(serial, "logcat", "-d", "-s", *LOG_TAGS, timeout=120)
         if TURN_DONE.search(log):
+            break
+        if time.time() - start > 45 and app_answered(log):
             break
         if no_generation_after and time.time() - start > no_generation_after and not re.search(r"turn_context|Generation complete", log):
             break
@@ -1224,7 +1238,9 @@ def run_recall(args, serial):
                 if not focus_ok:
                     print(f"last exit reason: {last_exit_reason(serial)}", flush=True)
                     raise RuntimeError(f"focus left Jandal after turn {turn}; stopped (no tap made)")
-                if not f["generation_logged"]:
+                if not f["generation_logged"] and app_answered(log) and kind != "probe":
+                    print(f"turn {turn}: the app answered by itself, without the model; going on", flush=True)
+                elif not f["generation_logged"]:
                     raise RuntimeError(f"no generation logged for turn {turn} within {args.no_generation_after}s")
     except Exception as e:  # the score is written even after an abort
         error = f"{type(e).__name__}: {e}"

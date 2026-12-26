@@ -47,7 +47,8 @@ import long_chat_continuity as cont  # noqa: E402
 import long_chat_thinking_driver as d  # noqa: E402
 
 # A = dev, B = dev with #3018 and #3021 (the cap ships off), C = B with the cap on (#3270).
-BUILDS = {"7126": "A", "7127": "B", "7128": "C"}
+# D = dev 27 Dec with #3018 and #3279 (messages stay searchable after a save); cap off.
+BUILDS = {"7126": "A", "7127": "B", "7128": "C", "7134": "D"}
 WORK = os.path.expanduser(os.environ.get("GATE_WORK", "~/jandal-recall-2878"))
 BOX = "files/gate"
 CAP, CAP_BUDGET, CLOCK_SETTING = "pr2884_thinking_cap", "pr2884_thinking_cap_budget", "pr2419_thinking_wallclock_ms"
@@ -235,6 +236,9 @@ def wait_end(timeout=900):
         if re.search(r"llm_tools_route: result=(?!fallthrough)|ADB_ROUTE_DECISION .*result=(clauses|needs_slot)", log) and time.time() - start > 25 \
                 and not d.GEN_COMPLETE.search(log):
             break
+        if "stage=route_done" in log and time.time() - start > 45 \
+                and not re.search(r"ADB_ROUTE_DECISION|ADB_MODEL_STATE|llm_tools_route", log):
+            break  # a fixed reply of the app itself (a code that is not saved): no route line, no model
     size, quiet = -1, time.time()
     end = time.time() + 90
     while time.time() < end and time.time() - quiet < 12:
@@ -493,7 +497,7 @@ def cmd_recall(a):
         res = subprocess.run([sys.executable, os.path.join(HERE, "long_chat_thinking_driver.py"), "--mode", "recall",
                               "--recall-variant", a.variant, "--out", base + ".log", "--csv", base + ".csv", "--run-seed", str(a.seed),
                               "--model-label", label, "--total-turns", "40", "--start-turn", str(start), "--end-turn", str(end),
-                              "--state-dir", base + "-state"], env=dict(os.environ))
+                              "--state-dir", base + "-state"] + (["--allow-seeded-chats"] if a.crowded else []), env=dict(os.environ))
         LAST_WORK[0] = time.time()
         rows = len(d.read_csv_rows(base + ".csv")) if os.path.exists(base + ".csv") else 0
         if res.returncode or rows < end:
@@ -941,12 +945,12 @@ def cmd_table(_):
     print("step,prompt | each build: PASS/valid, FAIL, open")
     for k, by in sorted(keys.items()):
         cells = []
-        for b in ("A", "B", "C"):
+        for b in ("A", "B", "C", "D"):
             rs = [r for r in by.get(b, []) if r["verdict"].upper() != "NOT VALID"]
             v = [r["verdict"].upper() for r in rs]
             cells.append(f"{b}: {v.count('PASS')}/{len(rs)} fail {v.count('FAIL')} open {sum(1 for x in v if x not in ('PASS', 'FAIL'))}")
         print(f"{k[0]},{k[1]} | " + " | ".join(cells))
-    for b in ("A", "B", "C"):
+    for b in ("A", "B", "C", "D"):
         rs = [r for r in rows if r["build"] == b]
         print(f"{b}: unknown-intent hints {sum(int(r['unknown_hints'] or 0) for r in rs)}, "
               f"memories saved outside prompt 7: {sum(1 for r in rs if r['new_memories'] and r['prompt'] != '7')}, "
