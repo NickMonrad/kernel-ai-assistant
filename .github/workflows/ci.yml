@@ -109,6 +109,10 @@ jobs:
         run: |
           python3 -m py_compile scripts/device/long_chat_thinking_driver.py
           python3 -m unittest scripts.tests.test_long_chat_recall
+      - name: Gate runner tests (#2879)
+        run: |
+          python3 -m py_compile scripts/device/gate_run.py scripts/device/long_chat_continuity.py
+          python3 -m unittest scripts.tests.test_gate_run
       - name: Typed phone check runner tests
         run: |
           python3 -m py_compile scripts/device/phone_checks.py
