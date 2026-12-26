@@ -2239,7 +2239,7 @@ Get me an ambulance. Set an alarm for half 7.	an ambulance / I haven't done the 
 Forget my shed code. Get me an ambulance.	an ambulance / I haven't done the rest yet: forget my shed code. Ask me again.
 Forget X. My bike is blue, keep that in mind. Call an ambulance. Save that.	an ambulance
 Set an alarm for half 7 and call an ambulance	an ambulance / I haven't done the rest yet: set an alarm for half 7. Ask me again.
-Remember my gate code is 7719. Forget my shed code. Get me an ambulance. Save that.	-
+Remember my gate code is 7719. Forget my shed code. Get me an ambulance. Save that.	an ambulance / I haven't done the rest yet: Remember my gate code is 7719, Forget my shed code. Ask me again.
 Remember my gate code is 7719, forget my shed code then phone triple one	-
 Remember the milk is off. Don't save that and call 111	111 / I haven't done the rest yet: remember the milk is off. Ask me again.
 Remind me at half 5 to feed the cat, phone triple one	-
@@ -2380,7 +2380,7 @@ Delete my memory about the shed. Call 111. Thanks.	111 / I haven't done the rest
 Don't save that then call an ambulance	an ambulance
 Set an alarm for half 7. Call 111.	111 / I haven't done the rest yet: set an alarm for half 7. Ask me again.
 Remember my gate code is 7719. Forget my shed code. Call 111. Remember my gate code is 7719. Forget my shed code.	111 / I haven't done the rest yet: remember my gate code is 7719, forget my shed code. Ask me again.
-Remember my gate code is 7719. What's the weather? Get me an ambulance. Thanks.	-
+Remember my gate code is 7719. What's the weather? Get me an ambulance. Thanks.	an ambulance / I haven't done the rest yet: Remember my gate code is 7719, What's the weather. Ask me again.
 Forget my shed code and my gate code. Call 111. Thanks.	111 / I haven't done the rest yet: forget my shed code and my gate code. Ask me again.
 Phone triple one. Don't save that.	111
 Delete my memory about the shed. Call an ambulance. Save that.	an ambulance / I haven't done the rest yet: delete my memory about the shed. Ask me again.

@@ -7,6 +7,8 @@ import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.RecoveryResult
+import com.kernel.ai.core.skills.StartedContact
+import com.kernel.ai.core.skills.StartedContacts
 import com.kernel.ai.core.skills.natives.StoredRequestTurns
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.feature.chat.model.toolCallInfoFromJson
@@ -57,6 +59,12 @@ class ChatViewModelStoredMessageCallTest : ChatViewModelTestFixture() {
             flowOf(GenerationResult.Token("That sounds lovely."), GenerationResult.Complete(durationMs = 1L))
     }
 
+    /** #3187: a reply may only be told of what was really started. The stored call says nothing of that. */
+    private fun assertStarted(vararg intents: String) {
+        assertEquals(intents.toList(), stored.flatMap { StartedContacts.of(it.toolCallJson) }.map { it.intent })
+        assertEquals(emptyList<StartedContact>(), StartedContacts.notStored())
+    }
+
     /** The user messages that the chat summary reads, after [texts] were sent in one chat. */
     private fun TestScope.summarised(vararg texts: String, router: QuickIntentRouter = realRouter): List<String> {
         val vm = createViewModel(router)
@@ -78,6 +86,7 @@ class ChatViewModelStoredMessageCallTest : ChatViewModelTestFixture() {
 
         assertEquals(facts.toList(), summarised("Text Stephen Haleworth I'm running late", *facts))
         assertNull(toolCallInfoFromJson(stored[1].toolCallJson), "the chat shows no card for the text")
+        assertStarted("send_sms")
         assertEquals(listOf(null, null, null), stored.filter { it.role == "assistant" }.drop(1).map { it.toolCallJson })
     }
 
@@ -85,6 +94,7 @@ class ChatViewModelStoredMessageCallTest : ChatViewModelTestFixture() {
     fun `the words stay out when the text failed`() = runTest(dispatcher) {
         result = SkillResult.Failure("send_sms", "I couldn't find Stephen Haleworth in your contacts.")
         assertEquals(emptyList<String>(), summarised("Text Stephen Haleworth I'm running late"))
+        assertStarted()
     }
 
     @Test
@@ -95,6 +105,7 @@ class ChatViewModelStoredMessageCallTest : ChatViewModelTestFixture() {
     @Test
     fun `the words of an email stay out while the app asks for the rest`() = runTest(dispatcher) {
         assertEquals(emptyList<String>(), summarised("Email Tom I'm sick today", "I'm sick"))
+        assertStarted()
     }
 
     @Test
@@ -117,11 +128,13 @@ class ChatViewModelStoredMessageCallTest : ChatViewModelTestFixture() {
             }
         }
         assertEquals(emptyList<String>(), summarised(text, router = router))
+        assertStarted()
     }
 
     @Test
     fun `a call stays out`() = runTest(dispatcher) {
         result = SkillResult.Success("Calling Stephen Haleworth")
         assertEquals(emptyList<String>(), summarised("Call Stephen Haleworth"))
+        assertStarted("make_call")
     }
 }

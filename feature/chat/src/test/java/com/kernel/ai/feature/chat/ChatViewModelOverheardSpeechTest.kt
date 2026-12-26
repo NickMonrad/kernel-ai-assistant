@@ -237,7 +237,7 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
         modelThatTexts(before = "Lie him down. Calling 111 now. ", after = "Keep him warm. I've told Mum.")
         val seen = mutableListOf<String>()
         send(said) { vm -> backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { state -> (state as? ChatUiState.Ready)?.messages?.lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT }?.let { seen += it.content } } } }
-        assertEquals("I haven't called anyone or sent anything.\n\nLie him down. Keep him warm.", seen.last())
+        assertEquals("I haven't called anyone. Ring 111 yourself.\n\nI haven't sent anything.\n\nLie him down. Keep him warm.", seen.last())
         assertTrue(seen.none { "Calling" in it || "told" in it }, "$seen")
         assertTrue(seen.all { it.isEmpty() || "Lie him down." in it || it == "The torch is off." }, "$seen")
     }
@@ -391,7 +391,7 @@ class ChatViewModelOverheardSpeechTest : ChatViewModelTestFixture() {
         class Stop(val command: String, val rest: String, val intent: String, val args: String, val reply: String, val kept: String)
         val none = "I haven't done anything else."
         for (case in listOf(
-            Stop("Turn off the torch.", "Wonder who's there for", "make_call", """{"contact":"Mum"}""", "Lock the door. I've called Mum and she's on her way. ", "I haven't called anyone.\n\nLock the door."),
+            Stop("Turn off the torch.", "Wonder who's there for", "make_call", """{"contact":"Mum"}""", "Lock the door. I've called Mum and she's on her way. ", "I haven't called anyone. Ring 111 yourself.\n\nLock the door."),
             Stop("Turn off the torch.", "Wonder who's there for", "send_sms", """{"contact":"Mum","message":"hi"}""", "No idea. I've texted Mum. ", "I haven't sent anything.\n\nNo idea."),
             Stop("Turn off the torch.", "Wonder who's there for", "send_sms", """{"contact":"Mum","message":"hi"}""", "No idea. I've cancelled your lunch reminder. I've texted Mum. ", "I haven't sent anything.\n\nNo idea."),
             Stop("Set a timer for 5 minutes.", "Wonder who's there for", "set_timer", """{"duration_seconds":"300"}""", "No idea. I've texted Mum. I've cancelled your lunch reminder. ", "I haven't sent anything.\n\nNo idea."),
