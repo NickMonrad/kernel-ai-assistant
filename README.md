@@ -1,6 +1,6 @@
 # Jandal AI
 
-*Play Store release in progress. Pre-release builds are available from [GitHub Releases](https://github.com/NickMonrad/kernel-ai-assistant/releases).*
+*Jandal AI is [on Google Play](https://play.google.com/store/apps/details?id=ai.jandal.assistant). Pre-release builds are on [GitHub Releases](https://github.com/NickMonrad/kernel-ai-assistant/releases).*
 
 Jandal AI is a local-first Android assistant. It combines on-device chat, long-term memory, deterministic Android actions, voice input/output, and native tool calling while keeping user data on the device by default.
 
@@ -18,22 +18,9 @@ Jandal is built around a **Brain-Memory-Action** model:
 - **Memory** - local Room storage plus sqlite-vec / Arctic Embed M v1.5 support semantic recall, conversation history, core memories, and episodic summaries.
 - **Action** - native Kotlin skills execute Android actions such as alarms, timers, lists, notes, weather, media controls, messages, email, calendar, navigation, Wikipedia, and unit/currency conversion.
 
-## Current launch status
+## Status
 
-Launch readiness is tracked in GitHub rather than duplicated in this README:
-
-- [#1014 - Jandal v0.1 Play Store release candidate](https://github.com/NickMonrad/kernel-ai-assistant/issues/1014) is the parent launch epic and current launch tracking issue.
-- The `launch:blocking` label and [Jandal Launch Backlog](https://github.com/users/NickMonrad/projects/5) project views are the live launch blocker queue and filtered work dashboard.
-- [`docs/PLAN-launch-slice.md`](docs/PLAN-launch-slice.md) is a historical launch-slice snapshot, not the current plan.
-- [#1255 - Launch Plan: ordered implementation sequence and release gates](https://github.com/NickMonrad/kernel-ai-assistant/issues/1255) is the now-completed model-readiness preflight tracker, not the active launch plan.
-
-The current launch gates are:
-
-1. Release-candidate golden journeys ([#1329](https://github.com/NickMonrad/kernel-ai-assistant/issues/1329)).
-2. A higher-quality local TTS option ([#1447](https://github.com/NickMonrad/kernel-ai-assistant/issues/1447)), with current candidate safety/evidence tracked in #1449 and #1485.
-3. Play Store, legal, and policy readiness ([#441](https://github.com/NickMonrad/kernel-ai-assistant/issues/441)), including #1260–#1264 and #1474.
-
-Wake-word launch qualification is complete. Broader permission orchestration, evidence-platform, and wake-word optimisation work remains post-launch unless a new release-candidate regression proves otherwise.
+Jandal AI is live on Google Play. Releases are cut from `main`, and the next build is developed on `dev`. Planned work is in the [milestones](https://github.com/NickMonrad/kernel-ai-assistant/milestones).
 
 ## Feature areas
 
