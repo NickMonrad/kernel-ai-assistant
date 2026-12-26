@@ -5019,15 +5019,17 @@ class NativeIntentHandler @Inject constructor(
             }
             val dates = deletion.dates.mapNotNull { importantDateRepository.findByLabel(it.label) }
             val (profileEdit, profileRest) = withContext(Dispatchers.Default) { now.profileEdit(deletion) to now.profileRest(deletion) }
-            // Read before the forget, which drops the links.
-            val sourceIds = if (deletion.messages.isEmpty()) emptySet() else memoryRepository
-                .memoriesToForget(deletion.memories.filter { it.isCore }.map { it.id }, emptyList()).flatMap { it.messageIds }.toSet()
+            // Read before the forget, which drops the links. As on the Memory screen, only those of a core memory count.
+            val coreIds = deletion.memories.filter { it.isCore }.map { it.id }
+            val sourceIds = if (coreIds.isEmpty()) emptySet() else memoryRepository
+                .memoriesToForget(coreIds, emptyList()).filter { it.isCore }.flatMap { it.messageIds }.toSet()
             val toDelete = withContext(Dispatchers.Default) { DeleteMemoriesUseCase.messagesToDelete(now, deletion, sourceIds) }
             try {
                 memoryRepository.forgetMemoriesAndMessages(
-                    coreIds = deletion.memories.filter { it.isCore }.map { it.id },
+                    coreIds = coreIds,
                     episodicIds = deletion.memories.filterNot { it.isCore }.map { it.id } + deletion.summaries.map { it.row.id },
-                    messageIds = deletion.messages.map { it.id },
+                    // A source can say it in other words, so the question did not find it (#3278).
+                    messageIds = (deletion.messages.map { it.id } + sourceIds).distinct(),
                     profile = profileEdit,
                     undo = ForgetUndoNote(
                         memoryIds = deletion.memories.map { it.id }.toSet(),

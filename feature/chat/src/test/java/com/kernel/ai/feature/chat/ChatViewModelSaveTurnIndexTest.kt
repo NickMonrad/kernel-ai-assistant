@@ -190,8 +190,16 @@ class ChatViewModelSaveTurnIndexTest : ChatViewModelTestFixture() {
 
     @Test
     fun `a forget request stays left out when the model calls a save`() = runTest(dispatcher) {
-        turn("Please forget the code for the spare key cabinet.") { saveMemory("The user has a spare key cabinet.") }
-        assertNothingIndexed()
+        listOf(
+            "Please forget the code for the spare key cabinet.", "Can you forget that?", "I want you to forget it",
+            "My sister moved. Forget her old address", "Delete what I told you about my locker", "Please erase the memory of my locker",
+        ).forEach { said ->
+            turn(said) { saveMemory("The user has a spare key cabinet.") }
+            assertEquals(emptyList<Pair<String, String>>(), indexed, said)
+            assertTrue(userIds.single() in leftOut, said)
+        }
+        turn("Stop remembering my old address, please.") { saveMemory("The user has an old address.") }
+        assertEquals(emptyList<Pair<String, String>>(), indexed)
     }
 
     @Test

@@ -7200,7 +7200,7 @@ class ChatViewModel @Inject constructor(
                                 } else {
                                     // #3278: a save may keep only a part of what was said, so the user's own words are indexed. The reply is not.
                                     val indexesUserMessage = !isDeviceActionExchange && toolCall.skillName == "save_memory" &&
-                                        kernelAIToolSet.onlyMemorySavesInTurn() && !asksToForget(text) && !isLoadSkillAbortProbeFollowUp
+                                        kernelAIToolSet.onlyMemorySavesInTurn() && forgetTurn == ForgetWording.Asked.NO && !isLoadSkillAbortProbeFollowUp
                                     // Device actions and safe probes are ephemeral/non-indexable.
                                     isDeviceActionExchange = true
                                     if (savedId != null) leaveOutOfIndex(savedId)
