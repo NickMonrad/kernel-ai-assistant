@@ -35,7 +35,7 @@ class ReminderItemTimeTest {
         strings = [
             "feed the cat", "tell mum to leave", "tell the kids to go to bed", "tell mum about the party", "text mum sam's number",
             "let the dog out", "text nan I love you", "tell mum tea is ready", "text my boss I'm sick", "tell dad I'll be late",
-            "call the vet because the cat is sick", "text mum when I get home", "tell mum where we meet", "call mum when I get home", "ring sam after the movie finishes", "let mum know", "go to mum's", "make sure the door is locked", "ring dad after dinner",
+            "call the vet because the cat is sick", "text mum when I get home", "tell mum where we meet", "call mum when I get home", "ring sam after the movie finishes", "let mum know", "go to mum's", "make sure the door is locked", "ring nana after dinner",
             "ring dad after the open home", "leave before the start", "text the group before the start", "get the kids after school pickup",
         ],
     )
