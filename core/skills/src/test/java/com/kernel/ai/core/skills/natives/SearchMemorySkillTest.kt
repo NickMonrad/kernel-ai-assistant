@@ -397,4 +397,77 @@ class SearchMemorySkillTest {
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result).content
         assertTrue(reply.contains("No relevant memories found"))
     }
+
+    private val longProfile = "I live in Hamilton and work as a nurse. " + "I have been to many towns. ".repeat(50) +
+        "My gate code is 4821. My alarm code is 9930. My wifi password is Kowhai77. I like jazz. I enjoy writing code.\nWiFi: Rimu88\nPIN:\n- 6614"
+
+    private suspend fun recall(query: String, question: String? = null, memories: List<MemorySearchResult> = emptyList()): SkillResult {
+        coEvery { userProfileRepository.getName() } returns null
+        coEvery { userProfileRepository.get() } returns longProfile
+        coEvery { userProfileRepository.getStructuredOrParsed() } returns UserProfileYaml(role = "nurse", location = "Hamilton")
+        coEvery { ragRepository.searchMessages(any(), any(), any()) } returns emptyList()
+        coEvery { ragRepository.searchCoreAndEpisodic(any(), any(), includeSiblingContext = false) } returns memories
+        return skill.execute(SkillCall("search_memory", buildMap { put("query", query); question?.let { put("question", it) } }))
+    }
+
+    private fun profileIn(result: SkillResult): List<String> =
+        assertInstanceOf(SkillResult.Success::class.java, result).content.substringAfter("answer the question]\n").lines().map { it.trim() }
+
+    @Test
+    fun `a question about likes gets only the likes from a long profile`() = runTest {
+        assertEquals(listOf("I like jazz.", "I enjoy writing code."), profileIn(recall("What music do I like?")))
+        assertEquals(listOf("I like jazz.", "I enjoy writing code."), profileIn(recall("music taste")))
+        assertEquals(listOf("I like jazz.", "I enjoy writing code."), profileIn(recall("music", question = "What music am I into?")))
+    }
+
+    @Test
+    fun `a question about something else gets the sentences that share a word with it`() = runTest {
+        assertEquals(listOf("The user's role: nurse", "I live in Hamilton and work as a nurse."), profileIn(recall("Where do I work?")))
+        assertInstanceOf(SkillResult.DirectReply::class.java, recall("What's my sister called?"))
+    }
+
+    @Test
+    fun `a sentence with a code or password is never given`() = runTest {
+        for (question in listOf("What's my gate code?", "What's the wifi password?", "What's my PIN?", "What's my WiFi?", "What do I like about my alarm?")) {
+            val reply = recall(question, question)
+            val text = (reply as? SkillResult.Success)?.content ?: (reply as SkillResult.DirectReply).content
+            assertFalse(Regex("4821|9930|Kowhai|Rimu|6614").containsMatchIn(text), "$question: $text")
+        }
+    }
+
+    @Test
+    fun `a secret that is named one sentence earlier, or a card number, is not given`() {
+        val text = "My PIN has changed. It's 4821 at work. My bank card at work is 4539 1488 0343 6467. I work nights."
+        assertEquals(listOf("I work nights."), ProfileRecall.sentences(text, UserProfileYaml(), null, "Where do I work?"))
+    }
+
+    @Test
+    fun `a code for a thing nobody listed is not given, and a sentence without one stays`() {
+        fun ask(sentence: String, question: String) = ProfileRecall.sentences(sentence, UserProfileYaml(), null, question)
+        for (thing in listOf("caravan", "boat", "ute", "trailer", "van", "school", "letterbox", "chicken coop", "piano", "sauna")) {
+            for (secret in listOf("The $thing code is 4821.", "4821 is the combo of the $thing.", "The $thing PIN is four eight two one.", "The $thing password is Kowhai.", "Password for the $thing: Kowhai.")) {
+                assertEquals(emptyList<String>(), ask(secret, "What's the $thing code, PIN, password or combo?"), secret)
+            }
+        }
+        for (secret in listOf("Gate 4821.", "Garage: 5570.", "The safe is 48 21.", "WiFi: Kowhai77")) {
+            assertEquals(emptyList<String>(), ask(secret, "What about the gate, garage, safe and wifi?"), secret)
+        }
+        for (plain in listOf("My car is a 2 door Mazda from 2009.", "I enjoy writing code about my car.")) {
+            assertEquals(listOf(plain), ask(plain, "Which car do I have?"))
+        }
+    }
+
+    @Test
+    fun `the profile stands after the saved memories and is not in what the chat stores`() = runTest {
+        val memory = MemorySearchResult(id = "tea", content = "my favourite tea is oolong", source = "core", score = 0.2f)
+        val evidence = assertInstanceOf(SkillResult.Success::class.java, recall("What's my favourite tea?", memories = listOf(memory))).content
+        assertTrue(evidence.indexOf("oolong") in 0 until evidence.indexOf("I like jazz."))
+
+        val stored = toVisibleMemorySearchResult(evidence)
+        assertTrue(stored.contains("oolong") && stored.contains("User Profile"))
+        assertFalse(stored.contains("jazz"))
+        val shown = memorySearchReply(evidence)
+        assertTrue(shown.contains("oolong") && shown.contains("Settings, under User Profile"))
+        assertFalse(shown.contains("jazz"))
+    }
 }

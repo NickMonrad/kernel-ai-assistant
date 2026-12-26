@@ -17,8 +17,11 @@ import android.provider.MediaStore
 import android.util.Log
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
+import com.kernel.ai.core.memory.AliasLookup
 import com.kernel.ai.core.memory.ContactAliasRepository
 import com.kernel.ai.core.memory.ImportantDateRepository
+import com.kernel.ai.core.memory.clock.AlarmDraft
+import com.kernel.ai.core.memory.clock.AlarmRepeatRule
 import com.kernel.ai.core.memory.clock.ClockAlarm
 import com.kernel.ai.core.memory.clock.ClockTimer
 import com.kernel.ai.core.memory.clock.ClockRepository
@@ -72,6 +75,7 @@ import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import com.kernel.ai.core.skills.QuickIntentRouter
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.BeforeEach
@@ -387,13 +391,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `resolveCalendarSchedule extracts dotted meridiem time from date slot reply`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
-            "resolveCalendarSchedule",
-            String::class.java,
-            String::class.java,
-        ).apply { isAccessible = true }
-
-        val resolved = method.invoke(handler, "Sunday at 3:00 p.m.", null) as Pair<*, *>
+        val resolved = resolveCalendarSchedule("Sunday at 3:00 p.m.", null, java.time.Clock.systemDefaultZone())!!
 
         assertEquals(LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.SUNDAY)), resolved.first)
         assertEquals("3:00 p.m.", resolved.second)
@@ -601,7 +599,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `make_call resolves direct contact names with punctuation-insensitive matching`() {
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -629,7 +627,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `make_call resolves a single contact even when they have multiple numbers`() {
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -668,7 +666,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `make_call resolves conservative fuzzy surname matches`() {
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -730,7 +728,7 @@ class NativeIntentHandlerTest {
         ))
 
         assertEquals(
-            SkillResult.Failure("send_email", "No contact specified"),
+            SkillResult.modelHint("send_email", "No contact specified"),
             result,
         )
         verify(exactly = 0) { context.startActivity(any()) }
@@ -740,7 +738,7 @@ class NativeIntentHandlerTest {
     fun `make_call named contact requires contacts permission when denied`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_DENIED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
 
         val result = handleIntent("make_call", mapOf("contact" to "Susan Monrad"))
 
@@ -750,10 +748,28 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `make_call My wife with no saved nickname gives the relationship help and never dials`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
+            PackageManager.PERMISSION_GRANTED
+        every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
+            PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
+        every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
+
+        val result = handleIntent("make_call", mapOf("contact" to "My wife"))
+
+        val failure = result as SkillResult.Failure
+        assertEquals("I don't know who your wife is yet. Add them in Tools, People and Contacts.", failure.error)
+        assertEquals("Unresolved contact: make_call", failure.technicalDetail)
+        assertEquals(ContactLookupRecovery.PEOPLE_DESTINATION, failure.actions.first().deepLink.destination)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
     fun `make_call unresolved contact returns recovery actions and never dials`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
 
         val result = handleIntent("make_call", mapOf("contact" to "Zephyrine Test"))
@@ -774,7 +790,7 @@ class NativeIntentHandlerTest {
     fun `unresolved contact suggestion query runs off the caller thread`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         val suggestionThreads = mutableListOf<Thread>()
         // CONTACTS URI is null in JVM tests, so identify the suggestion query by its projection.
         every { contentResolver.query(any(), any(), any(), any(), any()) } answers {
@@ -809,7 +825,7 @@ class NativeIntentHandlerTest {
     fun `send_sms named contact requires contacts permission when denied`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_DENIED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
 
         val result = handleIntent(
             "send_sms",
@@ -827,14 +843,14 @@ class NativeIntentHandlerTest {
             PackageManager.PERMISSION_DENIED
         every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias("wife") } returns ContactAliasEntity(
+        coEvery { contactAliasRepository.lookup("wife") } returns AliasLookup.Exact(ContactAliasEntity(
             alias = "wife",
             displayName = "Alice Smith",
             contactId = "42",
             phoneNumber = "021111222",
-        )
+        ))
 
-        for (name in listOf("my wife", "wife")) {
+        for (name in listOf("my wife", "My wife", "wife")) {
             val sms = handleIntent("send_sms", mapOf("contact" to name, "message" to "hi"))
             assertInstanceOf(SkillResult.Success::class.java, sms, "send_sms $name")
 
@@ -842,7 +858,7 @@ class NativeIntentHandlerTest {
             assertInstanceOf(SkillResult.Success::class.java, call, "make_call $name")
         }
 
-        verify(exactly = 4) { context.startActivity(any()) }
+        verify(exactly = 6) { context.startActivity(any()) }
         verify(exactly = 0) { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) }
     }
 
@@ -852,7 +868,7 @@ class NativeIntentHandlerTest {
             PackageManager.PERMISSION_DENIED
         every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
 
         val sms = handleIntent("send_sms", mapOf("contact" to "my wife", "message" to "hi"))
         assertCapabilityRequired(sms, CapabilityKey.ContactLookup, "send_sms")
@@ -881,7 +897,7 @@ class NativeIntentHandlerTest {
     fun `send_email unresolved contact returns recovery actions and opens no composer`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
 
         val failure = handleIntent(
@@ -902,7 +918,7 @@ class NativeIntentHandlerTest {
     fun `send_email found contact opens the composer to their address`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns emailCursor(
             EmailRow(address = "mary@example.com", displayName = "Mary Jane Watson", contactId = "7", isPrimary = true),
         )
@@ -920,7 +936,7 @@ class NativeIntentHandlerTest {
     fun `send_sms unresolved named contact returns recovery actions and opens no composer`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
 
         val failure = handleIntent(
@@ -941,7 +957,7 @@ class NativeIntentHandlerTest {
     fun `send_sms found contact opens the composer to their number`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -966,7 +982,7 @@ class NativeIntentHandlerTest {
     @Test
     fun `make_call found contact dials through the call intent`() {
         every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -1006,7 +1022,7 @@ class NativeIntentHandlerTest {
     @Test
     fun `send_email found contact opens the composer with a mailto URI`() {
         every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns emailCursor(
             EmailRow(address = "mary@example.com", displayName = "Mary Jane Watson", contactId = "7", isPrimary = true),
         )
@@ -1051,10 +1067,10 @@ class NativeIntentHandlerTest {
     fun `send_email ambiguous contact opens composer without a recipient instead of recovery`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
-        } returns contactNameCursor("Alex One")
+        } answers { contactNameCursor("Alex One") }
         every {
             contentResolver.query(any(), match<Array<String>> { it.size > 1 }, any(), any(), any())
         } returns emailCursor(
@@ -1072,10 +1088,10 @@ class NativeIntentHandlerTest {
     fun `send_email contact without any email opens composer without a recipient`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
-        } returns contactNameCursor("Alex One")
+        } answers { contactNameCursor("Alex One") }
         every {
             contentResolver.query(any(), match<Array<String>> { it.size > 1 }, any(), any(), any())
         } returns emailCursor()
@@ -1090,10 +1106,10 @@ class NativeIntentHandlerTest {
     fun `send_sms ambiguous contact opens composer without a number instead of recovery`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
-        } returns contactNameCursor("Sam Lee")
+        } answers { contactNameCursor("Sam Lee") }
         every {
             contentResolver.query(any(), match<Array<String>> { it.size > 1 }, any(), any(), any())
         } returns phoneCursor(
@@ -1111,10 +1127,10 @@ class NativeIntentHandlerTest {
     fun `send_email contact with several addresses and no default opens composer without a recipient`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
-        } returns contactNameCursor("Alex One")
+        } answers { contactNameCursor("Alex One") }
         every {
             contentResolver.query(any(), match<Array<String>> { it.size > 1 }, any(), any(), any())
         } returns emailCursor(
@@ -1132,10 +1148,10 @@ class NativeIntentHandlerTest {
     fun `send_sms contact with no phone number opens composer without a number`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any())
-        } returns contactNameCursor("Sam Lee")
+        } answers { contactNameCursor("Sam Lee") }
         every {
             contentResolver.query(any(), match<Array<String>> { it.size > 1 }, any(), any(), any())
         } returns phoneCursor()
@@ -1156,7 +1172,7 @@ class NativeIntentHandlerTest {
     /** Stubs READ_CONTACTS as granted and one phone row for [name], so a named lookup resolves to [number]. */
     private fun stubFoundPhone(name: String, number: String) {
         every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -1181,7 +1197,7 @@ class NativeIntentHandlerTest {
     fun `send_email me never matches an unrelated contact containing me`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every {
             contentResolver.query(any(), any(), any(), any(), any())
         } returns emailCursor(EmailRow("james@example.com", "James Mee", contactId = "9"))
@@ -1197,7 +1213,7 @@ class NativeIntentHandlerTest {
     fun `text me still opens the SMS composer`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
 
         val result = handleIntent("send_sms", mapOf("contact" to "me", "message" to "On my way"))
 
@@ -1211,7 +1227,7 @@ class NativeIntentHandlerTest {
             PackageManager.PERMISSION_GRANTED
         every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
             PackageManager.PERMISSION_GRANTED
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
 
         for (self in listOf("me", "myself")) {
@@ -1277,13 +1293,13 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `resolveContactEmail uses alias contact id when available`() {
-        coEvery { contactAliasRepository.getByAlias("My wife") } returns
-            ContactAliasEntity(
+        coEvery { contactAliasRepository.lookup("My wife") } returns
+            AliasLookup.Exact(ContactAliasEntity(
                 alias = "wife",
                 displayName = "Alice Smith",
                 contactId = "42",
                 phoneNumber = "021111222",
-            )
+            ))
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Email.CONTENT_URI,
@@ -1299,6 +1315,7 @@ class NativeIntentHandlerTest {
             ),
         )
 
+        stubLiveContactName("42", "Alice Smith") // #3016: the stored ID still names Alice Smith
         val method = NativeIntentHandler::class.java.getDeclaredMethod(
             "resolveContactEmail",
             String::class.java,
@@ -1309,14 +1326,14 @@ class NativeIntentHandlerTest {
     }
 
     @Test
-    fun `resolveContactEmail falls back to alias display name when contact id has no email`() {
-        coEvery { contactAliasRepository.getByAlias("My wife") } returns
-            ContactAliasEntity(
+    fun `a nickname whose contact has no email never uses another contact with its name`() {
+        coEvery { contactAliasRepository.lookup("My wife") } returns
+            AliasLookup.Exact(ContactAliasEntity(
                 alias = "wife",
                 displayName = "Alice Smith",
                 contactId = "42",
                 phoneNumber = "021111222",
-            )
+            ))
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Email.CONTENT_URI,
@@ -1331,7 +1348,7 @@ class NativeIntentHandlerTest {
                 ContactsContract.CommonDataKinds.Email.CONTENT_URI,
                 any(),
                 any(),
-                match<Array<String>> { it.contentEquals(arrayOf("%alice%", "%smith%")) },
+                match<Array<String>> { it.contentEquals(arrayOf(ContactNameGlob.pattern("alice"), ContactNameGlob.pattern("smith"))) },
                 null,
             )
         } returns emailCursor(
@@ -1341,24 +1358,25 @@ class NativeIntentHandlerTest {
             ),
         )
 
+        stubLiveContactName("42", "Alice Smith") // #3016: the stored ID still names Alice Smith
         val method = NativeIntentHandler::class.java.getDeclaredMethod(
             "resolveContactEmail",
             String::class.java,
         ).apply { isAccessible = true }
         val resolved = method.invoke(handler, "My wife") as String?
 
-        assertEquals("alice@example.com", resolved)
+        assertNull(resolved)
     }
 
     @Test
     fun `resolveContactEmail prefers primary email for mapped alias contact`() {
-        coEvery { contactAliasRepository.getByAlias("My wife") } returns
-            ContactAliasEntity(
+        coEvery { contactAliasRepository.lookup("My wife") } returns
+            AliasLookup.Exact(ContactAliasEntity(
                 alias = "wife",
                 displayName = "Alice Smith",
                 contactId = "42",
                 phoneNumber = "021111222",
-            )
+            ))
         every {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Email.CONTENT_URI,
@@ -1382,6 +1400,7 @@ class NativeIntentHandlerTest {
             ),
         )
 
+        stubLiveContactName("42", "Alice Smith") // #3016: the stored ID still names Alice Smith
         val method = NativeIntentHandler::class.java.getDeclaredMethod(
             "resolveContactEmail",
             String::class.java,
@@ -1410,7 +1429,7 @@ class NativeIntentHandlerTest {
         val result = handleIntent("add_to_list", mapOf("item" to "milk"))
 
         assertEquals(
-            SkillResult.Failure("add_to_list", "No list name specified"),
+            SkillResult.modelHint("add_to_list", "No list name specified"),
             result,
         )
         coVerify(exactly = 0) { listNameDao.insert(any()) }
@@ -1504,7 +1523,7 @@ class NativeIntentHandlerTest {
         handleIntent("add_to_list", mapOf("item" to "a quarter pound of mince", "list_name" to "shopping"))
         handleIntent(
             "bulk_add_to_list",
-            mapOf("items" to """["an apple","some milk","bread"]""", "list_name" to "shopping"),
+            mapOf("items" to """["an apple",null,"some milk","bread"]""", "list_name" to "shopping"),
         )
 
         assertEquals(
@@ -2557,7 +2576,7 @@ class NativeIntentHandlerTest {
             "MealPlannerSkill",
             namesIn(mealPlanner.description, mealPlanner.fullInstructions, mealPlanner.examples.joinToString("\n")),
         )
-        val saveMemory = SaveMemorySkill(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
+        val saveMemory = SaveMemorySkill(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
         collect("SaveMemorySkill", namesIn(saveMemory.description, saveMemory.fullInstructions))
         val toolTexts = KernelAIToolSet::class.java.declaredMethods
             .filter { it.isAnnotationPresent(com.google.ai.edge.litertlm.Tool::class.java) }
@@ -4026,7 +4045,7 @@ class NativeIntentHandlerTest {
     fun `set_alarm with unparseable explicit day fails instead of shifting dates`() {
         val result = handleIntent("set_alarm", mapOf("time" to "07:00", "day" to "blursday"))
 
-        assertEquals(SkillResult.Failure("run_intent", "Couldn't parse day: blursday"), result)
+        assertEquals(SkillResult.modelHint("run_intent", "Couldn't parse day: blursday"), result)
         coVerify(exactly = 0) { clockRepository.createAlarm(any()) }
         verify(exactly = 0) { context.startActivity(any()) }
     }
@@ -4845,12 +4864,12 @@ class NativeIntentHandlerTest {
         coEvery { importantDateRepository.findByLabel("wife") } returns null
         coEvery { importantDateRepository.getAll() } returns emptyList()
         every { calendarBirthdayLookup.findBirthday("my wife's birthday") } returns null
-        coEvery { contactAliasRepository.getByAlias("wife") } returns ContactAliasEntity(
+        coEvery { contactAliasRepository.lookup("wife") } returns AliasLookup.Exact(ContactAliasEntity(
             alias = "wife",
             displayName = "Alice Smith",
             contactId = "42",
             phoneNumber = "021111222",
-        )
+        ))
         every { calendarBirthdayLookup.findBirthday("Alice Smith") } returns CalendarBirthdayLookup.BirthdayEntry(
             label = "Alice Smith",
             normalizedLabel = "alice smith",
@@ -4866,7 +4885,7 @@ class NativeIntentHandlerTest {
         val resolved = method.invoke(handler, "my wife's birthday") as LocalDate?
 
         assertEquals(expected, resolved)
-        coVerify(exactly = 1) { contactAliasRepository.getByAlias("wife") }
+        coVerify(exactly = 1) { contactAliasRepository.lookup("wife") }
         verify(exactly = 1) { calendarBirthdayLookup.findBirthday("Alice Smith") }
     }
 
@@ -6229,9 +6248,335 @@ class NativeIntentHandlerTest {
     private fun stubNoStoredOrCalendarDates(hasCalendarPermission: Boolean) {
         coEvery { importantDateRepository.findByLabel(any()) } returns null
         coEvery { importantDateRepository.getAll() } returns emptyList()
-        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
         every { calendarBirthdayLookup.findBirthday(any()) } returns null
         every { calendarBirthdayLookup.hasPermission() } returns hasCalendarPermission
+    }
+
+    // ── #3016: a saved nickname's stored contact ID is checked before email uses it ──
+    //
+    // Call and text read the stored phone number from the alias row and never query Contacts by ID, so they keep the
+    // #2980/#3013 behaviour, including dialling without READ_CONTACTS. Email reads the contact by its stored ID, so it
+    // needs the check below and READ_CONTACTS.
+
+    private data class DeviceContact(val id: String, val name: String, val phone: String?, val email: String? = null)
+
+    /**
+     * A small device contacts table behind the mocked resolver. An ID query (selection on the CONTACT_ID column) returns
+     * that contact's rows; any other query returns every row and lets the normal scoring pick. Phone projections have
+     * six columns, email projections five.
+     */
+    private fun stubDeviceContacts(vararg contacts: DeviceContact) {
+        every { contentResolver.query(any(), any(), any(), any(), any()) } answers {
+            val projection = secondArg<Array<String>?>().orEmpty()
+            val selection = thirdArg<String?>().orEmpty()
+            val args = arg<Array<String>?>(3).orEmpty()
+            val byId = "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?"
+            val byContactsId = "${ContactsContract.Contacts._ID} = ?"
+            when {
+                projection.size == 1 && selection == byContactsId ->
+                    rowsCursor(contacts.filter { it.id == args.firstOrNull() }.map { listOf(it.name) })
+                projection.size == 1 -> rowsCursor(contacts.map { listOf(it.name) })
+                projection.size == 2 -> rowsCursor(contacts.map { listOf(it.id, it.name) })
+                projection.size == 6 -> {
+                    val rows = if (selection.contains(byId)) contacts.filter { it.id == args.firstOrNull() } else contacts.toList()
+                    phoneCursor(*rows.mapNotNull { c -> c.phone?.let { PhoneRow(c.id, c.name, it) } }.toTypedArray())
+                }
+                else -> {
+                    val rows = if (selection.contains(byId)) contacts.filter { it.id == args.firstOrNull() } else contacts.toList()
+                    emailCursor(*rows.mapNotNull { c -> c.email?.let { EmailRow(it, c.name, c.id) } }.toTypedArray())
+                }
+            }
+        }
+    }
+
+    /** A cursor over [rows]; column i is row[i]. */
+    private fun rowsCursor(rows: List<List<String?>>): Cursor {
+        val cursor = mockk<Cursor>()
+        var index = -1
+        every { cursor.moveToNext() } answers {
+            index += 1
+            index < rows.size
+        }
+        every { cursor.getString(any()) } answers { rows[index][firstArg()] }
+        every { cursor.close() } just Runs
+        return cursor
+    }
+
+    /** An accent-only spelling of a saved nickname, as the repository returns it: Folded, not Exact. */
+    private fun savedFoldedNickname(alias: String, displayName: String, contactId: String, phone: String) {
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.Folded(ContactAliasEntity(
+            alias = alias,
+            displayName = displayName,
+            contactId = contactId,
+            phoneNumber = phone,
+        ))
+    }
+
+    /** The saved nickname the repository returns for [alias]: stored name, stored ID and cached number. */
+    private fun savedNickname(alias: String, displayName: String, contactId: String, phone: String) {
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.Exact(ContactAliasEntity(
+            alias = alias,
+            displayName = displayName,
+            contactId = contactId,
+            phoneNumber = phone,
+        ))
+    }
+
+    private fun resolveContactMatchFor(name: String): NativeIntentHandler.ContactMatch? {
+        val method = NativeIntentHandler::class.java.getDeclaredMethod("resolveContactMatch", String::class.java)
+            .apply { isAccessible = true }
+        return method.invoke(handler, name) as NativeIntentHandler.ContactMatch?
+    }
+
+    private fun resolveContactEmailMatchFor(name: String): NativeIntentHandler.EmailMatch? {
+        val method = NativeIntentHandler::class.java.getDeclaredMethod("resolveContactEmailMatch", String::class.java)
+            .apply { isAccessible = true }
+        return method.invoke(handler, name) as NativeIntentHandler.EmailMatch?
+    }
+
+    @Test
+    fun `call and text by nickname use the stored number even when its ID now belongs to someone else (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(DeviceContact("9", "Gordon Pike", "0215550102"))
+
+        val match = resolveContactMatchFor("mum")
+
+        assertEquals("0215550101", match?.phoneNumber)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `call and text by nickname work with no contacts permission, from the stored number (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_DENIED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        every { contentResolver.query(any(), any(), any(), any(), any()) } throws SecurityException("denied")
+
+        assertEquals("0215550101", resolveContactMatchFor("mum")?.phoneNumber)
+    }
+
+    @Test
+    fun `email by nickname whose ID now belongs to someone else goes to the stored name, never that person (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("9", "Gordon Pike", phone = null, email = "gordon@example.com"),
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen@example.com"),
+        )
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("helen@example.com", match?.address)
+        assertEquals("77", match?.contactId)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `email by nickname whose ID is gone and whose stored name is only similar asks first (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(DeviceContact("77", "Helen Marsh-Jones", phone = null, email = "helen@example.com"))
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("helen@example.com", match?.address)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.CLOSE, match?.strength)
+    }
+
+    @Test
+    fun `email by nickname whose ID is gone and whose stored name is not found opens nothing (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(DeviceContact("12", "Ruth Ashby", phone = null, email = "ruth@example.com"))
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `email by a renamed contact's nickname opens nothing when the stored name is gone (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Mary Smith", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(DeviceContact("9", "Mary Jones", phone = null, email = "mary@example.com"))
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `email by nickname with two contacts named as stored picks nobody (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen1@example.com"),
+            DeviceContact("78", "Helen Marsh", phone = null, email = "helen2@example.com"),
+        )
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `email by nickname with accents and capitals still matches its own contact (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Renée Ostrow", contactId = "9", phone = "0215550104")
+        stubDeviceContacts(DeviceContact("9", "RENEE OSTROW", phone = "0215550104", email = "renee@example.com"))
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("renee@example.com", match?.address)
+        assertEquals("9", match?.contactId)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `email by nickname with no contacts permission opens nothing from the stored ID (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_DENIED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        every { contentResolver.query(any(), any(), any(), any(), any()) } throws SecurityException("denied")
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `email for a nickname whose ID is gone asks about the one different person with the spoken name (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedFoldedNickname(alias = "jose", displayName = "Ann Ray", contactId = "9", phone = "0299000009")
+        stubDeviceContacts(
+            DeviceContact("1", "Ann Ray", phone = null, email = "ann@example.com"),
+            DeviceContact("2", "José Ruiz", phone = null, email = "jose@example.com"),
+        )
+
+        val match = resolveContactEmailMatchFor("José")
+
+        assertEquals("jose@example.com", match?.address)
+        assertEquals("2", match?.contactId)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.CLOSE, match?.strength)
+    }
+
+    @Test
+    fun `email for a nickname whose ID is gone picks nobody when the spoken name is several people (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedFoldedNickname(alias = "jose", displayName = "Ann Ray", contactId = "9", phone = "0299000009")
+        stubDeviceContacts(
+            DeviceContact("1", "Ann Ray", phone = null, email = "ann@example.com"),
+            DeviceContact("2", "José Ruiz", phone = null, email = "jose1@example.com"),
+            DeviceContact("3", "José Ruiz", phone = null, email = "jose2@example.com"),
+        )
+
+        assertNull(resolveContactEmailMatchFor("José"))
+    }
+
+    @Test
+    fun `email for a stored name shared by two contacts picks nobody even when only one has an email (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen1@example.com"),
+            DeviceContact("78", "Helen Marsh", phone = "0215550105", email = null),
+        )
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `a valid ID whose number was removed is still confirmed by its name in Contacts (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("9", "Helen Marsh", phone = null, email = "helen9@example.com"),
+            DeviceContact("78", "Helen Marsh", phone = "0215550105", email = "helen78@example.com"),
+        )
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("helen9@example.com", match?.address)
+        assertEquals("9", match?.contactId)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `send_email to a stale nickname with two people of the stored name opens no composer (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen1@example.com"),
+            DeviceContact("78", "Helen Marsh", phone = null, email = "helen2@example.com"),
+        )
+
+        val result = handleIntent("send_email", mapOf("contact" to "mum", "subject" to "Hi", "body" to "Hello"))
+
+        assertInstanceOf(SkillResult.Failure::class.java, result)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `email for an exact nickname whose ID is gone uses the stored name, not a similar spoken name (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("31", "Mum's Plumber", phone = null, email = "plumber@example.com"),
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen@example.com"),
+        )
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("helen@example.com", match?.address)
+        assertEquals("77", match?.contactId)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `email for an exact nickname whose ID is gone ignores several people matching the spoken word (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("21", "Mum Jane", phone = null, email = "jane@example.com"),
+            DeviceContact("22", "Mum Susan", phone = null, email = "susan@example.com"),
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen@example.com"),
+        )
+
+        val match = resolveContactEmailMatchFor("mum")
+
+        assertEquals("helen@example.com", match?.address)
+        assertEquals(NativeIntentHandler.ContactMatchStrength.EXACT, match?.strength)
+    }
+
+    @Test
+    fun `email for a stale nickname whose stored-name lookup fails opens nothing and does not throw (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(DeviceContact("77", "Helen Marsh", phone = null, email = "helen@example.com"))
+        every { contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any()) } throws
+            IllegalStateException("boom")
+
+        assertNull(resolveContactEmailMatchFor("mum"))
+    }
+
+    @Test
+    fun `send_email to a stale nickname says what helps and opens no composer (#3016)`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        savedNickname(alias = "mum", displayName = "Helen Marsh", contactId = "9", phone = "0215550101")
+        stubDeviceContacts(
+            DeviceContact("77", "Helen Marsh", phone = null, email = "helen1@example.com"),
+            DeviceContact("78", "Helen Marsh", phone = null, email = "helen2@example.com"),
+        )
+
+        val result = handleIntent("send_email", mapOf("contact" to "mum", "subject" to "Hi", "body" to "Hello"))
+
+        val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+        assertTrue(failure.error.contains("full name"), failure.error)
+        assertFalse(failure.error.contains("Say the name again"), failure.error)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    /** A live contact with [id] still named [name], so a stored nickname's ID passes the #3016 check. */
+    private fun stubLiveContactName(id: String, name: String) {
+        // Only the Contacts-by-ID query (one column) and phone-projection queries (six columns), so the email stubs of a
+        // test are not overridden.
+        every { contentResolver.query(any(), match<Array<String>> { it.size == 1 }, any(), any(), any()) } returns
+            rowsCursor(listOf(listOf(name)))
+        every { contentResolver.query(any(), match<Array<String>> { it.size == 6 }, any(), any(), any()) } returns
+            phoneCursor(PhoneRow(id, name, "021999888"))
     }
 
     private data class PhoneRow(
@@ -6320,7 +6665,7 @@ class NativeIntentHandlerTest {
         fun `my is replaced with name possessive`() {
             val h = handlerWithName("Nick")
             val contentSlot = slot<String>()
-            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
+            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
             runBlocking { h.handle("save_memory", mapOf("content" to "my wifi password is 12345")) }
             assertEquals("Nick's wifi password is 12345", contentSlot.captured)
         }
@@ -6329,7 +6674,7 @@ class NativeIntentHandlerTest {
         fun `I'm is replaced with name is`() {
             val h = handlerWithName("Nick")
             val contentSlot = slot<String>()
-            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
+            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
             runBlocking { h.handle("save_memory", mapOf("content" to "I'm allergic to peanuts")) }
             assertEquals("Nick is allergic to peanuts", contentSlot.captured)
         }
@@ -6338,7 +6683,7 @@ class NativeIntentHandlerTest {
         fun `name with dollar sign does not crash`() {
             val h = handlerWithName("A\$B")
             val contentSlot = slot<String>()
-            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
+            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
             val result = runBlocking { h.handle("save_memory", mapOf("content" to "my name is unusual")) }
             assertInstanceOf(SkillResult.Success::class.java, result)
             // Stored content must contain the dollar sign literally, not crash
@@ -6349,7 +6694,7 @@ class NativeIntentHandlerTest {
         fun `no profile — content stored verbatim`() {
             val h = handlerWithName(null)
             val contentSlot = slot<String>()
-            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
+            coEvery { memoryRepository.addCoreMemory(capture(contentSlot), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns "row1"
             runBlocking { h.handle("save_memory", mapOf("content" to "my favourite colour is blue")) }
             assertEquals("my favourite colour is blue", contentSlot.captured)
         }
@@ -6675,6 +7020,255 @@ class NativeIntentHandlerTest {
             )
         }
 
+        /** #3003 round 2: an answer through the slot filler into set_alarm, and the alarm the handler creates. */
+        @Test
+        fun `round 2 alarm answers through the filler into set_alarm pick the right day and time`() {
+            val drafts = mutableListOf<AlarmDraft>()
+            val cases = listOf(
+                // answer, clock, expected hour, minute, expected date (epoch day of 2026-11-27 or 2026-11-28)
+                Triple("1am tonight", LocalDateTime.of(2026, 11, 27, 0, 30), Triple(1, 0, 27)),
+                Triple("1am tonight", LocalDateTime.of(2026, 11, 27, 23, 30), Triple(1, 0, 28)),
+                Triple("tonight at 12:30", LocalDateTime.of(2026, 11, 27, 0, 10), Triple(0, 30, 27)),
+                Triple("tonight at 12:30", LocalDateTime.of(2026, 11, 27, 14, 0), Triple(0, 30, 28)),
+                Triple("this friday at 8pm", LocalDateTime.of(2026, 11, 27, 14, 0), Triple(20, 0, 27)),
+                Triple("12 in the morning", LocalDateTime.of(2026, 11, 27, 14, 0), Triple(0, 0, 28)),
+                Triple("7am tomorrow for the midnight run", LocalDateTime.of(2026, 11, 27, 14, 0), Triple(7, 0, 28)),
+            )
+            for ((answer, now, want) in cases) {
+                val manager = com.kernel.ai.core.skills.slot.SlotFillerManager(
+                    com.kernel.ai.core.skills.intent.IntentContractRegistry(),
+                )
+                manager.startSlotFill(
+                    "round2",
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                        "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                    ),
+                )
+                val completed = manager.onUserReply("round2", answer, now = now)
+                    as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+                drafts.clear()
+                coEvery { clockRepository.createAlarm(capture(drafts)) } returns SchedulingResult.Success(
+                    ClockAlarm(
+                        id = "a", label = "x", createdAtMillis = 0L, enabled = true, hour = 0, minute = 0,
+                        repeatRule = AlarmRepeatRule.OneOff(0L),
+                        timeZoneId = java.time.ZoneId.systemDefault().id, triggerAtMillis = 0L,
+                    ),
+                )
+                val result = runBlocking { handlerAt(now).handle("set_alarm", completed.params) }
+                assertTrue(result is SkillResult.Success, "'$answer' at $now: $result ${completed.params}")
+                val draft = drafts.single()
+                val date = java.time.LocalDate.ofEpochDay((draft.repeatRule as AlarmRepeatRule.OneOff).dateEpochDay)
+                assertEquals(
+                    listOf(want.first, want.second, want.third),
+                    listOf(draft.hour, draft.minute, date.dayOfMonth),
+                    "'$answer' at $now",
+                )
+            }
+        }
+
+        /** #3003 round 4: "12 in the morning" with a day asks midday or midnight, never noon, through the filler into set_alarm. */
+        @Test
+        fun `twelve in the morning with a day asks midday or midnight, through the filler into set_alarm (#3003 round 4)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 14, 0)
+            fun manager() = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+            fun start(m: com.kernel.ai.core.skills.slot.SlotFillerManager, conv: String) = m.startSlotFill(
+                conv,
+                com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                    "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                ),
+            )
+            // Answers that settle the question: (replies, expected hour, minute, expected day of month)
+            val settled = listOf(
+                Pair(listOf("tomorrow at 12:30 in the morning", "midnight"), Triple(0, 30, 28)),
+                Pair(listOf("tomorrow at 12:30 in the morning", "noon"), Triple(12, 30, 28)),
+                Pair(listOf("monday at 12 in the morning", "midnight"), Triple(0, 0, 30)),
+            )
+            val drafts = mutableListOf<AlarmDraft>()
+            for ((replies, want) in settled) {
+                val m = manager()
+                start(m, "r4")
+                val first = m.onUserReply("r4", replies[0], now = now)
+                assertTrue(first is com.kernel.ai.core.skills.slot.SlotFillResult.NeedsMore, "'${replies[0]}' asks: $first")
+                val completed = m.onUserReply("r4", replies[1], now = now)
+                    as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+                drafts.clear()
+                coEvery { clockRepository.createAlarm(capture(drafts)) } returns SchedulingResult.Success(
+                    ClockAlarm(
+                        id = "a", label = "x", createdAtMillis = 0L, enabled = true, hour = 0, minute = 0,
+                        repeatRule = AlarmRepeatRule.OneOff(0L),
+                        timeZoneId = java.time.ZoneId.systemDefault().id, triggerAtMillis = 0L,
+                    ),
+                )
+                val result = runBlocking { handlerAt(now).handle("set_alarm", completed.params) }
+                assertTrue(result is SkillResult.Success, "${replies}: $result ${completed.params}")
+                val draft = drafts.single()
+                val date = java.time.LocalDate.ofEpochDay((draft.repeatRule as AlarmRepeatRule.OneOff).dateEpochDay)
+                assertEquals(
+                    listOf(want.first, want.second, want.third),
+                    listOf(draft.hour, draft.minute, date.dayOfMonth),
+                    "$replies at $now",
+                )
+            }
+        }
+
+        /** #3003 round 4: the question is not settled by "morning" or "evening"; it asks again, and never sets noon or 24:30. */
+        @Test
+        fun `twelve in the morning answered with morning or evening asks again and never sets noon (#3003 round 4)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 14, 0)
+            for (again in listOf("morning", "evening", "12 this morning")) {
+                val m = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+                m.startSlotFill(
+                    "r4again",
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                        "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                    ),
+                )
+                val first = m.onUserReply("r4again", "tomorrow at 12:30 in the morning", now = now)
+                assertTrue(first is com.kernel.ai.core.skills.slot.SlotFillResult.NeedsMore, "asks midday or midnight: $first")
+                val second = m.onUserReply("r4again", again, now = now)
+                assertTrue(
+                    second !is com.kernel.ai.core.skills.slot.SlotFillResult.Completed,
+                    "'$again' must ask again, not set a time: $second",
+                )
+            }
+        }
+
+        /** #3003 round 4: a label on the 12 in the morning question is kept through the router and the filler. */
+        @Test
+        fun `twelve in the morning keeps its label through the router, the filler and set_alarm (#3003 round 4)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 14, 0)
+            for (sentence in listOf(
+                "set an alarm for 12 in the morning called pills",
+                "set an alarm for tomorrow at 12:30 in the morning called pills",
+            )) {
+                val routed = QuickIntentRouter(clock = { now }).route(sentence)
+                val need = routed as? QuickIntentRouter.RouteResult.NeedsSlot
+                assertTrue(need != null, "'$sentence' asks the time: $routed")
+                assertEquals("pills", need!!.intent.params["label"], "'$sentence': ${need.intent.params}")
+                val m = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+                m.startSlotFill(
+                    "r4label",
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(need.intent.intentName, need.intent.params, need.missingSlot),
+                )
+                val completed = m.onUserReply("r4label", "midnight", now = now)
+                    as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+                assertEquals("pills", completed.params["label"], "'$sentence': ${completed.params}")
+            }
+        }
+
+        /**
+         * #3003 round 5: after "tomorrow at 12:30" (or "... in the morning") the question is midday or midnight. A full time
+         * ("6 in the evening", "7 in the morning", "tomorrow morning at 8") is read; a reply with hour 12 and a day part, or a
+         * bare day part, asks again; "midnight" and "noon" are unchanged. Through the filler into set_alarm.
+         */
+        @Test
+        fun `midday or midnight question after tomorrow at 12 30 reads full times and asks again for twelve with a day part (#3003 round 5)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 14, 0)
+            fun answer(prefix: String, reply: String): com.kernel.ai.core.skills.slot.SlotFillResult {
+                val m = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+                m.startSlotFill(
+                    "r5",
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                        "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                    ),
+                )
+                val first = m.onUserReply("r5", prefix, now = now)
+                assertTrue(first is com.kernel.ai.core.skills.slot.SlotFillResult.NeedsMore, "'$prefix' asks midday or midnight: $first")
+                return m.onUserReply("r5", reply, now = now)
+            }
+            val drafts = mutableListOf<AlarmDraft>()
+            // Settled answers: (prefix, reply, expected hour, minute, expected day of month)
+            val settled = listOf(
+                Triple("tomorrow at 12:30", "6 in the evening", Triple(18, 0, 28)),
+                Triple("tomorrow at 12:30 in the morning", "6 in the evening", Triple(18, 0, 28)),
+                Triple("tomorrow at 12:30", "7 in the morning", Triple(7, 0, 28)),
+                Triple("tomorrow at 12:30 in the morning", "7 in the morning", Triple(7, 0, 28)),
+                Triple("tomorrow at 12:30", "tomorrow morning at 8", Triple(8, 0, 28)),
+                Triple("tomorrow at 12:30", "midnight", Triple(0, 30, 28)),
+                Triple("tomorrow at 12:30 in the morning", "midnight", Triple(0, 30, 28)),
+                Triple("tomorrow at 12:30", "noon", Triple(12, 30, 28)),
+                Triple("tomorrow at 12:30 in the morning", "noon", Triple(12, 30, 28)),
+            )
+            for ((prefix, reply, want) in settled) {
+                val completed = answer(prefix, reply) as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+                drafts.clear()
+                coEvery { clockRepository.createAlarm(capture(drafts)) } returns SchedulingResult.Success(
+                    ClockAlarm(
+                        id = "a", label = "x", createdAtMillis = 0L, enabled = true, hour = 0, minute = 0,
+                        repeatRule = AlarmRepeatRule.OneOff(0L),
+                        timeZoneId = java.time.ZoneId.systemDefault().id, triggerAtMillis = 0L,
+                    ),
+                )
+                val result = runBlocking { handlerAt(now).handle("set_alarm", completed.params) }
+                assertTrue(result is SkillResult.Success, "'$prefix' then '$reply': $result ${completed.params}")
+                val draft = drafts.single()
+                val date = java.time.LocalDate.ofEpochDay((draft.repeatRule as AlarmRepeatRule.OneOff).dateEpochDay)
+                assertEquals(
+                    listOf(want.first, want.second, want.third),
+                    listOf(draft.hour, draft.minute, date.dayOfMonth),
+                    "'$prefix' then '$reply'",
+                )
+            }
+            // Asks again, never noon (and never a time at all).
+            for (prefix in listOf("tomorrow at 12:30", "tomorrow at 12:30 in the morning")) {
+                for (reply in listOf("12 this morning", "12:30 in the morning", "twelve in the evening", "morning", "evening")) {
+                    val second = answer(prefix, reply)
+                    assertTrue(
+                        second !is com.kernel.ai.core.skills.slot.SlotFillResult.Completed,
+                        "'$prefix' then '$reply' must ask again, not set a time: $second",
+                    )
+                }
+            }
+        }
+
+        /** #3003 review: the answer, through the slot filler, into set_alarm, with the clock at 23:30. */
+        @Test
+        fun `a tonight answer at 23 30 that has passed fails in set_alarm, from the answer through to the handler (#3003)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 23, 30)
+            for (answer in listOf("20 tonight", "9pm tonight", "tonight 9pm", "7 p.m. tonight")) {
+                val manager = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+                manager.startSlotFill(
+                    "alarm",
+                    com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                        "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                    ),
+                )
+                val completed = manager.onUserReply("alarm", answer, now = now) as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+                val result = handleIntent(handlerAt(now), "set_alarm", completed.params)
+                val failure = result as SkillResult.Failure
+                assertTrue(failure.error.contains("has passed"), "'$answer' ${completed.params}: ${failure.error}")
+            }
+        }
+
+        /** 1am tonight means the coming night, so it is not refused as passed. */
+        @Test
+        fun `1am tonight at 23 30 is the coming night, not a passed time (#3003)`() {
+            val now = LocalDateTime.of(2026, 11, 27, 23, 30)
+            val manager = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+            manager.startSlotFill(
+                "alarm",
+                com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                    "set_alarm", emptyMap(), com.kernel.ai.core.skills.slot.SlotSpec("time", "What time?"),
+                ),
+            )
+            val completed = manager.onUserReply("alarm", "1am tonight", now = now) as com.kernel.ai.core.skills.slot.SlotFillResult.Completed
+            val result = handleIntent(handlerAt(now), "set_alarm", completed.params)
+            assertTrue(result !is SkillResult.Failure || !result.error.contains("has passed"), "${completed.params}: $result")
+        }
+
+        @Test
+        fun `set_alarm tonight at a passed time fails visibly and sets nothing (#3003)`() {
+            // set_alarm reads the system clock, so a time that has passed today on any run is 00:01 tonight.
+            val result = handleIntent(
+                handlerAt(LocalDateTime.of(2026, 11, 27, 23, 50)),
+                "set_alarm",
+                mapOf("time" to "00:01", "day_cue" to "tonight"),
+            )
+            val failure = result as SkillResult.Failure
+            assertEquals("run_intent", failure.skillName)
+            assertTrue(failure.error.contains("has passed"), failure.error)
+        }
+
         @Test
         fun `add_reminder with a weekday that contradicts its date asks and saves nothing`() {
             val now = LocalDateTime.of(2026, 12, 21, 10, 0)
@@ -6920,38 +7514,32 @@ class NativeIntentHandlerTest {
     @Test
     fun `resolveCalendarSchedule splits ISO datetime into date and time`() {
         // Fixed clock, so the 2027 fixtures are never in the past (the real clock would move past them).
-        val fixed = handlerAt(LocalDateTime.of(2027, 6, 1, 12, 0))
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
-            "resolveCalendarSchedule",
-            String::class.java,
-            String::class.java,
-        ).apply { isAccessible = true }
-
+        val fixed = java.time.Clock.fixed(LocalDateTime.of(2027, 6, 1, 12, 0).toInstant(java.time.ZoneOffset.UTC), java.time.ZoneOffset.UTC)
         // E4B may pass "2027-06-06T09:00:00" as date with no separate time param.
         // resolveCalendarSchedule should split it: date=2027-06-06, time="09:00". (A past date is refused, #2478;
-        // the handler runs on the fixed clock above, so the 2027 fixture stays in the future.)
-        val resolved = method.invoke(fixed, "2027-06-06T09:00:00", null) as Pair<*, *>
-        val date = resolved.first as java.time.LocalDate
+        // it runs on the fixed clock above, so the 2027 fixture stays in the future.)
+        val resolved = resolveCalendarSchedule("2027-06-06T09:00:00", null, fixed)!!
+        val date = resolved.first
         assertEquals(2027, date.year)
         assertEquals(6, date.monthValue)
         assertEquals(6, date.dayOfMonth)
         assertEquals("09:00", resolved.second)
 
         // Space-separated variant: "2027-12-25 14:30" with no separate time
-        val resolved2 = method.invoke(fixed, "2027-12-25 14:30", null) as Pair<*, *>
-        val date2 = resolved2.first as java.time.LocalDate
+        val resolved2 = resolveCalendarSchedule("2027-12-25 14:30", null, fixed)!!
+        val date2 = resolved2.first
         assertEquals(2027, date2.year)
         assertEquals(12, date2.monthValue)
         assertEquals(25, date2.dayOfMonth)
         assertEquals("14:30", resolved2.second)
 
         // Explicit time param takes priority over extracted time
-        val resolved3 = method.invoke(fixed, "2027-06-06T09:00:00", "11:00") as Pair<*, *>
+        val resolved3 = resolveCalendarSchedule("2027-06-06T09:00:00", "11:00", fixed)!!
         assertEquals("11:00", resolved3.second)
 
         // Natural language like "Sunday at 3:00 p.m." must NOT be treated as ISO datetime
-        val resolved4 = method.invoke(fixed, "Sunday at 3:00 p.m.", null) as Pair<*, *>
-        val date4 = resolved4.first as java.time.LocalDate
+        val resolved4 = resolveCalendarSchedule("Sunday at 3:00 p.m.", null, fixed)!!
+        val date4 = resolved4.first
         assertEquals(
             java.time.LocalDate.of(2027, 6, 1).with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.SUNDAY)),
             date4,

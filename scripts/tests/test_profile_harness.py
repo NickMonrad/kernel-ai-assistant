@@ -26,9 +26,9 @@ import adb_harness.runners as runners  # noqa: E402
 
 class ProfileParserTest(unittest.TestCase):
     def test_extract_profile_result_parses_simple_lines(self) -> None:
-        """Simplified lines containing just the log message (no logcat prefix)."""
+        """Debug-build lines: the header carries the YAML (DebugVerboseLog on), no logcat prefix."""
         logcat = (
-            "Profile LLM extraction succeeded\n"
+            "Profile LLM extraction succeeded:\n"
             "name: Nick\n"
             "role: Developer\n"
             "location: Wellington\n"
@@ -49,7 +49,7 @@ class ProfileParserTest(unittest.TestCase):
     def test_extract_profile_result_parses_logcat_brief_lines(self) -> None:
         """Real logcat -v brief format as produced by adb logcat -v brief."""
         logcat = (
-            "D/KernelAI(12345): Profile LLM extraction succeeded\n"
+            "D/KernelAI(12345): Profile LLM extraction succeeded:\n"
             "D/KernelAI(12345): name: Nick\n"
             "D/KernelAI(12345): role: Developer\n"
             "D/KernelAI(12345): location: Wellington\n"
@@ -71,7 +71,7 @@ class ProfileParserTest(unittest.TestCase):
         """Regex fallback path with logcat -v brief lines."""
         logcat = (
             "D/KernelAI(12345): Profile LLM extraction skipped — engine not ready\n"
-            "D/KernelAI(12345): Profile regex fallback\n"
+            "D/KernelAI(12345): Profile regex fallback:\n"
             "D/KernelAI(12345): name: Alex\n"
             "D/KernelAI(12345): role: software engineer\n"
             "D/KernelAI(12345): location: Sydney, Australia\n"
@@ -89,9 +89,21 @@ class ProfileParserTest(unittest.TestCase):
             parsed,
         )
 
+    def test_release_lines_carry_no_profile_fields(self) -> None:
+        """Release builds log only the YAML length (#3093): the method is found, the fields are not."""
+        logcat = (
+            "D/KernelAI(12345): Profile LLM extraction succeeded (yamlLen=88)\n"
+            "D/KernelAI(12345): Profile regex fallback (yamlLen=40)\n"
+        )
+        parsed = device.extract_profile_result(logcat)
+        self.assertEqual("llm", parsed["method"])
+        self.assertIsNone(parsed["name"])
+        self.assertIsNone(parsed["role"])
+        self.assertIsNone(parsed["location"])
+
     def test_extract_profile_result_handles_missing_fields(self) -> None:
         """Partial output returns None for missing fields, not crash."""
-        logcat = "Profile regex fallback\nname: Sam\n"
+        logcat = "Profile regex fallback:\nname: Sam\n"
         parsed = device.extract_profile_result(logcat)
         self.assertEqual("regex", parsed["method"])
         self.assertEqual("Sam", parsed["name"])

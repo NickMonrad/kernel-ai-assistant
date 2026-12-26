@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.provider.Settings
 import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * ADR-0023 frames 2 to 4 (#2634): negation, statement and question. A clause that a frame owns is talked about, not
@@ -324,7 +327,7 @@ internal object RouterFrames {
      * tail, which belongs to the item. A day or time word after the clock is not a tail, and the time stays whole.
      */
     private val CLOCK_TAIL_RE = Regex(
-        """^(\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?)\s+(?!(?:today|tomorrow|tonight|on|at|by|to|this|next|every|in|the|morning|afternoon|evening|night|am|pm|please|thanks|thank|mate|monday|tuesday|wednesday|thursday|friday|saturday|sunday|and|or|then|but|so|also|because|when|if)\b)([a-z].*)$""",
+        """^(\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?)\s+(?!(?:today|tomorrow|tonight|on|at|by|to|this|next|every|in|the|morning|afternoon|evening|night|am|pm|a\.m|p\.m|please|thanks|thank|mate|monday|tuesday|wednesday|thursday|friday|saturday|sunday|and|or|then|but|so|also|because|when|if)\b)([a-z].*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -1276,7 +1279,6 @@ internal object RouterFrames {
         object Unclear : RelativeWhen()
     }
 
-    private val REMIND_DURATION_RE = Regex("""^(\d{1,3})\s*(minutes?|mins?|hours?|hrs?)?$""", RegexOption.IGNORE_CASE)
     /** A leading relative time before the remind head: "in 20 minutes, remind me to X" (group 1 the time, group 2 the rest). */
     private val REMIND_LEADING_RELATIVE_RE = Regex(
         """^(in\s+$REMIND_DURATION)(?:,\s*|\s+)(.+)$""",
@@ -1287,27 +1289,140 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
-    /** The relative time of a remind "when" phrase, or null when [phrase] is not relative ("tomorrow", "for 5pm"). */
+    /**
+     * The relative time of a "when" phrase, or null when [phrase] is not relative ("tomorrow", "for 5pm", "half past 8").
+     * A relative time is "in <duration>" or "after <duration>", "<duration> from now", "<duration> or so", or a bare
+     * duration with a unit or a fraction ("half an hour", "an hour and a half"). "in 5" and "in 0 minutes" are
+     * [RelativeWhen.Unclear]: the reminder asks again (#2982). A length the parser cannot read is null here, and
+     * [refusesTimeAnswer] catches it.
+     */
     fun relativeWhen(phrase: String?): RelativeWhen? {
-        val text = phrase?.trim()?.replace(Regex("\\s+"), " ")?.lowercase() ?: return null
+        val text = phrase?.trim()?.replace(Regex("\\s+"), " ")?.lowercase()
+            ?.replace(RELATIVE_POLITE_ENDING, "")?.trim() ?: return null
         if (text == "later") return RelativeWhen.Unclear
-        if (!text.startsWith("in ")) return null
-        val rest = text.removePrefix("in ").trim()
-        val minutes = when (rest) {
-            "half an hour" -> 30
-            "an hour", "a hour" -> 60
-            "a minute", "an minute" -> 1
-            else -> {
-                val match = REMIND_DURATION_RE.matchEntire(rest) ?: return null
-                val amount = match.groupValues[1].toInt()
-                val unit = match.groupValues[2]
-                // A bare number has no unit yet, so the reminder asks when.
-                if (unit.isEmpty() || amount == 0) return RelativeWhen.Unclear
-                if (unit.startsWith("h")) amount * 60 else amount
-            }
+        // "5 from now" is an "in" reading with no amount: the reminder asks when (#2982 review).
+        val hasIn = text.startsWith("in ") || text.startsWith("after ") || text.endsWith(" from now")
+        var body = if (text.startsWith("in ") || text.startsWith("after ")) text.substringAfter(' ').trim() else text
+        body = body.removePrefix("about ").removePrefix("around ").trim()
+        repeat(RELATIVE_SUFFIXES) { body = RELATIVE_SUFFIX.replace(body, "").trim() }
+        val minutes = relativeMinutes(body)
+        if (minutes == null) {
+            // A bare number has no unit yet, so the reminder asks when: "in 5". Any other text is not relative.
+            return if (hasIn && amountOf(body) != null) RelativeWhen.Unclear else null
         }
-        // A day or more is not a relative reading: the reminder asks when.
-        return if (minutes > 0 && minutes <= 24 * 60) RelativeWhen.Minutes(minutes) else RelativeWhen.Unclear
+        // Zero, or a day or more, is not a relative reading after "in": the reminder asks when. Without "in" it is no time.
+        if (minutes <= 0 || minutes > 24 * 60) return if (hasIn) RelativeWhen.Unclear else null
+        return RelativeWhen.Minutes(minutes)
+    }
+
+    /** Words an answer may end with that do not change the time: "from now", "or so", "20 minutes' time" (#2982). */
+    private val RELATIVE_SUFFIX = Regex("""(?:\s+from\s+now|\s+or\s+so|['’]s?\s+time)$""")
+    private const val RELATIVE_SUFFIXES = 3
+
+    /** A trailing "please" or "thanks" with its comma, and any final punctuation: "in 20 minutes, please." (#2982). */
+    private val RELATIVE_POLITE_ENDING = Regex("""(?:[\s,]+(?:please|pls|thanks|thank you))?[\s,.!?]*$""")
+
+    /** A count an answer may hold: up to four digits, or one written-out count (see [WRITTEN_AMOUNT]), never a sum of two. */
+    private val AMOUNT = "(\\d{1,4}|$WRITTEN_AMOUNT)"
+    private val RELATIVE_THREE_QUARTERS_RE = Regex("""^(?:three|3)\s+quarters?\s+(?:of\s+)?an?\s+hours?$""")
+    private val RELATIVE_HOURS_AND_HALF_RE = Regex("""^$AMOUNT\s+(?:hours?|hrs?)\s+and\s+a\s+half$""")
+    private val RELATIVE_AND_HALF_HOURS_RE = Regex("""^$AMOUNT\s+and\s+a\s+half\s+(?:hours?|hrs?)$""")
+    private val RELATIVE_HOURS_MINUTES_RE = Regex("""^$AMOUNT\s+(?:hours?|hrs?)\s+(?:and\s+)?$AMOUNT\s+(?:minutes?|mins?)$""")
+    private val RELATIVE_DECIMAL_HOURS_RE = Regex("""^(\d{1,3})\.(\d)\s*(?:hours?|hrs?)$""")
+    private val RELATIVE_AMOUNT_UNIT_RE = Regex("""^$AMOUNT\s*(minutes?|mins?|min|hours?|hrs?|hr)$""")
+
+    /**
+     * The minutes a duration names, or null for any other text (#2982): "half an hour", "quarter of an hour", "three quarters
+     * of an hour", "an hour and a half", "one and a half hours", "1 hour 20 minutes", "an hour and ten minutes", "2.5 hours",
+     * "20 minutes", "twenty five minutes". A count is digits or one written count, read by [writtenQuantity].
+     */
+    private fun relativeMinutes(body: String): Int? {
+        when (body) {
+            "half an hour" -> return 30
+            "quarter of an hour", "a quarter of an hour", "quarter hour", "a quarter hour" -> return 15
+        }
+        if (RELATIVE_THREE_QUARTERS_RE.matches(body)) return 45
+        RELATIVE_HOURS_AND_HALF_RE.matchEntire(body)?.let { m -> return amountOf(m.groupValues[1])?.let { it * 60 + 30 } }
+        RELATIVE_AND_HALF_HOURS_RE.matchEntire(body)?.let { m -> return amountOf(m.groupValues[1])?.let { it * 60 + 30 } }
+        RELATIVE_HOURS_MINUTES_RE.matchEntire(body)?.let { m ->
+            val hours = amountOf(m.groupValues[1]) ?: return null
+            val minutes = amountOf(m.groupValues[2]) ?: return null
+            return hours * 60 + minutes
+        }
+        RELATIVE_DECIMAL_HOURS_RE.matchEntire(body)?.let { m ->
+            return (m.groupValues[1].toInt() * 10 + m.groupValues[2].toInt()) * 6
+        }
+        val match = RELATIVE_AMOUNT_UNIT_RE.matchEntire(body) ?: return null
+        val amount = amountOf(match.groupValues[1]) ?: return null
+        return amount * (if (match.groupValues[2].startsWith("h")) 60 else 1)
+    }
+
+    /** One count: up to four digits, or exactly one written-out count. Null for a sum of words ("ten fifteen") or any other text. */
+    private fun amountOf(text: String): Int? {
+        val t = text.trim()
+        return when {
+            DIGIT_AMOUNT_RE.matches(t) -> t.toInt()
+            WRITTEN_COUNT_RE.matches(t) -> writtenQuantity(t)
+            else -> null
+        }
+    }
+
+    private val DIGIT_AMOUNT_RE = Regex("""\d{1,4}""")
+    private val WRITTEN_COUNT_RE = Regex("^$WRITTEN_AMOUNT$")
+
+    /** A length unit: "10 seconds", "20 minutes", "2 days", "20m", "2h", "1h30", "8h30". */
+    private val LENGTH_UNIT_RE = Regex("""\d\s*[mh](?![a-z])|\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b""")
+
+    /**
+     * A 24-hour time written with "hours" or "hrs", as "at 1900 hours", "1900 hrs", "0700 hrs", "19:00 hours": a clock, not a
+     * length, as on dev (#2982 review). "20h" alone is not exempt, so it is asked again.
+     */
+    private val MILITARY_HOURS_RE = Regex("""^(?:at\s+)?(?:\d{4}|\d{1,2}:\d{2})\s*(?:hours?|hrs?)$""")
+
+    /**
+     * True when a reminder or alarm time reply must be refused and asked again, never read as a clock (#2982 review): a
+     * relative time after "in" with no amount ("in 5", "in 0 minutes"), or a length with a unit that [relativeWhen] cannot
+     * turn into minutes ("in 10 seconds", "in 2 days", "20 minutes before 5", "in 20m"). "1900 hours" is a clock.
+     */
+    fun refusesTimeAnswer(text: String): Boolean {
+        val t = text.trim().replace(Regex("\\s+"), " ").lowercase().trimEnd('.', '!', '?')
+        val relative = relativeWhen(t)
+        if (relative is RelativeWhen.Unclear) return true
+        if (MILITARY_HOURS_RE.matches(t)) return false
+        return LENGTH_UNIT_RE.containsMatchIn(t) && relative !is RelativeWhen.Minutes
+    }
+
+    /** A day and am/pm clock: [RelativeClock]. "today" or "tomorrow" and "2:20 pm", as a typed reply gives them (#2982). */
+    data class RelativeClock(val day: String, val clock: String)
+
+    /** The clock of [relative] when it is a relative time read from [now], else null. */
+    fun relativeClock(relative: RelativeWhen?, now: LocalDateTime): RelativeClock? =
+        (relative as? RelativeWhen.Minutes)?.let { relativeClockOf(now, it.minutes) }
+
+    /**
+     * The day and clock that [minutes] after [now] reads in [zone] (#2982 review). The minutes are real elapsed time, so the
+     * clock change at 3 am moves the clock as it does on the phone. A target with seconds rounds to the nearest whole minute. The one function for relative times: the reminder answer, the alarm answer and the
+     * remind sentence all use it.
+     */
+    fun relativeClockOf(now: LocalDateTime, minutes: Int, zone: ZoneId = ZoneId.systemDefault()): RelativeClock {
+        var target = now.atZone(zone).plusMinutes(minutes.toLong())
+        // Nearest whole minute: 14:00:10 + 20 minutes is 14:20, 14:00:45 + 20 minutes is 14:21 (#2982 review).
+        if (target.second != 0 || target.nano != 0) target = target.plusSeconds(30).truncatedTo(ChronoUnit.MINUTES)
+        val local = target.toLocalDateTime()
+        val date = local.toLocalDate()
+        // A day past tomorrow is its real date, as an ISO date the reminder and alarm resolvers read.
+        val day = when (date) {
+            now.toLocalDate() -> "today"
+            now.toLocalDate().plusDays(1) -> "tomorrow"
+            else -> date.toString()
+        }
+        return RelativeClock(day, amPmClock(local.hour, local.minute))
+    }
+
+    /** A 24-hour clock as "7:05 am" or "12:05 pm", the form a typed reply gives. */
+    fun amPmClock(hour: Int, minute: Int): String {
+        val hour12 = if (hour % 12 == 0) 12 else hour % 12
+        return "%d:%02d %s".format(hour12, minute, if (hour < 12) "am" else "pm")
     }
 
     /** "remind me in 10 minutes" with no task (#2694): the relative time of that clause, or null for any other clause. */
@@ -1744,6 +1859,9 @@ internal object RouterFrames {
             "colleague|team|office|work|plumber|electrician|mechanic|doctor|dentist|vet|lawyer|accountant|landlord|" +
             "babysitter|nanny|school|teacher|coach|flatmate|housemate|neighbour|neighbor|mate|friend"
 
+    /** Recipient words that name a place as often as a person: "I'm off to work", "I'm taking the dog to the vet". */
+    private val PLACE_WORD_RE = Regex("""\b(?:work|school|office|doctor|dentist|vet|mechanic)$""", RegexOption.IGNORE_CASE)
+
     /** Assistant names: never a recipient (a body sent to one is never routed either). */
     private const val ASSISTANT_WORDS = "siri|alexa|google|cortana|bixby|gemini|chatgpt|copilot|assistant|jandal"
 
@@ -1834,6 +1952,22 @@ internal object RouterFrames {
         """^send\s+(?:a|an)\s+(message|text|sms|email|msg)\s+(?:saying|that)\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** "text saying BODY" (#2806): "saying" is the keyword, never a recipient (group 1 verb, group 2 body). */
+    private val SAYING_HEAD_RE = Regex("""^(text|sms|message|email)\s+saying(?:\s+(\S.*))?$""", RegexOption.IGNORE_CASE)
+
+    private val TO_RE = Regex("""\sto\s""", RegexOption.IGNORE_CASE)
+
+    /**
+     * "email me the notes", "email me tomorrow about the rent" (#2806): words between "me" and the subject or the body belong to no slot,
+     * so the older path would take them as the contact. The words that open a slot there ("about", "subject", "saying") are left to it.
+     */
+    private val EMAIL_ME_OTHER_RE = Regex(
+        """^email\s+(?:me|myself|us)\s+(?!(?:about|regarding|re|subject|with|that|and|body|message|saying|containing)\b)\S""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val ME_OTHER_CONTACT_RE = Regex("""^(?:me|myself|us)\s+(?!and\b)\S""", RegexOption.IGNORE_CASE)
 
     /**
      * Pattern-level boundary for a message body (#2740). A send / text / message / email head with a body keyword
@@ -1942,6 +2076,25 @@ internal object RouterFrames {
         MessageFrame.Draft(email = kind.equals("email", ignoreCase = true), contact = contact, body = body)
 
     /**
+     * "text saying BODY (to X)" (#2806). A family or role word at the end is the recipient. With no "to" the draft asks who. Any other
+     * "to" ("I'm outside to Hana", "I'm heading to Hamilton") may or may not name one, so the model reads the turn.
+     */
+    private fun sayingFrame(text: String): MessageFrame? {
+        val match = SAYING_HEAD_RE.matchEntire(text) ?: return null
+        val email = match.groupValues[1].equals("email", ignoreCase = true)
+        val said = match.groupValues[2].trim()
+        if (said.isEmpty() || said.startsWith("to ", ignoreCase = true)) return MessageFrame.Unframed
+        val to = TO_RE.findAll(said).lastOrNull() ?: return MessageFrame.Draft(email, contact = null, body = said)
+        val contact = said.substring(to.range.last + 1).trim()
+        val words = contact.split(' ')
+        val isPerson = isRecipientPhrase(contact) && RECIPIENT_WORD_RE.matches(words.last()) && !PLACE_WORD_RE.containsMatchIn(contact)
+        // "listen to mum" and "give the dog to mum" do not start like a clause, so that "to" may belong to the message: the
+        // model reads them, as before. An email always asked for something, so it has no such rule.
+        if (!isPerson || (!email && bodyChecked(contact, said) == null)) return MessageFrame.Unframed
+        return MessageFrame.Draft(email, contact, body = said.substring(0, to.range.first).trimEnd(' ', ','))
+    }
+
+    /**
      * The frame 9 verdict of [clause], or null when the older path keeps it. Keyword heads draft when the recipient parses,
      * and are framed otherwise. A bare head drafts only when a recipient parses ("text mum I'm late", "tell Sam happy
      * birthday"); a "tell / ask" body must also start like a clause. "tell me", "ask Jandal", "tell stories about dogs",
@@ -1949,6 +2102,7 @@ internal object RouterFrames {
      */
     fun messageFrame(clause: String): MessageFrame? {
         val text = normalisedApostrophes(clause).trimEnd('.', '!', '?').trim()
+        sayingFrame(text)?.let { return it }
         MESSAGE_BODY_RE.matchEntire(text)?.let { match ->
             val contact = match.groupValues[2].trim()
             return if (isRecipientPhrase(contact)) {
@@ -2004,6 +2158,19 @@ internal object RouterFrames {
         if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) return MessageFrame.Unframed
         return null
     }
+
+    /**
+     * True for a message request that only the model can read (#2806): "text me when it's done", "email me the notes", "text saying I'm
+     * outside to Hana". Beside a command ("set a timer for 5 minutes and text me when it's done") the command still runs.
+     */
+    fun isMessageForModel(clause: String): Boolean {
+        val text = RouterLeads.strip(normalisedApostrophes(clause)).text.trimEnd('.', '!', '?').trim()
+        return TEXT_ME_WHEN_RE.matches(text) || EMAIL_ME_OTHER_RE.containsMatchIn(text) || sayingFrame(text) == MessageFrame.Unframed
+    }
+
+    /** "email me the notes" is no email to "me the notes". "email me the weather" still gives the weather. */
+    fun isContactMeOther(intent: QuickIntentRouter.MatchedIntent?): Boolean =
+        intent?.intentName == "send_email" && ME_OTHER_CONTACT_RE.containsMatchIn(intent.params["contact"].orEmpty())
 
     // ── Frames 10a and 10b: notes and list adds (ADR 0023, #2637) ───────────────────────────────────────────────
 
@@ -2126,6 +2293,15 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * "text me when the timer ends", "email me once it's done" (#2806): the words after "me" say when, they are not the message. "text me
+     * if …" is read by [CONDITIONAL_TAIL_RE]. "message me when …" drafts nothing on the older path, so it stays there.
+     */
+    private val TEXT_ME_WHEN_RE = Regex(
+        """^((?:text|sms|email)\s+(?:me|myself|us))\s+(?:when|once|as\s+soon\s+as)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     /** A frame 11 conditional: the condition C and the action X, kept apart. X is never run. */
     class Conditional(val condition: String, val action: String)
 
@@ -2140,7 +2316,7 @@ internal object RouterFrames {
             val condition = match.groupValues[2].trim()
             if (isConditionSubject(condition)) return Conditional(condition, match.groupValues[1].trim())
         }
-        return null
+        return TEXT_ME_WHEN_RE.matchEntire(text)?.let { Conditional(condition = it.groupValues[2].trim(), action = it.groupValues[1]) }
     }
 
     private fun normalisedApostrophes(text: String): String = text.replace('’', '\'').replace('‘', '\'').trim()

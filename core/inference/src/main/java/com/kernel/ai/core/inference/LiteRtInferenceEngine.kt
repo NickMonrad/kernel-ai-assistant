@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.google.ai.edge.litertlm.ActivationDataType
+import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.inference.thermal.thermalLogFields
 import com.kernel.ai.core.inference.diagnostics.EngineActivation
 import com.kernel.ai.core.inference.diagnostics.EngineInitReason
@@ -1261,6 +1262,12 @@ class LiteRtInferenceEngine @Inject constructor(
     /** Overrides [NATIVE_SETTLE_TIMEOUT_MS] for the thinking-cut settle so tests can exercise its timeout (#2419). */
     internal var thinkingCutSettleOverrideMs: Long? = null
 
+    /**
+     * Wall clock for the generation watchdog and its send, thought and idle timers (#2919). Defaults to the system clock.
+     * Tests replace it with a clock they advance, so a cut depends on the test's steps, not on how fast the test thread runs.
+     */
+    internal var clockMs: () -> Long = { System.currentTimeMillis() }
+
     /** Overrides [THINKING_WATCHDOG_TICK_MS] so tests do not wait for real one-second ticks (#2490). */
     internal var thinkingWatchdogTickOverrideMs: Long? = null
 
@@ -1937,9 +1944,9 @@ class LiteRtInferenceEngine @Inject constructor(
         finalRetry: Boolean = false,
         thinkingTokenBudget: Int? = null,
     ): Flow<GenerationResult> = callbackFlow {
-        val lockRequestedAt = System.currentTimeMillis()
+        val lockRequestedAt = clockMs()
         generationMutex.lock()
-        Log.d(TAG, "TTFT_STAGE engine generation_lock_wait_ms=${System.currentTimeMillis() - lockRequestedAt}")
+        Log.d(TAG, "TTFT_STAGE engine generation_lock_wait_ms=${clockMs() - lockRequestedAt}")
         val lockReleased = AtomicBoolean(false)
         var serviceStarted = false
 
@@ -1983,7 +1990,7 @@ class LiteRtInferenceEngine @Inject constructor(
             return@callbackFlow
         }
 
-        val start = System.currentTimeMillis()
+        val start = clockMs()
         var firstTokenMs: Long = -1
         // Read from the watchdog coroutine as well as the native callback thread, so these are atomic (#2419).
         val visibleChunkCount = AtomicInteger(0)
@@ -2051,11 +2058,11 @@ class LiteRtInferenceEngine @Inject constructor(
                 return
             }
             if (firstTokenMs < 0) {
-                firstTokenMs = System.currentTimeMillis() - start
+                firstTokenMs = clockMs() - start
                 Log.i(TAG, "TTFT (Time to First Token): ${firstTokenMs}ms [backend=${_activeBackend.value}]")
             }
             visibleChunkCount.incrementAndGet()
-            lastVisibleMs.set(System.currentTimeMillis())
+            lastVisibleMs.set(clockMs())
             idleAllowanceMs.set(0L)
             trySend(GenerationResult.Token(delta))
         }
@@ -2069,7 +2076,7 @@ class LiteRtInferenceEngine @Inject constructor(
                     !toolInFlight.get() && isIdleAfterTextTimedOut(
                         visibleChunks = visibleChunkCount.get(),
                         lastVisibleMs = lastActivityMs(),
-                        nowMs = System.currentTimeMillis(),
+                        nowMs = clockMs(),
                         limitMs = idleLimitMs(),
                     )
                 },
@@ -2078,13 +2085,13 @@ class LiteRtInferenceEngine @Inject constructor(
                 Log.w(
                     TAG,
                     "thinking_trace watchdog_cut reason=pass_idle_after_text visibleChunks=${visibleChunkCount.get()} " +
-                        "idle_ms=${System.currentTimeMillis() - lastActivityMs()} " +
-                        "elapsed_ms=${System.currentTimeMillis() - start} send_elapsed_ms=${System.currentTimeMillis() - sendStartedMs.get()} " +
+                        "idle_ms=${clockMs() - lastActivityMs()} " +
+                        "elapsed_ms=${clockMs() - start} send_elapsed_ms=${clockMs() - sendStartedMs.get()} " +
                         "side_effect_tool=${sideEffectToolRan.get()}",
                 )
                 trySend(
                     GenerationResult.Complete(
-                        durationMs = System.currentTimeMillis() - start,
+                        durationMs = clockMs() - start,
                         interruptedAfterText = true,
                     ),
                 )
@@ -2110,11 +2117,11 @@ class LiteRtInferenceEngine @Inject constructor(
                     TAG,
                     "thinking_trace watchdog_cut reason=$reason thought_tokens=" +
                         "${maxOf(thinkingCharCount.get(), fedCharsBeforeVisible.get()) / THINKING_CHARS_PER_TOKEN} " +
-                        "elapsed_ms=${System.currentTimeMillis() - start} send_elapsed_ms=${System.currentTimeMillis() - sendStartedMs.get()} " +
+                        "elapsed_ms=${clockMs() - start} send_elapsed_ms=${clockMs() - sendStartedMs.get()} " +
                         "budget_tokens=$THINKING_BUDGET_TOKENS thought_started=${thinkingStartedMs.get() >= 0} " +
                         "side_effect_tool=${sideEffectToolRan.get()} final_retry=$finalRetry visibleChunks=0",
                 )
-                trySend(GenerationResult.Complete(durationMs = System.currentTimeMillis() - start))
+                trySend(GenerationResult.Complete(durationMs = clockMs() - start))
                 close()
             }
         }
@@ -2161,7 +2168,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         isIdleAfterTextTimedOut(
                             visibleChunks = visibleChunkCount.get(),
                             lastVisibleMs = lastActivityMs(),
-                            nowMs = System.currentTimeMillis(),
+                            nowMs = clockMs(),
                             limitMs = idleLimitMs(),
                         ) &&
                         cutIdleAfterText(stream)
@@ -2170,7 +2177,7 @@ class LiteRtInferenceEngine @Inject constructor(
                     }
                     continue
                 }
-                val now = System.currentTimeMillis()
+                val now = clockMs()
                 if (BuildConfig.DEBUG) {
                     val silentMs = now - lastCallbackMs.get()
                     if (silentMs >= THINKING_SILENCE_WATCHDOG_MS && now - lastSilenceLogMs >= THINKING_SILENCE_WATCHDOG_MS) {
@@ -2238,7 +2245,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 // Budget and clock are per send: a tool continuation starts from zero (#2419).
                 fedCharsBeforeVisible.set(0)
                 thinkingStartedMs.set(-1L)
-                sendStartedMs.set(System.currentTimeMillis())
+                sendStartedMs.set(clockMs())
                 callbackSinceSend.set(false)
                 lastTracedFedChars = 0
                 val settled = CompletableDeferred<Unit>()
@@ -2340,10 +2347,10 @@ class LiteRtInferenceEngine @Inject constructor(
                                         // The tool returned or failed: the send clock restarts from here, so a slow tool
                                         // does not count against the continuation's timeout (#2591). The clock restarts
                                         // before the flag clears, so a cut check never sees a stale start with the flag down.
-                                        sendStartedMs.set(System.currentTimeMillis())
+                                        sendStartedMs.set(clockMs())
                                         callbackSinceSend.set(false)
                                         // The idle clock restarts too: the time a tool ran is not silence (#2595).
-                                        lastVisibleMs.set(System.currentTimeMillis())
+                                        lastVisibleMs.set(clockMs())
                                         // The continuation's first visible token gets the prefill allowance for the tool response (#2603, M2).
                                         idleAllowanceMs.set(if (prefillOverridden) 0L else prefillAllowanceMs(toolResultChars))
                                         toolInFlight.set(false)
@@ -2362,25 +2369,24 @@ class LiteRtInferenceEngine @Inject constructor(
                                         TAG,
                                         "event_seq: $generationId seq=${eventSeq.incrementAndGet()} type=callback " +
                                             "channels=${message.channels.keys.sorted()} " +
-                                            "thought=\"${channelDelta.orEmpty().replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " +
-                                            "raw=\"${raw.replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " +
+                                            (if (DebugVerboseLog.active()) "thought=\"${channelDelta.orEmpty().replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " + "raw=\"${raw.replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " else "thoughtLen=${channelDelta.orEmpty().length} rawLen=${raw.length} ") +
                                             "toolCalls=${message.toolCalls.joinToString(";") { it.name }}",
                                     )
-                                    lastCallbackMs.set(System.currentTimeMillis())
+                                    lastCallbackMs.set(clockMs())
                                     callbackSinceSend.set(true)
                                     if (visibleChunkCount.get() == 0) {
                                         val addedChars = fedCharsForCallback(channelDelta, raw)
                                         val fed = fedCharsBeforeVisible.addAndGet(addedChars)
                                         if (addedChars > 0 && thinkingStartedMs.get() < 0) {
-                                            thinkingStartedMs.set(System.currentTimeMillis())
+                                            thinkingStartedMs.set(clockMs())
                                         }
                                         if (BuildConfig.DEBUG && fed - lastTracedFedChars >= THINKING_TRACE_EVERY_CHARS) {
                                             lastTracedFedChars = fed
                                             Log.i(
                                                 TAG,
                                                 "thinking_trace fed_chars=$fed thinking_chars=${thinkingCharCount.get()} " +
-                                                    "elapsed_ms=${System.currentTimeMillis() - start} " +
-                                                    "since_thought_ms=${System.currentTimeMillis() - thinkingStartedMs.get()}",
+                                                    "elapsed_ms=${clockMs() - start} " +
+                                                    "since_thought_ms=${clockMs() - thinkingStartedMs.get()}",
                                             )
                                         }
                                     }
@@ -2439,7 +2445,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                 stream.finishNormally {
                                     try {
                                         emitEmission(thinkingStateMachine.finish())
-                                        val durationMs = System.currentTimeMillis() - start
+                                        val durationMs = clockMs() - start
                                         val prefillTokenCount = logLiteRtBenchmarkInfo(conv, _activeBackend.value)
                                         val contextTokenCount = readContextTokenCount(conv)
                                         if (thinkingCharCount.get() > 0) {
@@ -2460,7 +2466,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                             "event_seq: $generationId seq=${eventSeq.incrementAndGet()} type=complete " +
                                                 "callbacks=${visibleChunkCount.get()} thinkingChars=${thinkingCharCount.get()}",
                                         )
-                                        if (BuildConfig.DEBUG) Log.d(TAG, "VoiceTiming lastToken epochMs=${System.currentTimeMillis()}")
+                                        if (BuildConfig.DEBUG) Log.d(TAG, "VoiceTiming lastToken epochMs=${clockMs()}")
                                         trySend(
                                             GenerationResult.Complete(
                                                 durationMs = durationMs,
@@ -3461,7 +3467,7 @@ class LiteRtInferenceEngine @Inject constructor(
             modelPath = config.modelPath,
             backend = attempt.backend.toBackend(context),
             maxNumTokens = config.maxTokens,
-            cacheDir = context.cacheDir.absolutePath,
+            cacheDir = engineCacheDir(context.cacheDir, File(config.modelPath)),
             activationDataType = attempt.activation,
         )
         // MTP speculative decoding must be enabled BEFORE Engine.initialize() —

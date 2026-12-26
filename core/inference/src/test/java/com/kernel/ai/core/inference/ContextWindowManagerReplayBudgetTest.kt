@@ -81,15 +81,6 @@ class ContextWindowManagerReplayBudgetTest {
         assertEquals(233, manager.estimateTokens(text))
     }
 
-    @Test
-    fun selectHistory_conservativeCost_truncatesTurnThatDefaultCostKeeps() {
-        val turn = "x".repeat(300) to "y".repeat(300)
-        assertEquals(listOf(turn), manager.selectHistory(listOf(turn), budget = 300))
-        val conservative = manager.selectHistory(listOf(turn), budget = 300, conservative = true).single()
-        assertTrue(conservative.first.length < turn.first.length)
-        assertTrue(conservative.second.length < turn.second.length)
-    }
-
     // Tool turn reserve: the compact run_intent envelope (878) plus the built tool-use rules, or the envelope alone.
     @Test
     fun toolTurnPromptTokens_followsBuiltRules() {

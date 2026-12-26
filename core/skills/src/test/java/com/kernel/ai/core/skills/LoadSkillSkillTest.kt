@@ -58,14 +58,14 @@ class LoadSkillSkillTest {
         val budget = LoadSkillToolResultBudget.estimateTokens(mapOf("result" to compact)) - 1
         val failure = loadRunIntent(budget) as SkillResult.Failure
         val failureEnvelopeTokens =
-            LoadSkillToolResultBudget.estimateTokens(mapOf("error" to failure.error))
+            LoadSkillToolResultBudget.estimateTokens(mapOf("error" to failure.textForModel))
         var aborted = false
         val toolSet = KernelAIToolSet(registryLazy)
         toolSet.setLoadSkillToolResultTokenBudget(budget) { aborted = true }
 
-        assertTrue(failure.error.contains("Insufficient context"))
+        assertTrue(failure.textForModel.contains("Insufficient context"))
         assertTrue(failureEnvelopeTokens <= budget)
-        assertEquals(failure.error, toolSet.loadSkill("run_intent")["error"])
+        assertEquals(failure.textForModel, toolSet.loadSkill("run_intent")["error"])
         assertFalse(aborted)
         assertFalse(toolSet.loadSkillResultAbortedInCurrentAttempt())
         assertTrue(toolSet.loadSkillFailedInCurrentAttempt())
@@ -89,7 +89,7 @@ class LoadSkillSkillTest {
     fun `one token below the failure envelope cancels instead of returning it`() = runTest {
         val failure = loadRunIntent(0) as SkillResult.Failure
         val failureEnvelopeTokens =
-            LoadSkillToolResultBudget.estimateTokens(mapOf("error" to failure.error))
+            LoadSkillToolResultBudget.estimateTokens(mapOf("error" to failure.textForModel))
         var cancelled = false
         val toolSet = KernelAIToolSet(registryLazy)
         toolSet.setLoadSkillToolResultTokenBudget(failureEnvelopeTokens - 1) { cancelled = true }

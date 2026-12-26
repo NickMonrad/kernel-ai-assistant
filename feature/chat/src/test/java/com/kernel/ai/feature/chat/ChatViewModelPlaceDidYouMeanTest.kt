@@ -205,7 +205,7 @@ class ChatViewModelPlaceDidYouMeanTest {
             ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returns "msg"
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returns "msg"
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
@@ -298,6 +298,7 @@ class ChatViewModelPlaceDidYouMeanTest {
         mealPlannerCoordinator = mealPlannerCoordinator,
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = offers,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     /** Sends [text] and lets the ViewModel's coroutine run to its next suspension (no virtual time). */

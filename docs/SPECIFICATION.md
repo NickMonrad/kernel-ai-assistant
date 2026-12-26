@@ -92,9 +92,9 @@ The shipped optional provider is a user-configured Nextcloud Tasks server using 
 
 | Model | Role | Size | Backend | Loading |
 |-------|------|------|---------|---------|
-| Gemma-4 E-4B | Reasoning, tool calling | ~3.7GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall (#20, PR #57) |
-| Gemma-4 E-2B | Reasoning (8GB devices) | ~2.6GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall |
-| Arctic Embed M v1.5 | Semantic embeddings (768-dim) | 113,850,784-byte INT8 model + 231,508-byte vocabulary | CPU | Lazy on first RAG query; anonymous HTTPS assets from public rolling release `model-arctic-embed-m-v1.5-current`; validated SHA-256 provenance in #1559 evidence |
+| Gemma-4 E-4B | Reasoning, tool calling | ~3.5GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall (#20, PR #57) |
+| Gemma-4 E-2B | Reasoning (8GB devices) | ~2.5GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall |
+| Arctic Embed M v1.5 | Semantic embeddings (768-dim) | 113,850,784-byte INT8 model + 231,508-byte vocabulary | CPU | Lazy on first RAG query; anonymous HTTPS assets from public release `model-arctic-embed-m-v1.5-current`; validated SHA-256 provenance in #1559 evidence |
 
 > **FunctionGemma-270M deprecated (13 Apr 2026, removed 15 Apr 2026 in #358):** Its 289MB footprint causes lmkd to
 > terminate the process during Gemma-4's GPU kernel compilation peak (~4–5GB transient).
@@ -113,7 +113,7 @@ The shipped optional provider is a user-configured Nextcloud Tasks server using 
 | Embeddings | Arctic Embed M v1.5 (768-dim) | Arctic Embed M v1.5 (768-dim; 256-dim Matryoshka deferred to #429) |
 | GPU backend | OpenCL (Adreno 740) | OpenCL |
 | Context window | 4,000 tokens | 2,000 tokens |
-| Model file size | ~3.7GB (E4B) | ~2.6GB (E2B) |
+| Model file size | ~3.5GB (E4B) | ~2.5GB (E2B) |
 
 > **Token alignment guard:** Exact powers of 2 (4096, 8192) are avoided for `maxNumTokens`.
 > `safeTokenCount()` nudges values down by ~2.4% (e.g. 4096→4000) to prevent a LiteRT GPU
@@ -211,11 +211,12 @@ All sections are conditionally included — omitted entirely if no results meet 
 - **Retrieval:** cosine distance `1 - cosine_similarity`; lower values are more similar and score is `1 - distance`. Phase B uses separately calibrated message (`0.650`), user-core (`0.789`), episodic (`0.666`), identity-by-vibe (`0.759` / `0.764` / `0.737` / `0.720` / `0.691`) and Kiwi-by-vibe (`0.564` / `0.731` / `0.667` / `0.620` / `0.500`) limits. Calibration and held-out evidence, fixture hashes and limitations: [`1559-arctic-phase-b-calibration.md`](research/1559-arctic-phase-b-calibration.md).
 - **Index identity and migration:** a persisted Arctic model SHA, vocabulary SHA, 768-dimension and cosine-version identity prevents querying stale vectors. On mismatch, the app recreates all four derived indexes and re-embeds canonical Room content; failed rebuilds remain retryable and do not delete Room data.
 - **Separate databases:** Room (`kernel_db.db`) remains canonical relational storage; native SQLite (`kernel_vectors.db`) stores derived vectors (Room doesn't support vec0 virtual tables).
-- **TTL & pruning:** `prune()` runs on every write with three independent passes:
+- **Archiving (#1828):** `prune()` runs on every write. It deletes no memory because of age or number:
   1. **Orphan pass** — deletes episodic memories whose conversation no longer exists, with their vectors. The daily archive clean-up runs this pass too.
-  2. **TTL pass** — deletes episodic memories where both `createdAt` and `lastAccessedAt` are older than 30 days. Accessing a memory resets `lastAccessedAt`, keeping it alive past the 30-day TTL.
-  3. **LRU overflow pass** — if count still exceeds 500 after TTL pass, evicts the least-recently-accessed entries (ordered by `lastAccessedAt ASC`). `lastAccessedAt` is updated on every RAG retrieval, so frequently recalled memories survive overflow eviction.
-  - Core memories: no TTL, capped at 200 entries, evicted by `createdAt` order (core memories are considered permanent).
+  2. **Age pass** — sets `status` to `archived` on active episodic memories where both `createdAt` and `lastAccessedAt` are older than 30 days. `lastAccessedAt` is updated on every RAG retrieval, so a recalled memory stays active.
+  3. **Limit pass** — keeps the 500 active episodic memories that were saved or recalled last (the later of `createdAt` and `lastAccessedAt`) and archives the rest.
+  - An archived memory keeps its row, source links and vector. It is not recalled: search passes only the active row IDs. The Memory screen lists it as archived. Deleting it, forgetting it or deleting its chat removes the row, the links and the vector. The archive has no size limit, because nothing is deleted automatically (#1817).
+  - Core memories: never archived or deleted automatically. Only the user deletes them (#2940; a review prompt past a soft limit is still open in #1828).
 - **Deleting a chat:** deleting a chat, or auto-deleting an archived chat past retention, removes its episodic memory rows in the same Room transaction as the chat. Their vectors live in a separate database, so they are removed after that commit, not in the same transaction; a failed vector delete leaves a stray vector, which is never recalled; nothing sweeps those yet (#2940). Core memories are kept, including core memories saved from the chat. Archiving or restoring a chat deletes nothing. Recall reads only episodic rows whose conversation still exists (#2941).
 
 #### 3.3.1 Core Memory Schema
@@ -224,17 +225,31 @@ Core memories are stored in the `core_memories` Room table with the following fi
 
 | Field | Type | Purpose |
 |-------|------|---------|
-| `id` | Long (PK) | Auto-generated row ID |
+| `rowId` | Long (PK) | Auto-generated row ID, also the vector's row ID |
+| `id` | String | UUID |
 | `content` | String | The raw text embedded and injected into prompts |
 | `category` | String | `"user"` (facts about the user) or `"agent_identity"` (NZ cultural truths) |
-| `conversationId` | String? | Conversation where memory was learned (null for seeded truths) |
-| `createdAt` | Long | Epoch millis |
+| `createdAt` | Long | When it was saved, epoch millis |
 | `lastAccessedAt` | Long | Updated on every RAG retrieval |
 | `term` | String | Short display name, e.g. `"Pavlova"` (NZ truths only, empty for user facts) |
 | `definition` | String | Full human-readable definition (NZ truths only) |
 | `triggerContext` | String | When this truth should be surfaced, e.g. `"When discussing Christmas or desserts"` |
 | `vibeLevel` | Int | 1–5 energy scale controlling retrieval sensitivity (NZ truths only, defaults to 1) |
 | `metadataJson` | String | JSON blob with tags, era, etc. (NZ truths only) |
+| `status` | String | `active`, `superseded` or `archived`. Every writer saves `active`; `prune()` archives episodic memories. Nothing sets `superseded` yet |
+| `superseded_by` | String? | `id` of the memory that replaced it |
+| `said_at` | Long? | The time of the newest source message. For a distilled memory that is the time of the run's messages, not of the fact. Null when not known, and after the text is edited |
+| `valid_to` | Long? | When it stopped being true |
+| `origin` | String | `user_stated`, `user_edited`, `user_confirmed`, `model_extracted`, `app_generated`, or `unknown` (saved before DB v66) |
+| `last_confirmed_at` | Long? | When the user last edited or accepted the saved text |
+
+The last six fields are on `episodic_memories` too (DB v66, #1828).
+
+**Source messages:** `memory_sources` links a core or episodic memory to the user messages it came from, several per memory, with each message's chat and time. A link goes with its memory (foreign key). It has no foreign key to the message or chat, so a core memory's links outlive a deleted chat. Forgetting a message, or marking it as a forget request, removes its links in the same transaction. A distilled memory is linked to every user message of its run. A memory the model saves with `save_memory` is linked to the user's message, or else the one before it, only if that message shares a content word with the saved text. A memory saved outside a chat has no links, and editing a memory's text drops its links.
+
+**Active rows only:** `searchMemories()` passes the active row IDs to the vector search, so an inactive memory takes no place in the top-k. Deleting or forgetting a memory also deletes every memory it replaced, down the chain.
+
+**Distilled messages:** `messages.distilled_at` is set on the messages a finished distillation read. With `forget_state` it gives each message's state: excluded, done or pending. Distillation still selects messages by the chat's `lastDistilledAt`.
 
 **User memory example** (learned from conversation):
 ```
@@ -270,9 +285,14 @@ The `[NZ Context: ...]` prefix signals to the LLM that this is cultural backgrou
 The following context has been retrieved from memory.
 [Core Memories — permanent facts about the user]
 User prefers dark mode
-[NZ Context: Pavlova] A meringue-based dessert with crisp crust and soft inside, topped with kiwifruit and cream. NZ and Australia both claim to have invented it (it was definitely NZ).
 [End of core memories]
+
+[NZ Cultural Context — general New Zealand knowledge, not facts about the user]
+[NZ Context: Pavlova] A meringue-based dessert with crisp crust and soft inside, topped with kiwifruit and cream. NZ and Australia both claim to have invented it (it was definitely NZ).
+[End of NZ cultural context]
 ```
+
+NZ truth (cultural) entries get their own section, so the model never reads them as facts about the user (#3052).
 
 #### 3.3.3 NZ Truth Vibe Metadata
 
@@ -293,8 +313,24 @@ The Settings → Core Memories screen provides:
 
 - **Bulk delete (#110):** Multi-select mode allows the user to select multiple core memories and delete them in one action. A checkbox appears on each memory entry when multi-select is active; a confirm-delete action removes all selected entries from both the Room table and the `core_memories_vec` vec0 table.
 - **CRUD operations:** Individual core memories can be viewed, edited, and deleted. New memories can be added manually.
+- **Delete and chat messages (#3116):** A delete on the Memory screen ends in the same transaction as "forget X": the chat messages
+  linked to the memory, or that state all of it, are marked as forgotten. They stay visible in the chat but are no longer
+  summarised, searched or replayed. For an episodic memory only the messages that state all of it
+  are marked. The match is strict: a message that is not plainly the same statement is left alone.
+- **Undo a forget (#2960):** For 10 minutes after "forget X" in chat, "undo" straight after the reply, the Undo button or "undo the forget"
+  brings back the memories with their links, the chat summaries, the messages, the profile sentence and the saved date. What was forgotten is
+  held in RAM only (`ForgetUndo`). After the 10 minutes it can't be brought back. The copy is removed then, or as soon as the app next runs
+  (within seconds) if the phone slept or Android froze the app. It is removed sooner on use, by a later forget or delete, by a chat delete,
+  and when the app's process ends. A delete on the Memory screen has no undo.
+- **Delete the messages too (#2939):** When a forget stopped using chat messages that state the fact, or that the memory was made from, its reply
+  offers once to delete those. A message that only shares words with it stays. The words are "delete those messages"
+  next, or the button. The words count only while that reply, or an answer about this delete, is Jandal's last message and no other question is open. The chat
+  then shows each message and the forget request in full, says that it can't be undone, and deletes only after a plain yes to that question, as
+  the next message in the same chat within 2 minutes. The whole message rows go, with their index rows and vectors, and so do Jandal's replies about
+  that forget. No message of the user goes that the question did not show. An undo can still bring back the rest. A chat named after the start of a deleted message loses that
+  name; if a chat still has a title, the reply says that it may still mention it. Nothing is offered or deleted on a locked phone.
 - **Category filtering:** Memories are grouped and filterable by category (`user` vs `agent_identity`).
-- **Memory stats:** The screen shows total counts for core memories and episodic memories.
+- **Memory stats:** The screen shows total counts for core memories and episodic memories. Archived memories are counted and marked as archived.
 
 ### 3.4 Episodic Distillation
 
@@ -439,8 +475,8 @@ Current deterministic slot-fill coverage in this sprint is:
 | `add_to_list` | `item`, `list_name` |
 | `make_call` | `contact` |
 | `save_memory` | `content` |
-| `forget_memory` | `query` (chat only; finds matching memories and asks; deletes nothing) |
-| `confirm_forget_memory` | `memory_ids` (set by the forget question, chat only; deletes the held memories after a yes) |
+| `forget_memory` | `query` (chat only; finds matching memories, chat summaries and messages, and a saved date with that label, and asks; deletes nothing) |
+| `confirm_forget_memory` | `memory_ids` (set by the forget question, chat only; deletes what the question showed after a yes, in one transaction. That includes a user profile sentence that says only the forgotten fact; the question quotes it) |
 | `create_list` | `list_name` |
 
 `add_to_list` has no implicit default shopping-list fallback in this slot contract.
@@ -1629,13 +1665,5 @@ for the larger planned coverage matrix.
 
 ## 10. Roadmap Summary
 
-| Phase | Description | Status |
-|-------|-------------|--------|
-| 1 | Core LiteRT-LM chat + GPU/NPU + GPU alignment fixes + OOM protection | ✅ Complete |
-| 2 | sqlite-vec cosine RAG + Arctic Embed M v1.5 + episodic distillation + memory UI | ✅ Complete |
-| 3 | Resident Agent Architecture: QIR + native SDK tool calling, rich tool results, voice (asr4all offline Auto route, Android native, Sherpa SenseVoice / Whisper tiny.en / Paraformer, offline VAD, transcription normalisation, Whisper wake verification), weather/list/date/media skills, important dates, world clock, multi-day forecast, colloquial weather routing, multi-turn slot-fill, memory search quality, and broader multi-turn support | 🔄 In Progress |
-| 4 | Dreaming Engine (overnight distillation) + Semantic Cache + Self-Healing Identity | ⬜ Planned |
-| 5 | Chicory Wasm Runtime + GitHub Skill Store | ⬜ Planned |
-| 6 | 8GB device optimisation (dynamic weight loading, E2B auto-select) | ⬜ Planned |
-
-See [`ROADMAP.md`](./ROADMAP.md) for full task-level detail.
+Work is planned as themed builds, each with a GitHub milestone. See [`ROADMAP.md`](./ROADMAP.md) for the build plan,
+what comes later and what the earlier phases delivered.

@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.RouterFrames
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.natives.resolveTime
 import java.time.LocalTime
@@ -107,7 +108,13 @@ class SlotValidationRegistry @Inject constructor() {
             Triple(
                 intentName,
                 slotName,
-                NameSlotValidator(maxWords, question(intentName, slotName, fallback), acceptsPhoneNumber),
+                // A closing full stop or question mark is stripped from a contact only: "Party!" or "Mum." as a list name is kept.
+                NameSlotValidator(
+                    maxWords = maxWords,
+                    question = question(intentName, slotName, fallback),
+                    acceptsPhoneNumber = acceptsPhoneNumber,
+                    stripClosingPunctuation = slotName == "contact",
+                ),
             )
 
         private const val NAME_MAX_WORDS = 6
@@ -128,8 +135,7 @@ class SlotValidationRegistry @Inject constructor() {
             nameSlot("add_to_list", "list_name"),
             nameSlot("create_list", "list_name"),
             nameSlot("open_app", "app_name"),
-            // navigate_to has no contract: its question is asked by the router, so the template is kept here.
-            nameSlot("navigate_to", "destination", maxWords = 12, fallback = "Where would you like to go?"),
+            nameSlot("navigate_to", "destination", maxWords = 12),
         )
     }
 
@@ -211,6 +217,10 @@ object AlarmTimeValidator : SlotValidator {
         if (trimmed.isBlank()) {
             return SlotValidationResult.invalid("What time should I set the alarm for?")
         }
+        // A relative time or a length is never a clock: "in 20 minutes" must not read as 20:00 (#2982 review).
+        if (RouterFrames.refusesTimeAnswer(trimmed) || RouterFrames.relativeWhen(trimmed) is RouterFrames.RelativeWhen.Minutes) {
+            return SlotValidationResult.invalid("Sorry, I didn't understand that time. What time should the alarm be?")
+        }
         val cleaned = trimmed.lowercase()
             .replace(Regex("""\s*(o'clock|oclock)\s*"""), "")
             .trim()
@@ -246,12 +256,14 @@ object AlarmDayValidator : SlotValidator {
         "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
         "today", "tomorrow",
     )
+    private val ISO_DATE = Regex("\\d{4}-\\d{2}-\\d{2}")
 
     override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult {
         val trimmed = value.trim().lowercase()
         if (trimmed.isBlank()) return SlotValidationResult.valid() // day is optional
         val dayName = trimmed.removePrefix("next ").removePrefix("this ").trim()
-        if (dayName in VALID_DAYS) return SlotValidationResult.valid()
+        // A held alarm carries its exact date (#3141).
+        if (dayName in VALID_DAYS || ISO_DATE.matches(dayName)) return SlotValidationResult.valid()
         return SlotValidationResult.invalid(
             "Sorry, I didn't understand that day. Which day should the alarm be for?",
         )
@@ -268,7 +280,8 @@ object AlarmDayValidator : SlotValidator {
 object WeatherLocationValidator : SlotValidator {
     override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult {
         val trimmed = value.trim()
-        if (trimmed.isBlank()) {
+        // A courtesy word ("no", "ok", "um") answers nothing, as it does for a name (#2979).
+        if (trimmed.isBlank() || COURTESY_REPLY.matches(trimmed)) {
             return SlotValidationResult.invalid("Which city or area would you like the weather for?")
         }
         // Reject single non-letter characters ("?", ".", ",", "1")

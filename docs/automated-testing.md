@@ -11,6 +11,7 @@ and the device setup guide in [`docs/adb-testing.md`](./adb-testing.md).
 | Unit tests | Gradle + JUnit 5 + MockK | Core Kotlin logic, routing, parsing, repositories, presenters | `./gradlew testDebugUnitTest` |
 | Instrumented UI tests | Gradle + Compose/AndroidX test | Compose UI and connected-device Android tests, including S21 `permission_flows` | Emulator: `./gradlew connectedDebugAndroidTest`. Phones: `adb install -r` + `adb shell am instrument -w` (see `adb-testing.md`) |
 | Device regression harness | `adb` + Python | End-to-end intent routing, profile extraction, and on-device chat/action flows | `python3 scripts/adb_skill_test.py` |
+| Typed phone checks | `adb` + Python | PR checks with several chats, follow-up answers and database results, run as a batch without an agent | `python3 scripts/device/phone_checks.py` |
 | Permission scenario runner | `adb` + Python | Physical-device permission journeys, functional Chat submission/response checks, paired acoustic voice stimulus, step traces, screenshots, focused logcat, and UX-friction counters | `python3 scripts/run_permission_scenarios.py --device-id s21-exynos --scenarios …` |
 | Permission report publisher | Python + `gh` | Explicitly publish an existing permission report bundle to `test-results` and one sticky PR comment | `python3 scripts/publish_permission_scenario_report.py --report-dir … --pr … --commit … --device-id s21-exynos` |
 | Evidence generators | Python | Convert CI/connected outputs into #1113 normalised evidence | `python3 scripts/generate_permission_flow_evidence.py` |
@@ -71,6 +72,38 @@ The documented first-slice permission scenarios target S21. The paired acoustic
 scenario group above uses its explicitly documented S23U path when the local
 report records source/target topology; this does not establish a general S23U
 automation mode. Existing Quick Actions scenario IDs and behavior remain unchanged.
+
+## Typed phone checks
+
+[`scripts/device/phone_checks.py`](../scripts/device/phone_checks.py) types the rows of a check file into Jandal, reads each answer from the database and writes a verdict. An agent starts it once and reads only the rows that have a reason.
+
+```bash
+python3 scripts/device/phone_checks.py scripts/device/checks/build-7070.json --list        # no phone
+python3 scripts/device/phone_checks.py scripts/device/checks/build-7070.json --phone s21 --owner <agent-id> --build 7070
+```
+
+It takes and releases the phone's lock, follows the heat and battery rules, and puts settings and permissions back. A run takes a long time: start it detached (`nohup … > run.log 2>&1 &`) and wait for its pid. A short command time limit kills it in the middle of a long row. Ctrl-C or `kill <pid>` stops it. The same command goes on with the rows that have no verdict for the installed build; `--again <id>` repeats a finished row. Results are in `~/jandal-phone-checks/<file>-<phone>/`: `results.csv`, `pr-<n>/REPORT.md` and `rows/<id>-<try>/` with the replies, log and database of every try. A new try gets the next number, so nothing is overwritten. Never commit them.
+
+Settings go back only on the right phone and while its lock is still ours. If they could not go back, the last line says so and the next run does it.
+
+Verdicts: PASS, FAIL (repeated once in new chats), UNSTEADY (a FAIL, then a PASS: read it like a FAIL), NOT VALID (wrong text, no end of the turn, set-up not reached; repeated once) and NOT RUN.
+
+A check file is JSON with `needs`, `queries` (named selects) and `checks`. A row has:
+
+| Field | Meaning |
+|---|---|
+| `id`, `prs`, `about` | name, PR numbers, one line of text |
+| `phones` or `models` | `s21`, `s23u` / `E-2B`, `E-4B`; both phones when left out |
+| `vary` | lists of made-up values for `{key}`; a repeat uses the next value, so facts left by the first try can't answer it |
+| `needs` | `settings` (`"system/font_scale": "1.3"`) and `permissions` (full name: true or false) |
+| `chats` | each a new chat: `messages`, `where` (`chat` or `actions`), `leave`, `wait_summary` |
+| `messages` | a text, or `text` with `expect` (checked after that answer) and `if_reply` (without this pattern in the answer before it, the row is NOT RUN) |
+| `expect` | checked at the end of the row |
+| `after` | clean-up texts, sent through Quick Actions after every try |
+
+An expectation has one of `reply`, `reply_not`, `log`, `log_not` (patterns, any case) or `db` (a select, or `@name`) with `rows`, `min_rows`, `match` or `not_match`. In a select, `:t0` is the start of the row in ms and `:chat1`, `:chat2` are the ids of its chats. `setup: true` makes a miss NOT VALID instead of FAIL; `why` goes into the report.
+
+The script refuses a file with an emergency word or number, or with call, ring, dial or phone in a message. It can't do voice, taps on other screens, or checks that need a real contact, call or calendar event.
 
 ## ADB regression harness
 

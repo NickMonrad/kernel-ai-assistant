@@ -20,6 +20,7 @@ import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.model.availability.GatedModelStatusRepository
+import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
@@ -35,6 +36,7 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotSpec
+import com.kernel.ai.core.skills.slot.SlotValidationResult
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.skills.slot.WHICH_REMINDER_CANDIDATES
 import com.kernel.ai.core.skills.slot.WHICH_REMINDER_LIST_ID
@@ -42,11 +44,13 @@ import com.kernel.ai.core.skills.slot.WHICH_REMINDER_SELECTION
 import com.kernel.ai.core.skills.slot.WHICH_REMINDER_SLOT
 import com.kernel.ai.core.voice.SpeechStopCoordinator
 import com.kernel.ai.core.voice.StartListeningCuePlayer
+import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceInputEvent
+import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceOutputEvent
 import io.mockk.coEvery
 import io.mockk.every
@@ -162,7 +166,7 @@ class ChatViewModelSlotCapTest {
             ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returns "msg"
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returns "msg"
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
@@ -240,6 +244,7 @@ class ChatViewModelSlotCapTest {
         mealPlannerCoordinator = mealPlannerCoordinator,
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = PlaceQuestionOffers(),
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     /** Opens the time question for an add_reminder the user has already named, as the chat path does. */
@@ -337,5 +342,249 @@ class ChatViewModelSlotCapTest {
         assertFalse(slotFillerManager.hasPendingFor(convId))
         assertEquals(1, captured.size)
         assertEquals("[4]", captured.single()[WHICH_REMINDER_SELECTION])
+    }
+
+    // ── #3031: an emergency call is never an answer. The skill is a recorder, so nothing dials. ──
+
+    private fun recordCalls(): List<Map<String, String>> {
+        val calls = mutableListOf<Map<String, String>>()
+        val skill = mockk<Skill>()
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } coAnswers {
+            calls += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Press call to ring 111.")
+        }
+        every { skillRegistry.get("make_call") } returns skill
+        return calls
+    }
+
+    private fun ask(intentName: String, slotName: String, params: Map<String, String> = emptyMap()) = slotFillerManager.startSlotFill(
+        convId,
+        PendingSlotRequest(intentName = intentName, existingParams = params, missingSlot = SlotSpec(name = slotName, promptTemplate = "And?")),
+    )
+
+    @Test
+    fun `an emergency call drops an open question and runs`() = runTest(dispatcher) {
+        val calls = recordCalls()
+        ask("add_reminder", "time", mapOf("item" to "call the plumber"))
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "Call 111, he's not breathing")
+        advanceUntilIdle()
+
+        assertFalse(slotFillerManager.hasPendingFor(convId))
+        assertEquals(listOf("111"), calls.map { it["contact"] })
+        assertTrue(vm.getConversationAsText().contains("Press call to ring 111."))
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    /** #3064: the phone app opens and no other part of the sentence runs, in either order. The reply names the other part. */
+    @Test
+    fun `an emergency call beside another command is the only part that runs`() = runTest(dispatcher) {
+        for (text in listOf("turn on the torch and call 111", "he's not breathing call 111 and turn on the torch", "turn on the torch. Call 111. I've fallen.")) {
+            val calls = recordCalls()
+            ask("add_reminder", "time", mapOf("item" to "call the plumber"))
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            send(vm, text)
+            advanceUntilIdle()
+
+            assertEquals(listOf("111"), calls.map { it["contact"] }, text)
+            val shown = vm.getConversationAsText()
+            assertTrue(shown.indexOf("Press call to ring 111.") in 0 until shown.indexOf("I haven't done the rest yet: turn on the torch. Ask me again."), shown)
+            assertFalse(slotFillerManager.hasPendingFor(convId))
+        }
+        verify(exactly = 0) { skillRegistry.get("toggle_flashlight_on") }
+        verify(exactly = 0) { skillRegistry.get("run_intent") }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `an emergency call goes past an active meal plan`() = runTest(dispatcher) {
+        val calls = recordCalls()
+        coEvery { mealPlanSessionRepository.hasActiveSessionForConversation(any()) } returns true
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "I need an ambulance")
+        advanceUntilIdle()
+
+        assertEquals(listOf("an ambulance"), calls.map { it["contact"] })
+        io.mockk.coVerify(exactly = 0) { mealPlannerCoordinator.ingestUserMessage(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a dictated message keeps the words, and only a bare emergency call runs`() = runTest(dispatcher) {
+        val calls = recordCalls()
+        val sent = mutableListOf<Map<String, String>>()
+        val sms = mockk<Skill>()
+        every { sms.name } returns "send_sms"
+        coEvery { sms.execute(any()) } coAnswers {
+            sent += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Draft ready.")
+        }
+        every { skillRegistry.get("send_sms") } returns sms
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        ask("send_sms", "message", mapOf("contact" to "Sam"))
+        send(vm, "Dad fell, I need an ambulance")
+        advanceUntilIdle()
+        assertEquals(listOf("Dad fell, I need an ambulance"), sent.map { it["message"] })
+        assertEquals(emptyList<Any?>(), calls)
+
+        ask("send_sms", "message", mapOf("contact" to "Sam"))
+        send(vm, "Call 111!")
+        advanceUntilIdle()
+        assertEquals(1, sent.size)
+        assertEquals(listOf("111"), calls.map { it["contact"] })
+    }
+
+    // ── #3176: after a slot answer, every result type is handled as a command given in one go handles it. ──
+
+    /** What the chat shows for each message: its bubble text and the result on its tool chip. */
+    private fun shownText(vm: ChatViewModel): String = vm.messagesSnapshot.joinToString("\n") { msg ->
+        listOfNotNull(msg.content, msg.toolCall?.resultText).joinToString(" ")
+    }
+
+    /** Stubs a valid slot value and the skill that runs after the answer; [results] are returned in order. */
+    private fun stubSlotAnswer(vararg results: SkillResult) {
+        every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()
+        val skill = mockk<Skill>()
+        every { skill.name } returns "add_reminder"
+        coEvery { skill.execute(any()) } returnsMany results.toList()
+        every { skillRegistry.get("add_reminder") } returns skill
+    }
+
+    /** Answers the open time question, typed or by voice, and lets the turn finish. */
+    private suspend fun TestScope.answerTimeQuestion(vm: ChatViewModel, answer: String, voice: Boolean) {
+        if (voice) {
+            coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+            vm.startVoiceInput()
+            runCurrent()
+            voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Dictation, 1L))
+            voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, answer, captureSessionId = 1L))
+        } else {
+            vm.onInputChanged(answer)
+            vm.sendMessage()
+        }
+        advanceUntilIdle()
+    }
+
+    /** Opens the time question, answers it once, and checks the chat shows [expected] and no slot stays open. */
+    private suspend fun TestScope.slotAnswerShows(result: SkillResult, voice: Boolean, expected: String) {
+        stubSlotAnswer(result)
+        ask("add_reminder", "time", mapOf("item" to "call the plumber"))
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        answerTimeQuestion(vm, "5pm", voice)
+
+        assertTrue(shownText(vm).contains(expected), "voice=$voice shown=${shownText(vm)}")
+        assertFalse(slotFillerManager.hasPendingFor(convId), "voice=$voice")
+    }
+
+    @Test
+    fun `typed slot answer shows a direct reply and leaves no slot open`() = runTest(dispatcher) {
+        slotAnswerShows(SkillResult.DirectReply("Reminder set for 5pm."), voice = false, expected = "Reminder set for 5pm.")
+    }
+
+    @Test
+    fun `voice slot answer shows a direct reply and leaves no slot open`() = runTest(dispatcher) {
+        slotAnswerShows(SkillResult.DirectReply("Reminder set for 5pm."), voice = true, expected = "Reminder set for 5pm.")
+    }
+
+    @Test
+    fun `typed slot answer shows a success and leaves no slot open`() = runTest(dispatcher) {
+        slotAnswerShows(SkillResult.Success("Added it to your reminders."), voice = false, expected = "Added it to your reminders.")
+    }
+
+    @Test
+    fun `voice slot answer shows a success and leaves no slot open`() = runTest(dispatcher) {
+        slotAnswerShows(SkillResult.Success("Added it to your reminders."), voice = true, expected = "Added it to your reminders.")
+    }
+
+    @Test
+    fun `typed slot answer shows a failure and leaves no slot open`() = runTest(dispatcher) {
+        slotAnswerShows(SkillResult.Failure(skillName = "add_reminder", error = "Could not add that reminder."), voice = false, expected = "Could not add that reminder.")
+    }
+
+    @Test
+    fun `voice slot answer shows a failure and leaves no slot open`() = runTest(dispatcher) {
+        slotAnswerShows(SkillResult.Failure(skillName = "add_reminder", error = "Could not add that reminder."), voice = true, expected = "Could not add that reminder.")
+    }
+
+    @Test
+    fun `typed slot answer asks for a missing calendar permission and leaves no slot open`() = runTest(dispatcher) {
+        slotAnswerShows(
+            SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, skillName = "add_reminder"),
+            voice = false,
+            expected = "I need Calendar read and write access to add events.",
+        )
+    }
+
+    @Test
+    fun `voice slot answer asks for a missing calendar permission and leaves no slot open`() = runTest(dispatcher) {
+        slotAnswerShows(
+            SkillResult.CapabilityRequired(CapabilityKey.CalendarWrite, skillName = "add_reminder"),
+            voice = true,
+            expected = "I need Calendar read and write access to add events.",
+        )
+    }
+
+    /** Opens the time question, the skill asks a second question, and the next reply answers that question. */
+    private suspend fun TestScope.slotQuestionIsAnswered(voice: Boolean) {
+        val question = PendingSlotRequest(
+            intentName = "add_reminder",
+            existingParams = mapOf("item" to "call the plumber"),
+            missingSlot = SlotSpec(name = "time", promptTemplate = "Which time did you mean? 5pm or 6pm"),
+        )
+        stubSlotAnswer(SkillResult.SlotQuestion(question), SkillResult.DirectReply("Reminder set for 6pm."))
+        ask("add_reminder", "time", mapOf("item" to "call the plumber"))
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        answerTimeQuestion(vm, "5pm", voice)
+
+        assertTrue(shownText(vm).contains("Which time did you mean? 5pm or 6pm"), "voice=$voice")
+        assertTrue(slotFillerManager.hasPendingFor(convId), "voice=$voice")
+
+        answerTimeQuestion(vm, "6pm", voice)
+
+        assertTrue(shownText(vm).contains("Reminder set for 6pm."), "voice=$voice")
+        assertFalse(slotFillerManager.hasPendingFor(convId), "voice=$voice")
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `typed slot answer that asks a question keeps it open for the next reply`() = runTest(dispatcher) {
+        slotQuestionIsAnswered(voice = false)
+    }
+
+    @Test
+    fun `voice slot answer that asks a question keeps it open for the next reply`() = runTest(dispatcher) {
+        slotQuestionIsAnswered(voice = true)
+    }
+
+    @Test
+    fun `typed slot answer with an unknown skill shows a plain failure and leaves no slot open`() = runTest(dispatcher) {
+        slotAnswerShows(SkillResult.UnknownSkill("add_reminder"), voice = false, expected = "Something went wrong.")
+    }
+
+    @Test
+    fun `voice slot answer with an unknown skill shows a plain failure and leaves no slot open`() = runTest(dispatcher) {
+        slotAnswerShows(SkillResult.UnknownSkill("add_reminder"), voice = true, expected = "Something went wrong.")
+    }
+
+    @Test
+    fun `typed slot answer with a parse error shows a plain failure and leaves no slot open`() = runTest(dispatcher) {
+        slotAnswerShows(SkillResult.ParseError(rawOutput = "{", reason = "bad json"), voice = false, expected = "Something went wrong.")
+    }
+
+    @Test
+    fun `voice slot answer with a parse error shows a plain failure and leaves no slot open`() = runTest(dispatcher) {
+        slotAnswerShows(SkillResult.ParseError(rawOutput = "{", reason = "bad json"), voice = true, expected = "Something went wrong.")
     }
 }

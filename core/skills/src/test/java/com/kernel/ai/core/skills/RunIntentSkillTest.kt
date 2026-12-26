@@ -28,6 +28,19 @@ class RunIntentSkillTest {
     }
 
     @Test
+    fun `a model tool call with a refused destination returns the question and runs nothing (#2979)`() = runTest {
+        val tooLong = "one two three four five six seven eight nine ten eleven twelve thirteen"
+        val result = skill.execute(
+            SkillCall("run_intent", mapOf("intent_name" to "navigate_to", "destination" to tooLong)),
+        )
+
+        val failure = result as? SkillResult.Failure
+        assertNotNull(failure) { "Expected Failure, got $result" }
+        assertTrue(failure.toString().contains("Where would you like to go?"), failure.toString())
+        coVerify(inverse = true) { handler.handle(any(), any()) }
+    }
+
+    @Test
     fun `set timer zero seconds is rejected`() = runTest {
         val result = skill.execute(
             SkillCall("run_intent", mapOf(
@@ -264,7 +277,7 @@ class RunIntentSkillTest {
         val unavailableStubs = setOf("smart_home_on", "smart_home_off")
 
         assertEquals(callable.size, callableSet.size, "The model action definition must not contain duplicates")
-        val chatOnly = setOf("forget_memory", "confirm_forget_memory")
+        val chatOnly = setOf("forget_memory", "confirm_forget_memory", "undo_forget")
         assertEquals(dedicatedTools + unavailableStubs + chatOnly, exclusions.keys)
         assertEquals(NativeIntentHandler.KNOWN_INTENTS, callableSet + exclusions.keys)
         assertTrue(callableSet.intersect(exclusions.keys).isEmpty())
@@ -283,7 +296,7 @@ class RunIntentSkillTest {
             assertTrue("$intent(" in instructions.substringBefore("Excluded:"), "$intent missing from compact catalogue")
         }
         assertTrue(RunIntentSkill.GET_DATE_DIFF_PARAMETER_HELP in instructions)
-        exclusions.filterKeys { it !in setOf("forget_memory", "confirm_forget_memory") }.forEach { (intent, reason) ->
+        exclusions.filterKeys { it !in setOf("forget_memory", "confirm_forget_memory", "undo_forget") }.forEach { (intent, reason) ->
             assertTrue("$intent: $reason" in instructions, "$intent exclusion missing from discovery")
         }
         assertEquals(callable, skill.schema.parameters.getValue("intent_name").enum)

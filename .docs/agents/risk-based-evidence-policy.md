@@ -27,6 +27,7 @@ three-tier risk classification and the minimum evidence expected for each tier.
   - between 21:00 and 06:00 `Australia/Brisbane`, full suites (including alarm-producing ones) are allowed only after the silencing protocol below; check it with `adb -s <serial> shell dumpsys audio | grep -A3 STREAM_ALARM` shows `Muted: true` before starting;
   - Agents may change any device setting on the S21 and S23U without asking (owner decision, 17 Dec 2026). Record the value first. Before releasing the phone's lock, restore settings and Jandal app permissions that would change later runs (font scale, rotation, animation scales, volumes and ringer, runtime permissions and appops); the permission scenario runner assumes a known permission state. Exception: never restore the S23U's `stay_on_while_plugged_in` to `0`; see **Instrumented runs**.
   - All Jandal data on the S21 and S23U is test data (owner decision, 21 Dec 2026, verbatim: "All chats are from testing. None from me."). That covers chats, memories, list items, reminders, alarms and notes. Agents may delete or change it, and should not report such changes as owner data loss. This does not lift the rule above: never uninstall or clear the Play build or the legacy packages.
+  - Don't ask before using these phones for a test (owner, 24 Dec 2026: "You already know you can do whatever you need to with the test devices"). That includes adding made-up contacts and calendar events, and downloading models over Wi-Fi. Save contacts and events on the phone only, not in a synced account, use made-up names and numbers, and delete exactly the ones you added. Still never: a real call, a sent message, an emergency number, the Play build, or a remote account.
   - Other apps' data on these phones: agents may change app settings and permissions, but should not delete other apps' content. Remote accounts (online services) stay out of scope and need authorisation.
   - silencing protocol: record `adb -s <serial> shell settings get global mode_ringer` (0 silent, 1 vibrate, 2 normal), `adb -s <serial> shell settings get global zen_mode`, and `adb -s <serial> shell cmd media_session volume --stream N --get` for N=3 (media), 4 (alarm), 2 (ring), 5 (notification). Then `adb -s <serial> shell cmd audio set-ringer-mode SILENT` (uppercase; lowercase is rejected), `adb -s <serial> shell cmd media_session volume --stream N --set 0` for N=3 and N=5, and `adb -s <serial> shell cmd notification set_dnd on` (total silence; it overrides the S23U `Sleeping` DND schedule). Before starting, confirm `adb -s <serial> shell dumpsys audio | grep -A3 STREAM_ALARM` shows `Muted: true`. Afterwards run `adb -s <serial> shell cmd notification set_dnd off`, restore `zen_mode` to the recorded value, restore the ringer with `cmd audio set-ringer-mode NORMAL|VIBRATE|SILENT` to the recorded mode, and `--set <recorded>` for each stream.
   - known limits on S23U: alarm stream (4) cannot go below 1 (`--set 0` is rejected with "invalid volume index 0 ... [1..15]"; `cmd audio set-volume 4 0` is clamped back to 1). Under total-silence DND the alarm stream reports `Muted: true`; that mute flag is the evidence used. Ring stream (2) `--set 0` fails with a Do Not Disturb SecurityException; ring is silenced by the SILENT ringer mode instead.
@@ -44,7 +45,7 @@ three-tier risk classification and the minimum evidence expected for each tier.
   - If `level` drops between two checks while `USB powered`, `AC powered` or `Wireless powered` is `true` (except a `status: 3` hold at about 80% from Battery protection), the charger can't keep up. Samsung phones often still report `status: 2` (charging) then. Add a 10-minute idle pause after every 20 minutes of generation and say so in the report.
   - The S23U charges on a wireless pad with Battery protection set to Maximum 80%. A `status: 3` (not charging) near 80% is normal, not a fault.
   - Pauses never let the S23U screen time out: keep it awake as described under **Instrumented runs**.
-  - Heat (battery temperature, tenths of °C), non-speed tests: pause at or above 44 °C (`temperature: 440`); resume below 41 °C (`temperature: 410`).
+  - Heat (battery temperature, tenths of °C), non-speed tests: pause at or above 44 °C (`temperature: 440`); resume below 42.5 °C (`temperature: 425`).
   - Heat (battery temperature, tenths of °C), speed and TTFT tests: pause at or above 42 °C (`temperature: 420`); resume below 39 °C (`temperature: 390`). If a run reports any speed or TTFT figure, use this rule. Heat throttles the GPU and skews timing results.
   - Run long GPU work on one phone at a time per agent, and never on the same phone in back-to-back agents without a charge check.
 - **Wake, lock and unlock over adb** (both phones; screen-off tests may run on the S23U, which has no screen-lock PIN; the examples use the S21 serial, so for the S23U substitute `192.168.31.248:5555` (or `RFCW11265XH` over USB)):
@@ -59,6 +60,47 @@ three-tier risk classification and the minimum evidence expected for each tier.
 - **Committed screenshots must never show real names, contacts, calendar entries, birthdays, or messages.** The repo is public; use test data or redact before committing.
 
 This section is the single home for device rules; other docs point here.
+
+---
+
+## Batch testing
+
+Owner decision, 24 Dec 2026: phone tests run per batch, by risk. A phone run costs hours and an extra PR in the same app costs minutes, so small changes share one run and only really risky changes get their own.
+
+### Which changes go together
+
+| Kind of change | How it is tested and merged |
+|---|---|
+| Low risk, or medium risk that CI covers in full | No phone. Merge on review plus CI. |
+| Medium risk, and high risk that is not in the next row | In a batch of about 10 to 15 PRs. |
+| Really risky: calls and emergency requests; Room migrations and anything that deletes or rewrites stored data; model loading, downloads and the inference engine; permissions; release and signing | Alone, or only with PRs it is stacked on. |
+
+If unsure, test it alone and say why in the PR body. Emergency requests are never tried on a phone: they are "alone" for review and unit tests.
+
+### Steps
+
+1. **Collect.** A PR joins a batch when its independent Opus review is clean and its own CI is green. The batch does not replace the review. A stacked PR gets no CI until its base is `dev`. Run its unit tests and lint locally; the batch PR's CI covers the rest.
+2. **Build one app.** Merge the PR heads into `batch/<build>-<n>`, cut from `origin/dev`, in merge order. Never add local-only debug commits. Run the full unit tests, lint and the golden gate on it. Write down the PR numbers, heads and conflict choices.
+3. **One list of checks.** Take from each PR only the checks that need a phone (real model, sound, heat, permissions, Android regex engine). Remove doubles. Name the PR on every row, so that a failure points to its cause.
+4. **Run it.** Typed checks run from a script that sends the message, waits for the reply and compares the reply, the log and the database with what is expected. An agent looks only at the failures. Use one phone, the S23U unless a check needs the S21. Use both only when the model size or the chip matters (S21: E-2B, S23U: E-4B). Voice checks get one session per batch, by day, at normal volume (this overrides "keep media volume low" for that session). One phone listens and the other one plays; never two voice tests at the same time, because the microphones hear each other. Contacts, calendar and downloads get one session per batch.
+5. **Judge.** A failure counts after one repeat. An Opus agent judges unclear ones. Rows with a wrong or missing transcript or typed text are not valid and are repeated.
+6. **Merge.**
+   - Everything passes: open one PR from the batch branch into `dev` and list the PRs in it. Copy every `Closes #N` into its body, and name every changed golden row under `## Unrequested changes`. An Opus agent reviews only the conflict resolutions. If `dev` moved, merge it in and repeat the checks it touches. Phone evidence goes under the batch PR number. After green CI, merge it with a **merge commit**, not a squash. GitHub then marks the PRs in it as merged. Check that it did, and that their issues closed.
+   - Something fails: build the batch branch again without the PR that caused it (and without PRs stacked on it), repeat the checks of the PRs that touch the same code, and merge the rest. The PR that failed goes into the next batch. If no single PR is the cause, build half of the batch at a time until it is found.
+   - If a check can't run yet (for example, the voice session is still due), take that PR and those stacked on it out, rebuild, and merge the rest.
+7. **Keep the list.** Rows that found a fault go into the scripted set that runs on every batch.
+
+### Stacked PRs
+
+- **Avoid the stack.** Branch from `origin/dev` unless the change really needs code from an open PR. Keep stacks to two or three PRs, and say in the PR body what it is stacked on.
+- **A stack stays together.** A PR goes into a batch only with every PR below it, or after those are merged. Merge the heads bottom first.
+- **The riskiest PR decides.** If one PR in a stack is really risky, test that PR and the ones below it first, by themselves. The ones above it join a later batch.
+- **When one fails,** take out that PR and everything above it. The PRs below it can stay.
+- **Room versions** follow the merge order. If a PR with a migration drops out, renumber the later ones before the next app is built. Never install a lower database version over a higher one on a test phone; clear the debug app first, which means downloading its models again.
+- **Before the batch PR merges,** set the base of every stacked PR in it to `dev` (`gh pr edit N --base dev`). GitHub marks a PR as merged only when its commits reach its own base branch. Delete the branches only after that, because deleting a base branch closes the PRs on it.
+- A risky stack that is tested by itself also merges with a merge commit. It keeps the original commits, so the PRs above don't get the false conflicts that a squash causes.
+
+Don't wait for a full batch. When the phones are free, test what is ready.
 
 ---
 

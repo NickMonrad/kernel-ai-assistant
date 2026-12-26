@@ -248,7 +248,7 @@ first words after its own leads decide how far it reaches:
     the line goes into the spoken line too.
 - **"make sure I X" is a payload.** X never runs as a command: it is read as a reminder-style payload
   (coordinator decision, 18 Dec 2026, PR #2730).
-- **`forget_memory` is never joined** (#2581 veto kept): a joined request with a forget clause routes as main does.
+- **`forget_memory` is never joined** (#2581 veto kept): a forget clause beside another command falls through framed, so neither runs (#3040). The chat then asks for one request at a time. The same goes for a save that would take the forget in as text ("remember that X, then forget Y") and for a question in the next sentence ("Forget X. What's the weather?") (#3134).
 - **Clauses with a deterministic result run in order.** A list add, a reminder, an alarm and a message draft all
   have one.
 - **Superseded for PR a2.2 (coordinator decision, 18 Dec 2026, PR #2730): a joined request no longer builds a
@@ -369,7 +369,8 @@ run, and the classifier is never called. Because X goes through the frames, a fr
 **Framed fall-through.**
 
 - A frame that hands the turn to the model returns `FallThrough(bestGuess = null, frame = <verdict>)`. The verdict
-  is one of `Negation`, `Statement`, `Question`, `Message`, `Conditional` or `UnsafeClauses`.
+  is one of `Negation`, `Statement`, `Question`, `Message`, `Conditional` or `UnsafeClauses`. (#3167 adds
+  `BesideCommand`, only on the hand-off beside a clear, harmless command that runs: see `OverheardSpeech`.)
 - **What the caller does with it:**
   - No best guess, so the recovery orchestrator does nothing.
   - Chat treats a framed fall-through as a **non-tool turn**: no tool rules in the prompt. `looksLikeToolQuery` is not
@@ -411,6 +412,13 @@ run, and the classifier is never called. Because X goes through the frames, a fr
 - **Future:** once Jandal has scheduled tasks, a scheduled-task skill takes over `Conditional` verdicts ("if it rains
   tomorrow set an alarm for 6" becomes a scheduled conditional task) without parsing the input again. Until then the
   model answers, with no command attached.
+
+**Amendment (owner, 25 Dec 2026, #2703).** A command with a condition that is a fixed event of the day ("after lunch", "before
+bed", or "after work" at the end) can't run later, so it doesn't run. The router returns a `Conditional` fall-through with
+`FallThrough.later`: the command without its condition, and a question. The chat asks "I can't start a timer later. Do you want
+me to start it now?" and the model gets no turn. A yes straight after the question routes the command as if it had just been
+said, and a no leaves it. Reminders, alarms, events, lists, notes, questions and joined requests keep their routes, and a call for help is never
+held. This stands until Jandal has scheduled tasks. See `LaterAction`.
 
 **The `mutates` flag.**
 
@@ -592,6 +600,8 @@ Answered, 13 Dec 2026:
     becomes a framed fall-through (`Statement` for D7, `Question` for "can I"). The model answers and offers, for example
     "Want me to call Sarah now?", and nothing runs. A test checks that every HIGH contract is blocked in both frames,
     and that the sample set matches the HIGH contracts, so a new HIGH intent needs a sample.
+  - **Exception for emergency calls (#3031, 23 Dec 2026).** "I need to call 111" and "I need an ambulance" do run. They only open
+    the dialler with the number filled in, and the person still has to press call.
 - **D8. "Don't forget <noun phrase>"** (no "to" or "that"): a grocery-shaped item goes to the shopping list, a date
   becomes `save_important_date`, and anything else is a memory. A command never runs (frame 6b).
   - **Derived from D2 and D8, not separately ruled:** a timed noun phrase ("don't forget the dentist at 3
@@ -633,6 +643,10 @@ Answered, 13 Dec 2026:
   one-word "on" or "off" body is not a clause: "text reminders on", "message again running late" fall through to the model.
 - **Frame 9, no draft.** A text head whose recipient does not parse ("text size bigger", "text the group chat") is an
   unframed fall-through, so the older path does not ask for a message. "text my boss" and "text me …" keep the older path.
+- **Frame 9, "saying" and "me" (#2806).** "text saying BODY" never names a recipient called "saying": a family or role word
+  after the last "to" is the recipient, no "to" asks who, and any other "to" is an unframed fall-through. "text me when …" is
+  a Conditional fall-through, and "email me the notes" an unframed one ("email me the weather" still gives the weather).
+  Beside a command such a clause goes to the model and the command still runs, as for "remind me that …".
 - **Frame 10b (list add).** An item that starts with a command verb is held verbatim. A bare "my list" or "the list" gives
   `NeedsSlot(add_to_list, list_name)`. Any other item keeps the older path (quantities, pronouns). A named list keeps its
   list name and the creation name ("to-do list", "to-do").

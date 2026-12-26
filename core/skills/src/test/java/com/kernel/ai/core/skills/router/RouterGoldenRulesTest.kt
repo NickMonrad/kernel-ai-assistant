@@ -35,6 +35,17 @@ class RouterGoldenRulesTest {
     }
 
     @Test
+    fun `a hand-off beside a single clause must be named by the row, and a named one must be there`() {
+        val single = RouteResult.RegexMatch(MatchedIntent("add_to_list", mapOf("item" to "milk")))
+        val clause = RouteResult.Clauses.Clause("add milk", single)
+        val withHandOff = RouteResult.Clauses("add milk. I've fallen.", listOf(clause), RouteResult.FallThrough("I've fallen."))
+        val named = row(addMilk.replace(""""route":"intent"""", """"route":"intent","handOff":true"""))
+        assertTrue(RouterGolden.check(row(addMilk), withHandOff, emptyList())!!.contains("hand-off"))
+        assertNull(RouterGolden.check(named, withHandOff, emptyList()))
+        assertTrue(RouterGolden.check(named, single, emptyList())!!.contains("hand-off"))
+    }
+
+    @Test
     fun `fail fixture - a forbidden intent fails whatever the route`() {
         val fallthroughRow = row(
             """{"id":"t.forbid","phrase":"x","expect":{"route":"fallthrough","forbidden":["set_alarm"]},"status":"pass","source":"owner","review":"reviewed","tags":[]}""",

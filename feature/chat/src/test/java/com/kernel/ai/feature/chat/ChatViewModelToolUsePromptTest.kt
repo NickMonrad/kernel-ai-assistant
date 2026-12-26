@@ -133,7 +133,7 @@ class ChatViewModelToolUsePromptTest {
             val id = firstArg<String>()
             flowOf(ConversationEntity(id = id, title = null, createdAt = 1L, updatedAt = 1L))
         }
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany listOf("user-msg", "assistant-msg")
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany listOf("user-msg", "assistant-msg")
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
         every { chatPreferences.userFontColor } returns flowOf(null)
@@ -200,6 +200,7 @@ class ChatViewModelToolUsePromptTest {
             startListeningCuePlayer = startListeningCuePlayer,
             mealPlanSessionRepository = mealPlanSessionRepository,
             mealPlannerCoordinator = mealPlannerCoordinator,
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
     }
 

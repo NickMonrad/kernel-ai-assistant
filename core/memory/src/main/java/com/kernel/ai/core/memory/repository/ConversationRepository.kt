@@ -72,7 +72,9 @@ class ConversationRepository @Inject constructor(
         content: String,
         thinkingText: String? = null,
         toolCallJson: String? = null,
-    ): String = insertMessage(UUID.randomUUID().toString(), conversationId, role, content, thinkingText, toolCallJson)
+        /** The id the chat shows for this message, so the store and the screen agree (#2939). */
+        messageId: String = UUID.randomUUID().toString(),
+    ): String = insertMessage(messageId, conversationId, role, content, thinkingText, toolCallJson)
 
     private suspend fun insertMessage(
         id: String,
@@ -99,6 +101,61 @@ class ConversationRepository @Inject constructor(
     }
 
     /**
+     * Marks messages as forget commands (#2939), when the forget flow handled their turn. Their embedding rows go in the
+     * same transaction, so a message indexed before it was marked loses its row. Its vector is dropped after the commit.
+     */
+    suspend fun markForgetCommand(messageIds: List<String>) = mark(messageIds, ForgetState.COMMAND)
+
+    /** See [ForgetState.forgets]: read when a turn starts, and given to [markIfForgotSince] when its reply is saved. */
+    fun forgetCount(): Long = ForgetState.forgets()
+
+    /**
+     * Marks the saved reply [messageId] as forgotten when a forget runs now, or ran since its turn began at [forgetCountAtStart]
+     * (#3050). That forget could not see the reply, and the model wrote it from what it knew before. Returns true when it
+     * marked. Call it after the save and before indexing: a forget is then either in the count or finds the saved reply.
+     */
+    suspend fun markIfForgotSince(messageId: String, forgetCountAtStart: Long): Boolean {
+        if (!ForgetState.forgotSince(forgetCountAtStart)) return false
+        mark(listOf(messageId), ForgetState.FORGOTTEN)
+        return true
+    }
+
+    private suspend fun mark(messageIds: List<String>, state: String) = withContext(NonCancellable) {
+        val ids = messageIds.distinct()
+        if (ids.isEmpty()) return@withContext
+        val rowIds = markAndDropRows(ids) {
+            messageDao.markForgetState(ids, state)
+            db.memorySourceDao().deleteForMessages(ids)
+        }
+        ForgetState.changed()
+        dropVectors(rowIds)
+    }
+
+    /**
+     * Records that chat decided not to index [messageIds] (#2988), so a rebuild or a repair does not index them. A rebuild
+     * may have indexed one between its save and this call, so its index row and vector go too.
+     */
+    suspend fun excludeFromIndex(messageIds: List<String>) = withContext(NonCancellable) {
+        if (messageIds.isEmpty()) return@withContext
+        dropVectors(markAndDropRows(messageIds) { messageDao.markIndexExcluded(messageIds) })
+    }
+
+    /** Runs [mark] and deletes the messages' index rows in one transaction. Returns those rows, for [dropVectors]. */
+    private suspend fun markAndDropRows(ids: List<String>, mark: suspend () -> Unit): List<Long> = db.withTransaction {
+        val rows = embeddingDao.getRowIdsForMessages(ids)
+        embeddingDao.deleteForMessages(ids)
+        mark()
+        rows
+    }
+
+    private fun dropVectors(rowIds: List<Long>) = rowIds.forEach { rowId ->
+        runCatching { vectorStore.delete(EmbeddingIndexMigration.MESSAGE_TABLE, rowId) }
+    }
+
+    /** See [ForgetState.version]: changes when any chat's forget marks change in this process (#2939). */
+    fun forgetMarkVersion(): Long = ForgetState.version()
+
+    /**
      * Saves a user message under [userMsgId] and marks its reply in flight, in one transaction (#2389). The caller
      * generates [userMsgId] so it can track the turn before this call returns. The turn is registered as live inside
      * the transaction, before the marker commits, so a restore that sees the marker also sees the turn as live.
@@ -121,6 +178,11 @@ class ConversationRepository @Inject constructor(
     /** Saves a framed user message's hand-off text, which the engine keeps in place of the message (#2668). */
     suspend fun saveEngineContent(userMsgId: String, engineContent: String) {
         messageDao.updateEngineContent(userMsgId, engineContent)
+    }
+
+    /** Saves the native tokens that a replay of the exchange ending in [replyId] takes (#2880). */
+    suspend fun saveExchangeTokens(replyId: String, tokens: Int) {
+        messageDao.updateExchangeTokens(replyId, tokens)
     }
 
     /** Clears the in-flight marker when its turn ends, whatever the outcome. Only clears [userMsgId]'s marker (#2389). */
@@ -171,6 +233,8 @@ class ConversationRepository @Inject constructor(
         // Not cancellable: once the chat's rows are committed, their vectors must follow, even if the caller is cancelled (#2941).
         withContext(NonCancellable) {
             val episodicRowIds = conversationDao.deleteConversationWithEpisodic(conversation)
+            // A forget before this can no longer be undone: what it held may be from this chat (#2960).
+            ForgetUndo.clear()
             deleteEpisodicVectors(episodicRowIds)
         }
     }
@@ -232,6 +296,7 @@ class ConversationRepository @Inject constructor(
         }
         withContext(NonCancellable) {
             val episodicRowIds = conversationDao.deleteArchivedOlderThanWithEpisodic(cutoffMs)
+            if (ids.isNotEmpty()) ForgetUndo.clear()
             deleteEpisodicVectors(episodicRowIds)
         }
     }

@@ -47,4 +47,50 @@ class SpokenClockTest {
         assertEquals("7 o'clock", normalizeSpokenClock("seven o'clock"))
         assertEquals("12:30", normalizeSpokenClock("twelve thirty"))
     }
+
+    @Test
+    fun `half with a digit hour is half past it in a whole reply or after at by until till around (#2993)`() {
+        assertEquals("5:30", normalizeSpokenClock("half 5"))
+        assertEquals("5:30 please", normalizeSpokenClock("half 5 please"))
+        assertEquals("at 5:30", normalizeSpokenClock("at half 5"))
+        assertEquals("by 5:30 pm", normalizeSpokenClock("by half 5 pm"))
+    }
+
+    @Test
+    fun `half with a digit in a sentence or past twelve is left as said (#2993)`() {
+        assertEquals("buy half 2 cakes", normalizeSpokenClock("buy half 2 cakes"))
+        assertEquals("half 13", normalizeSpokenClock("half 13"))
+        assertEquals("5:30", normalizeSpokenClock("half past 5"))
+    }
+
+    @Test
+    fun `half with a digit reads with a day or part of day after it (#2997)`() {
+        assertEquals("5:30 tomorrow", normalizeSpokenClock("half 5 tomorrow"))
+        assertEquals("5:30 on friday", normalizeSpokenClock("half 5 on friday"))
+        assertEquals("5:30 this arvo", normalizeSpokenClock("half 5 this arvo"))
+        assertEquals("5:30 this afternoon", normalizeSpokenClock("half 5 this afternoon"))
+        assertEquals("5:30 in the evening", normalizeSpokenClock("half 5 in the evening"))
+        assertEquals("5:30 in the morning", normalizeSpokenClock("half 5 in the morning"))
+        assertEquals("5:30 tonight", normalizeSpokenClock("half 5 tonight"))
+        assertEquals("5:30 today", normalizeSpokenClock("half 5 today"))
+        assertEquals("5:30 o'clock", normalizeSpokenClock("half 5 o'clock"))
+        assertEquals("5:30 or so", normalizeSpokenClock("half 5 or so"))
+    }
+
+    @Test
+    fun `half with a digit reads with a day or clock word before it (#2997)`() {
+        assertEquals("tomorrow 5:30", normalizeSpokenClock("tomorrow half 5"))
+        assertEquals("on friday 5:30", normalizeSpokenClock("on friday half 5"))
+        assertEquals("about 5:30", normalizeSpokenClock("about half 5"))
+        assertEquals("before 5:30", normalizeSpokenClock("before half 5"))
+        assertEquals("after 5:30", normalizeSpokenClock("after half 5"))
+        assertEquals("for 5:30", normalizeSpokenClock("for half 5"))
+    }
+
+    @Test
+    fun `half with a digit in a sentence without a clock or day word stays as said (#2997)`() {
+        assertEquals("buy half 2 cakes", normalizeSpokenClock("buy half 2 cakes"))
+        assertEquals("cut half 3 slices tomorrow", normalizeSpokenClock("cut half 3 slices tomorrow"))
+        assertEquals("half 13 tomorrow", normalizeSpokenClock("half 13 tomorrow"))
+    }
 }

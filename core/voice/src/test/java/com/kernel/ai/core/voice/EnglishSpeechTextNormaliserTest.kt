@@ -334,6 +334,26 @@ class EnglishSpeechTextNormaliserTest {
     }
 
     @Test
+    fun every_emergency_number_is_read_digit_by_digit_after_a_call_word() {
+        val spoken = mapOf("111" to "one one one", "000" to "zero zero zero", "911" to "nine one one", "112" to "one one two", "999" to "nine nine nine")
+        for ((number, words) in spoken) {
+            for (verb in listOf("Call", "Ring", "Dial")) assertEquals("$verb $words.", kokoroText("$verb $number."))
+            assertEquals("Press call to ring $words.", kokoroText("Press call to ring $number."))
+            assertEquals("I couldn't open the phone app. Ring $words yourself.", kokoroText("I couldn't open the phone app. Ring $number yourself."))
+        }
+    }
+
+    @Test
+    fun other_numbers_after_a_call_word_and_quantities_are_not_emergency_numbers() {
+        for (text in listOf("Ring 1112.", "911 people", "It cost \$911.", "In 1999 it rained.", "It cost \$999.")) {
+            val read = kokoroText(text)
+            for (digits in listOf("one one one", "nine one one", "nine nine nine")) assertEquals(false, digits in read, "$text → $read")
+        }
+        assertEquals("nine hundred and eleven people", kokoroText("911 people"))
+        assertEquals("In nineteen ninety nine it rained.", kokoroText("In 1999 it rained."))
+    }
+
+    @Test
     fun output_has_no_digits_or_phonemiser_symbols_for_the_covered_forms() {
         val inputs = listOf(
             "Mon 23 Nov: 27°C, 92% rain, 1999, 7:05 am, \$3.50, 2 500 ml",
