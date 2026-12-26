@@ -216,9 +216,6 @@ object EmergencyCall {
     /** The target that this [part] asks for, read alone. */
     fun askedIn(part: String): String? = requestAtEnd(part) ?: commandAtStart(part) ?: ANY_SERVICE.takeIf { HELP_RE.matches(withoutStops(part)) || HELP_RE.matches(withoutStops(withoutLeads(part))) }
 
-    /** True when a part of [text] is only "Emergency", "send help" or the like: "Emergency, call 105". */
-    fun criesForHelp(text: String): Boolean = text.length <= RouterClauses.PASTE_CHARS && text.split(PART_END_RE).any { askedIn(it) == ANY_SERVICE }
-
     /**
      * The target of a call in [part] that no word directly before it negates, reports or gives to someone else. What the words further
      * before mean is for the caller: "how do I do CPR call 111" and "when Mum fell she hit her head call an ambulance" ask for one.
@@ -674,7 +671,6 @@ object EmergencyCall {
     private val SEARCH_RE = Regex("""^(?:(?:please|jandal|hey\s+jandal|(?:can|could)\s+you)[\s,]++)*+(?:google|search|look\s+up)\b""", CASE)
     private val HOW_TO_RE = Regex("""^how\s+(?:do|can)\s+(?:i|we|you)\b""", CASE)
 
-    private val PART_END_RE = Regex("""[,.!?;]|\sand\s""", CASE)
     private val JOIN_RE = Regex("""[\s,;]+(?:and\s+then|and\s+also|and|then)\s+""", CASE)
     private val BREAK_RE = Regex("""[.,!?;]+\s+""")
     private val SENTENCE_BREAK_RE = Regex("""[.!?;]+\s+""")

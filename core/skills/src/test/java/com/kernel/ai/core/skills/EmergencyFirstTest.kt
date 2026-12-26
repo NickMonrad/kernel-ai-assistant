@@ -166,24 +166,18 @@ class EmergencyFirstTest {
     /** #2990: "Emergency" names nobody, so it opened the local number and not the one that was said. */
     @Test
     fun `the number or the service that is said is the one that opens`() {
-        val said = mapOf("111" to "111", "000" to "000", "911" to "911", "999" to "999", "112" to "112", "105" to "105", "one one one" to "111", "the police" to "the police", "an ambulance" to "an ambulance", "the fire brigade" to "the fire brigade")
+        val said = mapOf("111" to "111", "000" to "000", "911" to "911", "999" to "999", "112" to "112", "one one one" to "111", "the police" to "the police", "an ambulance" to "an ambulance", "the fire brigade" to "the fire brigade")
         for ((name, contact) in said) for (phrase in listOf(
             "Emergency, call $name", "Emergency! Call $name!", "This is an emergency, call $name", "It's an emergency, please call $name now", "Send help, call $name",
             "Call $name, this is an emergency", "Emergency, he fell. Call $name.", "Hey Jandal, emergency, call $name",
-        )) assertEquals(contact, ((router.route(phrase) as? RouteResult.RegexMatch)?.intent)?.takeIf { it.intentName == "make_call" }?.params?.get("contact"), phrase)
+        )) assertEquals(contact, opens(phrase), phrase)
         assertEquals("911", opens("Emergency! 911!"))
         assertEquals("the police", opens("Emergency, I need the police"))
         assertEquals("911", opens("Call the police, call 911"))
         assertEquals("111 / I haven't done the rest yet: turn on the torch. Ask me again.", opens("Emergency, call 111 and turn on the torch"))
-        for (phrase in listOf("Emergency!", "This is an emergency", "Send help", "Emergency, don't call 105", "Emergency. If it isn't urgent, call 105", "Emergency, she told him to run and call 105", "Emergency, text Tom: call 105"))
+        // 105 is no emergency number: it needs an unlocked phone and dials at once. So "Emergency" stays the call, which only opens the phone app.
+        for (phrase in listOf("Emergency!", "This is an emergency", "Send help", "Emergency, call 105", "Emergency! Call 105!", "Emergency, call 021 555 0199", "Emergency, call Mum"))
             assertEquals("emergency services", opens(phrase)?.substringBefore(" /"), phrase)
-    }
-
-    /** #3031, #2990: an open question ends for it, also with a number that is no emergency number. */
-    @Test
-    fun `emergency with any number is a call for help and no answer`() {
-        for (text in listOf("Emergency, call 105", "Emergency, call 105 and turn on the torch", "Emergency, call 911")) assertTrue(router.isEmergencyCall(text, answerTo = "contact"), text)
-        for (text in listOf("Call 105", "Call 0800 111 222", "Call the police station", "Call Mum")) assertEquals(false, router.isEmergencyCall(text, answerTo = "contact"), text)
     }
 
     @Test

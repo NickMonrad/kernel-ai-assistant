@@ -6786,11 +6786,11 @@ class QuickIntentRouter(
     fun isEmergencyCall(text: String, answerTo: String? = null): Boolean {
         if (answerTo != null && !EmergencyCall.mayCall(text)) return false
         if (answerTo in RouterLeads.PAYLOAD_SLOTS || answerTo in DICTATED_NAME_SLOTS) return EmergencyCall.isOnlyCall(text)
-        val routed = route(text)
-        val call = (routed as? RouteResult.Clauses)?.let { it.emergencyCall ?: it.clauses.singleOrNull()?.result } ?: routed
-        val intent = (call as? RouteResult.RegexMatch)?.intent ?: return false
-        // "Emergency, call 105" is a call for help too, although 105 is no emergency number.
-        return isEmergencyCall(intent) || intent.intentName == "make_call" && EmergencyCall.criesForHelp(text)
+        return when (val routed = route(text)) {
+            is RouteResult.Clauses -> routed.emergencyCall != null
+            is RouteResult.RegexMatch -> isEmergencyCall(routed.intent)
+            else -> false
+        }
     }
 
     private val DICTATED_NAME_SLOTS = setOf("item", "title", "label")
