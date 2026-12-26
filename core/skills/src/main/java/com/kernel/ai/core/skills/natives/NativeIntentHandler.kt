@@ -46,6 +46,7 @@ import com.kernel.ai.core.memory.lists.ListsDataChanged
 import com.kernel.ai.core.memory.entity.ListNameEntity
 import com.kernel.ai.core.memory.repository.ForgetProfileChangedException
 import com.kernel.ai.core.memory.repository.ForgetState
+import com.kernel.ai.core.memory.repository.ForgetUndoNote
 import com.kernel.ai.core.memory.repository.ListMutationRepository
 import com.kernel.ai.core.memory.repository.ListMutationBlockedException
 import com.kernel.ai.core.memory.dao.NoteDao
@@ -68,6 +69,11 @@ import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_AT
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ASKED_NANOS
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_CONFIRM
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_KEYS
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_LIST
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_OPTIONS
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SPOKEN
+import com.kernel.ai.core.skills.slot.ContactChoiceOption
+import com.kernel.ai.core.skills.slot.quietIfLocked
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_NUMBER
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.ContactChoiceResolver
@@ -117,6 +123,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import com.kernel.ai.core.inference.diagnostics.IntentOutcome
@@ -188,6 +195,7 @@ interface ClockAlertController {
  *   save_memory             — Saves content to long-term core memory (params: content)
  *   forget_memory           — Finds the saved memory that best matches the phrase and asks for a yes; deletes nothing (params: query)
  *   confirm_forget_memory   — Deletes the memories the last forget_memory question held, after a yes (params: memory_ids; chat only)
+ *   undo_forget             — Brings back what the last forget removed, for a short time (params: reply_id, optional; chat only)
  *   set_brightness          — Sets screen brightness (params: value?, direction?, is_percent?)
  */
 @Singleton
@@ -304,6 +312,7 @@ class NativeIntentHandler @Inject constructor(
                 "save_memory" -> saveMemory(params, route, sourceMessageIds)
                 "forget_memory" -> forgetMemory(params, route, sourceMessageIds)
                 "confirm_forget_memory" -> ForgetState.whileForgetting { confirmForgetMemory(params) }
+                "undo_forget" -> undoForget(params)
                 "create_note" -> createNote(params)
                 "list_notes" -> listNotes()
                 "set_brightness" -> setBrightness(params)
@@ -419,7 +428,7 @@ class NativeIntentHandler @Inject constructor(
         }
 
         internal val KNOWN_INTENTS = setOf(
-            "forget_memory", "confirm_forget_memory",
+            "forget_memory", "confirm_forget_memory", "undo_forget",
             "toggle_flashlight_on", "toggle_flashlight_off",
             "send_email", "send_sms", "make_call",
             "set_alarm", "cancel_alarm",
@@ -501,6 +510,9 @@ class NativeIntentHandler @Inject constructor(
                 ?: return SkillResult.Failure("send_email", "I can't find that contact's email now. Say the name again.")
             else -> withContext(Dispatchers.IO) { resolveContactEmailMatch(contact) }
         }
+        if (choiceId == null && !looksLikeEmailAddress(contact) && emailMatch?.strength != ContactMatchStrength.EXACT) {
+            relativeQuestion("send_email", contact, params, route, email = true)?.let { return it }
+        }
         // Review r3 H1: a confirmed name that is no contact (an address, a number) never reaches the composer.
         if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && emailMatch?.contactId.isNullOrEmpty()) {
             return SkillResult.Failure("send_email", unboundConfirmMessage(contact, "email", "address"))
@@ -543,7 +555,7 @@ class NativeIntentHandler @Inject constructor(
         return try {
             context.startActivity(intent)
             SkillResult.Success(
-                if (recipient.isEmpty()) "Email composer opened for $contact with no address chosen." else "Email composer opened to $recipient.",
+                if (recipient.isEmpty()) "Email composer opened for ${params[CONTACT_CHOICE_NAME] ?: contact} with no address chosen." else "Email composer opened to $recipient.",
             )
         } catch (e: ActivityNotFoundException) {
             SkillResult.Failure(
@@ -595,8 +607,173 @@ class NativeIntentHandler @Inject constructor(
                 CONTACT_CHOICE_ASKED_NANOS to ContactChoiceResolver.monotonicNanos().toString(),
             ) + (number?.takeIf { it.isNotBlank() }?.let { mapOf(CONTACT_CHOICE_NUMBER to it) }.orEmpty()),
             missingSlot = SlotSpec(name = CONTACT_CHOICE_SLOT, promptTemplate = "Did you mean {$CONTACT_CHOICE_NAME}?"),
-        ),
+        ).quietIfLocked(),
     )
+
+    // ── Close family words (#3054) ───────────────────────────────────────────
+
+    /** A contact that fits a family word. [target] is its phone number, or its email address (blank when none is preferred). */
+    private data class Relative(val contactId: String, val name: String, val target: String)
+
+    /** What a family word finds when no single contact has it exactly. */
+    private sealed interface RelativeLookup {
+        /** Nothing for this step: the caller goes on as before. */
+        data object None : RelativeLookup
+
+        data class Ask(val fits: List<Relative>) : RelativeLookup
+
+        /** The one contact that fits has no number (or no email address). */
+        data class NoDetail(val name: String) : RelativeLookup
+    }
+
+    /**
+     * Asks who is meant by a family word ("gran") when only close words are saved ("Granny", "Nana Jones") or several contacts
+     * fit (#3054). Null when this step has nothing to ask. The caller comes here only when no exact name was found; a saved
+     * nickname always goes first. Nothing is started before the answer, and a model call gets no names.
+     */
+    private suspend fun relativeQuestion(
+        skillName: String,
+        said: String,
+        params: Map<String, String>,
+        route: IntentRoute,
+        email: Boolean = false,
+    ): SkillResult? {
+        val word = ContactLookupRecovery.relationshipWordOf(said) ?: return null
+        if (contactAliasRepository.lookup(aliasKey(said)) != AliasLookup.None) return null
+        val found = withContext(Dispatchers.IO) { relativesFor(word, said, email) }
+        if (found is RelativeLookup.NoDetail) {
+            return noDetailResult(skillName, found.name, if (email) "email address" else "phone number", route)
+        }
+        val all = (found as? RelativeLookup.Ask)?.fits ?: return null
+        if (route == IntentRoute.LLM_TOOL) return contactNotFound(skillName, said, route = route)
+        val fits = all.filterNot { it.name.equals(params[CONTACT_CHOICE_REFUSED], ignoreCase = true) }
+        val asked = params - CONTACT_CHOICE_CONFIRM
+        return when (fits.size) {
+            0 -> SkillResult.Failure(skillName, "I couldn't find $said.")
+            1 -> contactChoiceQuestionFor(skillName, asked, fits[0].contactId, fits[0].name, fits[0].target.takeIf { !email })
+            else -> severalContactsQuestion(skillName, asked, word, fits, email)
+        }
+    }
+
+    /** "I found more than one mum: Mum Jane or Mum Susan. Who do you mean?" The reply picks one (ContactChoiceResolver). */
+    private fun severalContactsQuestion(
+        skillName: String,
+        params: Map<String, String>,
+        word: String,
+        fits: List<Relative>,
+        email: Boolean,
+    ): SkillResult.SlotQuestion {
+        val options = fits.map { ContactChoiceOption(it.contactId, it.name, relativeLabel(it, fits, email), it.target.takeIf { !email }) }
+        val spoken = options.take(CONTACT_CHOICE_SPOKEN).map { it.label } +
+            listOfNotNull("someone else".takeIf { options.size > CONTACT_CHOICE_SPOKEN })
+        return SkillResult.SlotQuestion(
+            PendingSlotRequest(
+                intentName = skillName,
+                existingParams = params + mapOf(
+                    CONTACT_CHOICE_OPTIONS to ContactChoiceOption.toJson(options),
+                    CONTACT_CHOICE_LIST to spoken.dropLast(1).joinToString(", ") + " or " + spoken.last(),
+                    CONTACT_CHOICE_ASKED_AT to LocalDateTime.now().toString(),
+                    CONTACT_CHOICE_ASKED_NANOS to ContactChoiceResolver.monotonicNanos().toString(),
+                ),
+                missingSlot = SlotSpec(
+                    name = CONTACT_CHOICE_SLOT,
+                    promptTemplate = "I found more than one $word: {$CONTACT_CHOICE_LIST}. Who do you mean?",
+                ),
+            ).quietIfLocked(),
+        )
+    }
+
+    /** The name, with the end of the number (or the address) when another contact has the same name. */
+    private fun relativeLabel(one: Relative, all: List<Relative>, email: Boolean): String {
+        val namesakes = all.filter { ContactNameFolding.fold(it.name) == ContactNameFolding.fold(one.name) }
+        if (namesakes.size == 1 || one.target.isBlank()) return one.name
+        if (email) return "${one.name} at ${one.target}"
+        // Four digits, so an answer never reads as an emergency number.
+        val ending = phoneKey(one.target).takeLast(4)
+        val clash = namesakes.count { phoneKey(it.target).endsWith(ending) } > 1
+        return if (clash) "${one.name} on ${one.target}" else "${one.name} ending $ending"
+    }
+
+    /**
+     * The contacts that fit [word], best first. Contacts that have the word itself as an exact match come alone; otherwise
+     * every contact with the word or a close one ([ContactLookupRecovery.hasCloseFamilyWord]) is asked about.
+     */
+    private fun relativesFor(word: String, said: String, email: Boolean): RelativeLookup = try {
+        val requestedKey = normalizeScoringKey(said)
+        val words = ContactLookupRecovery.closeFamilyWords(word)
+        fun scored(name: String): ScoredContactName? = scoreContactNameMatch(requestedKey, name)
+            ?: ScoredContactName(0, ContactMatchStrength.CLOSE, wholeName = false)
+                .takeIf { ContactLookupRecovery.hasCloseFamilyWord(word, name) }
+
+        val people = if (email) {
+            contactCandidates(
+                tokens = words,
+                column = ContactsContract.CommonDataKinds.Email.DISPLAY_NAME_PRIMARY,
+                read = { selection, args -> queryContactEmailCandidates(selection, args) },
+                scores = { scored(it.displayName) != null },
+            ).groupBy { it.contactId }.map { (id, rows) ->
+                Relative(id, rows.first().displayName, selectPreferredEmailCandidate(rows)?.emailAddress.orEmpty())
+            }
+        } else {
+            contactCandidates(
+                tokens = words,
+                column = ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                read = { selection, args -> queryContactPhoneCandidates(selection, args) },
+                scores = { scored(it.displayName) != null },
+            ).groupBy { it.contactId }.map { (id, rows) ->
+                val phone = rows.sortedWith(preferredPhone).first()
+                Relative(id, phone.displayName, phone.phoneNumber)
+            }
+        }
+        val ranked = people.filter { it.contactId.isNotEmpty() }
+            .mapNotNull { person -> scored(person.name)?.let { person to it } }
+        val exact = ranked.filter { it.second.strength == ContactMatchStrength.EXACT }
+        val best = exact.maxByOrNull { it.second.score }?.second
+        val withoutIt = withoutDetail(said, best, ranked.map { it.first.name })
+        val fits = (if (best == null) ranked else exact.filter { it.second.score == best.score })
+            .sortedWith(compareByDescending<Pair<Relative, ScoredContactName>> { it.second.score }.thenBy { it.first.name })
+            .map { it.first }
+            // One person saved twice, with the same name and number, is one choice.
+            .distinctBy { if (it.target.isBlank()) it.contactId else sameNameSpelling(it.name) to phoneOrAddressKey(it.target, email) }
+        Log.d(TAG, "Family word lookup: ${fits.size} fit")
+        when {
+            // "Gran" is saved without a number: that contact is meant, not "Granny".
+            withoutIt is WithoutDetail.Meant -> RelativeLookup.None
+            fits.isEmpty() -> relativeWithoutDetail(word, words)
+            // One exact contact is not this step's to ask about.
+            best != null && fits.size == 1 -> RelativeLookup.None
+            else -> RelativeLookup.Ask(fits)
+        }
+    } catch (e: SecurityException) {
+        Log.w(TAG, "READ_CONTACTS permission not granted — cannot look for a family word")
+        RelativeLookup.None
+    } catch (e: Exception) {
+        Log.w(TAG, "Family word lookup failed (${e::class.simpleName})")
+        RelativeLookup.None
+    }
+
+    private fun phoneOrAddressKey(target: String, email: Boolean): String =
+        if (email) target.trim().lowercase() else phoneKey(target)
+
+    /** The only contact with a close word, when nobody that fits has a number (or an address). */
+    private fun relativeWithoutDetail(word: String, words: List<String>): RelativeLookup {
+        val fits: (String) -> Boolean = {
+            ContactLookupRecovery.hasWholeWord(word, it) || ContactLookupRecovery.hasCloseFamilyWord(word, it)
+        }
+        val names = contactCandidates(
+            tokens = words,
+            column = ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+            read = { selection, args -> queryContactDisplayNames(selection, args) },
+            scores = fits,
+        ).filter(fits)
+        val only = names.singleOrNull()?.takeIf { !ContactLookupRecovery.hasWholeWord(word, it) } ?: return RelativeLookup.None
+        return RelativeLookup.NoDetail(only)
+    }
+
+    /** Which of a contact's numbers is used: the default one, then a mobile. */
+    private val preferredPhone = compareByDescending<ContactPhoneCandidate> { it.isSuperPrimary }
+        .thenByDescending { it.isPrimary }
+        .thenByDescending { it.phoneType == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE }
 
     /**
      * A confirmed name that matches no single contact (review r3 H1). A name that matches several contacts says so, and
@@ -661,18 +838,20 @@ class NativeIntentHandler @Inject constructor(
         null
     }
 
-    /** The email for the contact the user confirmed, re-read by id (#2980). Null when gone or renamed. */
+    /**
+     * The email for the contact the user confirmed, re-read by id (#2980). Null when gone or renamed. The address is blank when
+     * the contact has several and none is preferred, so the composer opens without one, as for an exact name (#3054).
+     */
     private fun resolveContactEmailById(contactId: String, expectedName: String?): EmailMatch? = try {
-        val picked = selectPreferredEmailCandidate(
-            queryContactEmailCandidates(
-                selection = "${ContactsContract.CommonDataKinds.Email.CONTACT_ID} = ?",
-                selectionArgs = arrayOf(contactId),
-            ),
+        val emails = queryContactEmailCandidates(
+            selection = "${ContactsContract.CommonDataKinds.Email.CONTACT_ID} = ?",
+            selectionArgs = arrayOf(contactId),
         )
-        if (picked == null || (expectedName != null && picked.displayName != expectedName)) {
+        val name = emails.firstOrNull()?.displayName
+        if (name == null || (expectedName != null && name != expectedName)) {
             null
         } else {
-            EmailMatch(picked.emailAddress, picked.displayName, contactId, ContactMatchStrength.EXACT)
+            EmailMatch(selectPreferredEmailCandidate(emails)?.emailAddress.orEmpty(), name, contactId, ContactMatchStrength.EXACT)
         }
     } catch (e: SecurityException) {
         Log.w(TAG, "READ_CONTACTS permission not granted — cannot re-read the confirmed contact's email", e)
@@ -803,6 +982,9 @@ class NativeIntentHandler @Inject constructor(
                 ?: return SkillResult.Failure("send_sms", "I can't find that contact now. Say the name again.")
         }
         val match = byChoice ?: contact?.takeIf { choiceId == null }?.let { withContext(Dispatchers.IO) { resolveContactMatch(it) } }
+        if (choiceId == null && contact != null && match?.strength != ContactMatchStrength.EXACT) {
+            relativeQuestion("send_sms", contact, params, route)?.let { return it }
+        }
         // Review r3 H1: a confirmed name that is no contact (a number, an address) never reaches the composer.
         if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && match?.contactId.isNullOrEmpty()) {
             return SkillResult.Failure("send_sms", unboundConfirmMessage(contact.orEmpty(), "text", "number"))
@@ -1952,6 +2134,9 @@ class NativeIntentHandler @Inject constructor(
                 ?: return SkillResult.Failure("make_call", "I can't find that contact now. Say the name again.")
         } else {
             withContext(Dispatchers.IO) { resolveContactMatch(contact) }
+        }
+        if (choiceId == null && !looksLikeNumber && match?.strength != ContactMatchStrength.EXACT) {
+            relativeQuestion("make_call", contact, params, route)?.let { return it }
         }
         // Review r3 H1: a confirmed number ("5", "111") is no contact: it never reaches the dialler.
         if (choiceId == null && params[CONTACT_CHOICE_CONFIRM] != null && match?.contactId.isNullOrEmpty()) {
@@ -4792,7 +4977,9 @@ class NativeIntentHandler @Inject constructor(
         forgetMemoryPending.offer(ask)
         forgetMemoryPending.lastOutcome = ForgetOutcome.QUESTION
         memoryRepository.forgetAsked()
-        return SkillResult.DirectReply(savedNote + ForgetMemoryReplies.question(ask, changes))
+        val shown = savedNote + ForgetMemoryReplies.question(ask, changes)
+        val spoken = savedNote + ForgetMemoryReplies.question(ask, changes, spoken = true)
+        return SkillResult.DirectReply(shown, spokenSummary = spoken.takeIf { it != shown })
     }
 
     /**
@@ -4829,6 +5016,7 @@ class NativeIntentHandler @Inject constructor(
                     (if (changed == 0) ForgetMemoryReplies.ALREADY_GONE else ForgetMemoryReplies.changedMemories(changed)) + notSaved,
                 )
             }
+            val dates = deletion.dates.mapNotNull { importantDateRepository.findByLabel(it.label) }
             val (profileEdit, profileRest) = withContext(Dispatchers.Default) { now.profileEdit(deletion) to now.profileRest(deletion) }
             try {
                 memoryRepository.forgetMemoriesAndMessages(
@@ -4836,6 +5024,12 @@ class NativeIntentHandler @Inject constructor(
                     episodicIds = deletion.memories.filterNot { it.isCore }.map { it.id } + deletion.summaries.map { it.row.id },
                     messageIds = deletion.messages.map { it.id },
                     profile = profileEdit,
+                    undo = ForgetUndoNote(
+                        memoryIds = deletion.memories.map { it.id }.toSet(),
+                        summaryIds = deletion.summaries.map { it.row.id }.toSet(),
+                        dates = dates,
+                        replacement = now.replacement?.let { new -> memoryRepository.getAllCoreMemories().find { it.id == new.id }?.content },
+                    ),
                 )
             } catch (e: ForgetProfileChangedException) {
                 return SkillResult.DirectReply(ForgetMemoryReplies.PROFILE_CHANGED)
@@ -4854,12 +5048,39 @@ class NativeIntentHandler @Inject constructor(
                     dates = deletion.dates,
                     datesFailed = datesFailed,
                     profileRemoved = deletion.profile,
-                ) + notSaved,
+                ) + notSaved + ForgetMemoryReplies.CAN_UNDO,
             )
         } catch (e: Exception) {
             forgetMemoryPending.clear()
             throw e
         }
+    }
+
+    /**
+     * Brings back what the last forget removed (#2960). `reply_id` is the message that a bare "undo" follows: only the forget
+     * of that reply is undone. On a locked phone the reply says nothing of what is back. Leaving the chat does not stop it
+     * halfway: the copy is used up by then, so a saved date that is not back would be lost.
+     */
+    private suspend fun undoForget(params: Map<String, String>): SkillResult = withContext(NonCancellable) {
+        forgetMemoryPending.lastOutcome = ForgetOutcome.NOT_ACTED
+        val done = try {
+            memoryRepository.undoForget(params[ForgetMemoryPending.PARAM_REPLY_ID])
+        } catch (e: Exception) {
+            Log.e(TAG, "undoing a forget failed: ${e.javaClass.simpleName}")
+            return@withContext SkillResult.DirectReply(ForgetMemoryReplies.UNDO_FAILED)
+        } ?: return@withContext SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_TO_UNDO)
+        forgetMemoryPending.lastOutcome = ForgetOutcome.UNDONE
+        val (datesBack, datesLost) = done.dates.partition { date ->
+            try {
+                importantDateRepository.restore(date)
+            } catch (e: Exception) {
+                Log.e(TAG, "saving a date again failed: ${e.javaClass.simpleName}")
+                false
+            }
+        }
+        SkillResult.DirectReply(
+            ForgetMemoryReplies.undone(done, datesBack.map(::forgetDate), datesLost.map(::forgetDate), showsContent = !LockedActionGate.isLockedNow()),
+        )
     }
 
     /**

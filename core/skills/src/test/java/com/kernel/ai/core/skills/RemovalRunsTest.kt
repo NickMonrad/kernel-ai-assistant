@@ -69,7 +69,7 @@ class RemovalRunsTest {
     @Test
     fun `every tool is sorted into removing or not removing`() {
         val notRemoving = setOf(
-            "forget_memory", "toggle_flashlight_on", "toggle_flashlight_off", "send_email", "send_sms", "make_call", "set_alarm", "set_timer",
+            "forget_memory", "undo_forget", "toggle_flashlight_on", "toggle_flashlight_off", "send_email", "send_sms", "make_call", "set_alarm", "set_timer",
             "list_timers", "get_timer_remaining", "start_stopwatch", "resume_stopwatch", "lap_stopwatch", "get_stopwatch_status",
             "create_calendar_event", "get_battery", "get_time", "get_date", "toggle_dnd_on", "toggle_dnd_off", "set_volume", "set_brightness",
             "toggle_wifi", "toggle_bluetooth", "toggle_airplane_mode", "toggle_hotspot", "play_media", "play_media_album",

@@ -37,7 +37,7 @@ class VoiceCommandHandler @Inject constructor(
         when (val result = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed) {
             is QuickIntentRouter.RouteResult.RegexMatch -> {
                 Log.d(TAG, "VoiceCommandHandler: RegexMatch → ${result.intent.intentName}")
-                if (result.intent.intentName == "start_meal_planner" || result.intent.intentName == "forget_memory") {
+                if (result.intent.intentName in setOf("start_meal_planner", "forget_memory", "undo_forget")) {
                     navigator.navigateToChat(context, transcript)
                 } else {
                     executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_REGEX, emergencyNote)

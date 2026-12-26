@@ -15,6 +15,7 @@ import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.turn.isInterruptedTurnNotice
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -128,6 +129,8 @@ class EmbeddingIndexMigration @Inject constructor(
      * memory. A message chat left out has no row and is never listed here.
      */
     @Volatile private var failedMessageIds: Set<String> = emptySet()
+    /** Messages whose index row is back without a vector (#2960). After a restart the integrity check finds those rows. */
+    private val indexAgainIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     @Volatile private var retryNotBeforeMs = 0L
     @Volatile private var integrityRetryNotBeforeMs = 0L
 
@@ -137,7 +140,7 @@ class EmbeddingIndexMigration @Inject constructor(
      */
     suspend fun ensureCurrent(): Boolean = when (inspect()) {
         State.CURRENT -> {
-            if (failedMessageIds.isNotEmpty()) startRepair()
+            if (hasMessagesToIndex()) startRepair()
             startIntegrityOnce()
             true
         }
@@ -154,6 +157,17 @@ class EmbeddingIndexMigration @Inject constructor(
             retryNotBeforeMs = elapsedMs() + RETRY_BACKOFF_MS
             false
         }
+    }
+
+    private fun hasMessagesToIndex(): Boolean = failedMessageIds.isNotEmpty() || indexAgainIds.isNotEmpty()
+
+    /**
+     * Makes the vectors of what an undo brought back (#2960), in the background: the memory rows that are marked unvectorized,
+     * and [messageIds], whose index rows are back.
+     */
+    suspend fun indexAgain(messageIds: Collection<String>) {
+        indexAgainIds += messageIds
+        ensureCurrent()
     }
 
     /**
@@ -358,12 +372,14 @@ class EmbeddingIndexMigration @Inject constructor(
     private suspend fun runRepair(): Boolean = repairLock.withLock {
         val state = inspect()
         if (state == State.UNKNOWN) return@withLock false
-        if (state == State.CURRENT && failedMessageIds.isEmpty()) return@withLock true
+        if (state == State.CURRENT && !hasMessagesToIndex()) return@withLock true
         // Nothing is cleared until the embedder can produce vectors, so an unloaded model keeps the old indexes.
         if (!embeddingReady()) return@withLock false
 
         var failed = 0
         var failedMessages: Set<String> = emptySet()
+        // Only these leave the set: an undo during this pass can add more.
+        val again = indexAgainIds.toSet()
         if (state == State.REBUILD) {
             val resuming = modelPreferences.getEmbeddingIndexIdentity() == REBUILDING_IDENTITY
             if (resuming) createMissingTables() else startFreshRebuild()
@@ -381,11 +397,12 @@ class EmbeddingIndexMigration @Inject constructor(
             // A message written after the last pass and before the identity was recorded is indexed here (#2940 B2).
             failedMessages = failedMessages + indexMessages(skipIndexed = true).failed
             failed += repairUnvectorizedRows()
-        } else if (failedMessageIds.isNotEmpty()) {
+        } else if (failedMessageIds.isNotEmpty() || again.isNotEmpty()) {
             // Only the messages whose row failed to write are retried; a message chat left out is not.
-            failedMessages = indexMessages(skipIndexed = true, only = failedMessageIds).failed
+            failedMessages = indexMessages(skipIndexed = true, only = failedMessageIds + again).failed
         }
         failedMessageIds = failedMessages
+        indexAgainIds -= again
         failed + failedMessages.size == 0
     }
 
