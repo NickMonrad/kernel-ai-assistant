@@ -2400,7 +2400,7 @@ class ChatViewModel @Inject constructor(
             kernelAIToolSet.saveReportInTurn() == STATE_NOT_KEPT -> withoutStateClaims(reply)
             else -> null
         }
-        return checked ?: if (saveFailed) replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), confirmations) else reply
+        return checked ?: if (saveFailed) replyAfterRefusedSave(reply, userAskedForSave(), forgetNotDone() ?: kernelAIToolSet.saveReportInTurn(), confirmations) else reply
     }
 
     /** The app said its line about the code in a message of its own in this turn, after a command that ran (#3167). */
@@ -2499,8 +2499,12 @@ class ChatViewModel @Inject constructor(
 
     /** What the user sees when the model wrote nothing and no tool has a result to show. After a refused save they asked for, that is the refusal. */
     private fun blankReplyText(): String =
-        kernelAIToolSet.takeIf { it.saveFailedInTurn() && userAskedForSave() }?.saveReportInTurn()?.takeIf { it.isNotBlank() }
+        forgetNotDone().takeIf { kernelAIToolSet.saveFailedInTurn() } ?: kernelAIToolSet.takeIf { it.saveFailedInTurn() && userAskedForSave() }?.saveReportInTurn()?.takeIf { it.isNotBlank() }
             ?: "I lost my train of thought there — could you say that again?"
+
+    /** The model tried to keep a request to forget as a memory (#3179). The user asked for no save, so the reply is about the forget. */
+    private fun forgetNotDone(): String? =
+        UnexecutedDataChange.FORGET_REQUEST.honestReply.takeIf { !userAskedForSave() && (turnClaims?.forget ?: ForgetWording.Asked.NO) != ForgetWording.Asked.NO }
 
     /** The model wrote a fact from the message as a save, only as text, in some pass of this turn (#3208). [withDroppedSave] says so when nothing ran. */
     private var saveDropped = false
@@ -2659,7 +2663,8 @@ class ChatViewModel @Inject constructor(
         if (failure.error != SAVE_NOT_SUPPORTED && failure.error != SECRET_NOT_SAVED && failure.error != STATE_NOT_KEPT) return null
         val answer = ToolCallExtractor.saveMemoryCall(raw)?.let { raw.removeRange(it.range).trim() }.orEmpty()
         val honest = if (failure.error == SECRET_NOT_SAVED) codeReply(answer, otherActionRan = false) else if (failure.error == STATE_NOT_KEPT) withoutStateClaims(answer) else null
-        return honest ?: if (answer.isBlank()) failure.error else replyAfterRefusedSave(answer, userAskedForSave(), failure.error, "")
+        val report = forgetNotDone() ?: failure.error
+        return honest ?: if (answer.isBlank()) report else replyAfterRefusedSave(answer, userAskedForSave(), report, "")
     }
 
     private fun saveReported(): Boolean =
