@@ -5447,7 +5447,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "save_memory",
             regex = Regex(
-                """^(?:(?:can|could|would)\s+you\s+|please\s+)?(?:save|store|keep)\s+(?:(?:to|in)\s+memory(?:\s+that)?|that(?!\s+(?:to|in|into|on|as|for|down)\b|\s+(?:notes?|lists?|ones?|answers?|recipes?)\b))\s*[:\-–]?\s*(.+)""",
+                """^(?:(?:can|could|would)\s+you\s+|please\s+)?(?:save|store|keep)\s+(?:(?:to|in)\s+memory(?:\s+that)?|that(?!\s+(?:to|in|into|on|as|for|down)\b|\s+(?:notes?|lists?|ones?|answers?|recipes?)\b))\s*[:\-–]?\s*(?=.*[\p{L}\p{N}])(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
