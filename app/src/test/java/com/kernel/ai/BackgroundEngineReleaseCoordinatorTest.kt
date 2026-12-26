@@ -6,7 +6,11 @@ import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.hardware.HardwareProfile
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
 import com.kernel.ai.core.inference.hardware.HardwareTier
+import com.kernel.ai.core.voice.HeldWakeTranscript
 import com.kernel.ai.core.voice.SpeechStopCoordinator
+import com.kernel.ai.core.voice.WakeOverlayChannel
+import com.kernel.ai.core.voice.WakeWordHandoff
+import com.kernel.ai.core.voice.voiceSpeedCheckLock
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -17,6 +21,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -24,7 +30,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -40,9 +45,14 @@ class BackgroundEngineReleaseCoordinatorTest {
         val generating: MutableStateFlow<Boolean>,
         val held: MutableStateFlow<Boolean>,
         val scope: CoroutineScope,
+        val alarm: BackgroundReleaseAlarm,
+        val backend: MutableStateFlow<BackendType?>,
     )
 
     private val delayMs = LOW_POWER_BACKGROUND_RELEASE_DELAY_MS
+
+    /** Time the coroutine timer did not count: the process was frozen or the CPU slept (#3264). */
+    private var cpuSleptMs = 0L
 
     private fun profile(tier: HardwareTier) = HardwareProfile(
         tier = tier,
@@ -63,12 +73,14 @@ class BackgroundEngineReleaseCoordinatorTest {
         ready: MutableStateFlow<Boolean>,
         generating: MutableStateFlow<Boolean>,
         held: MutableStateFlow<Boolean>,
+        backend: MutableStateFlow<BackendType?>,
     ): InferenceEngine =
         mockk<InferenceEngine>(relaxed = true).also {
             every { it.isReady } returns ready
             every { it.isGenerating } returns generating
             every { it.isHeld } returns held // #2692: a multi-call job between its model calls
             every { it.releaseForMemoryPressure() } answers { ready.value = false }
+            every { it.activeBackend } returns backend
         }
 
     private fun speech(speaking: MutableStateFlow<Boolean>): SpeechStopCoordinator =
@@ -87,27 +99,26 @@ class BackgroundEngineReleaseCoordinatorTest {
         held: MutableStateFlow<Boolean> = MutableStateFlow(false),
     ): Handle {
         val ready = MutableStateFlow(true)
-        val engine = engine(ready, generating, held)
-        val coordinator = BackgroundEngineReleaseCoordinator(detector(tier), engine, speech(speaking))
+        val backend = MutableStateFlow<BackendType?>(BackendType.GPU)
+        val engine = engine(ready, generating, held, backend)
+        val alarm = mockk<BackgroundReleaseAlarm>(relaxed = true)
+        val coordinator = BackgroundEngineReleaseCoordinator(detector(tier), engine, speech(speaking), alarm)
+        coordinator.elapsedRealtime = { testScheduler.currentTime + cpuSleptMs }
         val foreground = MutableStateFlow(true)
         coordinator.foreground = foreground
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         coordinator.scope = scope
         coordinator.start()
-        return Handle(coordinator, engine, foreground, ready, generating, held, scope)
+        return Handle(coordinator, engine, foreground, ready, generating, held, scope, alarm, backend)
     }
 
     // ── Tier-dependent delay (#2674) ──────────────────────────────────────────
 
     @Test
-    fun `LOW_POWER gets the prompt background release delay`() {
-        assertEquals(LOW_POWER_BACKGROUND_RELEASE_DELAY_MS, lowPowerBackgroundReleaseDelayMs(HardwareTier.LOW_POWER))
-    }
-
-    @Test
-    fun `FLAGSHIP and MID_RANGE keep the memory-pressure path only`() {
-        assertNull(lowPowerBackgroundReleaseDelayMs(HardwareTier.FLAGSHIP))
-        assertNull(lowPowerBackgroundReleaseDelayMs(HardwareTier.MID_RANGE))
+    fun `LOW_POWER keeps the prompt delay and the other tiers share one longer delay`() {
+        assertEquals(10_000L, backgroundReleaseDelayMs(HardwareTier.LOW_POWER))
+        assertEquals(BACKGROUND_RELEASE_DELAY_MS, backgroundReleaseDelayMs(HardwareTier.MID_RANGE))
+        assertEquals(BACKGROUND_RELEASE_DELAY_MS, backgroundReleaseDelayMs(HardwareTier.FLAGSHIP))
     }
 
     // ── Guard rule (#2674) ────────────────────────────────────────────────────
@@ -117,6 +128,14 @@ class BackgroundEngineReleaseCoordinatorTest {
         assertTrue(backgroundReleaseBlocked(isGenerating = true, isSpeaking = false, voiceTurnPending = false))
         assertTrue(backgroundReleaseBlocked(isGenerating = false, isSpeaking = true, voiceTurnPending = false))
         assertTrue(backgroundReleaseBlocked(isGenerating = false, isSpeaking = false, voiceTurnPending = true))
+        assertTrue(
+            backgroundReleaseBlocked(
+                isGenerating = false,
+                isSpeaking = false,
+                voiceTurnPending = false,
+                speedCheckRunning = true,
+            ),
+        )
         assertFalse(backgroundReleaseBlocked(isGenerating = false, isSpeaking = false, voiceTurnPending = false))
     }
 
@@ -187,28 +206,188 @@ class BackgroundEngineReleaseCoordinatorTest {
         }
     }
 
+    // ── Every tier (#3264) ────────────────────────────────────────────────────
+
+    /** Runs [block] with a coordinator for each tier that uses [BACKGROUND_RELEASE_DELAY_MS]. */
+    private fun onLargerTiers(block: suspend TestScope.(Handle) -> Unit) =
+        listOf(HardwareTier.MID_RANGE, HardwareTier.FLAGSHIP).forEach { tier ->
+            runTest {
+                val h = start(tier)
+                try {
+                    block(h)
+                } finally {
+                    h.scope.cancel()
+                }
+            }
+        }
+
+    /** The engine survives the last ms of a full delay that starts now, and is released at its end. */
+    private fun TestScope.assertReleasedAfterFullDelay(h: Handle) {
+        runCurrent()
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS - 1)
+        runCurrent()
+        verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+        advanceTimeBy(1)
+        runCurrent()
+        verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+    }
+
     @Test
-    fun `FLAGSHIP does not release on background`() = runTest {
-        val h = start(HardwareTier.FLAGSHIP)
+    fun `MID_RANGE and FLAGSHIP release after the longer delay`() = onLargerTiers { h ->
+        h.foreground.value = false
+        assertReleasedAfterFullDelay(h)
+    }
+
+    @Test
+    fun `MID_RANGE and FLAGSHIP keep the engine when the user is back in time`() = onLargerTiers { h ->
+        h.foreground.value = false
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS - 1)
+        h.foreground.value = true
+        advanceTimeBy(3 * BACKGROUND_RELEASE_DELAY_MS)
+        verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+        verify { h.alarm.cancel() }
+    }
+
+    @Test
+    fun `MID_RANGE and FLAGSHIP wait for a reply and start the delay again when it ends`() = onLargerTiers { h ->
+        h.generating.value = true
+        h.foreground.value = false
+        advanceTimeBy(3 * BACKGROUND_RELEASE_DELAY_MS)
+        h.generating.value = false
+        assertReleasedAfterFullDelay(h)
+    }
+
+    @Test
+    fun `a model load in the background is not touched and the delay starts when it is ready`() = onLargerTiers { h ->
+        h.ready.value = false
+        h.foreground.value = false
+        advanceTimeBy(3 * BACKGROUND_RELEASE_DELAY_MS)
+        h.ready.value = true
+        assertReleasedAfterFullDelay(h)
+    }
+
+    @Test
+    fun `a Hey Jandal capture with no activity on screen blocks the release`() = onLargerTiers { h ->
+        h.foreground.value = false
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS - 500) // the capture starts between two polls, just before the release
+        WakeOverlayChannel.begin()
         try {
-            h.foreground.value = false
-            advanceTimeBy(2 * delayMs) // bounded, so a broken gate fails here instead of hanging in advanceUntilIdle
+            advanceTimeBy(3 * BACKGROUND_RELEASE_DELAY_MS)
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
         } finally {
-            h.scope.cancel()
+            WakeOverlayChannel.end()
+        }
+        advanceTimeBy(BACKGROUND_RELEASE_RECHECK_MS + BACKGROUND_RELEASE_DELAY_MS)
+        runCurrent()
+        verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+    }
+
+    @Test
+    fun `a Hey Jandal transcript held for a tap blocks the release`() = onLargerTiers { h ->
+        WakeWordHandoff.hold(HeldWakeTranscript(wakeToken = 1L, text = "question", heldAtMs = 0L))
+        try {
+            h.foreground.value = false
+            advanceTimeBy(3 * BACKGROUND_RELEASE_DELAY_MS)
+            verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+        } finally {
+            WakeWordHandoff.dropAll()
         }
     }
 
     @Test
-    fun `MID_RANGE does not release on background`() = runTest {
-        val h = start(HardwareTier.MID_RANGE)
-        try {
+    fun `a voice speed check blocks the release`() = onLargerTiers { h ->
+        voiceSpeedCheckLock.withLock {
             h.foreground.value = false
-            advanceTimeBy(2 * delayMs) // bounded, so a broken gate fails here instead of hanging in advanceUntilIdle
+            advanceTimeBy(3 * BACKGROUND_RELEASE_DELAY_MS)
             verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
-        } finally {
-            h.scope.cancel()
         }
+        advanceTimeBy(BACKGROUND_RELEASE_RECHECK_MS + BACKGROUND_RELEASE_DELAY_MS)
+        runCurrent()
+        verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+    }
+
+    @Test
+    fun `a blocker the poll never sees delays the release but does not lose it`() = onLargerTiers { h ->
+        h.foreground.value = false
+        runCurrent()
+        // Polls run at whole seconds. The lock is held only around the moment the delay ends, between two polls.
+        advanceTimeBy(500)
+        h.generating.value = true
+        runCurrent()
+        h.generating.value = false
+        runCurrent() // the delay now ends at 60.5 s
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS - 100)
+        voiceSpeedCheckLock.withLock {
+            advanceTimeBy(200)
+            runCurrent()
+        }
+        verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS)
+        runCurrent()
+        verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+    }
+
+    // ── The alarm that thaws a frozen process (#3264) ─────────────────────────
+
+    @Test
+    fun `the alarm is set for the delay and releases when the coroutine timer stood still`() = onLargerTiers { h ->
+        h.foreground.value = false
+        runCurrent()
+        verify(exactly = 1) { h.alarm.schedule(BACKGROUND_RELEASE_DELAY_MS) }
+
+        cpuSleptMs = BACKGROUND_RELEASE_DELAY_MS
+        val hold = launch { h.coordinator.onAlarm() }
+        runCurrent()
+        cpuSleptMs = 0L
+        verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+        assertTrue(hold.isActive) // the process stays thawed until the native close is done
+
+        h.backend.value = null
+        runCurrent()
+        assertTrue(hold.isCompleted)
+    }
+
+    @Test
+    fun `an alarm left over from an earlier wait does not release early`() = onLargerTiers { h ->
+        h.foreground.value = false
+        runCurrent()
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS / 2)
+        val hold = launch { h.coordinator.onAlarm() }
+        runCurrent()
+        verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+
+        advanceTimeBy(BACKGROUND_RELEASE_ALARM_HOLD_MS)
+        runCurrent()
+        assertTrue(hold.isCompleted) // the hold is bounded
+    }
+
+    @Test
+    fun `an alarm that arrives after the user is back does not release`() = onLargerTiers { h ->
+        h.foreground.value = false
+        runCurrent()
+        cpuSleptMs = BACKGROUND_RELEASE_DELAY_MS
+        h.foreground.value = true
+        val hold = launch { h.coordinator.onAlarm() }
+        runCurrent()
+        cpuSleptMs = 0L
+        verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+        assertTrue(hold.isCompleted)
+    }
+
+    @Test
+    fun `the alarm stays set while a reply runs, so a frozen reply can go on`() = onLargerTiers { h ->
+        h.generating.value = true
+        h.foreground.value = false
+        advanceTimeBy(2 * BACKGROUND_RELEASE_DELAY_MS + 1)
+        verify(exactly = 3) { h.alarm.schedule(BACKGROUND_RELEASE_DELAY_MS) }
+        verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+    }
+
+    @Test
+    fun `no alarm is set in the foreground`() = onLargerTiers { h ->
+        advanceTimeBy(3 * BACKGROUND_RELEASE_DELAY_MS)
+        verify(exactly = 0) { h.alarm.schedule(any()) }
     }
 
     @Test

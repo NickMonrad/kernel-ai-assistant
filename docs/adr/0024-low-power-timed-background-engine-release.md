@@ -119,3 +119,16 @@ Revisit the delay if #2691 is fixed, because then warm turns could reuse the cac
 - Embedding and classifier models are not released by this path. Only the chat engine is.
 - The remaining acceptance for #2674 is tracked in #2690 (per-state regression check, Play vitals P90,
   the Android 17 MemoryLimiter check, and the bitmap audit). The delay decision is made (see "Decision: the delay").
+
+## Amendment, 26 Dec 2026: every tier (#3264)
+
+The alternative "Apply the timed release on every tier" was rejected because larger phones were thought to have the
+headroom. Measurements on #3264 say otherwise. On the S23U (12 GB, E-4B) `TRIM_MEMORY_BACKGROUND` did not arrive within
+10 minutes, 2 to 5 GB stayed taken, and Android closed other apps.
+
+- MID_RANGE and FLAGSHIP now release after `BACKGROUND_RELEASE_DELAY_MS`. Its value (60 s) is a placeholder until the
+  owner chooses one. LOW_POWER keeps 10 s.
+- More work blocks the release: a "Hey Jandal" question being captured or held for a tap, and a voice speed check.
+- A coroutine timer stands still while Android has the cached process frozen, so an inexact alarm backs it up
+  (`BackgroundReleaseAlarm`).
+- The teardown after a release runs under `initializationMutex`.

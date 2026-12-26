@@ -1802,7 +1802,7 @@ class LiteRtInferenceEngine @Inject constructor(
     override fun releaseForMemoryPressure() {
         if (!_isReady.value) return // Already unloaded — nothing to do
         if (_isGenerating.value) return // Don't interrupt active generation
-        // #2674 LOW-4: the LOW_POWER timer and onTrimMemory can both call this. Hold generationMutex across the
+        // #2674 LOW-4: the background timer and onTrimMemory can both call this. Hold generationMutex across the
         // flip, so a generation cannot start between the checks and the flip, and claim the ready flag with a
         // compare-and-set, so only one caller tears the engine down.
         if (!generationMutex.tryLock()) {
@@ -1825,26 +1825,32 @@ class LiteRtInferenceEngine @Inject constructor(
         _evictionEvents.tryEmit(Unit) // Notify observers before async teardown
         _conversationEpoch.update { it + 1 }
         CoroutineScope(LlmDispatcher + SupervisorJob()).launch {
-            // #2665 MEDIUM: cancel the survival timer and reset the proof state with the engine,
-            // before the teardown suspends on the native closes.
-            killGuardSurvivalJob?.cancel()
-            // L1 (#2665): the release cancels the survival timer before the M3 proof completes.
-            // The process was healthy enough to handle the release, so a later cached-process kill
-            // is not an FP32-init kill: clear the marker but keep the back-off retries.
-            if (killGuardFloat32ProofPending) {
-                persistFloat32KillGuard(float32KillGuardOnRelease(readFloat32KillGuardState()))
+            // #3264: under initializationMutex, so a user who comes back at this moment cannot start a load between the
+            // flag above and this teardown. If a load did get in first, it closed the old engine itself
+            // (closeUnreadyNativeState), and the engine here is the new one: leave it alone.
+            initializationMutex.withLock {
+                if (_isReady.value) return@withLock
+                // #2665 MEDIUM: cancel the survival timer and reset the proof state with the engine,
+                // before the teardown suspends on the native closes.
+                killGuardSurvivalJob?.cancel()
+                // L1 (#2665): the release cancels the survival timer before the M3 proof completes.
+                // The process was healthy enough to handle the release, so a later cached-process kill
+                // is not an FP32-init kill: clear the marker but keep the back-off retries.
+                if (killGuardFloat32ProofPending) {
+                    persistFloat32KillGuard(float32KillGuardOnRelease(readFloat32KillGuardState()))
+                }
+                killGuardFloat32ProofPending = false
+                activeEngineActivation = null
+                val conv = detachConversation()
+                safeCancel(conv)
+                safeClose(conv, "conversation")
+                safeClose(engine, "engine")
+                installedConfig = null
+                engine = null
+                _activeBackend.value = null
+                chatConfig = null
+                Log.i(TAG, "Engine released due to memory pressure")
             }
-            killGuardFloat32ProofPending = false
-            activeEngineActivation = null
-            val conv = detachConversation()
-            safeCancel(conv)
-            safeClose(conv, "conversation")
-            safeClose(engine, "engine")
-            installedConfig = null
-            engine = null
-            _activeBackend.value = null
-            chatConfig = null
-            Log.i(TAG, "Engine released due to memory pressure")
         }
     }
 
