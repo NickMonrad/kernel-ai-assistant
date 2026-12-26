@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.RequestedDay
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.natives.isAmbiguousCalendarTime
@@ -8,11 +9,15 @@ import com.kernel.ai.core.skills.natives.resolveCalendarDateReply
 import java.time.Clock
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /** The bare hour a create_calendar_event am/pm question asks about, kept in the pending params (#2510). */
 private const val CALENDAR_HOUR_PARAM = CalendarSlotExtractor.CALENDAR_HOUR_KEY
+
+/** The questions whose answer is a day or a time. */
+private val DAY_SLOTS = setOf("day", "date", "time")
 
 /**
  * State machine that manages multi-turn slot-filling for quick intents in conversation mode.
@@ -116,6 +121,12 @@ class SlotFillerManager @Inject constructor(
         now: LocalDateTime = LocalDateTime.now(),
     ): SlotFillResult {
         val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+        // #3240: "8am the day after tomorrow" is not tomorrow. The answer to another question, such as a message, keeps its words.
+        // "In 2 days" is still asked again (#2982).
+        if (pending.missingSlot.name in DAY_SLOTS && message.contains("tomorrow", ignoreCase = true)) {
+            RequestedDay.asWeekday(message, Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC))
+                ?.let { return onUserReply(conversationId, it, validationRegistry, now) }
+        }
         val reminderReply = scheduleSlotReply(
             pending.intentName,
             pending.missingSlot.name,

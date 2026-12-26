@@ -1,0 +1,124 @@
+package com.kernel.ai.core.skills
+
+import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.slot.PendingSlotRequest
+import com.kernel.ai.core.skills.slot.SlotFillResult
+import com.kernel.ai.core.skills.slot.SlotFillerManager
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
+import java.time.LocalDateTime
+
+/** #3240: "the day after tomorrow" was set for tomorrow. Monday 14 December, morning and afternoon: the day is Wednesday. */
+class DayAfterTomorrowTest {
+
+    private val clocks = listOf("2026-12-14T09:00:00", "2026-12-14T15:00:00").map(LocalDateTime::parse)
+
+    private fun route(text: String, now: LocalDateTime = clocks[1]) = QuickIntentRouter(clock = { now }).route(text)
+
+    private fun params(route: RouteResult): Map<String, String> = when (route) {
+        is RouteResult.RegexMatch -> route.intent.params
+        is RouteResult.NeedsSlot -> route.intent.params
+        else -> emptyMap()
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "remind me the day after tomorrow at 8 to pay the rent",
+            "remind me the day after tomorrow to pay the rent",
+            "remind me to pay the rent the day after tomorrow",
+            "remind me to pay the rent at 8am the day after tomorrow",
+            "remind me to pay the rent on the day after tomorrow at 8am",
+            "Remind me to pay the rent day after tomorrow at 8am.",
+            "remind me at 8am the day after tomorrow to pay the rent",
+            "set a reminder for the day after tomorrow to pay the rent",
+            "remind me to pay the rent in two days",
+            "remind me to pay the rent in 2 days at 8am",
+            "remind me to pay the rent at 8am in two days' time",
+            "remind me in two days to pay the rent",
+        ],
+    )
+    fun `a reminder`(text: String) = clocks.forEach {
+        assertEquals("wednesday" to "pay the rent", params(route(text, it)).let { p -> p["day"] to p["item"] })
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "set an alarm for 7am the day after tomorrow",
+            "set an alarm for the day after tomorrow at 7am",
+            "set an alarm the day after tomorrow at 7am",
+            "wake me up at 7 the day after tomorrow",
+            "wake me up day after tomorrow at 7am",
+            "set an alarm for 7am in two days",
+        ],
+    )
+    fun `an alarm`(text: String) = clocks.forEach {
+        assertEquals(mapOf("day" to "wednesday", "hours" to "7", "minutes" to "0", "time" to "7:00"), params(route(text, it)))
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "add dentist to my calendar the day after tomorrow at 2pm, Dentist",
+        "add dentist to my calendar at 2pm day after tomorrow, Dentist",
+        "schedule a meeting with mum the day after tomorrow at 2pm, Meeting With Mum",
+        "add dentist to my calendar in two days at 2pm, Dentist",
+    )
+    fun `a calendar event`(text: String, title: String) = clocks.forEach {
+        assertEquals(listOf("wednesday", title, "2pm"), params(route(text, it)).let { p -> listOf(p["date"], p["title"], p["time"]) })
+    }
+
+    @Test
+    fun `each part of a joined request`() {
+        val both = route("set an alarm for 7am the day after tomorrow and text mum I'll see her the day after tomorrow") as RouteResult.Clauses
+        assertEquals("wednesday", params(both.clauses[0].result)["day"])
+        assertEquals("I'll see her the day after tomorrow", params(both.clauses[1].result)["message"])
+    }
+
+    @ParameterizedTest
+    @CsvSource("three, thursday", "3, thursday", "four, friday", "five, saturday", "six, sunday")
+    fun `in some days`(count: String, day: String) =
+        assertEquals(day, params(route("remind me to pay the rent at 8am in $count days"))["day"])
+
+    /** Words that are sent, saved or asked keep what the user said. */
+    @Test
+    fun `other requests keep the words`() {
+        assertEquals("I'll see her the day after tomorrow", params(route("text mum I'll see her the day after tomorrow"))["message"])
+        assertEquals("the party is the day after tomorrow", params(route("remember that the party is the day after tomorrow"))["content"])
+        assertEquals("pay the rent, it's due in two days", params(route("remind me to pay the rent, it's due in two days"))["item"])
+        assertEquals("water the plants in two days or less", params(route("remind me to water the plants in two days or less"))["item"])
+    }
+
+    /** With a second day in the message it is not clear which one is meant. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "remind me tomorrow and the day after tomorrow at 8am to take my pills",
+            "remind me the day after tomorrow at quarter to five this arvo to call mum",
+        ],
+    )
+    fun `two days stay with the model`(text: String) = assertEquals(true, route(text) is RouteResult.FallThrough)
+
+    @Test
+    fun `the answer to the time question keeps the day`() {
+        val ask = route("remind me to pay the rent the day after tomorrow") as RouteResult.NeedsSlot
+        val manager = SlotFillerManager(IntentContractRegistry())
+        manager.startSlotFill("c", PendingSlotRequest(ask.intent.intentName, ask.intent.params, ask.missingSlot))
+        val done = manager.onUserReply("c", "8am", now = clocks[1]) as SlotFillResult.Completed
+        assertEquals("wednesday" to "8:00", done.params["day"] to done.params["time"])
+    }
+
+    /** "8am the day after tomorrow" as the answer to "What time …?". */
+    @Test
+    fun `the day in the answer`() {
+        val ask = route("remind me to pay the rent") as RouteResult.NeedsSlot
+        val manager = SlotFillerManager(IntentContractRegistry())
+        manager.startSlotFill("c", PendingSlotRequest(ask.intent.intentName, ask.intent.params, ask.missingSlot))
+        val reply = manager.onUserReply("c", "8am the day after tomorrow", now = clocks[1])
+        assertEquals("wednesday" to "8:00", (reply as? SlotFillResult.Completed)?.params.orEmpty().let { it["day"] to it["time"] }, "$reply")
+    }
+}

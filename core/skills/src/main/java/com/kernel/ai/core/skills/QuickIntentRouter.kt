@@ -6862,7 +6862,23 @@ class QuickIntentRouter(
      * command block. A clause routes through here too, so each clause gets the result it would get said alone.
      */
     internal fun routeSingle(input: String): RouteResult =
-        correctedTimeRoute(input) ?: routeSingleUncorrected(input)
+        routeDaysAhead(input) ?: correctedTimeRoute(input) ?: routeSingleUncorrected(input)
+
+    /**
+     * #3240: "the day after tomorrow" was read as "tomorrow". Only what is set on a day takes the weekday. A text, a memory or a
+     * question keeps the user's words.
+     */
+    private fun routeDaysAhead(input: String): RouteResult? {
+        val text = RequestedDay.asWeekday(input, calendarClock()) ?: return null
+        val routed = correctedTimeRoute(text) ?: routeSingleUncorrected(text)
+        val intent = (routed as? RouteResult.RegexMatch)?.intent ?: (routed as? RouteResult.NeedsSlot)?.intent ?: return null
+        val day = when (intent.intentName) {
+            "add_reminder", "set_alarm" -> intent.params["day"]
+            "create_calendar_event" -> intent.params["date"]
+            else -> null
+        }
+        return routed.takeIf { day != null }
+    }
 
     /**
      * The single-request route without the self-correction step (#2659). The payload command block and the smart-home guard

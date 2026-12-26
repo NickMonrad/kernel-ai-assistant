@@ -55,6 +55,25 @@ internal sealed interface RequestedDay {
             return if (dates.isEmpty()) None else dates.singleOrNull()?.let(::One) ?: Unclear
         }
 
+        private val DAYS_AHEAD = Regex(
+            "\\b(?:the )?day after tomorrow\\b|(?<!\\bdue |\\bis |['\u2019]s )\\bin (two|three|four|five|six|[2-6]) days\\b(?:['\u2019]? time\\b)?",
+            RegexOption.IGNORE_CASE,
+        )
+        private val COUNT = listOf("two", "three", "four", "five", "six")
+
+        /**
+         * [message] with "the day after tomorrow" or "in three days" as the weekday it is, which every pattern reads (#3240). Null when
+         * there is no such day, or when the message names another day too.
+         */
+        fun asWeekday(message: String, clock: Clock): String? {
+            val said = DAYS_AHEAD.find(message) ?: return null
+            val count = said.groupValues[1].lowercase()
+            val ahead = if (count.isEmpty()) 2 else count.toIntOrNull() ?: (COUNT.indexOf(count) + 2)
+            val date = LocalDate.now(clock).plusDays(ahead.toLong())
+            val text = message.replaceRange(said.range, date.dayOfWeek.name.lowercase())
+            return text.takeIf { find(it.lowercase(), clock) == One(date) }
+        }
+
         /** The different days in [message]. Null stands for one without a clear date. */
         fun dates(message: String, clock: Clock): List<LocalDate?> {
             val text = TE_REO_DAY.replace(message) { TE_REO.getValue(it.groupValues[1].ifEmpty { it.groupValues[2] }) }

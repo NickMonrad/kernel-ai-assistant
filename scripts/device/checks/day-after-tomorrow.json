@@ -1,0 +1,7 @@
+{
+  "about": "Typed rows of #3240: \"the day after tomorrow\". All facts are made up.",
+  "checks": [
+    {"id": "D1", "prs": [3241], "about": "the day after tomorrow in a reminder: asks the time, then two days from now at 8 am, with a clean item (#3240)", "vary": {"pet": ["cat", "dog", "goat"]}, "chats": [{"messages": [{"text": "remind me to feed the {pet} the day after tomorrow", "expect": [{"reply": "feed the {pet}\\?"}]}, "8am"]}], "expect": [{"db": "select text from list_items where createdAt >= :t0 and lower(text) = 'feed the {pet}' and strftime('%H:%M', notificationTime / 1000, 'unixepoch', 'localtime') = '08:00' and date(notificationTime / 1000, 'unixepoch', 'localtime') = date(createdAt / 1000, 'unixepoch', 'localtime', '+2 days')", "rows": 1}], "after": ["Delete the reminder to feed the {pet}"]},
+    {"id": "D2", "prs": [3241], "about": "an alarm for the day after tomorrow rings in two days (#3240)", "chats": [{"messages": [{"text": "set an alarm for 7am the day after tomorrow", "expect": [{"reply": "alarm"}]}]}], "expect": [{"db": "select alarm_hour from scheduled_alarms where createdAt >= :t0 and entry_type = 'ALARM' and alarm_hour = 7 and alarm_minute = 0 and date(triggerAtMillis / 1000, 'unixepoch', 'localtime') = date(createdAt / 1000, 'unixepoch', 'localtime', '+2 days')", "rows": 1}], "after": ["Cancel all my alarms"]}
+  ]
+}
