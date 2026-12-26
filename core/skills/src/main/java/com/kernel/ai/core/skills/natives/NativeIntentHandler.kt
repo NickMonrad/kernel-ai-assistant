@@ -5018,6 +5018,10 @@ class NativeIntentHandler @Inject constructor(
             }
             val dates = deletion.dates.mapNotNull { importantDateRepository.findByLabel(it.label) }
             val (profileEdit, profileRest) = withContext(Dispatchers.Default) { now.profileEdit(deletion) to now.profileRest(deletion) }
+            // Read before the forget, which drops the links.
+            val sourceIds = if (deletion.messages.isEmpty()) emptySet() else memoryRepository
+                .memoriesToForget(deletion.memories.filter { it.isCore }.map { it.id }, emptyList()).flatMap { it.messageIds }.toSet()
+            val toDelete = withContext(Dispatchers.Default) { DeleteMemoriesUseCase.messagesToDelete(now, deletion, sourceIds) }
             try {
                 memoryRepository.forgetMemoriesAndMessages(
                     coreIds = deletion.memories.filter { it.isCore }.map { it.id },
@@ -5029,6 +5033,7 @@ class NativeIntentHandler @Inject constructor(
                         summaryIds = deletion.summaries.map { it.row.id }.toSet(),
                         dates = dates,
                         replacement = now.replacement?.let { new -> memoryRepository.getAllCoreMemories().find { it.id == new.id }?.content },
+                        messagesToDelete = toDelete,
                     ),
                 )
             } catch (e: ForgetProfileChangedException) {
@@ -5049,7 +5054,7 @@ class NativeIntentHandler @Inject constructor(
                     datesFailed = datesFailed,
                     profileRemoved = deletion.profile,
                 ) + notSaved + ForgetMemoryReplies.CAN_UNDO +
-                    (if (LockedActionGate.isLockedNow()) "" else ForgetMemoryReplies.canDelete(deletion.messages.size)),
+                    (if (LockedActionGate.isLockedNow()) "" else ForgetMemoryReplies.canDelete(toDelete.size, of = deletion.messages.size)),
             )
         } catch (e: Exception) {
             forgetMemoryPending.clear()

@@ -464,6 +464,8 @@ data class ForgetMessageCandidate(
     val saysMore: Boolean = false,
     /** The saved memories, by their place in the plan, that a sentence states or whose name it uses (#3050). */
     val statedMemories: Set<Int> = emptySet(),
+    /** "user" or "assistant". */
+    val role: String = "user",
 )
 
 /**
@@ -553,6 +555,7 @@ object ForgetMessageMatcher {
         text = message.content,
         sentence = sentence,
         statedMemories = statedMemories,
+        role = message.role,
     )
 
     private fun givesName(sentence: ForgetText, asked: ForgetText, byUser: Boolean, userName: Set<String>): Boolean {
@@ -969,8 +972,10 @@ object ForgetMemoryReplies {
     private const val DELETE_THAT = " To remove it from the chat too, say \"delete that message\" next."
     private const val DELETE_THOSE = " To remove them from the chat too, say \"delete those messages\" next."
 
-    /** The one line that offers to delete the [count] messages that a forget stopped using (#2939). Never on a locked phone. */
-    fun canDelete(count: Int): String = when (count) { 0 -> ""; 1 -> DELETE_THAT; else -> DELETE_THOSE }
+    /** Offers to delete the [count] messages that state the forgotten fact, [of] those that the forget stopped using (#2939). Never on a locked phone. */
+    fun canDelete(count: Int, of: Int = count): String =
+        (if (count == 0 || count == of) "" else " $count of the messages ${if (count == 1) "says" else "say"} it outright.") +
+            when (count) { 0 -> ""; 1 -> DELETE_THAT; else -> DELETE_THOSE }
 
     /** This reply to a forget offers it, so it shows the button. */
     fun offersDelete(reply: String): Boolean = reply.endsWith(DELETE_THAT) || reply.endsWith(DELETE_THOSE)

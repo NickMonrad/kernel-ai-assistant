@@ -357,7 +357,7 @@ class ForgetUndoTest {
         val leftOver = 1L
         vectors.upsert(EmbeddingIndexMigration.MESSAGE_TABLE, leftOver, floatArrayOf())
         val before = tables()
-        assertEquals(listOf("m1", "m2"), memory.messagesHiddenBy("reply").map { it.id })
+        assertEquals(listOf("m1", "m2"), memory.messagesToDelete("reply").map { it.id })
 
         // m3 was never hidden and is no talk, so it stays also when it is asked for.
         val done = memory.deleteHiddenMessages("reply", listOf("m1", "m2", "m3"), listOf("reply", "question", "m3"))!!
@@ -371,6 +371,20 @@ class ForgetUndoTest {
         assertEquals(listOf(true, true, true, true, false), listOf("m1", "m2", "reply", "question", "m3").map(ForgetState::isRemoved))
         // What is held for the undo has no part of them either.
         assertEquals(emptyList<String>(), ForgetUndo.take("reply")!!.held.let { held -> held.messageIds + held.indexRows.map { it.messageId } })
+    }
+
+    @Test
+    fun `a hidden message that does not state the fact is not offered, and is not deleted when it is asked for`() = runBlocking {
+        memory.forgetMemoriesAndMessages(listOf("dog"), emptyList(), listOf("m1", "m2"), undo = note(toDelete = setOf("m1", "m3")))
+        ForgetUndo.repliedWith("reply")
+        assertEquals(listOf("m1"), memory.messagesToDelete("reply").map { it.id })
+
+        assertEquals(1, memory.deleteHiddenMessages("reply", listOf("m1", "m2", "m3"), emptyList())!!.count)
+
+        assertEquals(mapOf("m2" to ForgetState.FORGOTTEN, "m3" to null), states())
+        // An undo still brings it back, and it is not offered then either.
+        assertEquals(emptyList<Any>(), memory.messagesToDelete("reply"))
+        assertEquals(1, memory.undoForget("reply")!!.messages)
     }
 
     @Test
@@ -415,16 +429,16 @@ class ForgetUndoTest {
         memory.undoForget("reply")
         index.joinBackground()
         deletesNothing()
-        assertEquals(emptyList<Any>(), memory.messagesHiddenBy("reply"))
+        assertEquals(emptyList<Any>(), memory.messagesToDelete("reply"))
 
         forgetWithReply()
         now += ForgetUndo.KEEP_MS
-        assertEquals(emptyList<Any>(), memory.messagesHiddenBy("reply"))
+        assertEquals(emptyList<Any>(), memory.messagesToDelete("reply"))
         deletesNothing()
 
         forgetWithReply()
         memory.forgetMemoriesAndMessages(listOf("other"), emptyList(), emptyList())
-        assertEquals(emptyList<Any>(), memory.messagesHiddenBy("reply"))
+        assertEquals(emptyList<Any>(), memory.messagesToDelete("reply"))
         deletesNothing()
     }
 
@@ -451,7 +465,7 @@ class ForgetUndoTest {
 
         assertTrue(runCatching { memory.deleteHiddenMessages("reply", listOf("m1", "m2"), emptyList()) }.isFailure)
 
-        assertEquals(listOf("m1", "m2"), memory.messagesHiddenBy("reply").map { it.id })
+        assertEquals(listOf("m1", "m2"), memory.messagesToDelete("reply").map { it.id })
         assertFalse(ForgetState.isRemoved("m1"))
     }
 
@@ -482,7 +496,8 @@ class ForgetUndoTest {
 
     // ── Helpers ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    private fun note() = ForgetUndoNote(memoryIds = setOf("dog"), summaryIds = setOf("summary"))
+    private fun note(toDelete: Set<String> = setOf("m1", "m2", "m3")) =
+        ForgetUndoNote(memoryIds = setOf("dog"), summaryIds = setOf("summary"), messagesToDelete = toDelete)
 
     /** Forgets the dog: a memory that replaced another, a chat summary, two messages and a sentence of the profile. */
     private suspend fun forget(core: String = "dog") = memory.forgetMemoriesAndMessages(

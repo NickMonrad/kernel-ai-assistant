@@ -564,7 +564,7 @@ class ChatViewModel @Inject constructor(
             reply(ForgetMemoryReplies.DELETE_UNSURE)
             pendingConfirmationIntent = open
         } else {
-            val hidden = memoryRepository.messagesHiddenBy(replyId).map { Triple(it.id, it.role == "assistant", it.content) }
+            val hidden = memoryRepository.messagesToDelete(replyId).map { Triple(it.id, it.role == "assistant", it.content) }
             if (hidden.isEmpty()) return reply(ForgetMemoryReplies.NO_MESSAGES).let { true }
             // The request is always shown: it can say something else as well.
             val shown = hidden + listOfNotNull(forgetTalk(before, replyId, emptyList()).request).map { Triple(it.id, false, it.content) }

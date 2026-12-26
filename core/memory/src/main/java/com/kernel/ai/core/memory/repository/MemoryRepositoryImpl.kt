@@ -626,8 +626,8 @@ class MemoryRepositoryImpl @Inject constructor(
         )
     }
 
-    override suspend fun messagesHiddenBy(replyId: String): List<MessageEntity> =
-        messageDao.getByIds(ForgetUndo.hiddenMessages(replyId)).filter { it.forgetState == ForgetState.FORGOTTEN }.sortedBy { it.timestamp }
+    override suspend fun messagesToDelete(replyId: String): List<MessageEntity> =
+        messageDao.getByIds(ForgetUndo.messagesToDelete(replyId)).filter { it.forgetState == ForgetState.FORGOTTEN }.sortedBy { it.timestamp }
 
     override suspend fun deleteHiddenMessages(replyId: String, messageIds: List<String>, talkIds: List<String>) = withContext(NonCancellable) {
         val slot = ForgetUndo.take(replyId) ?: return@withContext null
@@ -636,7 +636,7 @@ class MemoryRepositoryImpl @Inject constructor(
             db.withTransaction {
                 if (ForgetState.forgets() != slot.held.forgets) return@withTransaction null
                 val rows = messageDao.getByIds(messageIds + talkIds).filter {
-                    it.forgetState == (if (it.id in slot.held.messageIds) ForgetState.FORGOTTEN else ForgetState.COMMAND)
+                    if (it.id in slot.held.messageIds) it.forgetState == ForgetState.FORGOTTEN && it.id in slot.held.toDelete else it.forgetState == ForgetState.COMMAND
                 }
                 val ids = rows.map { it.id }
                 // The forget dropped their index rows and vectors already. This also gets a vector that it failed to drop.

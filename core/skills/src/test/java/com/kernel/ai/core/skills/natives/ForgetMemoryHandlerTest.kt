@@ -11,10 +11,12 @@ import com.kernel.ai.core.memory.dao.NoteDao
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.notification.ListNotificationScheduler
+import com.kernel.ai.core.memory.repository.ForgetMemorySource
 import com.kernel.ai.core.memory.repository.ForgetMessageSource
 import com.kernel.ai.core.memory.repository.ForgetProfileChangedException
 import com.kernel.ai.core.memory.repository.ForgetProfileEdit
 import com.kernel.ai.core.memory.repository.ForgetState
+import com.kernel.ai.core.memory.repository.ForgetUndoNote
 import com.kernel.ai.core.memory.profile.UserProfileParser
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.repository.MemoryRepository
@@ -26,6 +28,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -463,6 +466,53 @@ class ForgetMemoryHandlerTest {
         } finally {
             LockedActionGate.install(locked = { false }, optIn = { false })
         }
+    }
+
+    /** Forgets [query] with these [messages] (ids m0, m1, ...; true: Jandal's) and returns the texts it may delete, and the reply. */
+    private fun offered(query: String, memory: String?, messages: List<Pair<Boolean, String>>, links: List<String> = emptyList()): Pair<List<String>, String> {
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOfNotNull(memory?.let { coreMemory("core-x", it) })
+        coEvery { memoryRepository.memoriesToForget(any(), any()) } returns listOf(ForgetMemorySource("core-x", memory.orEmpty(), true, true, links))
+        coEvery { memoryRepository.messagesForForgetMatching(any()) } returns
+            messages.mapIndexed { i, (isJandal, text) -> ForgetMessageSource("m$i", "chat", if (isJandal) "assistant" else "user", text) }
+        val note = slot<ForgetUndoNote>()
+        coEvery { memoryRepository.forgetMemoriesAndMessages(any(), any(), any(), any(), capture(note)) } returns Unit
+        forget(query)
+        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, confirm()).content
+        return messages.filterIndexed { i, _ -> "m$i" in note.captured.messagesToDelete }.map { it.second } to reply
+    }
+
+    /** Row D4 on the S21, 26 Dec: 13 old messages that only share "paint" or "shed" were offered for deleting. */
+    @Test
+    fun onlyMessagesThatStateTheForgottenFactAreOfferedForDeleting() {
+        val fact = "My ferret is called Biscuit and I should paint the shed on Friday."
+        val stating = listOf(false to fact, true to "✓ Saved: \"$fact\".")
+        val sharing = listOf(
+            false to "Good, that helped. How should I dispose of old paint tins in New Zealand?",
+            false to "This is for the club newsletter. Should I insulate a shed roof or just vent it?",
+            true to "Morena, I can certainly help you with that.\n\nWhat time on Tuesday morning should I block out for your painting?",
+            false to "I should paint the fence and the shed roof.",
+            false to "Is a ferret called Biscuit a good idea?",
+        )
+
+        val (texts, reply) = offered("my ferret is called Biscuit", fact, sharing + stating)
+
+        assertEquals(stating.map { it.second }, texts)
+        assertTrue(" 2 of the messages say it outright." in reply && ForgetMemoryReplies.offersDelete(reply), reply)
+    }
+
+    @Test
+    fun theSourceOfTheMemoryIsOfferedAlsoWhenItSaysItInOtherWords() {
+        val messages = listOf(false to "Since the vet's visit Biscuit, that's our ferret, is fine.", false to "Biscuit the ferret needs food.")
+        assertEquals(messages.take(1).map { it.second }, offered("my ferret is called Biscuit", "User's ferret is called Biscuit", messages, links = listOf("m0", "gone")).first)
+    }
+
+    @Test
+    fun theSameShortFactIsOfferedAndALongerSentenceWithItsWordsIsNot() {
+        val says = listOf(false to "Remember my test canoe is purple", true to "✓ Saved: \"my test canoe is purple\".", false to "My test canoe is purple.")
+        val shares = listOf(false to "Which purple paint suits my test canoe?", false to "My brother's test canoe is purple.")
+        assertEquals(says.map { it.second }, offered("my test canoe is purple", "my test canoe is purple", says + shares).first)
+        // No memory: the request itself is the fact.
+        assertEquals(listOf(says[0].second, says[2].second), offered("my test canoe is purple", null, listOf(says[0], says[2]) + shares).first)
     }
 
     @Test

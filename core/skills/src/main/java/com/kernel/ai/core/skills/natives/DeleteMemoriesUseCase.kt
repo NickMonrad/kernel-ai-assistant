@@ -86,6 +86,22 @@ class DeleteMemoriesUseCase @Inject constructor(
             return linked.toSet() + ForgetMessageMatcher.messagesStating(facts, stored, name.stems)
         }
 
+        /**
+         * Of the messages that a forget in chat hid, those it may offer to delete for good (#2939): each states the forgotten fact,
+         * or is what a forgotten memory was made from ([sourceIds]). One that only shares words with it is hidden, and stays.
+         */
+        internal fun messagesToDelete(plan: ForgetPlan, deletion: ForgetDeletion, sourceIds: Set<String>): Set<String> {
+            val ids = deletion.messages.map { it.id }.toSet()
+            // Those were read as giving this person's day, not found by their words (#2958).
+            if (plan.aboutDate) return ids
+            val hidden = deletion.messages.map { ForgetMessageSource(it.id, it.conversationId, it.role, it.text) }
+            val memories = deletion.memories.map { ForgetMemorySource(it.id, it.text, it.isCore, isUserFact = true, messageIds = emptyList()) }
+            val request = ForgetMemorySource("", plan.query, isCore = false, isUserFact = plan.statesFact, messageIds = emptyList())
+            // "✓ Saved: "My ferret is called Biscuit"." With the closing quote, so "I have a car" is not found in "I have a car to sell".
+            val quoting = hidden.filter { m -> memories.any { "\"${it.content.trimEnd('.', '!')}\"" in m.content.replace(QUOTE_END, "\"") } }
+            return messagesToForget(memories + request, hidden, plan.name) + quoting.map { it.id } + (sourceIds intersect ids)
+        }
+
         /** The ids of the summary [rows] that state the whole of one of [memories]: "The user lives in Karori". */
         internal fun rowsStating(memories: List<ForgetMemorySource>, rows: List<Pair<String, String>>, name: ForgetUserName): Set<String> =
             ForgetMessageMatcher.messagesStating(
@@ -99,6 +115,7 @@ class DeleteMemoriesUseCase @Inject constructor(
             ForgetMemoryMatcher.clauses(name.shorten(memory.content))
                 .filter { it.substringBefore(' ').lowercase().substringBefore('\'').substringBefore('’') !in UNNAMED }
 
+        private val QUOTE_END = Regex("[.!]+\"")
         private val UNNAMED = setOf("he", "she", "they", "it", "his", "her", "their", "its", "this", "that", "there")
     }
 }
