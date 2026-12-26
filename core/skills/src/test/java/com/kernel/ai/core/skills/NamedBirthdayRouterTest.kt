@@ -24,6 +24,12 @@ class NamedBirthdayRouterTest {
             Triple("Hemi's birthday is May 14th", "Hemi's birthday", "May 14th"),
             Triple("hine-moa's birthday is december twentieth", "hine-moa's birthday", "december twentieth"),
             Triple("Mum's birthday is 3 March", "Mum's birthday", "3 March"),
+            Triple("Aroha's birthday is 14 May 2015", "Aroha's birthday", "14 May 2015"),
+            // The app itself says: Say "our anniversary is 3 June" to teach me.
+            Triple("Our anniversary is on 3 March", "Our anniversary", "3 March"),
+            Triple("our wedding anniversary is the 22nd of June 2018.", "our wedding anniversary", "22nd of June 2018"),
+            Triple("Mum's anniversary is on 3 March.", "Mum's anniversary", "3 March"),
+            Triple("Our son's birthday is 9 August.", "Our son's birthday", "9 August"),
         )
         for ((said, label, date) in rows) {
             assertEquals(label to date, saved(said), said)
@@ -38,8 +44,26 @@ class NamedBirthdayRouterTest {
             "Aroha's birthday was amazing", "Is Aroha's birthday on 14 May", "Aroha's birthday is 14 May?", "When is Aroha's birthday", "Her birthday is 14 May",
             "I think Aroha's birthday is 14 May", "Jo said Aroha's birthday is 14 May", "If Aroha's birthday is 14 May I'll be away", "Aroha's birthday isn't 14 May",
             "Aroha's birthday party is 14 May", "What's planned if Aroha's birthday is 14 May", "Whose birthday is 14 May", "Maybe Aroha's birthday is 14 May", "Next year's birthday is 14 May",
-            "Today's birthday is 14 May", "Who's birthday is 14 May", "arohas birthday is 14 may", "Our anniversary is 3 March", "Aroha's birthday is 14 May 2015",
+            "Today's birthday is 14 May", "Who's birthday is 14 May", "arohas birthday is 14 may",
+            "Our anniversary is in March", "Our anniversary is coming up", "Our anniversary was on 3 March", "When is our anniversary?", "Is our anniversary on 3 March?", "Our anniversary dinner is on 3 March",
+            "I wish our anniversary was 3 March", "Our anniversary is 3 March?", "Our flight is on 3 March", "Our anniversary is 3 March and we went to Napier",
         ).forEach { assertEquals(null, saved(it), it) }
+    }
+
+    /** The full stop alone sent "My birthday is 3 March." to the plain memories, and "Remember …" and "Add …" to a question for the date they hold. */
+    @Test
+    fun `a full stop does not change where a birthday goes`() {
+        for (said in listOf(
+            "My birthday is 3 March", "My mum's birthday is on the 3rd of March", "My wedding anniversary is 12 June 2010", "Remember Aroha's birthday is 14 May", "Please remember that my mum's birthday is 14 May",
+            "Add our anniversary on 3 March", "Don't forget Dad's birthday is 5 May",
+        )) {
+            assertNotNull(saved(said), said)
+            for (end in listOf(".", "!")) assertEquals(saved(said), saved(said + end), said + end)
+        }
+        for (said in listOf(
+            "My birthday is 3 March?", "My birthday is in March.", "My birthday cake is on level 3.", "My locker is number 40.", "My flight is on 3 March.", "Remember my mum's birthday.",
+            "My birthday is 3 March. I'm turning forty.", "Remember my dog is Max. My birthday is 3 March.", "My birthday is 3 March. Don't save that.",
+        )) assertEquals(null, saved(said), said)
     }
 
     /** An opener or a verb before the name, or anything after the date: as before this change. */

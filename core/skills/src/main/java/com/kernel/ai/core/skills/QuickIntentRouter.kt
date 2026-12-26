@@ -8,6 +8,7 @@ import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.MoneyArithmetic
 import com.kernel.ai.core.skills.natives.ScaleWordArithmetic
+import com.kernel.ai.core.skills.natives.parseImportantDateInput
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import android.util.Log
 import kotlinx.coroutines.delay
@@ -6146,7 +6147,8 @@ class QuickIntentRouter(
         val without = withoutTakenBackFact(rawInput, route)
         if (savesTakenBack(rawInput, without ?: route)) return refusedSave(rawInput)
         return without ?: when {
-            route !is RouteResult.FallThrough || route.handOff != null -> route
+            route !is RouteResult.FallThrough -> dateBeforeStop(rawInput, route) ?: route
+            route.handOff != null -> route
             route.frame == null -> namedBirthday(rawInput) ?: route
             route.frame == FallThroughFrame.UnsafeClauses -> forgetTakenBack(rawInput) ?: route
             else -> route
@@ -6316,8 +6318,9 @@ class QuickIntentRouter(
     private val FORGET_LEAD_RE = Regex("(?:please )?forget (.{1,300})", RegexOption.IGNORE_CASE)
 
     /**
-     * #2844: "Aroha's birthday is 14 May", and nothing else in the message, is saved as a date. One word before the "'s", so there is no place
-     * for "delete", "yes" or "suppose". It is read only when nothing else took the message, and not as one of more clauses.
+     * #2844: "Aroha's birthday is 14 May" or "Our anniversary is 3 March", and nothing else in the message, is saved as a date. One word
+     * before the "'s", so there is no place for "delete", "yes" or "suppose". It is read only when nothing else took the message, and not as
+     * one of more clauses.
      */
     private fun namedBirthday(input: String): RouteResult? {
         val match = NAMED_BIRTHDAY_RE.matchEntire(input.trim().replace('\u2019', '\'')) ?: return null
@@ -6325,10 +6328,24 @@ class QuickIntentRouter(
         return RouteResult.RegexMatch(MatchedIntent(intentName = "save_important_date", params = params, source = "regex")).takeIf { params["date"] != null }
     }
 
+    /**
+     * #2844: "My birthday is 3 March." became a plain memory, and "Remember Aroha's birthday is 14 May." asked for the date, because the date
+     * patterns end at the date. One such sentence goes where it goes without its stop, when that saves a real date.
+     */
+    private fun dateBeforeStop(input: String, route: RouteResult): RouteResult? {
+        val isRead = (route as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory" || (route as? RouteResult.NeedsSlot)?.intent?.intentName == "save_important_date"
+        if (!isRead || input.length > RouterClauses.PASTE_CHARS || withoutStop(input) == input.trim()) return null
+        if (!DATE_NOUN_RE.containsMatchIn(input) || RememberTurn.sentences(input).size != 1) return null
+        val saved = (routeMessage(withoutStop(input)) as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_important_date" }
+        return saved?.takeIf { parseImportantDateInput(it.intent.params["date"].orEmpty()) != null }
+    }
+
+    private val DATE_NOUN_RE = Regex("\\b(?:birthday|anniversary)\\b", RegexOption.IGNORE_CASE)
+
     /** The words before "'s" that are no name are contractions and days, which are closed classes. */
     private val NAMED_BIRTHDAY_RE = Regex(
-        "((?!(?:who|what|when|where|how|that|this|there|here|it|he|she|let|today|tomorrow|yesterday|(?:every|some|any|no)?one|(?:every|some|any|no)body)['\u2019])\\p{L}[\\p{L}-]+['\u2019]s birthday) is (?:on )?(?:the )?" +
-            "((?:\\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN})(?: of)? $DATE_MONTH_WORD|$DATE_MONTH_WORD (?:the )?(?:\\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN}))[.!]*",
+        "((?:our )?(?!(?:who|what|when|where|how|that|this|there|here|it|he|she|let|today|tomorrow|yesterday|(?:every|some|any|no)?one|(?:every|some|any|no)body)['\u2019])\\p{L}[\\p{L}-]+['\u2019]s (?:birthday|(?:wedding )?anniversary)|our (?:wedding )?anniversary) is (?:on )?(?:the )?" +
+            "((?:(?:\\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN})(?: of)? $DATE_MONTH_WORD|$DATE_MONTH_WORD (?:the )?(?:\\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN}))(?:,? \\d{4})?)[.!]*",
         RegexOption.IGNORE_CASE,
     )
 

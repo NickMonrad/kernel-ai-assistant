@@ -546,9 +546,14 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals(listOf(mapOf("label" to "aroha's birthday", "date" to "14th of may")), dates)
         verify(exactly = 0) { inferenceEngine.generate(any()) }
 
+        send("Our anniversary is on 3 March.")
+        send("My birthday is 3 March.")
+        assertEquals(listOf(mapOf("label" to "Our anniversary", "date" to "3 March"), mapOf("label" to "birthday", "date" to "3 March")), dates.drop(1))
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+
         shown.clear()
         send("Aroha's birthday is in May.")
-        assertEquals(1, dates.size)
+        assertEquals(3, dates.size)
         assertEquals(emptyList<String>(), contents)
         assertTrue(shown.isNotEmpty() && shown.none { "noted" in it }, "$shown")
     }

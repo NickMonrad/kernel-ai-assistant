@@ -27,4 +27,4 @@ A take-back ("actually, don't save that") also counts after "note that …" and 
 
 "Forget my old address. My new one is 5 Kea Street." saves "my new address is 5 Kea Street" and asks about the old one (`ForgetReplacement`, #3051). Only a number or a street address counts as a value, and only with nothing else beside the two sentences. The search without "old" runs only after the new one is stored. Anything else, and a new code, is a plain forget request. A take-back at the end means that nothing is saved or forgotten.
 
-"Aroha's birthday is 14 May" is saved as an important date when it is the whole message: one name with "'s", a real day and month, nothing before or after (#2844). Every other form goes to the model.
+"Aroha's birthday is 14 May", "Our son's birthday is …" and "Our anniversary is …" are saved as an important date when that is the whole message: one name with "'s" or "our", a real day and month, nothing before or after (#2844). A full stop does not change where "My birthday is …", "Remember … birthday is …" or "Add … birthday on …" goes. Every other form goes to the model.
