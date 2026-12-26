@@ -7153,6 +7153,24 @@ class ActionsViewModelVoiceTest {
         assertEquals(1, viewModel.pendingSlot.value?.request?.misses)
     }
 
+    // #2877: a stalled command. The selector leaves the words on the error only when they are a call for help.
+    @Test
+    fun `a call for help in a stalled command opens the dialler once and the mic stays closed (#2877)`() = runTest(dispatcher) {
+        val skill = cutCallForHelp("call 111", "111")
+        viewModel.startVoiceCommand()
+        runCurrent()
+        assertTrue(heardCallForHelpGate.isCallForHelp("call 111", 1L))
+        assertFalse(heardCallForHelpGate.isCallForHelp("call mum", 1L))
+
+        voiceInputEvents.emit(noMatchAfter("call 111").copy(category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH))
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Command, 1L))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { skill.execute(any()) }
+        coVerify(exactly = 1) { skill.execute(match { it.arguments == mapOf("contact" to "111", "dialler_only" to "true") }) }
+        coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+    }
+
     // #2877: "call 111" to the reminder question, then a stall. The gate stops the hand-off, and the screen opens the dialler.
     @Test
     fun `a call for help in an unfinished free-text answer opens the dialler and saves nothing (#2877)`() = runTest(dispatcher) {

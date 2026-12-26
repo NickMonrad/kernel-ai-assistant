@@ -3220,6 +3220,36 @@ class ChatViewModelVoiceTest {
         ui.cancel()
     }
 
+    // #2877: a stalled command. The selector leaves the words on the error only when they are a call for help.
+    @Test
+    fun `a call for help in a stalled command opens the dialler once and the mic stays closed (#2877)`() = runTest(dispatcher) {
+        every { quickIntentRouter.emergencyCallInCutWords("call 111", any()) } returns
+            QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "111", QuickIntentRouter.DIALLER_ONLY to "true"))
+        every { quickIntentRouter.route("call 111") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "111")))
+        val calls = mutableListOf<Map<String, String>>()
+        val skill = mockk<Skill>()
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } coAnswers {
+            calls += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Press call to ring 111.")
+        }
+        every { skillRegistry.get("make_call") } returns skill
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        assertTrue(heardCallForHelpGate.isCallForHelp("call 111", 1L))
+        assertFalse(heardCallForHelpGate.isCallForHelp("call mum", 1L))
+
+        voiceInputEvents.emit(noMatchAfter("call 111").copy(category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH))
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Dictation, 1L))
+        advanceUntilIdle()
+
+        assertEquals(listOf(mapOf("contact" to "111", "dialler_only" to "true")), calls)
+        coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+    }
+
     // #2877: "call 111" to the reminder question, then a stall. The gate stops the hand-off, and the screen opens the dialler.
     @Test
     fun `a call for help in an unfinished free-text answer opens the dialler and saves nothing (#2877)`() = runTest(dispatcher) {

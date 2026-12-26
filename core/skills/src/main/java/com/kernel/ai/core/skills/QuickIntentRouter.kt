@@ -6804,6 +6804,15 @@ class QuickIntentRouter(
         return MatchedIntent(intentName = "make_call", params = mapOf("contact" to target, DIALLER_ONLY to "true"), source = "regex")
     }
 
+    /**
+     * #2877: [emergencyCallInCutWords] as a command, for the wake word and the voice pop-up: they hand on text, not a [MatchedIntent].
+     * It names the number and nothing else, and a call to an emergency number only opens the dialler. "Call the police" as text could
+     * reach a contact who is saved with that name.
+     */
+    fun cutCallCommand(text: String): String? = emergencyCallInCutWords(text)?.params?.get("contact")?.let {
+        "call ${EmergencyCall.numberIn(it) ?: EmergencyCall.localNumber()}"
+    }
+
     private val DICTATED_NAME_SLOTS = setOf("item", "title", "label")
 
     /**

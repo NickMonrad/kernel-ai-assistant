@@ -126,4 +126,26 @@ class WakeRetryAndReadyAgainTest {
             assertEquals(1, cue.plays)
             assertTrue(outcome is WakeAttemptOutcome.NoTranscript)
         }
+
+    /** One wake capture that fails after [heard]; only "call the police" is a call for help. */
+    private suspend fun kotlinx.coroutines.CoroutineScope.failedAfter(heard: String?, category: String?): WakeAttemptOutcome {
+        val voice = FakeWakeVoice()
+        val mode = VoiceCaptureMode.AlertCommand
+        val attempt = async {
+            runWakeAttempt(voice, journal(), CueCounter(), attempt = 1, cutCallCommand = { if (it == "call the police") "call 111" else null })
+        }
+        voice.bus.emit(VoiceInputEvent.ListeningStarted(mode, 1L))
+        voice.bus.emit(VoiceInputEvent.Error(mode, "No result.", captureSessionId = 1L, category = category, heardText = heard))
+        return attempt.await()
+    }
+
+    @Test
+    fun `a call for help in the words of a failed wake capture is used, not asked for again (#2877)`() =
+        runTest(UnconfinedTestDispatcher()) {
+            for (category in listOf(NATIVE_STALLED_AFTER_SPEECH, null)) {
+                assertEquals(WakeAttemptOutcome.GotTranscript("call 111"), failedAfter("call the police", category))
+                assertTrue(failedAfter("call mum", category) is WakeAttemptOutcome.NoTranscript)
+                assertTrue(failedAfter(null, category) is WakeAttemptOutcome.NoTranscript)
+            }
+        }
 }

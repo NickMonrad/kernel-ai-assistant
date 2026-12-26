@@ -6,10 +6,10 @@ import javax.inject.Singleton
 
 /**
  * Tells whether the words of a failed capture are a call for help ("call 111"), so that the capture is not handed to the offline
- * recogniser and the words are not lost (#2877). The error then goes to the screen, which opens the dialler.
+ * recogniser and the words are not lost (#2877). The error then goes to whoever started the capture, who opens the dialler.
  *
- * The router decides what a call for help is, and this module cannot call it. Each ViewModel registers a check that reads its own open
- * question and answers only for the capture it started. Without a check nothing is a call for help, and the hand-off goes on.
+ * The router decides what a call for help is, and this module cannot call it. Each screen, and the wake word service, registers a
+ * check that answers only for the capture it started. Without a check nothing is a call for help, and the hand-off goes on.
  */
 @Singleton
 class HeardCallForHelpGate @Inject constructor() {

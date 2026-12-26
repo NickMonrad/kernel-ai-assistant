@@ -105,4 +105,18 @@ class EmergencyCallInCutWordsTest {
             }
         }
     }
+
+    // #2877: the wake word and the voice pop-up hand on text. The text must reach the dialler and no contact.
+    @Test
+    fun `the command for a cut call names only an emergency number and routes to that call`() {
+        val commands = callsForHelp.map { (request, _) -> request to router.cutCallCommand(request) }
+        assertEquals("call 111", router.cutCallCommand("call the police"))
+        assertEquals("call 999", router.cutCallCommand("call 999"))
+        commands.forEach { (request, command) ->
+            assertTrue(command != null && Regex("call (111|112|000|911|999)").matches(command), "$request: $command")
+            val intent = (router.route(command!!) as QuickIntentRouter.RouteResult.RegexMatch).intent
+            assertEquals("make_call" to command.removePrefix("call "), intent.intentName to intent.params["contact"], request)
+        }
+        assertEquals(emptyList<String>(), ordinary.filter { router.cutCallCommand(it) != null })
+    }
 }

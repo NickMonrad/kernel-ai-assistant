@@ -1007,6 +1007,16 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
     }
 
     @Test
+    fun `#2877 a stalled command carries the words that were heard`() = runTest {
+        for (mode in listOf(VoiceCaptureMode.Command, VoiceCaptureMode.Dictation, VoiceCaptureMode.AlertCommand)) {
+            val events = eventsOf(mode, thenWaitMs = 60_000) { onPartialResults(partialBundle("Call 111")) }
+            assertTrue(events.none { it is VoiceInputEvent.Transcript }, "$mode")
+            val error = events.filterIsInstance<VoiceInputEvent.Error>().single()
+            assertEquals(NATIVE_STALLED_AFTER_SPEECH to "Call 111", error.category to error.heardText, "$mode")
+        }
+    }
+
+    @Test
     fun `#2877 a repeat that then grew again does not count`() = runTest {
         val events = eventsOf(VoiceCaptureMode.SlotReply, freeText = true, thenWaitMs = 60_000) {
             onPartialResults(partialBundle("Remind me to"))

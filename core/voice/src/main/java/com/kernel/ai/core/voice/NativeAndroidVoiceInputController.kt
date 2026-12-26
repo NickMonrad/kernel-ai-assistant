@@ -1046,13 +1046,13 @@ class NativeAndroidVoiceInputController @Inject constructor(
                     return@launch
                 }
 
-                emitStallWithoutResult(heardText = stalledPartial.takeIf { this@NativeAndroidVoiceInputController.activeFreeText })
+                emitStallWithoutResult(heardText = stalledPartial)
             }
         }
 
         /**
          * #2944: ends this session with the stall error (category from [nativeStallCategory]) and stops it. The watchdog
-         * and the debug stall switch both end a session here. [heardText] is a free-text partial that was not used (#2877).
+         * and the debug stall switch both end a session here. [heardText] is the partial that was not used (#2877).
          */
         private fun emitStallWithoutResult(heardText: String? = null) {
             sessionCompleted = true
