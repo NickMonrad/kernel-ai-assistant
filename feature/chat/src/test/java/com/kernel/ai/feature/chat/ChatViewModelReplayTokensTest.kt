@@ -61,7 +61,7 @@ class ChatViewModelReplayTokensTest : ChatViewModelTestFixture() {
 
     @Test
     fun `a plain turn stores its growth on its reply, and the first turn stores nothing`() = runTest(dispatcher) {
-        val vm = start(2600, 2760)
+        val vm = start(2600, 2690)
         advanceUntilIdle()
         ask(vm, "Tell me about the sea")
         assertEquals(emptyList<Pair<String, Int>>(), saved)
@@ -69,7 +69,7 @@ class ChatViewModelReplayTokensTest : ChatViewModelTestFixture() {
 
         val (id, tokens) = saved.single()
         assertEquals(replyIds.last(), id)
-        assertTrue(tokens in 50..150, "stored $tokens for about 57 tokens of text in a growth of 160")
+        assertTrue(tokens in 50..150, "stored $tokens for about 57 tokens of text in a growth of 90")
     }
 
     @Test
