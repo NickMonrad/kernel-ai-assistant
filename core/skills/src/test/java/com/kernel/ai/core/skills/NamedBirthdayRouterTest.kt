@@ -30,6 +30,13 @@ class NamedBirthdayRouterTest {
             Triple("our wedding anniversary is the 22nd of June 2018.", "our wedding anniversary", "22nd of June 2018"),
             Triple("Mum's anniversary is on 3 March.", "Mum's anniversary", "3 March"),
             Triple("Our son's birthday is 9 August.", "Our son's birthday", "9 August"),
+            Triple("It's Aroha's birthday on 14 May.", "Aroha's birthday", "14 May"),
+            Triple("its aroha's birthday on the fourteenth of may", "aroha's birthday", "fourteenth of may"),
+            Triple("It\u2019s our anniversary on 3 March", "our anniversary", "3 March"),
+            Triple("It's my mum's birthday on 3 March.", "mum's birthday", "3 March"),
+            Triple("By the way, Aroha's birthday is 14 May.", "Aroha's birthday", "14 May"),
+            Triple("by the way it's aroha's birthday on 14 may", "aroha's birthday", "14 may"),
+            Triple("By the way, my birthday is 3 March.", "birthday", "3 March"),
         )
         for ((said, label, date) in rows) {
             assertEquals(label to date, saved(said), said)
@@ -46,7 +53,8 @@ class NamedBirthdayRouterTest {
             "Aroha's birthday party is 14 May", "What's planned if Aroha's birthday is 14 May", "Whose birthday is 14 May", "Maybe Aroha's birthday is 14 May", "Next year's birthday is 14 May",
             "Today's birthday is 14 May", "Who's birthday is 14 May", "arohas birthday is 14 may",
             "Our anniversary is in March", "Our anniversary is coming up", "Our anniversary was on 3 March", "When is our anniversary?", "Is our anniversary on 3 March?", "Our anniversary dinner is on 3 March",
-            "I wish our anniversary was 3 March", "Our anniversary is 3 March?", "Our flight is on 3 March", "Our anniversary is 3 March and we went to Napier",
+            "I wish our anniversary was 3 March", "It's Aroha's birthday on Friday", "It's Aroha's birthday on 14 May?", "Is it Aroha's birthday on 14 May", "It's Aroha's birthday party on 14 May",
+            "It's Aroha's birthday on 14 May, what should I get her?", "Aroha's birthday on 14 May", "Our anniversary is 3 March?", "Our flight is on 3 March", "Our anniversary is 3 March and we went to Napier",
         ).forEach { assertEquals(null, saved(it), it) }
     }
 

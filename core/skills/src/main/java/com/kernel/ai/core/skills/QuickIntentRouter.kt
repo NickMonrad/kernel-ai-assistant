@@ -6323,7 +6323,10 @@ class QuickIntentRouter(
      * one of more clauses.
      */
     private fun namedBirthday(input: String): RouteResult? {
-        val match = NAMED_BIRTHDAY_RE.matchEntire(input.trim().replace('\u2019', '\'')) ?: return null
+        val said = RouterLeads.strip(input).text.replace('\u2019', '\'')
+        // "It's Aroha's birthday on 14 May" says the same as "Aroha's birthday is on 14 May".
+        val text = IT_IS_BIRTHDAY_RE.replace(said, "$1 is on ")
+        val match = NAMED_BIRTHDAY_RE.matchEntire(text) ?: return if (text == said) null else savedDate(text)
         val params = extractImportantDateParams(label = match.groupValues[1], date = match.groupValues[2])
         return RouteResult.RegexMatch(MatchedIntent(intentName = "save_important_date", params = params, source = "regex")).takeIf { params["date"] != null }
     }
@@ -6336,9 +6339,16 @@ class QuickIntentRouter(
         val isRead = (route as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory" || (route as? RouteResult.NeedsSlot)?.intent?.intentName == "save_important_date"
         if (!isRead || input.length > RouterClauses.PASTE_CHARS || withoutStop(input) == input.trim()) return null
         if (RememberTurn.sentences(input).size != 1) return null
-        val saved = (routeMessage(withoutStop(input)) as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_important_date" }
+        return savedDate(input)
+    }
+
+    /** The save of a birthday or an anniversary with a real date that [text] is without its stop, or null. */
+    private fun savedDate(text: String): RouteResult? {
+        val saved = (routeMessage(withoutStop(text)) as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_important_date" }
         return saved?.takeIf { DATE_NOUN_END_RE.containsMatchIn(it.intent.params["label"].orEmpty()) && parseImportantDateInput(it.intent.params["date"].orEmpty()) != null }
     }
+
+    private val IT_IS_BIRTHDAY_RE = Regex("^it(?:'?s| is) (.{1,60}\\b(?:birthday|anniversary)) on ", RegexOption.IGNORE_CASE)
 
     private val DATE_NOUN_END_RE = Regex("\\b(?:birthday|anniversary)$", RegexOption.IGNORE_CASE)
 

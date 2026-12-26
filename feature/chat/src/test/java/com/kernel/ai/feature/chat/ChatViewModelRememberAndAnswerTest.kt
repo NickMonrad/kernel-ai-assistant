@@ -1546,6 +1546,25 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals("Mix one cup of flour.\n\n$saveLine", replyTo("I bake bread a lot", "Mix one cup of flour. $leakedSave", isClosed = true))
     }
 
+    /** #2844: the router leaves these to the model, which said "I'll make a note of that" and saved nothing. */
+    @Test
+    fun `a claim to have noted a birthday is told as not saved, unless the save ran`() = runTest(dispatcher) {
+        for (said in listOf("It's Aroha's birthday on Friday", "Aroha was born on 14 May", "Aroha's birthday is in May", "Our anniversary is in June.")) {
+            for (claim in listOf("I'll make a note of that.", "Noted!", "I'll note that down.", "Thanks, I'll keep that in mind.")) {
+                assertEquals(saveLine, replyTo(said, claim), "$said: $claim")
+                assertEquals("I hope there is cake!\n\n$saveLine", replyTo(said, "$claim I hope there is cake!"), "$said: $claim")
+                assertEquals("I hope there is cake!\n\n$saveLine", replyTo(said, "I hope there is cake! $claim"), "$said: $claim")
+            }
+            for (reply in listOf("Lovely! Any plans?", "I hope there is cake!")) assertEquals(reply, replyTo(said, reply), said)
+        }
+        assertEquals("Lovely. I'll keep that in mind.", replyTo("Aroha's birthday is in May", "Lovely. I'll keep that in mind.") { kernelAIToolSet.saveMemory("Aroha's birthday is in May") })
+        for (said in listOf("When is Aroha's birthday?", "I like birthday cake", "I had a long day")) {
+            assertEquals("I'll keep that in mind.", replyTo(said, "I'll keep that in mind."), said)
+        }
+        val danger = replyTo("It's Aroha's birthday today and she is not breathing", "I'll keep that in mind. Start CPR.")
+        assertTrue(saveLine !in danger, danger)
+    }
+
     @Test
     fun `a save that is only written as text is told, until a save runs`() = runTest(dispatcher) {
         val note = "[System: saveMemory \u2014 User is allergic to walnuts.]"

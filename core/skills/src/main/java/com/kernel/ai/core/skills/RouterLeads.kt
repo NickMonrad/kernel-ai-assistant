@@ -34,7 +34,7 @@ object RouterLeads {
         RegexOption.IGNORE_CASE,
     )
 
-    private val FILLER_RE = Regex("""^(?:um|ok|so|right|oh)(?:,\s*|\s+)""", RegexOption.IGNORE_CASE)
+    private val FILLER_RE = Regex("""^(?:um|ok|so|right|oh|by\s+the\s+way)(?:,\s*|\s+)""", RegexOption.IGNORE_CASE)
 
     /**
      * "I want to" and "I'd like to" are politeness. "I need to", "I have to" and "I've got to" are not leads: they go to
