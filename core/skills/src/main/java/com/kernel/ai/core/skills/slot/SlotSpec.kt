@@ -4,6 +4,7 @@ import com.kernel.ai.core.skills.BARE_SPOKEN_PARAM
 import com.kernel.ai.core.skills.BARE_TIME_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.DAY_PART_PARAM
+import com.kernel.ai.core.skills.RequestedDay
 import com.kernel.ai.core.skills.RouterFrames
 import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
 import com.kernel.ai.core.skills.alarmClockParams
@@ -16,7 +17,9 @@ import com.kernel.ai.core.skills.normalizeSpokenClock
 import com.kernel.ai.core.skills.pendingTimeOfDaySlot
 import com.kernel.ai.core.skills.reminderScheduleParams
 import com.kernel.ai.core.skills.timeOfDayParams
+import java.time.Clock
 import java.time.LocalDateTime
+import java.time.ZoneOffset
 
 /**
  * Describes a required parameter that is missing from a matched intent, together with
@@ -261,6 +264,13 @@ fun parseReminderSlotReply(
 ): ReminderSlotReply {
     val trimmed = text.trim()
     val existingDay = existingParams["day"]
+    // #3240: "ring mum the day after tomorrow at 8am" is not tomorrow. "In two days" is still asked again (#2982).
+    if (trimmed.contains("tomorrow", ignoreCase = true)) {
+        RequestedDay.asWeekday(trimmed, Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC))?.let { weekday ->
+            val isInItem = missingSlot !in REMINDER_SCHEDULE_SLOTS && RequestedDay.isInItem(trimmed)
+            return if (isInItem) ReminderSlotReply(value = trimmed, schedule = emptyMap()) else parseReminderSlotReply(weekday, missingSlot, existingParams, now)
+        }
+    }
     if (missingSlot == TIME_OF_DAY_SLOT) {
         val schedule = timeOfDayParams(
             existingParams[BARE_TIME_PARAM],
