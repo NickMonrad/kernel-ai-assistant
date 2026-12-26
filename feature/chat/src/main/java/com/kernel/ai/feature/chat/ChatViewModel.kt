@@ -153,6 +153,7 @@ import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputEngine
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.speakRetryPrompt
+import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
 import com.kernel.ai.core.voice.isRetryPromptEcho
 import com.kernel.ai.core.voice.slotSkipsEchoGuard
@@ -3844,6 +3845,7 @@ class ChatViewModel @Inject constructor(
     private fun launchChatVoiceAttempt(
         attemptId: Long,
         reason: String,
+        retry: Boolean = false,
         beforeStart: suspend () -> String? = { null },
     ) {
         chatVoiceStartJob = viewModelScope.launch {
@@ -3860,12 +3862,15 @@ class ChatViewModel @Inject constructor(
                 return@launch
             }
             if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceCapture start reason=$reason attempt=$attemptId")
+            // #2944: a retry (the request's second listen) never hands a stall to the offline model.
             when (
-                val result = voiceInputController.startListening(
-                    mode = chatCaptureMode(),
-                    onSessionAdmitted = { sessionId -> bindChatVoiceSession(sessionId, attemptId) },
-                    shortAnswer = chatCaptureShortAnswer(),
-                )
+                val result = withVoiceRetryAttempt(retry) {
+                    voiceInputController.startListening(
+                        mode = chatCaptureMode(),
+                        onSessionAdmitted = { sessionId -> bindChatVoiceSession(sessionId, attemptId) },
+                        shortAnswer = chatCaptureShortAnswer(),
+                    )
+                }
             ) {
                 is VoiceInputStartResult.Started -> {
                     if (attemptId == chatVoiceAttemptId &&
@@ -3893,7 +3898,7 @@ class ChatViewModel @Inject constructor(
     private fun retryChatVoice(retry: String, errorMessage: String, reason: String, echoGuard: Boolean = true) {
         val attemptId = beginChatVoiceAttempt()
         _voiceCaptureState.value = VoiceCaptureState.Preparing
-        launchChatVoiceAttempt(attemptId, reason = reason) {
+        launchChatVoiceAttempt(attemptId, reason = reason, retry = true) {
             _error.value = null
             // #2070: speak the re-prompt, then reopen the mic. Off when spoken responses are off.
             // #2241: the mic reopens only after the re-prompt has started and stopped. A re-prompt

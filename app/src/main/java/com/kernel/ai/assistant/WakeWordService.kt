@@ -28,6 +28,7 @@ import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
 import com.kernel.ai.core.voice.NATIVE_NOT_READY
 import com.kernel.ai.core.voice.wakeVerifierKernelModels
 import com.kernel.ai.core.voice.NATIVE_STALLED
+import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.PLATFORM_NOT_READY
 import com.kernel.ai.core.voice.AcousticJournalBridge
 import com.kernel.ai.core.voice.ForegroundAppMonitor
@@ -44,6 +45,7 @@ import com.kernel.ai.core.voice.VoiceRecorderApps
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.StartListeningCueResult
 import com.kernel.ai.core.voice.StartListeningCueContext
+import com.kernel.ai.core.voice.logRestartCue
 import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceInputEvent
@@ -217,6 +219,14 @@ private val NO_RETRY_ERROR_CATEGORIES = setOf(
 )
 
 /**
+ * #2944: whether a wake attempt that ended in a recognition error skips the bounded second attempt. A capture that
+ * was handed to the offline model ([handedOff]) never starts another attempt. A stall after speech keeps the retry
+ * when no hand-off happened, which is today's behaviour. The total attempts never exceed the bounded two.
+ */
+internal fun wakeSkipsRetryAfterError(category: String?, handedOff: Boolean): Boolean =
+    handedOff || category in NO_RETRY_ERROR_CATEGORIES
+
+/**
  * #2944: asks the controller to refresh the on-device language answer that an Automatic wake command reads.
  * Cancellation is rethrown; any other failure is logged, so it never reaches the service scope unhandled.
  */
@@ -285,7 +295,10 @@ internal suspend fun runWakeAttempt(
                 AcousticEventType.STT_START_REQUESTED,
                 metadata = { mapOf("attempt" to attempt.toString()) },
             )
-            val startResult = voiceInputController.startListening(VoiceCaptureMode.AlertCommand)
+            // #2944: attempt 2 is the request's retry, so a stall in it ends with the error and never hands off.
+            val startResult = withVoiceRetryAttempt(retry = attempt > 1) {
+                voiceInputController.startListening(VoiceCaptureMode.AlertCommand)
+            }
             if (startResult !is VoiceInputStartResult.Started) {
                 journal.record(
                     AcousticEventType.STT_ERROR,
@@ -350,11 +363,33 @@ internal suspend fun runWakeAttempt(
                     playWakeCue(journal, cuePlayer)
                     // #1930: the overlay launches only after the mic-ready cue has played.
                     onCaptureReady()
-                    awaitEvent {
+                    // #2944: after a stall after speech the offline model takes over and reports readiness again. Its
+                    // cue plays once more, so the user knows to repeat.
+                    // #3017: a recognizer restarted after silence reports readiness again too, and its cue also plays
+                    // once more. The two are counted apart: a restarted recognizer can still stall after speech.
+                    var readyAgainCueDone = false
+                    var restartCueDone = false
+                    var terminal: VoiceInputEvent = awaitEvent {
                         it is VoiceInputEvent.Transcript ||
                             it is VoiceInputEvent.Error ||
-                            it is VoiceInputEvent.ListeningStopped
+                            it is VoiceInputEvent.ListeningStopped ||
+                            it is VoiceInputEvent.ListeningStarted
                     }
+                    while (terminal is VoiceInputEvent.ListeningStarted) {
+                        val ready = terminal
+                        val cueDone = if (ready.afterSilenceRestart) restartCueDone else readyAgainCueDone
+                        if (!cueDone) {
+                            if (ready.afterSilenceRestart) restartCueDone = true else readyAgainCueDone = true
+                            ready.logRestartCue(playWakeCue(journal, cuePlayer))
+                        }
+                        terminal = awaitEvent {
+                            it is VoiceInputEvent.Transcript ||
+                                it is VoiceInputEvent.Error ||
+                                it is VoiceInputEvent.ListeningStopped ||
+                                it is VoiceInputEvent.ListeningStarted
+                        }
+                    }
+                    terminal
                 }
                 else -> startupEvent
             }
@@ -385,7 +420,7 @@ internal suspend fun runWakeAttempt(
                 // Genuine failures (any other error) still use the bounded retry.
                 WakeAttemptOutcome.NoTranscript(
                     "stt_recognition_failed",
-                    skipRetry = handedOff || terminalEvent.category in NO_RETRY_ERROR_CATEGORIES,
+                    skipRetry = wakeSkipsRetryAfterError(terminalEvent.category, handedOff),
                     errorMessage = terminalEvent.message.takeIf { it.isNotBlank() },
                 )
             } else {

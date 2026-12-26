@@ -74,6 +74,7 @@ import com.kernel.ai.core.ui.voice.VoiceErrorAction
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.memory.prefs.USE_SYSTEM_COLORS_DEFAULT
 import com.kernel.ai.core.voice.VoiceCaptureMode
+import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
@@ -81,6 +82,7 @@ import com.kernel.ai.core.voice.stopListening
 import com.kernel.ai.core.voice.cancelListening
 import com.kernel.ai.core.voice.startListening
 import com.kernel.ai.core.voice.latestNoticeFor
+import com.kernel.ai.core.voice.logRestartCue
 import com.kernel.ai.core.voice.noticesFor
 import com.kernel.ai.core.voice.VoiceRecovery
 import com.kernel.ai.core.voice.VoiceRefusal
@@ -572,9 +574,9 @@ class VoiceCommandActivity : ComponentActivity() {
     }
 
     /** Start cue, played when the recognizer reports Listening (#1850), not when the overlay opens. */
-    private fun playStartCue() {
+    private fun playStartCue(ready: VoiceInputEvent.ListeningStarted) {
         // The shared 100 ms cue every capture path plays; the endpoint start guard is sized for it.
-        startListeningCuePlayer.playCue(StartListeningCueContext.FOREGROUND)
+        ready.logRestartCue(startListeningCuePlayer.playCue(StartListeningCueContext.FOREGROUND))
     }
 
     private fun startVoiceSession() {
@@ -675,11 +677,14 @@ class VoiceCommandActivity : ComponentActivity() {
                         return@launch
                     }
                     if (retryAttempt != voiceStartAttemptId) return@launch
-                    when (val result = voiceInputController.startListening(
-                        mode = VoiceCaptureMode.AlertCommand,
-                        onSessionAdmitted = { bindCapture(it, retryAttempt) },
-                        shortAnswer = lockedAnswer,
-                    )) {
+                    // #2944: the re-ask is the request's second listen; a stall in it ends with the error.
+                    when (val result = withVoiceRetryAttempt(retry = true) {
+                        voiceInputController.startListening(
+                            mode = VoiceCaptureMode.AlertCommand,
+                            onSessionAdmitted = { bindCapture(it, retryAttempt) },
+                            shortAnswer = lockedAnswer,
+                        )
+                    }) {
                         is VoiceInputStartResult.Started -> Unit
                         is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
                             showUnavailableAndFinish(result.message, result.recovery)
@@ -726,11 +731,14 @@ class VoiceCommandActivity : ComponentActivity() {
                                 phase = VoiceCommandPhase.Starting
                                 Log.d(TAG, "VoiceCommandActivity: blank transcript — retrying")
                                 val retryAttempt = attemptId
-                                when (val result = voiceInputController.startListening(
-                                    mode = VoiceCaptureMode.AlertCommand,
-                                    onSessionAdmitted = { bindCapture(it, retryAttempt) },
-                                    shortAnswer = lockedAnswer,
-                                )) {
+                                // #2944: the blank-transcript retry is the request's second listen.
+                                when (val result = withVoiceRetryAttempt(retry = true) {
+                                    voiceInputController.startListening(
+                                        mode = VoiceCaptureMode.AlertCommand,
+                                        onSessionAdmitted = { bindCapture(it, retryAttempt) },
+                                        shortAnswer = lockedAnswer,
+                                    )
+                                }) {
                                     is VoiceInputStartResult.Started -> Unit
                                     is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
                                         showUnavailableAndFinish(result.message, result.recovery)
@@ -747,7 +755,7 @@ class VoiceCommandActivity : ComponentActivity() {
                         is VoiceInputEvent.ListeningStarted -> {
                             phase = phaseAfter(phase, event)
                             // #1850: haptic once per recognizer Listening event, not on recomposition.
-                            playStartCue()
+                            playStartCue(event)
                             window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                         }
                         is VoiceInputEvent.SpeechEnded -> phase = phaseAfter(phase, event)

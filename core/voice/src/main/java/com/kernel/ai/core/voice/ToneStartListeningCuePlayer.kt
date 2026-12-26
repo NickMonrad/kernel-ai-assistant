@@ -121,6 +121,13 @@ class ToneStartListeningCuePlayer @Inject constructor(
     }
 
     override fun playCue(context: StartListeningCueContext): StartListeningCueResult {
+        val result = playCueTone(context)
+        // One debug line per cue. The tone ends START_CUE_DURATION_MS after this line; no speech content is logged.
+        Log.d(TAG, "start cue: started=${result.started} durationMs=$START_CUE_DURATION_MS")
+        return result
+    }
+
+    private fun playCueTone(context: StartListeningCueContext): StartListeningCueResult {
         val generator = toneGenerator(context)
         if (generator == null) {
             return buildResult(started = false, context = context, failureCategory = "tone_generator_unavailable")

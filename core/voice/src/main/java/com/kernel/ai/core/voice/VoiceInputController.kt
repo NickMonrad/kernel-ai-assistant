@@ -94,6 +94,11 @@ sealed interface VoiceInputEvent {
     data class ListeningStarted(
         override val mode: VoiceCaptureMode,
         override val captureSessionId: Long = 0L,
+        /**
+         * #3017: true when the recognizer listens again after its own no-speech timeout, within the same capture.
+         * Nobody listened during the restart, so consumers play the start cue again.
+         */
+        val afterSilenceRestart: Boolean = false,
     ) : VoiceInputEvent
     data class SpeechDetected(
         override val mode: VoiceCaptureMode,

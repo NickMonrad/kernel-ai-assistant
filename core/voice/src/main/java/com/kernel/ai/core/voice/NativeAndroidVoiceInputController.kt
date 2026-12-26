@@ -2,6 +2,7 @@ package com.kernel.ai.core.voice
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -15,6 +16,7 @@ import android.util.Log
 import com.kernel.ai.core.inference.BuildConfig
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -49,6 +51,15 @@ private const val SESSION_RESULT_TIMEOUT_MS = 6_000L
  * lifecycle settle, not a command delay, and the session watchdog covers the gap.
  */
 private const val REFRESH_SETTLE_MS = 300L
+
+/**
+ * #3017: how long a restarted recognizer listens before the start cue plays again. If the user began to speak
+ * during the restart, the recognizer reports it only some time after it is ready (269 ms in the S23U log on #3017),
+ * and the cue must not sound over them. The recognizer already listens during this time. The same delay means that
+ * speech which starts late in the hold (from about 130 ms) is reported after the cue, which then sounds over its
+ * first word.
+ */
+internal const val RESTART_CUE_HOLD_MS = 400L
 
 /**
  * No-speech budget for a REFRESHED alert recognizer (#1433).  The original
@@ -217,8 +228,7 @@ internal fun shouldRetryWithPlatformAfterRecognitionError(
  * recognizer's no-speech window (~5 s observed on the S21) is shorter than the
  * cue-to-command handoff, so without the refresh the first wake session would
  * terminate before the command arrives and a retry session would become the
- * normal path.  The refresh reuses the same capture session id and emits no
- * events, so the session-level attempt count and journal correlation are
+ * normal path.  The refresh reuses the same capture session id, so the session-level attempt count and journal correlation are
  * unchanged.  #1008: applies to on-device alert sessions too (used when the online
  * fallback is off); the refresh always restarts on the session's own backend.
  */
@@ -243,12 +253,55 @@ const val NO_SPEECH_WINDOW_EXHAUSTED = "no_speech_window_exhausted"
 /**
  * Stable categories for Android-native failures that the controller can hand to another recognizer
  * (asr4all) without user action: the on-device recognizer never became ready ([NATIVE_NOT_READY]), or
- * a recognizer's watchdog expired before any speech progress ([NATIVE_STALLED]). Recognizer-reported
- * errors (no match, speech timeout, network) and stalls after speech keep a null category and
- * are surfaced as-is.
+ * a recognizer's watchdog expired before any speech progress ([NATIVE_STALLED]). A stall after speech
+ * is [NATIVE_STALLED_AFTER_SPEECH]. Recognizer-reported errors (no match, speech timeout, network)
+ * keep a null category and are surfaced as-is.
  */
 const val NATIVE_NOT_READY = "native_not_ready"
 const val NATIVE_STALLED = "native_stalled"
+
+/**
+ * #2944: the native recognizer stopped responding after the user spoke (speech detected, or a partial seen) and no
+ * result came. The selectable controller may hand it to asr4all, which asks the user to repeat (no audio is kept on
+ * the native route, so the offline model cannot re-run the words).
+ */
+const val NATIVE_STALLED_AFTER_SPEECH = "native_stalled_after_speech"
+
+/** Debug builds only: a file in the app's files directory whose text forces a native stall (#2944). */
+const val DEBUG_FORCED_STALL_FILE = "debug_force_stall"
+
+/** Where a debug build forces a native stall: before the recognizer is ready, or after the user spoke. */
+enum class DebugForcedStall { BeforeSpeech, AfterSpeech }
+
+/** Parses the debug stall switch: "before" or "after" (surrounding whitespace ignored), anything else is off. */
+fun parseDebugForcedStall(text: String?): DebugForcedStall? = when (text?.trim()) {
+    "before" -> DebugForcedStall.BeforeSpeech
+    "after" -> DebugForcedStall.AfterSpeech
+    else -> null
+}
+
+/** The forced stall for this process, or null. Always null in a release build (not debuggable). */
+internal fun debugForcedStall(context: Context): DebugForcedStall? {
+    if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return null
+    val text = runCatching { File(context.filesDir, DEBUG_FORCED_STALL_FILE).takeIf { it.isFile }?.readText() }.getOrNull()
+    return parseDebugForcedStall(text)
+}
+
+/**
+ * The category for a native stall with no result (#1433, #1853, #2944). Speech or a partial seen gives
+ * [NATIVE_STALLED_AFTER_SPEECH]. A refreshed alert session with no speech gives [NO_SPEECH_WINDOW_EXHAUSTED], because
+ * the command window has closed. Any other stall before speech gives [NATIVE_STALLED].
+ */
+internal fun nativeStallCategory(
+    mode: VoiceCaptureMode,
+    heardSpeech: Boolean,
+    sawPartialTranscript: Boolean,
+    isRefreshed: Boolean,
+): String = when {
+    heardSpeech || sawPartialTranscript -> NATIVE_STALLED_AFTER_SPEECH
+    isRefreshed && mode == VoiceCaptureMode.AlertCommand -> NO_SPEECH_WINDOW_EXHAUSTED
+    else -> NATIVE_STALLED
+}
 
 /**
  * #2030: the platform (online) recognizer never became ready. It has no fallback recognizer, the wake session does
@@ -326,10 +379,9 @@ class NativeAndroidVoiceInputController @Inject constructor(
 
     /**
      * #1433: whether `ListeningStarted` has already been emitted for the current
-     * capture session.  An in-place recognizer refresh must not re-emit readiness
-     * (the wake-command path has already played its cue and the clock-alert path
-     * plays its listening cue per readiness event).  Reset whenever the session is
-     * allocated, replaced or terminated.
+     * capture session.  A later readiness in the same session is reported only after an
+     * in-place refresh on silence, as `afterSilenceRestart` (#3017).  Reset whenever the
+     * session is allocated, replaced or terminated.
      */
     @Volatile
     private var readinessEmittedForSession = false
@@ -974,36 +1026,32 @@ class NativeAndroidVoiceInputController @Inject constructor(
                     return@launch
                 }
 
-                sessionCompleted = true
-                Log.w(
-                    TAG,
-                    "Android native STT stopped responding before returning a result: " +
-                        "sessionId=$sessionId mode=$mode backend=$backend heardSpeech=$heardSpeech " +
-                        "sawPartialTranscript=$sawPartialTranscript",
-                )
-                _events.tryEmit(
-                    VoiceInputEvent.Error(
-                        mode = mode,
-                        captureSessionId = sessionId,
-                        message = "Android speech recognition stopped responding before it returned a result.",
-                        // #1433: when the refreshed recognizer's own no-speech watchdog
-                        // expires (alert command, refreshed recognizer, no speech, no
-                        // partials), the entire command window has elapsed — classify it
-                        // as NO_SPEECH_WINDOW_EXHAUSTED so the wake session skips the
-                        // pointless attempt-2 and re-arms.  #1853: any other stall before
-                        // speech progress is NATIVE_STALLED, which the selectable controller
-                        // may hand to asr4all.  Stalls after speech progress stay generic.
-                        category = when {
-                            heardSpeech || sawPartialTranscript -> null
-                            isRefreshed && mode == VoiceCaptureMode.AlertCommand ->
-                                NO_SPEECH_WINDOW_EXHAUSTED
-                            else -> NATIVE_STALLED
-                        },
-                    ),
-                )
-                _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId))
-                stopListeningInternal(emitStopped = false, expectedSessionId = sessionId)
+                emitStallWithoutResult()
             }
+        }
+
+        /**
+         * #2944: ends this session with the stall error (category from [nativeStallCategory]) and stops it. The watchdog
+         * and the debug stall switch both end a session here.
+         */
+        private fun emitStallWithoutResult() {
+            sessionCompleted = true
+            Log.w(
+                TAG,
+                "Android native STT stopped responding before returning a result: " +
+                    "sessionId=$sessionId mode=$mode backend=$backend heardSpeech=$heardSpeech " +
+                    "sawPartialTranscript=$sawPartialTranscript",
+            )
+            _events.tryEmit(
+                VoiceInputEvent.Error(
+                    mode = mode,
+                    captureSessionId = sessionId,
+                    message = "Android speech recognition stopped responding before it returned a result.",
+                    category = nativeStallCategory(mode, heardSpeech, sawPartialTranscript, isRefreshed),
+                ),
+            )
+            _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId))
+            stopListeningInternal(emitStopped = false, expectedSessionId = sessionId)
         }
 
         private fun cancelSessionWatchdog() {
@@ -1014,15 +1062,19 @@ class NativeAndroidVoiceInputController @Inject constructor(
 
         override fun onReadyForSpeech(params: Bundle?) {
             if (sessionCompleted || activeSessionId != sessionId) return
+            if (debugForcedStall(context) == DebugForcedStall.BeforeSpeech) {
+                Log.w(TAG, "Debug forced stall before speech: sessionId=$sessionId")
+                cancelStartupFallback()
+                emitStallWithoutResult()
+                return
+            }
             cancelStartupFallback()
             resetSessionWatchdog()
             Log.i(TAG, "Android native STT ready: sessionId=$sessionId mode=$mode backend=$backend")
-            // #1433: readiness is idempotent per capture session.  An in-place
-            // recognizer refresh must not re-emit ListeningStarted (the wake-command
-            // path already played its cue, and ClockAlertService plays its listening
-            // cue per readiness event).  The first readiness of a session is always
-            // emitted — including from a replacement recognizer when the original
-            // failed before ever becoming ready.
+            // #1433: the first readiness of a session is always emitted — including from a
+            // replacement recognizer when the original failed before ever becoming ready.
+            // #3017: after that, only a restart on silence reports readiness again, so the
+            // cue plays again; any other replacement recognizer stays quiet.
             if (!readinessEmittedForSession) {
                 readinessEmittedForSession = true
                 // #1973: start request to the session's first ready (the ready cue follows at once). A
@@ -1036,6 +1088,23 @@ class NativeAndroidVoiceInputController @Inject constructor(
                 _events.tryEmit(VoiceInputEvent.ListeningStarted(mode, sessionId))
             } else {
                 JandalEvents.record("voice", "stt_ready", "mode" to mode, "backend" to backend)
+                if (isRefreshed) announceRestartWhenQuiet()
+            }
+        }
+
+        /**
+         * #3017: reports the restarted recognizer's readiness after [RESTART_CUE_HOLD_MS], unless the user is
+         * already speaking or the session has ended by then.
+         */
+        private fun announceRestartWhenQuiet() {
+            kotlinx.coroutines.CoroutineScope(Dispatchers.Main.immediate).launch {
+                delay(RESTART_CUE_HOLD_MS)
+                if (sessionCompleted || !isSessionWanted(sessionId)) return@launch
+                if (heardSpeech || sawPartialTranscript) {
+                    Log.i(TAG, "STT_RESTART restart ready, no cue because speech began: sessionId=$sessionId mode=$mode")
+                    return@launch
+                }
+                _events.tryEmit(VoiceInputEvent.ListeningStarted(mode, sessionId, afterSilenceRestart = true))
             }
         }
 
@@ -1059,6 +1128,12 @@ class NativeAndroidVoiceInputController @Inject constructor(
         override fun onEndOfSpeech() {
             if (sessionCompleted || activeSessionId != sessionId) return
             _events.tryEmit(VoiceInputEvent.SpeechEnded(mode, sessionId))
+            // #2944 debug switch: the forced "after" stall fires once SpeechEnded has reached the screens, so
+            // "Processing" shows before the stall error.
+            if (debugForcedStall(context) == DebugForcedStall.AfterSpeech) {
+                Log.w(TAG, "Debug forced stall after speech: sessionId=$sessionId")
+                emitStallWithoutResult()
+            }
         }
 
         override fun onError(error: Int) {

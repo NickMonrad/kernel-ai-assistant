@@ -39,6 +39,7 @@ import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputPreferences
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
+import com.kernel.ai.core.voice.logRestartCue
 import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.noticesFor
 import dagger.hilt.android.AndroidEntryPoint
@@ -839,7 +840,7 @@ class ClockAlertService : Service() {
                 if (shouldPlayClockAlertListeningCue(event, captureSessionId, isVoiceListening)) {
                     voiceJournal?.let { journal ->
                         journal.record(AcousticEventType.STT_READY)
-                        recordClockAlertCue(journal, startListeningCuePlayer)
+                        event.logRestartCue(recordClockAlertCue(journal, startListeningCuePlayer))
                     }
                     currentAlert()?.let { voiceStatusMessage = listeningStatus(it) }
                     refreshForeground()

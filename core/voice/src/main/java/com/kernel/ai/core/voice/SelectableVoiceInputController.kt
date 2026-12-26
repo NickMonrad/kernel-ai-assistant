@@ -65,8 +65,9 @@ const val ASR4ALL_START_NOTICE =
     "Android speech isn't available on this phone right now. Using the offline speech model for this request."
 
 /**
- * Notice when Android native stopped responding before any speech progress and the offline model took over. The
- * user may have spoken and not been heard, and the cue is not replayed, so ask them to repeat.
+ * Notice when Android native stopped responding and the offline model took over: before any speech progress, or
+ * after the user spoke (#2944). The user may have spoken and not been heard, and the cue is not replayed, so ask
+ * them to repeat.
  */
 const val ASR4ALL_STALL_NOTICE =
     "Android speech stopped responding, so the offline speech model is listening now. Please say that again."
@@ -112,15 +113,22 @@ private fun VoiceInputEngine.usesAsr4all(): Boolean = this == VoiceInputEngine.A
  *
  * Only two failures qualify: the on-device recognizer never became ready ([NATIVE_NOT_READY]; a platform
  * recognizer that never becomes ready is [PLATFORM_NOT_READY] and never qualifies) and the
- * watchdog expired before any speech progress ([NATIVE_STALLED]; the native controller leaves
- * stalls after speech uncategorised). Recognizer-reported errors (no match, speech timeout,
- * network) are surfaced instead, because a second recognizer would only re-wait on the same
+ * watchdog expired before any speech progress ([NATIVE_STALLED]). Recognizer-reported errors (no match,
+ * speech timeout, network) are surfaced instead, because a second recognizer would only re-wait on the same
  * silence. [hadSpeechProgress] is the router's own record of SpeechDetected, partials and
- * transcripts for the session; any of them blocks the hand-off, so the user's words are never
- * silently replaced.
+ * transcripts for the session; any of them blocks this pre-speech hand-off, so the user's words are never
+ * silently replaced. A stall after speech has its own rule, [isAsr4allStallAfterSpeechEligible] (#2944).
  */
 internal fun isAsr4allHandoffEligible(category: String?, hadSpeechProgress: Boolean): Boolean =
     !hadSpeechProgress && (category == NATIVE_NOT_READY || category == NATIVE_STALLED)
+
+/**
+ * #2944 owner decision (22 Dec): a stall after speech (the user spoke, no result came) hands off to the offline
+ * model when it is ready, and the user is asked to repeat. Only [NATIVE_STALLED_AFTER_SPEECH] qualifies. The offline
+ * model's readiness is checked at the hand-off, not by the debug-only Sherpa gate.
+ */
+internal fun isAsr4allStallAfterSpeechEligible(category: String?): Boolean =
+    category == NATIVE_STALLED_AFTER_SPEECH
 
 /** Native session facts needed to decide a hand-off. Main thread only. */
 private data class NativeSessionFacts(
@@ -283,6 +291,12 @@ class SelectableVoiceInputController @Inject constructor(
     private var expectedNativeSessionId: Long? = null
     private var nativeFacts: NativeSessionFacts? = null
     private var handoff: Asr4allHandoff? = null
+
+    /**
+     * #2944: whether the open capture may hand a stall to the offline model. False for a retry start: the hand-off is
+     * the request's one retry, so a retry that stalls ends with the normal error.
+     */
+    private var openStallHandoffAllowed = true
 
     private val pipelineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val outbound = voiceEventFlow()
@@ -702,6 +716,7 @@ class SelectableVoiceInputController @Inject constructor(
             withContext(Dispatchers.Main.immediate) {
                 startMutex.withLock {
                     if (gen != generation.get()) return@withLock VoiceInputStartResult.Cancelled()
+                    val isRetryStart = currentCoroutineContext()[VoiceRetryAttempt] != null
                     val selectedBeforeTeardown = voiceInputPreferences.selectedEngine.first()
                     val settleNativeToLocal =
                         selectedBeforeTeardown.isSherpaFamily || selectedBeforeTeardown.usesAsr4all()
@@ -717,6 +732,7 @@ class SelectableVoiceInputController @Inject constructor(
                     }
                     openGeneration = -1L
                     handoff = null
+                    openStallHandoffAllowed = !isRetryStart
                     nativeFacts = null
                     expectedNativeSessionId = null
                     if (engine != VoiceInputEngine.Auto) {
@@ -1293,13 +1309,14 @@ class SelectableVoiceInputController @Inject constructor(
     /** The error belongs to the open capture's native session and qualifies for a hand-off. */
     private fun isHandoffCandidate(error: VoiceInputEvent.Error): Boolean {
         val facts = nativeFacts ?: return false
-        // allowsSherpaRuntime() is the debug-build gate; it also keeps the mid-session asr4all hand-off debug-only.
-        return voiceInputPreferences.allowsSherpaRuntime() &&
+        // #2944: release builds hand off too. The offline model's readiness is checked in handOffToAsr4all,
+        // so a missing model surfaces the native error as before.
+        return openStallHandoffAllowed &&
             openGeneration != -1L &&
             openGeneration == generation.get() &&
             error.captureSessionId == expectedNativeSessionId &&
             facts.sessionId == error.captureSessionId &&
-            isAsr4allHandoffEligible(error.category, facts.speechProgress)
+            (isAsr4allHandoffEligible(error.category, facts.speechProgress) || isAsr4allStallAfterSpeechEligible(error.category))
     }
 
     /**
@@ -1313,7 +1330,10 @@ class SelectableVoiceInputController @Inject constructor(
         val gen = openGeneration
         val nativeId = error.captureSessionId
         val reason = error.category.orEmpty()
-        val readinessAnnounced = nativeFacts?.readinessAnnounced == true
+        // #2944: after speech the consumers show Processing, so the offline model's own readiness must reach them
+        // ("Listening" again). Before speech, native's readiness already announced the open mic and the cue stays single.
+        val readinessAnnounced = nativeFacts?.readinessAnnounced == true &&
+            error.category != NATIVE_STALLED_AFTER_SPEECH
         // Tear native down first, then let its shared on-device service settle.
         nativeAndroidVoiceInputController.stopListening()
         val offline = runAsr4allStart(gen) {
@@ -1393,7 +1413,11 @@ class SelectableVoiceInputController @Inject constructor(
                     mode = error.mode,
                     jandalReason = NativeFallbackReason.NATIVE_ERROR,
                 )
-                val message = if (error.category == NATIVE_STALLED) ASR4ALL_STALL_NOTICE else ASR4ALL_START_NOTICE
+                val message = if (error.category == NATIVE_STALLED || isAsr4allStallAfterSpeechEligible(error.category)) {
+                    ASR4ALL_STALL_NOTICE
+                } else {
+                    ASR4ALL_START_NOTICE
+                }
                 postNotice(VoiceNotice(nativeId, message))
                 started
             }
