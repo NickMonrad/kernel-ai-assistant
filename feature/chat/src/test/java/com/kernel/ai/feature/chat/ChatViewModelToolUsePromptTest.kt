@@ -248,6 +248,8 @@ class ChatViewModelToolUsePromptTest {
     fun `buildToolUsePrompt keeps media playback rule`() {
         val p = createViewModel().buildToolUsePrompt()
         assertTrue(p.contains("use run_intent (play_media") && p.contains("Do NOT give lyrics"), "Missing media rule\n$p")
+        // An album asked for without a play verb: without this example the smaller model looked it up on Wikipedia.
+        assertTrue(p.contains("Requests like 'I want the entire [album] record' or '[song] by [artist]' are media playback requests."), p)
     }
 
     @Test
