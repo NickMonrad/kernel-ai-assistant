@@ -4950,7 +4950,12 @@ class NativeIntentHandler @Inject constructor(
         val savedDates = importantDateRepository.getAll()
         val dates = datesNamed(query, userName?.trim()?.takeIf { it.isNotBlank() }, savedDates).map(::forgetDate)
         val stored = ForgetStore(core, episodic, messages, ForgetUserName(userName), requestId, dates, savedDates.map(::forgetDate), userProfileRepository.get(), new)
-        return withContext(Dispatchers.Default) { ForgetPlanner.plan(query, stored, before) }
+        val plan = withContext(Dispatchers.Default) { ForgetPlanner.plan(query, stored, before) }
+        // As on the Memory screen, only the links of a core memory count: a chat summary is linked to its whole chat (#3278).
+        val links = plan.memories.filter { it.isCore }.associate { m ->
+            m.id to memoryRepository.memoriesToForget(listOf(m.id), emptyList()).filter { it.isCore }.flatMap { it.messageIds }
+        }
+        return withContext(Dispatchers.Default) { plan.withSources(links, messages) }
     }
 
     /** The saved dates whose label is exactly what [query] names, with "our" as "my" (#2958). Looser hits are never deleted. */
@@ -5019,17 +5024,15 @@ class NativeIntentHandler @Inject constructor(
             }
             val dates = deletion.dates.mapNotNull { importantDateRepository.findByLabel(it.label) }
             val (profileEdit, profileRest) = withContext(Dispatchers.Default) { now.profileEdit(deletion) to now.profileRest(deletion) }
-            // Read before the forget, which drops the links. As on the Memory screen, only those of a core memory count.
-            val coreIds = deletion.memories.filter { it.isCore }.map { it.id }
-            val sourceIds = if (coreIds.isEmpty()) emptySet() else memoryRepository
-                .memoriesToForget(coreIds, emptyList()).filter { it.isCore }.flatMap { it.messageIds }.toSet()
-            val toDelete = withContext(Dispatchers.Default) { DeleteMemoriesUseCase.messagesToDelete(now, deletion, sourceIds) }
+            val sourceIds = deletion.memories.flatMap { now.sources[it.id].orEmpty() }.map { it.id }.toSet()
+            // Only what was found by its words is offered for deleting. The rest is hidden (#3278).
+            val foundByWords = deletion.copy(messages = deletion.messages.filterNot { it.isLinkOnly })
+            val toDelete = withContext(Dispatchers.Default) { DeleteMemoriesUseCase.messagesToDelete(now, foundByWords, sourceIds) }
             try {
                 memoryRepository.forgetMemoriesAndMessages(
-                    coreIds = coreIds,
+                    coreIds = deletion.memories.filter { it.isCore }.map { it.id },
                     episodicIds = deletion.memories.filterNot { it.isCore }.map { it.id } + deletion.summaries.map { it.row.id },
-                    // A source can say it in other words, so the question did not find it (#3278).
-                    messageIds = (deletion.messages.map { it.id } + sourceIds).distinct(),
+                    messageIds = deletion.messages.map { it.id },
                     profile = profileEdit,
                     undo = ForgetUndoNote(
                         memoryIds = deletion.memories.map { it.id }.toSet(),
@@ -5057,7 +5060,7 @@ class NativeIntentHandler @Inject constructor(
                     datesFailed = datesFailed,
                     profileRemoved = deletion.profile,
                 ) + notSaved + ForgetMemoryReplies.CAN_UNDO +
-                    (if (LockedActionGate.isLockedNow()) "" else ForgetMemoryReplies.canDelete(toDelete.size, of = deletion.messages.size)),
+                    (if (LockedActionGate.isLockedNow()) "" else ForgetMemoryReplies.canDelete(toDelete.size, of = foundByWords.messages.size)),
             )
         } catch (e: Exception) {
             forgetMemoryPending.clear()

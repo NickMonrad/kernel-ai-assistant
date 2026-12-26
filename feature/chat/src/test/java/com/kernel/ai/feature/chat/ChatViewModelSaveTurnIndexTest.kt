@@ -202,6 +202,58 @@ class ChatViewModelSaveTurnIndexTest : ChatViewModelTestFixture() {
         assertEquals(emptyList<Pair<String, String>>(), indexed)
     }
 
+    private val named = "We settled a decision for the dry run yesterday. The trial folder will be named Kowhai."
+
+    @Test
+    fun `a call to an intent that does not exist indexes the user message, also beside a save`() = runTest(dispatcher) {
+        // Only the first unknown name gets a hint. The skill refuses the next one.
+        skill("run_intent") { SkillResult.Failure("run_intent", "I can't do that.") }
+        turn(named) { runIntent("textshare", "{}") }
+        assertOnlyUserMessageIndexed(named)
+
+        turn(named) { runIntent("textshare", "{}"); runIntent("foldershare", "{}") }
+        assertOnlyUserMessageIndexed(named)
+
+        turn(named) { runIntent("textshare", "{}"); saveMemory("The dry run was settled.") }
+        assertEquals(listOf("The dry run was settled."), memories)
+        assertOnlyUserMessageIndexed(named)
+    }
+
+    @Test
+    fun `an action that failed indexes the user message, and one that ran after it does not`() = runTest(dispatcher) {
+        skill("run_intent") { call -> if (call.arguments["intent_name"] == "toggle_flashlight_on") SkillResult.Success("Torch is on.") else SkillResult.Failure("run_intent", "That didn't work.") }
+        turn(named) { runIntent("open_app", """{"app_name":"Depot"}""") }
+        assertOnlyUserMessageIndexed(named)
+
+        turn(named) { runIntent("open_app", """{"app_name":"Depot"}"""); runIntent("toggle_flashlight_on", "{}") }
+        assertNothingIndexed()
+    }
+
+    @Test
+    fun `a wrong intent beside an action that ran, a look-up or a search leaves the message out of the index`() = runTest(dispatcher) {
+        val after = listOf<Pair<String, KernelAIToolSet.() -> Unit>>(
+            "action" to { runIntent("textshare", "{}"); runIntent("toggle_flashlight_on", "{}") },
+            "action first" to { runIntent("toggle_flashlight_on", "{}"); runIntent("textshare", "{}") },
+            "weather" to { runIntent("textshare", "{}"); getWeather("Nelson", "0") },
+            "search" to { runIntent("textshare", "{}"); searchMemory("folder") },
+        )
+        for ((what, tools) in after) {
+            turn(named, tools = tools)
+            assertEquals(emptyList<Pair<String, String>>(), indexed, what)
+        }
+    }
+
+    @Test
+    fun `an action that threw halfway or only asked something leaves the message out of the index`() = runTest(dispatcher) {
+        skill("run_intent") { throw IllegalStateException("halfway") }
+        turn(named) { runIntent("toggle_flashlight_on", "{}") }
+        assertEquals(emptyList<Pair<String, String>>(), indexed)
+
+        skill("run_intent") { SkillResult.DirectReply("Which list?") }
+        turn(named) { runIntent("toggle_flashlight_on", "{}") }
+        assertEquals(emptyList<Pair<String, String>>(), indexed)
+    }
+
     @Test
     fun `a stopped save turn leaves the user message undecided, as any stopped turn does`() = runTest(dispatcher) {
         val stopped = CompletableDeferred<Unit>()
