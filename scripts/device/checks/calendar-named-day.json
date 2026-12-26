@@ -1,0 +1,9 @@
+{
+  "about": "Typed rows of #3242: a calendar question that names a day. They only read, and an empty day is fine.",
+  "needs": {"permissions": {"android.permission.READ_CALENDAR": true}},
+  "checks": [
+    {"id": "C1", "prs": [3244], "about": "a weekday: the reply names that weekday with its date, never today (#3242)", "chats": [{"messages": [{"text": "What's on my calendar on Wednesday?", "expect": [{"log": "read_calendar_events"}, {"reply": "on Wednesday \\d{1,2} [A-Z][a-z]+\\."}]}]}]},
+    {"id": "C2", "prs": [3244], "about": "a date: the reply names it (#3242)", "chats": [{"messages": [{"text": "What's on my calendar on 14 January?", "expect": [{"log": "read_calendar_events"}, {"reply": "on [A-Z][a-z]+day 14 January"}]}]}]},
+    {"id": "C3", "prs": [3244], "about": "a time that is not one day: it says so and shows no events (#3242)", "chats": [{"messages": [{"text": "What's on my calendar next month?", "expect": [{"log": "read_calendar_events"}, {"reply": "not sure which day you mean"}, {"reply_not": "today"}]}]}]}
+  ]
+}

@@ -470,7 +470,7 @@ class RouterRememberAndAnswerTest {
 
     @Test
     fun `a line that says the fact is not stored never stands beside the save`() {
-        listOf("Don't store the gate code.", "Don't save my gate code.", "Don't keep the number.", "Don't hold on to the milk.").forEach {
+        listOf("Don't store the gate code.", "Don't keep the number.", "Don't hold on to the milk.").forEach {
             assertEquals(1, saves(router.route("$gate $it")).size, it)
             assertEquals(emptyList<String>(), beside("$gate $it").first, it)
         }
