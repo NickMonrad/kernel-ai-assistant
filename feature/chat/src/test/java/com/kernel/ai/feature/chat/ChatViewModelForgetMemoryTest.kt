@@ -730,6 +730,7 @@ class ChatViewModelForgetMemoryTest {
         every { memoryRepository.observeEpisodicMemories() } returns flowOf(emptyList())
         coEvery { userProfileRepository.getName() } returns "Nick"
         coEvery { userProfileRepository.get() } returns ""
+        coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf()
         useRealHandler()
         val request = "Forget my old address. My new one is 5 Kea Street."
         val vm = createViewModel()
@@ -738,8 +739,12 @@ class ChatViewModelForgetMemoryTest {
         // The handler plans on a background thread, so wait for each reply.
         say(vm, request)
         awaitConversation(vm, "Shall I forget it?")
+        // #3051: the new address was lost. It is saved before the question, once, and the reply says so.
+        assertTrue("I've saved: \"Nick's new address is 5 Kea Street\". I found this memory" in vm.getConversationAsText(), vm.getConversationAsText())
         say(vm, "yes")
         awaitConversation(vm, "Forgotten:")
+        assertFalse("haven't saved" in vm.getConversationAsText(), vm.getConversationAsText())
+        coVerify(exactly = 1) { memoryRepository.addCoreMemory("Nick's new address is 5 Kea Street", any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
 
         val requestId = texts.entries.single { it.value == request }.key
         val yesId = texts.entries.single { it.value == "yes" }.key

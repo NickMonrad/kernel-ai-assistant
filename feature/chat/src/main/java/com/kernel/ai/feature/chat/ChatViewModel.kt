@@ -8578,8 +8578,15 @@ class ChatViewModel @Inject constructor(
                 val note = (notes + hints).joinToString(" ").takeIf { it.isNotBlank() }
                 // The question or card is on screen now. In voice it is spoken after the model's reply, as one speech, so the mic
                 // that reopens for a question never opens over the reply (#2956).
-                pendingStopSpeech = if (activeTurnCancellationRequest.get()) "" else clauseSpeechLine(stopSpeech)
                 val saved = report.ran.mapNotNull { (it as? ClauseOutcome.Done)?.savedMemory }
+                // The save, or that there was none, is only shown, so voice says it too: after the answer, which may be about a fall (#2956).
+                val kept = when {
+                    besideCommand -> null
+                    saved.isNotEmpty() -> SAVED_SPEECH
+                    clauses.takenBack != null -> clauses.skipped.firstOrNull()?.let(QuickIntentRouter::wontLine)
+                    else -> null
+                }
+                pendingStopSpeech = if (activeTurnCancellationRequest.get()) "" else clauseSpeechLine(listOfNotNull(kept) + stopSpeech)
                 ClauseContinuation(handOff.copy(handOffNote = note), report.ranIntents, report.failedIntents, saved)
             }
         }
@@ -9189,6 +9196,9 @@ private const val CALENDAR_REFUSAL_RETRY_CORRECTION =
 private const val GATE_REFUSAL_RETRY_CORRECTION =
     "[System: You cannot do anything on the phone in this reply. Answer the user's message in plain words. " +
         "If someone may be hurt or in danger, say what to do now. Do not call a tool, and do not say that anything was done.]"
+
+/** What voice says for a memory card in a turn that the model also answers (#2956). */
+private const val SAVED_SPEECH = "I've saved that."
 
 /** #2956: how much of a stored memory the model's hand-off note quotes. */
 private const val SAVED_MEMORY_NOTE_CHARS = 300

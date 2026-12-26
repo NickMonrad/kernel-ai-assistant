@@ -29,6 +29,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.roundToInt
 
 private const val TAG = "KernelAI"
 
@@ -328,7 +329,27 @@ class KernelAIToolSet @Inject constructor(
             "togglewifihotspot" to "toggle_hotspot",
             "togglemobilehotspot" to "toggle_hotspot",
             "togglesystemhotspot" to "toggle_hotspot",
+            // #3177: other verbs for starting a clock. Only harmless intents belong here: never a call, a message or a delete.
+            "starttimer" to "set_timer",
+            "createtimer" to "set_timer",
+            "maketimer" to "set_timer",
+            "setcountdown" to "set_timer",
+            "startcountdown" to "set_timer",
+            "createalarm" to "set_alarm",
+            "makealarm" to "set_alarm",
+            "addalarm" to "set_alarm",
         )
+
+        /**
+         * #3177: the arguments of a run_intent call as the intent takes them. A set_timer that gives its length only as
+         * `duration_minutes` or `duration_hours` gets `duration_seconds`. A length that is no positive number stays as it is.
+         */
+        internal fun runIntentArguments(intentName: String, args: Map<String, String>): Map<String, String> {
+            if (intentName != "set_timer" || !args["duration_seconds"].isNullOrBlank()) return args
+            val (name, seconds) = listOf("duration_minutes" to 60, "duration_hours" to 3600).filter { it.first in args }.singleOrNull() ?: return args
+            val total = args.getValue(name).trim().toDoubleOrNull()?.times(seconds)?.takeIf { it >= 1 && it <= Int.MAX_VALUE } ?: return args
+            return args - name + ("duration_seconds" to total.roundToInt().toString())
+        }
 
         // #2424 — an unknown run_intent name gets this many model-facing hints per turn; after that the
         // existing user-facing failure runs, so the model cannot loop on unknown names.
@@ -1388,7 +1409,7 @@ class KernelAIToolSet @Inject constructor(
      */
     fun clockCallStopped(intentName: String, args: Map<String, String>): Boolean {
         val decision = when {
-            ClockRequest.isClockIntent(intentName) -> ClockRequest.decide(intentName, args - "intent_name", turnUserMessage, turnPreviousAssistantReply)
+            ClockRequest.isClockIntent(intentName) -> ClockRequest.decide(intentName, runIntentArguments(intentName, args) - "intent_name", turnUserMessage, turnPreviousAssistantReply)
             // #3149: a calendar event is asked about only for its day.
             intentName == "create_calendar_event" -> CalendarEventRequest.decideDay(args - "intent_name", turnUserMessage, turnPreviousAssistantReply)
             else -> return false
