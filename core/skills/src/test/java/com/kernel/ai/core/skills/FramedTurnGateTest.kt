@@ -130,7 +130,7 @@ class FramedTurnGateTest {
         fun `the whole message has to be a request to forget`() {
             for (text in listOf("Forget the milk", "forget the milk please", "Can you forget the milk?", "Forget it.", "Forget the milk and forget the bread", "Forget the oats I'm allergic to", "Forget the meeting as planned", "Forget that I'm allergic to oats")) assertTrue(ForgetWording.onlyForgets(text), text)
             for (text in listOf(
-                "Forget the milk and add eggs", "Forget the milk, get bread instead", "Forget the trampoline. I'm allergic to sesame.", "Don't forget the milk", "Add milk",
+                "Forget the milk and add eggs", "Forget the milk, get bread instead", "Forget the trampoline. I'm allergic to sesame.", "Don't forget the bins", "Add milk",
                 "Remember I get tired and forget my keys", "Did you forget the milk?", "",
             )) assertFalse(ForgetWording.onlyForgets(text), text)
         }
@@ -138,7 +138,7 @@ class FramedTurnGateTest {
         @Test
         fun `a fact of the user's own beside the request is found`() {
             for (text in listOf("Forget the trampoline. I'm allergic to sesame.", "I'm vegan, forget the ham", "Forget the boat, my sister lives in Nelson", "Forget the milk I'm allergic to oats", "Forget the steak because I'm vegetarian")) assertTrue(ForgetWording.statesFactBeside(text), text)
-            for (text in listOf("Forget the milk", "Forget the milk and add eggs", "Forget the movie. What's the weather?", "I'm vegan", "Don't forget the milk, I'm vegan")) assertFalse(ForgetWording.statesFactBeside(text), text)
+            for (text in listOf("Forget the milk", "Forget the milk and add eggs", "Forget the movie. What's the weather?", "I'm vegan", "Don't forget the bins, I'm vegan")) assertFalse(ForgetWording.statesFactBeside(text), text)
         }
     }
 
