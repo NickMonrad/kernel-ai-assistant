@@ -36,7 +36,7 @@ I found no formal deprecation notice.
 | FLUX.2 klein 4B, LiteRT, GPU | Generate and edit | 6.2 GB | largest part 912 MB; total not given | 306 s generate, 328–369 s edit, 256² | Pixel 8a, M by the [converter](https://github.com/google-ai-edge/LiteRT-LM/blob/main/omni/docs/FLUX.2-klein-4B-LiteRT.README.md), undated |
 | FLUX.2 klein 4B, Local Dream, NPU | Generate and edit | not checked | not given | 30.2 s, size not stated | Snapdragon 8 Elite class (Hexagon v79), M by the [contributor who wrote the speed-up](https://github.com/xororz/local-dream/pull/365), 22 Nov 2026 |
 | FLUX.2 klein 4B, Local Dream test build, NPU | Generate (edit not tested) | not checked | not given | 24.5–25.0 s, 512²; crashed at 1024² | iQOO 11S, 8 Gen 2, 16 GB, M by a [user](https://github.com/xororz/local-dream/issues/366), 11 Dec 2026 |
-| FLUX 3 Image Klein, Local Dream, NPU (8 Elite class) | Generate and edit | [9.0 GB](https://github.com/xororz/local-dream/releases) | not given | 93.3 s | Same |
+| FLUX 3 Image Klein, Local Dream, NPU (8 Elite class) | Generate and edit | [9.0 GB](https://github.com/xororz/local-dream/releases) | not given | 93.3 s | Snapdragon 8 Elite class, same contributor, 22 Nov 2026 |
 | Qwen Image 2.1 Turbo, same | Generate and edit | about 7 GB for the main part | not given | 86.0 s | Same |
 | SDXL (Animagine 3.1), NPU | Generate, inpaint | [3.4–3.8 GB](https://huggingface.co/xororz/sdxl-qnn/tree/main) for similar packs | not given | 55 s, 1024² | POCO F7, 8s Gen 4, 12 GB, M by a [user](https://github.com/xororz/local-dream/pull/388), 23 Dec 2026 |
 | SD 1.5, Qualcomm NPU | Generate, inpaint | [about 1.05 GB](https://huggingface.co/xororz/sd-qnn/tree/main) | not given | 8–15 s, 512², 20 steps | 8 Gen 2, C by the [Off Grid app](https://dev.to/alichherawalla/how-to-run-stable-diffusion-on-your-android-phone-on-device-ai-image-generation-2gbe), Dec 2026 |
@@ -101,7 +101,7 @@ Rules for any on-phone generation:
 | SwarmUI | Its [own API](https://github.com/mcmonkeyprojects/SwarmUI/blob/master/docs/API.md) | WebSocket progress and previews | Optional token | Not checked |
 | MCP | A way to call tools, not an image server; belongs with #944 | Varies | Varies | Varies |
 
-**OpenAI-style image endpoint** (`/v1/images/generations` and `/v1/images/edits`): `sd-server` and AMD-backed [Lemonade](https://github.com/lemonade-sdk/lemonade/blob/main/docs/api/openai.md) offer both. [LocalAI](https://localai.io/docs/models/capabilities/vision/image-generation/) documents generation. Ollama's [compatibility page](https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx) lists no image endpoint. The plain format has no step progress or cancel.
+**OpenAI-style image endpoint** (`/v1/images/generations` and `/v1/images/edits`): `sd-server` and AMD-backed [Lemonade](https://github.com/lemonade-sdk/lemonade/blob/main/docs/api/openai.md) offer both. [LocalAI](https://localai.io/docs/models/capabilities/vision/image-generation/) documents both too. Ollama's [compatibility page](https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx) lists no image endpoint. The plain format has no step progress or cancel.
 
 **Choice:** start with `sd-server`'s job API. Add the OpenAI format second, for other servers.
 
