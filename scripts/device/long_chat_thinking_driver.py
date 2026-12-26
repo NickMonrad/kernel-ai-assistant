@@ -49,10 +49,12 @@ TOKEN = uuid.uuid4().hex
 LOG_TAGS = ["KernelAI:*", "KernelOOM:*", "LiteRtInferenceEngine:*", "NativeIntentHandler:*", "RagRepository:*"]
 # A blank first pass logs `turn_context ... blank=true` and then retries, so only a non-blank turn_context (or a terminal
 # failure) ends the turn. Sending earlier would cancel the retry: the intent path cancels any in-flight generation.
-TURN_DONE = re.compile(r"turn_context (?!.*blank=true)|retry also produced 0 tokens|Generation error")
+# llm_tools_assistant_reply is not in the list: the app logs it just before turn_context, so the native count would be lost.
+TURN_DONE = re.compile(r"turn_context (?!.*blank=true)|retry also produced 0 tokens|no retry, showing |"
+                       r"Deterministic NZ answer served locally|Generation error")
 NATIVE = re.compile(r"turn_context native_tokens=(\d+)")
 KEEP = re.compile(
-    r"turn_context|blank_response_guard|Generation complete|TTFT \(|thinking_off_for_pass|thinking_budget_exceeded|thinking_wallclock_exceeded|thinking_trace|watchdog_no_callback|thinking cut|"
+    r"turn_context|blank_response_guard|Generation complete|TTFT \(|thinking_off_for_pass|thinking_plan |thinking_cap |thinking_budget_exceeded|thinking_wallclock_exceeded|thinking_trace|watchdog_no_callback|thinking cut|"
     r"generation_retry|Generation error|proactive|history_replay|CONV_REBUILD|LiteRT benchmark|Thinking tokens|"
     r"event_seq: tool_call|NativeIntentHandler\.handle|SaveMemorySkill|rag_trace"
 )
@@ -277,8 +279,18 @@ def type_follow_up(serial, text):
     adb(serial, "shell", "input", "tap", str(fields[-1]["center"][0]), str(fields[-1]["center"][1]))
     time.sleep(1)
     require_focus(serial, "typing")
-    adb(serial, "shell", "input", "text", text.replace(" ", "%s"))
-    time.sleep(1)
+    for attempt in range(3):  # the first letters can get lost while the keyboard opens: read the text back before sending
+        if attempt:
+            adb(serial, "shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_A")
+            adb(serial, "shell", "input", "keyevent", "KEYCODE_DEL")
+        adb(serial, "shell", "input", "text", shlex.quote(text.replace(" ", "%s")))
+        time.sleep(1)
+        typed = dump_nodes(serial)
+        if typed is not None and composer_text(typed) == _norm(text):
+            break
+        require_focus(serial, "typing again")
+    else:
+        raise RuntimeError("the composer does not hold the text after three tries; nothing sent")
 
     def tap(center):
         require_focus(serial, "send tap")
