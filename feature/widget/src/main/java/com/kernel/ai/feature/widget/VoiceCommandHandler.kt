@@ -30,7 +30,9 @@ class VoiceCommandHandler @Inject constructor(
 ) {
     suspend fun handle(transcript: String, context: Context) {
         Log.d(TAG, "VoiceCommandHandler: routing transcript=\"$transcript\"")
-        when (val result = quickIntentRouter.route(transcript)) {
+        // #3064: an emergency call in a joined request runs in place, like a single one.
+        val routed = quickIntentRouter.route(transcript)
+        when (val result = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed) {
             is QuickIntentRouter.RouteResult.RegexMatch -> {
                 Log.d(TAG, "VoiceCommandHandler: RegexMatch → ${result.intent.intentName}")
                 if (result.intent.intentName == "start_meal_planner" || result.intent.intentName == "forget_memory") {
@@ -54,7 +56,8 @@ class VoiceCommandHandler @Inject constructor(
                 Log.d(TAG, "VoiceCommandHandler: NeedsSlot → opening ActionsScreen")
                 navigator.navigateToActions(context, transcript)
             }
-            is QuickIntentRouter.RouteResult.FallThrough -> {
+            // A joined request (Clauses) is not produced until a2.2; it opens chat like a fall-through.
+            is QuickIntentRouter.RouteResult.Clauses, is QuickIntentRouter.RouteResult.FallThrough -> {
                 Log.d(TAG, "VoiceCommandHandler: FallThrough → opening chat")
                 navigator.navigateToChat(context, transcript)
             }
@@ -121,6 +124,11 @@ class VoiceCommandHandler @Inject constructor(
             userQuery = query, skillName = skillName,
             resultText = result.content, isSuccess = true,
             presentationJson = result.presentation?.let(ToolPresentationJson::toJsonString),
+        )
+        // #2789 — the widget speaks one call and registers no slot, so the which-one question is spoken as the result.
+        is SkillResult.SlotQuestion -> QuickActionEntity(
+            userQuery = query, skillName = skillName,
+            resultText = result.request.promptMessage, isSuccess = true,
         )
         is SkillResult.Success -> QuickActionEntity(
             userQuery = query, skillName = skillName,

@@ -180,12 +180,22 @@ first words after its own leads decide how far it reaches:
   - "text mum that I'll pick up the kids then call the dentist" is one `send_sms` draft. It never dials.
   - "note that the plumber comes at 9. Turn off the water main first" is one note.
   - A dictated message with several sentences stays one body.
+  - Message bodies are owning for "send a message / text / email to X saying|that …", "send X a message / text
+    saying|that …" and "text / message X …". "send a message to Aroha saying I'll cancel the alarm and turn on the
+    torch" is one draft, and the cancel never runs (coordinator decision, 18 Dec 2026, PR #2730).
+  - Open-content notes are owning too: "make a note saying|that …", "create / add a note saying|that …"
+    (coordinator decision, 18 Dec 2026, PR #2730).
 - **Payload frames end only at a strong separator followed by a head.** These are frames 5 (remind) and 7 (remember
   to / don't forget to). A **strong separator** is a sentence stop, "; ", or a comma-led connector (", and", ", also",
-  ", then"). A bare " and", " then" or " and then" never ends a payload.
+  ", then"). A bare " and" ends a remember/don't-forget payload (D1, owner ruling 16 Dec 2026,
+  docs/testing/router-golden-table.md:69-70). A bare " then" or " and then" never ends any payload. A "remind me to"
+  payload is not ended by a bare " and" either. In PR (a), owner decisions 18 Dec 2026 (PR #2719 review): a command inside
+  a payload clause never runs (the payload-command gate, decision 1), and a joined "remember to / don't forget to X and
+  <command>" keeps main's result (decision 2). The to-do split is PR (a2).
   - "remind me to turn off the oven and call mum" is one reminder.
   - "remind me to pick up the kids then call mum" is one reminder. It never dials.
-  - "remember to buy milk, and stop the timer" is a list add, then a timer cancel (D1).
+  - "remember to buy milk, and stop the timer" is a list add, then a timer cancel (D1). Owner decision, 18 Dec 2026, PR
+    #2719 review: in PR (a) this keeps main's result; the list add half is PR (a2).
 - **Direct clauses** split at any separator followed by a head.
 - **Closed shapes** never split before their end. A closed shape is "add / put X to / on <list>" (frame 10b), which
   ends at the list name. After that, a separator plus a head starts a new clause.
@@ -218,15 +228,32 @@ first words after its own leads decide how far it reaches:
 
 **3. Frame every clause before any clause runs** (step 3). Then:
 
-- **Fragments make the split unsafe.** A fragment is a clause with no command head and no frame head, a closed
-  check. If any clause is a fragment, the whole input falls through as one, with frame `UnsafeClauses` and no best
-  guess. It is a non-tool turn.
-  - "tell me a joke and then remind me to cancel the alarm" is not a fragment case, because "tell me" is a command
-    head. It is two clauses: a fall-through ("tell me a joke"), then a reminder whose item is "cancel the alarm".
-    The alarm is never cancelled (see the hand-off rule).
-- **More than three clauses** also gives `UnsafeClauses`.
+- **No fragment rule.** A clause with no head that falls through (a sign-off, a statement) does not make the
+  split unsafe. If any part does not route as a command, the whole input routes as one request, as on main
+  (coordinator decision, 18 Dec 2026, PR #2730). "thanks, and set a timer" and "turn off the lights. Goodnight" keep
+  main's routing.
+  - "tell me a joke and then remind me to cancel the alarm" is two clauses only if both parts route as commands. The
+    joke is not a command, so the whole input routes as main does. The alarm is never cancelled.
+- **More than three clauses, or more than three command heads,** gives `UnsafeClauses`. Heads are counted after commas,
+  semicolons and bare connectors, so "turn on the torch, set a timer, stop the music and open the camera" (four heads)
+  is handed to the model rather than losing two commands. A bare comma is still not a separator
+  (coordinator decision, 18 Dec 2026, PR #2730).
+- **A negated clause is dropped.** A clause with "don't", "do not", "dont" or "never" anywhere (not only at its start)
+  never runs and is not handed to the model. "stop, don't cancel the alarm, and set a timer for 5 minutes" runs only
+  the timer (coordinator decision, 18 Dec 2026, PR #2730). "don't forget" and "never mind" are not negations here.
+  - **Said, not run (owner, 18 Dec 2026, PR #2730 review).** Jandal says so briefly: "don't cancel the alarm and turn off
+    the lights" → "Lights off. I won't cancel the alarm." Each dropped part is carried on `Clauses.skipped`. A joined
+    request with one command left is still a `Clauses` (one clause, with a skipped part), so the note reaches the reply.
+    Chat adds one line per skipped part, "I won't <rest>.", after the parts that ran and before the not-run line, and
+    the line goes into the spoken line too.
+- **"make sure I X" is a payload.** X never runs as a command: it is read as a reminder-style payload
+  (coordinator decision, 18 Dec 2026, PR #2730).
+- **`forget_memory` is never joined** (#2581 veto kept): a joined request with a forget clause routes as main does.
 - **Clauses with a deterministic result run in order.** A list add, a reminder, an alarm and a message draft all
   have one.
+- **Superseded for PR a2.2 (coordinator decision, 18 Dec 2026, PR #2730): a joined request no longer builds a
+  hand-off.** A part that does not route as a command sends the whole input to the main route, and `Clauses.handOff` is
+  null. The rest of this bullet is the earlier design, kept for reference.
 - **The model gets the rest as one hand-off.** The clauses that fall through go to the model together, after the
   deterministic clauses, with the **strictest verdict** among them:
   - any frame verdict makes it a non-tool turn;
@@ -240,6 +267,26 @@ first words after its own leads decide how far it reaches:
   - If the slot question is dropped (the user says something else, or the re-asks run out), the queued clauses are
     dropped too, and the reply names them: "I didn't set the timer".
   - Relative times in a queued clause ("in 10 minutes") resolve when that clause runs, not when it was said.
+
+**Owner answers to the a2 questions (owner, 18 Dec 2026, a2 design review; the last two, owner, 18 Dec 2026, PR #2723
+review).** These are the rules for PR a2 and later. They are stated in full here, so this step stands on its own:
+
+1. **Reply shape.** One chat card per action, plus one combined spoken line.
+2. **High-risk clauses run in order.** A call, a text or email draft, or the removal of a list item or a date runs in its
+   place in the order said, each with exactly the confirmation and flow it has when said alone. There is no "at most one
+   HIGH clause, and it must be last" rule. The 3-clause cap and the payload never-run rules still apply.
+3. **Lock screen.** Each part follows the lock rule it would follow alone.
+4. **Slot before the queue (PR b).** The parts before a question run, and the question is asked. Later parts are named
+   and not done. The Actions screen and the widget open chat, which runs the joined request. A failed part does not stop
+   the others, and the reply names it.
+5. **A permission card stops the run, like a question.** The parts before it run. The card is shown, and the later parts
+   are named and not done. (owner, 18 Dec 2026, PR #2723 review)
+6. **A part that opens another app stops the run after it.** An SMS or email draft, or a call, is one such part. The
+   parts after it are named and not done. (owner, 18 Dec 2026, PR #2723 review)
+7. **Meal planning owns its conversation.** In a conversation where meal planning is active, only meal planning happens.
+   A joined input there goes to the meal planner, the same as a single input does, and no clauses run. Owner, 18 Dec 2026,
+   PR #2725 review. A refused locked part (opt-in off) fails with its usual unlock line and the other parts still run; a
+   held part (opt-in on, asked) stops the run. (owner, 18 Dec 2026, PR #2725 review)
 
 ### Step 3: Frame
 
@@ -259,9 +306,9 @@ The frames are checked in this order. The first frame that matches owns the resu
 | # | Frame | Shapes (examples) | Result | Replaces |
 |---|---|---|---|---|
 | 1 | Paste | over 200 characters, checked on the **whole** input before any split (step 2) | Only a whole-input reminder, SMS, email, note, memory or list payload. Otherwise the model. | #2455 guards (kept as they are) |
-| 2 | Negation | "don't / never / can't / I didn't / it isn't" + verb. Not negations: "don't forget", "don't let me forget", and a `politeQuestion` "can't you…". | Framed fall-through: `Negation` | `NEGATED_COMMAND_HEAD_RE` (#2566), the negation half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `DND_NEGATION_OR_SCHEDULE_RE` (#2292), `NEGATED_LIST_MENTION_RE` (#2155) |
-| 3 | Statement / past | "I set an alarm for 7", "I already stopped the timer", "my alarm is set for 7", "I need to / have to / I've got to X" | "I need to / have to / I've got to" + X, where X (read as in frame 7) is a plain RegexMatch or NeedsSlot, not HIGH risk and not a cancel or stop, runs (owner D7, amended 17 Dec 2026); a `set_alarm` or `set_timer` match must start at X's first token, as a direct request, like D3. "I need to tell Sarah to set an alarm for 6" is not. "I need to set an alarm for 7" asks "am or pm?" and sets it. A statement with "remember" or "note" → frame 6. "I need to / have to / I've got to" + a plain command (RegexMatch or NeedsSlot, owner amendment 17 Dec 2026) runs, e.g. "I need to call mum", "I need to find a pharmacy", "I need to add milk to the shopping list". Only cancelling or stopping an alarm or timer stays a statement: "I need to cancel my 6am alarm", "I need to stop the timer" (owner amendment 17 Dec 2026). Anything else → framed fall-through `Statement`, and nothing runs ("I need to tell Sarah to set an alarm for 6"). | `PAST_CANCEL_RE` (#2217), the "I need to" half of `INTENT_PREFIX_RE` |
-| 4 | Question about acting | "should I…", "did I…", "how do I…", "what happens if I…", "can I…", where the verb maps to a **mutating** intent | Framed fall-through: `Question` (owner D6). Owner amendment, 17 Dec 2026: "can I X" runs X under the rule set out under D6 below; every other head stays framed | The question half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `TRACK_QUESTION_OR_LIST_RE` (#2475) |
+| 2 | Negation | "don't / never / can't / I didn't / it isn't" + verb, and "no need to" + verb (#2724: "no need to set an alarm for 6, I'm already up"). Not negations: "don't forget", "don't let me forget", and a `politeQuestion` "can't you…". | Framed fall-through: `Negation` | `NEGATED_COMMAND_HEAD_RE` (#2566), the negation half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `DND_NEGATION_OR_SCHEDULE_RE` (#2292), `NEGATED_LIST_MENTION_RE` (#2155) |
+| 3 | Statement / past | "remind me that S" (#2744): a framed statement, so the whole request falls through and no command in it runs. "I set an alarm for 7", "I already stopped the timer", "my alarm is set for 7", "I need to / have to / I've got to X" | "I need to / have to / I've got to" + X, where X (read as in frame 7) is a plain RegexMatch or NeedsSlot, not HIGH risk and not a cancel or stop, runs (owner D7, amended 17 Dec 2026); a `set_alarm` or `set_timer` match must start at X's first token, as a direct request, like D3. "I need to tell Sarah to set an alarm for 6" is not. "I need to set an alarm for 7" asks "am or pm?" and sets it. A statement with "remember" or "note" → frame 6. "I need to / have to / I've got to" + a plain command (RegexMatch or NeedsSlot, owner amendment 17 Dec 2026) runs, e.g. "I need to call mum", "I need to find a pharmacy", "I need to add milk to the shopping list". Only cancelling or stopping an alarm or timer stays a statement: "I need to cancel my 6am alarm", "I need to stop the timer" (owner amendment 17 Dec 2026). Anything else → framed fall-through `Statement`, and nothing runs ("I need to tell Sarah to set an alarm for 6"). | `PAST_CANCEL_RE` (#2217), the "I need to" half of `INTENT_PREFIX_RE` |
+| 4 | Question about acting | "should I…", "did I…", "how do I…", "what happens if I…", "can I…", where the verb maps to a **mutating** intent. **Noun-phrase question (#2787, owner 19 Dec 2026):** an interrogative lead ("is", "would", "could", "what's"), a determiner (a, an, the, my, this, that, one), a slot value (a clock such as "7am" or "6:30", or a duration), then the command noun (alarm, reminder, timer): "is a 7am alarm too early", "would a 6am alarm be too early". The slot-then-tail shape is "is 6:30 too early for an alarm". Both fall through as `Question` and never set or cancel. The one read in this frame: a status question about my own timer with its duration ("is my 20 minute timer finished", "how long is my 20 minute timer", "what's the 20 minute timer at") routes to `get_timer_remaining`. A duration question such as "is a 20 minute timer enough for rice" stays a framed question. | Framed fall-through: `Question` (owner D6). Owner amendment, 17 Dec 2026: "can I X" runs X under the rule set out under D6 below; every other head stays framed | The question half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `TRACK_QUESTION_OR_LIST_RE` (#2475) |
 | 5 | Remind | "remind me (at T) to X", "set / add / make a reminder (for / at T) to X", "reminder to X", "remember to / don't forget to remind me to X", "don't let me forget to X", plus the adjunct forms above | `add_reminder{item = X verbatim, time / day}`. X is never routed. **Reminder time:** from the frame (the adjunct, or "at T" in the head). A trailing time in X ("…to call mum at 5") is the reminder time, as today, **unless X is itself a clock command** (set or cancel an alarm, timer or reminder; X is read as in frame 7). That time belongs to X and never silently becomes the reminder time: the reminder asks (`NeedsSlot(time)`). | `REMIND_CANCEL_TASK_RE` + `REMIND_CANCEL_BLOCKED_INTENTS` (#2582), `FORGET_TO_REMIND_RE`, `LET_ME_FORGET_RE`, `CANCEL_ALARM_OR_TIMER_TASK_RE` (#2567), `REMEMBER_CANCEL_TASK_RE` (#2614); #2615 |
 | 6 | Remember-that / note-that | "remember (that) S", "don't forget that S", "note that S", "keep in mind S" | `save_memory{content = S}`. S is never routed. | Part of the save_memory patterns; #2622 (first phrase) |
 | 6b | Don't-forget + noun phrase | "don't forget <noun phrase>": "don't forget Dad's birthday on 5 May", "don't forget the bins on Tuesday" | Owner D8. The noun phrase never starts with "to" or "that" (those are frames 7 and 6). A grocery-shaped noun phrase ("don't forget the milk") → `add_to_list{list_name = "shopping list"}`, using frame 7's grocery check. A named date with a day → `save_important_date`. A time, with or without a day ("don't forget the dentist at 3 tomorrow") → `add_reminder` (derived from D2 and D8, not separately ruled). Anything else → `save_memory{content}`. A command never runs. | New; #2619 ("Dad's birthday on 5 May") |
@@ -545,6 +592,8 @@ Answered, 13 Dec 2026:
     becomes a framed fall-through (`Statement` for D7, `Question` for "can I"). The model answers and offers, for example
     "Want me to call Sarah now?", and nothing runs. A test checks that every HIGH contract is blocked in both frames,
     and that the sample set matches the HIGH contracts, so a new HIGH intent needs a sample.
+  - **Exception for emergency calls (#3031, 23 Dec 2026).** "I need to call 111" and "I need an ambulance" do run. They only open
+    the dialler with the number filled in, and the person still has to press call.
 - **D8. "Don't forget <noun phrase>"** (no "to" or "that"): a grocery-shaped item goes to the shopping list, a date
   becomes `save_important_date`, and anything else is a memory. A command never runs (frame 6b).
   - **Derived from D2 and D8, not separately ruled:** a timed noun phrase ("don't forget the dentist at 3

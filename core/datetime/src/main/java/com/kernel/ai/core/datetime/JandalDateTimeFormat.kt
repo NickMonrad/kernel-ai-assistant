@@ -64,6 +64,10 @@ object JandalDateTimeFormat {
     fun formatWeekdayDateAtTime(dateTime: LocalDateTime, style: DateTimeStyle): String =
         "${formatDateWithWeekday(dateTime.toLocalDate(), style)} at ${formatTime(dateTime.toLocalTime(), style)}"
 
+    /** "Thursday": the full weekday name, to tell apart reminders set on different days (#2756). */
+    fun formatWeekdayName(date: LocalDate, style: DateTimeStyle): String =
+        date.format(DateTimeFormatter.ofPattern("EEEE", style.locale))
+
     /** Dates the model reads: always ISO, so the Date & time setting cannot make them ambiguous (#2202). */
     fun formatModelDate(date: LocalDate): String = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
 

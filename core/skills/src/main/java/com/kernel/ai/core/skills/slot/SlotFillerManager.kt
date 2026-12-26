@@ -120,6 +120,10 @@ class SlotFillerManager @Inject constructor(
             dropPending(conversationId)
             return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
         }
+        // #2789 — the which-one reminder question: read the reply against the candidates, not as a slot value.
+        if (pending.missingSlot.name == WHICH_REMINDER_SLOT) {
+            return resolveWhichReminder(conversationId, pending, message)
+        }
         // create_calendar_event with a bare hour next to an evening cue: the day is kept and am/pm is asked on its own (#2510).
         calendarAmPmReply(conversationId, pending, message, now)?.let { return it }
         // A reply to the am/pm question that is not an answer asks it again, with an apology; nothing is stored.
@@ -193,6 +197,58 @@ class SlotFillerManager @Inject constructor(
     }
 
     /**
+     * #2789 — reads a which-one reminder reply against the candidates the question listed. A reply that names one
+     * candidate removes it, "both"/"all" removes them all, an unclear answer re-asks once then gives up politely, and
+     * a change of topic drops the slot so the message runs as a normal turn. Nothing is deleted on a guess.
+     */
+    private fun resolveWhichReminder(
+        conversationId: String,
+        pending: PendingSlotRequest,
+        message: String,
+    ): SlotFillResult {
+        val candidates = WhichReminderResolver.parseCandidates(pending.existingParams[WHICH_REMINDER_CANDIDATES])
+        return when (val resolution = WhichReminderResolver.resolve(message, candidates)) {
+            is WhichReminderResolution.Selected -> {
+                pendingRequests.remove(conversationId)
+                // The candidates JSON and the spoken choices only served the question; the removal reads the
+                // selection and the list id, so they are dropped from the completed params.
+                SlotFillResult.Completed(
+                    intentName = pending.intentName,
+                    params = (pending.existingParams - WHICH_REMINDER_CANDIDATES - "choices") +
+                        (WHICH_REMINDER_SELECTION to WhichReminderResolver.selectionJson(resolution.ids)),
+                )
+            }
+            WhichReminderResolution.Reask -> {
+                val nextCount = nextMissCount(pending.misses, cap = WHICH_REMINDER_MAX_RETRIES)
+                    ?: run {
+                        dropPending(conversationId)
+                        // Cancelled, not Abandoned: the reply was answer-shaped, so running it on as a normal
+                        // turn would send it to the router a second time (#2809 review round 2).
+                        return SlotFillResult.Cancelled(WHICH_REMINDER_GIVEUP_REPLY)
+                    }
+                val reask = pending.copy(
+                    missingSlot = pending.missingSlot.copy(
+                        promptTemplate = withRetryApology(pending.missingSlot.promptTemplate),
+                    ),
+                    misses = nextCount,
+                )
+                pendingRequests[conversationId] = reask
+                SlotFillResult.NeedsMore(reask)
+            }
+            // A change of topic is not an answer: drop the slot and let the message run as a normal turn.
+            WhichReminderResolution.NotAnAnswer -> {
+                dropPending(conversationId)
+                return SlotFillResult.Abandoned
+            }
+            // The user declined every candidate: cancel with a short line; nothing is deleted.
+            WhichReminderResolution.Decline -> {
+                dropPending(conversationId)
+                return SlotFillResult.Cancelled(WHICH_REMINDER_GIVEUP_REPLY)
+            }
+        }
+    }
+
+    /**
      * A voice turn heard nothing (silence or a capture error) while [conversationId]'s question is pending. It counts
      * against the same cap as a non-answer (#2413): the re-ask carries the count, and the miss past the cap drops the
      * question quietly.
@@ -222,7 +278,8 @@ class SlotFillerManager @Inject constructor(
         return next
     }
 
-    private fun dropPending(conversationId: String) {
+    /** Ends the open question for [conversationId] with nothing acted on. */
+    fun dropPending(conversationId: String) {
         pendingRequests.remove(conversationId)
         recoveryConversations.remove(conversationId)
     }

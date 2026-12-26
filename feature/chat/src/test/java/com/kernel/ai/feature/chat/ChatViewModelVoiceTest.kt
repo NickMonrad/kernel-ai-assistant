@@ -72,7 +72,6 @@ import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
@@ -157,7 +156,6 @@ class ChatViewModelVoiceTest {
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
 
     private val voiceInputEvents = MutableSharedFlow<VoiceInputEvent>()
     private val voiceInputNotices = MutableSharedFlow<VoiceNotice>(replay = 1)
@@ -217,7 +215,6 @@ class ChatViewModelVoiceTest {
             flowOf(ConversationEntity(id = id, title = null, createdAt = 1L, updatedAt = 1L))
         }
 
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
         every { chatPreferences.userFontColor } returns flowOf(null)
@@ -4058,11 +4055,134 @@ class ChatViewModelVoiceTest {
         coVerify(exactly = 1) { voiceOutputController.warmUp() }
     }
 
+    // #2772: grocery homophones on Chat. A voice turn or a voice slot reply fixes a list item; typed input never does.
+
+    /** A run_intent stand-in that records each call, so a test reads the item a list add stored. */
+    private fun recordingRunIntent(calls: MutableList<SkillCall>): Skill = object : Skill {
+        override val name = "run_intent"
+        override val description = "Run intent"
+        override val schema = SkillSchema()
+        override suspend fun execute(call: SkillCall): SkillResult {
+            calls += call
+            return SkillResult.DirectReply(content = "Added.")
+        }
+    }
+
+    private fun addToListMatch(item: String) = QuickIntentRouter.RouteResult.RegexMatch(
+        QuickIntentRouter.MatchedIntent(
+            intentName = "add_to_list",
+            params = mapOf("item" to item, "list_name" to "shopping list"),
+        ),
+    )
+
+    @Test
+    fun `voice add flower to the shopping list stores flour in chat`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { quickIntentRouter.route("add flower to the shopping list") } returns addToListMatch("flower")
+        every { skillRegistry.get("add_to_list") } returns null
+        every { skillRegistry.get("run_intent") } returns recordingRunIntent(calls)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "add flower to the shopping list", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        assertEquals("flour", calls.single().arguments["item"])
+    }
+
+    @Test
+    fun `typed add flower to the shopping list keeps flower in chat`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { quickIntentRouter.route("add flower to the shopping list") } returns addToListMatch("flower")
+        every { skillRegistry.get("add_to_list") } returns null
+        every { skillRegistry.get("run_intent") } returns recordingRunIntent(calls)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("add flower to the shopping list")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals("flower", calls.single().arguments["item"])
+    }
+
+    @Test
+    fun `voice flower as the slot answer to what to add stores flour in chat`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("add_to_list") } returns null
+        every { skillRegistry.get("run_intent") } returns recordingRunIntent(calls)
+        every { slotFillerManager.consumesReplyOrDropsQuestion(any(), any()) } returns true
+        every { slotFillerManager.onUserReply(any(), any(), any(), any()) } returns SlotFillResult.Completed(
+            intentName = "add_to_list",
+            params = mapOf("item" to "flower", "list_name" to "shopping list"),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "flower", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        assertEquals("flour", calls.single().arguments["item"])
+    }
+
+    @Test
+    fun `typed flower as the slot answer keeps flower in chat`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("add_to_list") } returns null
+        every { skillRegistry.get("run_intent") } returns recordingRunIntent(calls)
+        every { slotFillerManager.consumesReplyOrDropsQuestion(any(), any()) } returns true
+        every { slotFillerManager.onUserReply(any(), any(), any(), any()) } returns SlotFillResult.Completed(
+            intentName = "add_to_list",
+            params = mapOf("item" to "flower", "list_name" to "shopping list"),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("flower")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals("flower", calls.single().arguments["item"])
+    }
+
+    @Test
+    fun `voice joined add flower and timer stores flour in chat`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        val spoken = "add flower to the shopping list and set a timer for 5 minutes"
+        every { quickIntentRouter.route(spoken) } returns QuickIntentRouter.RouteResult.Clauses(
+            spoken,
+            listOf(
+                QuickIntentRouter.RouteResult.Clauses.Clause("add flower to the shopping list", addToListMatch("flower")),
+                QuickIntentRouter.RouteResult.Clauses.Clause(
+                    "set a timer for 5 minutes",
+                    QuickIntentRouter.RouteResult.RegexMatch(
+                        QuickIntentRouter.MatchedIntent("set_timer", mapOf("duration" to "5 minutes")),
+                    ),
+                ),
+            ),
+            null,
+            emptyList(),
+        )
+        every { skillRegistry.get("add_to_list") } returns null
+        every { skillRegistry.get("set_timer") } returns null
+        every { skillRegistry.get("run_intent") } returns recordingRunIntent(calls)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, spoken, captureSessionId = 1L))
+        advanceUntilIdle()
+
+        assertEquals("flour", calls.first { it.arguments["intent_name"] == "add_to_list" }.arguments["item"])
+    }
+
     private fun createViewModel(
         savedStateHandle: SavedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-existing")),
         speechStopCoordinator: SpeechStopCoordinator = SpeechStopCoordinator(voiceOutputController),
         voiceInputController: VoiceInputController = this.voiceInputController,
-    ): ChatViewModel = ChatViewModel(savedStateHandle = savedStateHandle, chatPreferences = chatPreferences, authRepository = authRepository,
+    ): ChatViewModel = ChatViewModel(savedStateHandle = savedStateHandle, chatPreferences = chatPreferences,
     speechStopCoordinator = speechStopCoordinator,
     inferenceEngine = inferenceEngine,
     downloadManager = downloadManager,
@@ -4894,6 +5014,189 @@ class ChatViewModelVoiceTest {
             assertEquals(listOf("Alarm set for 7 AM." to true), streamedChunks)
         }
 
+
+    /** #2865: a cut-off partial or a promoted yes or no answers a confirm this test has just opened. */
+    private suspend fun TestScope.sendPromotedPartial(vm: ChatViewModel, text: String) {
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, text, captureSessionId = 1L, fromPartial = true))
+        advanceUntilIdle()
+    }
+
+    /** #2865: a medium-risk slot fill that recovered ends on "Shall I go ahead?" and holds its intent for a yes. */
+    private fun TestScope.openRecoveryGoAhead(vm: ChatViewModel) {
+        vm.onInputChanged("dentist")
+        vm.sendMessage()
+        advanceUntilIdle()
+        assertTrue(vm.getConversationAsText().contains("Shall I go ahead?"))
+        // The slot is filled: later replies are for the confirm, not the slot filler.
+        every { slotFillerManager.consumesReplyOrDropsQuestion(any(), any()) } returns false
+    }
+
+    @Test
+    fun `#2865 a promoted yes to the recovery go-ahead runs the held intent`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        recoveryConfirmSetup(calls)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openRecoveryGoAhead(viewModel)
+        assertEquals(emptyList<SkillCall>(), calls)
+
+        sendPromotedPartial(viewModel, "yes")
+
+        assertEquals(1, calls.size)
+    }
+
+    @Test
+    fun `#2865 a promoted no to the recovery go-ahead runs nothing`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        recoveryConfirmSetup(calls)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openRecoveryGoAhead(viewModel)
+
+        sendPromotedPartial(viewModel, "no")
+
+        assertEquals(emptyList<SkillCall>(), calls)
+    }
+
+    @Test
+    fun `#2865 a promoted cut-off command at the recovery go-ahead re-prompts and runs nothing`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        recoveryConfirmSetup(calls)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openRecoveryGoAhead(viewModel)
+
+        sendPromotedPartial(viewModel, "Add flower")
+
+        assertEquals(emptyList<SkillCall>(), calls)
+        coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
+
+    @Test
+    fun `#2865 a promoted yes to the classifier offer runs the offered intent`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        classifierConfirmSetup(calls)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openClassifierOffer(viewModel)
+        assertEquals(emptyList<SkillCall>(), calls)
+
+        sendPromotedPartial(viewModel, "yes")
+
+        assertEquals(1, calls.size)
+    }
+
+    @Test
+    fun `#2865 a promoted no to the classifier offer runs nothing`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        classifierConfirmSetup(calls)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openClassifierOffer(viewModel)
+
+        sendPromotedPartial(viewModel, "no")
+
+        assertEquals(emptyList<SkillCall>(), calls)
+    }
+
+    @Test
+    fun `#2865 a promoted cut-off command at the classifier offer re-prompts and runs nothing`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        classifierConfirmSetup(calls)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openClassifierOffer(viewModel)
+
+        sendPromotedPartial(viewModel, "Add flower")
+
+        assertEquals(emptyList<SkillCall>(), calls)
+        coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
+
+    private fun recoveryConfirmSetup(calls: MutableList<SkillCall>) {
+        every { skillRegistry.get("run_intent") } returns recordingRunIntent(calls)
+        every { slotFillerManager.consumesReplyOrDropsQuestion(any(), any()) } returns true
+        every { slotFillerManager.isRecovery(any()) } returns true
+        every { slotFillerManager.onUserReply(any(), any(), any(), any()) } returns SlotFillResult.Completed(
+            intentName = "create_calendar_event",
+            params = mapOf("title" to "dentist", "date" to "2026-12-22"),
+        )
+    }
+
+    private fun classifierConfirmSetup(calls: MutableList<SkillCall>) {
+        every { skillRegistry.get("run_intent") } returns recordingRunIntent(calls)
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "")
+        every { quickIntentRouter.route("turn on the flashlight") } returns QuickIntentRouter.RouteResult.ClassifierMatch(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "toggle_flashlight_on", params = emptyMap(), source = "classifier"),
+            confidence = 0.7f,
+            needsConfirmation = true,
+        )
+    }
+
+    private fun TestScope.openClassifierOffer(vm: ChatViewModel) {
+        vm.onInputChanged("turn on the flashlight")
+        vm.sendMessage()
+        advanceUntilIdle()
+    }
+
+
+    @Test
+    fun `#2865 a promoted please at the recovery go-ahead re-prompts and runs nothing`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        recoveryConfirmSetup(calls)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openRecoveryGoAhead(viewModel)
+
+        sendPromotedPartial(viewModel, "Please")
+
+        assertEquals(emptyList<SkillCall>(), calls)
+        coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
+
+    @Test
+    fun `#2865 a promoted okay at the recovery go-ahead re-prompts and runs nothing`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        recoveryConfirmSetup(calls)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openRecoveryGoAhead(viewModel)
+
+        sendPromotedPartial(viewModel, "Okay")
+
+        assertEquals(emptyList<SkillCall>(), calls)
+        coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
+
+    @Test
+    fun `#2865 a promoted please at the classifier offer re-prompts and runs nothing`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        classifierConfirmSetup(calls)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openClassifierOffer(viewModel)
+
+        sendPromotedPartial(viewModel, "Please")
+
+        assertEquals(emptyList<SkillCall>(), calls)
+        coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
+
+    @Test
+    fun `#2865 a promoted okay at the classifier offer re-prompts and runs nothing`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        classifierConfirmSetup(calls)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        openClassifierOffer(viewModel)
+
+        sendPromotedPartial(viewModel, "Okay")
+
+        assertEquals(emptyList<SkillCall>(), calls)
+        coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
 }
 
 private class ChatAdmissionAwareVoiceInputController(

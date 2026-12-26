@@ -53,7 +53,6 @@ fun StateBadge(
         )
         is ModelAvailabilityState.ActionRequired -> BadgeValues(
             label = when (state.reason) {
-                is ActionReason.SignInRequired -> "Sign in"
                 is ActionReason.LicenseRequired -> "License"
                 is ActionReason.ApprovalPending -> "Pending"
                 is ActionReason.AccessApprovalRequired -> "Access"

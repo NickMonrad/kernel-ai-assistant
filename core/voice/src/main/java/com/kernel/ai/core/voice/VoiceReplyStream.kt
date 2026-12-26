@@ -8,11 +8,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /** Plays one reply's waveforms. [AudioTrackVoicePcmSink] implements it over AudioTrack; tests and debug recorders fake it. */
 interface VoicePcmSink {
@@ -41,8 +46,9 @@ interface VoiceReplyHooks {
 
 /**
  * One reply's streaming pipeline, shared by every engine. [chunker] splits the appended text into synthesis units
- * [T] lazily, in order; [synthesize] returns the waveform for one unit. Waveforms go through a one-slot channel to a
- * single track; playback starts with the first queued waveform.
+ * [T] lazily, in order; [synthesize] returns the waveform for one unit. Waveforms go through a channel to a single
+ * track; playback starts with the first queued waveform. The channel holds one waveform at the default
+ * [lookaheadAudioMs] of 0. Above 0 the producer may run ahead until the queued audio reaches that budget.
  *
  * [engine] labels log lines and error messages. [sampleRate] is the rate of every waveform [synthesize] returns.
  *
@@ -53,7 +59,9 @@ interface VoiceReplyHooks {
  * when playback failed before any audio was written.
  *
  * Cancellation contract: [cancel] (caller cancelled) finishes queued audio and synthesizes nothing more, like
- * Sherpa. [abort] (the controller's stop, which bumps the generation first) silences the reply at once.
+ * Sherpa. With lookahead on, that queued audio can be up to the budget, so [cancel] lets up to [lookaheadAudioMs]
+ * of audio play out. [abort] (the controller's stop, which bumps the generation first) silences the reply at once
+ * and drops everything queued.
  */
 class VoiceReplyStream<T>(
     private val engine: String,
@@ -71,8 +79,28 @@ class VoiceReplyStream<T>(
     private val gain: Float,
     private val pitch: Float,
     private val scope: CoroutineScope,
+    /** Monotonic clock for chunk timings and gap metering; tests substitute a fake (#2839). */
+    private val clock: () -> Long = System::nanoTime,
+    /** Receives each per-chunk and per-reply timing line (#2839). Production logs to KernelAI; tests capture. */
+    timingLog: (String) -> Unit = { Log.i(TAG, it) },
+    /**
+     * How much synthesized audio may wait for playback, in ms (#2839). 0 keeps the one-slot channel, so only one chunk
+     * is synthesized ahead. Above 0 the producer synthesizes until the queued audio reaches this budget. Memory is
+     * bounded by it: queued PCM stays under the budget, plus one chunk held by the producer and one by playback.
+     */
+    private val lookaheadAudioMs: Long = 0L,
 ) : VoiceOutputStreamingSession {
-    private val audio = Channel<FloatArray>(capacity = 1)
+    private val audio = Channel<QueuedChunk>(capacity = if (lookaheadAudioMs > 0L) Channel.UNLIMITED else 1)
+    /** Audio (ms) enqueued for playback and not yet written to the track. Only read when [lookaheadAudioMs] > 0. */
+    private val queuedAudioMs = AtomicLong(0L)
+    /** Bumped on every change the producer waits on: a queue drain, or the reply closing or aborting (#2839). */
+    private val lookaheadChanges = MutableStateFlow(0L)
+    private val timing = ChunkTimingSummary(engine, timingLog)
+    /** End of the last append on the producer; the next append's wait starts here (#2839). 0 before the first. */
+    private var lastAppendEndNanos = 0L
+    private var chunkIndex = 0
+    private val enqueuedCount = AtomicInteger(0)
+    private val playedCount = AtomicInteger(0)
     private val closed = AtomicBoolean(false)
     private val aborted = AtomicBoolean(false)
     /** Set by [finishCurrentChunk]: the playback loop writes no chunk after the one it is on. */
@@ -93,6 +121,7 @@ class VoiceReplyStream<T>(
 
     override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult = withContext(Dispatchers.IO) {
         appendText(text)
+        lastAppendEndNanos = clock()
         if (!isFinal) return@withContext VoiceOutputResult.Spoken
         closeAudio()
         if (queuedChunks > 0 || !isCurrent()) return@withContext VoiceOutputResult.Spoken
@@ -138,12 +167,30 @@ class VoiceReplyStream<T>(
      */
     fun playbackResult(): VoiceOutputResult = playbackFailure ?: VoiceOutputResult.Spoken
 
+    /** Per-chunk timings of this reply in playback order, for tests (#2839). */
+    internal val chunkTimings: List<ChunkTiming> get() = timing.chunkTimings
+
     /** Hardware underruns of the reply's track, read once playback has ended; 0 when none played. */
     val playbackUnderruns: Int get() = underruns
 
     private fun closeAudio() {
         if (closed.compareAndSet(false, true)) audio.close()
+        lookaheadChanges.update { it + 1 }
     }
+
+    /**
+     * Waits until [audioMs] more audio fits the lookahead budget. An empty queue always has room, so one chunk longer
+     * than the budget still plays. Returns false when the reply closed or aborted while waiting.
+     */
+    private suspend fun awaitLookaheadRoom(audioMs: Long): Boolean {
+        if (lookaheadAudioMs <= 0L) return true
+        lookaheadChanges.first {
+            closed.get() || aborted.get() || queuedAudioMs.get() == 0L || queuedAudioMs.get() + audioMs <= lookaheadAudioMs
+        }
+        return !closed.get() && !aborted.get()
+    }
+
+    private fun audioMsOf(samples: FloatArray): Long = samples.size * 1_000L / sampleRate
 
     private suspend fun appendText(text: String) {
         // A preparation failure stays silent here; the final append reports it (see append).
@@ -152,11 +199,18 @@ class VoiceReplyStream<T>(
             closeAudio()
             return
         }
+        // Time the producer waited for this text from chat; charged to the first chunk it yields (#2839).
+        var textWaitMs = if (lastAppendEndNanos == 0L) 0L else (clock() - lastAppendEndNanos) / 1_000_000L
         val units = chunker(text) { error -> unitFailed(error) }.iterator()
-        while (!closed.get() && units.hasNext()) {
+        while (!closed.get()) {
+            // Starts after the previous chunk was enqueued, so a blocked send is not counted as synthesis.
+            val unitStart = clock()
+            if (!units.hasNext()) break
             val unit = units.next()
             if (firstSentenceAtNanos == 0L) firstSentenceAtNanos = System.nanoTime()
             if (closed.get()) return
+            val chunkTextWaitMs = textWaitMs
+            textWaitMs = 0L
             val synthStart = System.nanoTime()
             val waveform = try {
                 synthesize(unit) ?: return
@@ -168,11 +222,24 @@ class VoiceReplyStream<T>(
                 unitFailed(error)
                 continue
             }
+            // Includes phonemising, which runs inside units.next() (#2839).
+            val synthMs = (clock() - unitStart) / 1_000_000L
             if (queuedChunks == 0) {
                 firstChunkSynthMs = (System.nanoTime() - synthStart) / 1_000_000L
                 firstChunkAudioMs = waveform.size * 1_000L / sampleRate
             }
-            if (!enqueue(finishChunkEdges(waveform, sampleRate))) return
+            val chunk = QueuedChunk(
+                samples = finishChunkEdges(waveform, sampleRate),
+                index = chunkIndex++,
+                textWaitMs = chunkTextWaitMs,
+                synthMs = synthMs,
+                audioMs = waveform.size * 1_000L / sampleRate,
+                queueDepth = enqueuedCount.get() - playedCount.get(),
+                // Stamped just before the send: from here the chunk is ready and only waits for playback (#2839).
+                readyAtNanos = clock(),
+            )
+            if (!awaitLookaheadRoom(audioMsOf(chunk.samples))) return
+            if (!enqueue(chunk)) return
             queuedChunks++
         }
     }
@@ -192,9 +259,10 @@ class VoiceReplyStream<T>(
     }
 
     /** Sends one waveform and starts playback. False when the reply was aborted or its playback failed. */
-    private suspend fun enqueue(waveform: FloatArray): Boolean {
+    private suspend fun enqueue(chunk: QueuedChunk): Boolean {
+        if (lookaheadAudioMs > 0L) queuedAudioMs.addAndGet(audioMsOf(chunk.samples))
         try {
-            audio.send(waveform)
+            audio.send(chunk)
         } catch (error: ClosedSendChannelException) {
             return false
         } catch (error: CancellationException) {
@@ -202,6 +270,7 @@ class VoiceReplyStream<T>(
             if (currentCoroutineContext().isActive) return false
             throw error
         }
+        enqueuedCount.incrementAndGet()
         ensurePlayback()
         return true
     }
@@ -217,11 +286,26 @@ class VoiceReplyStream<T>(
         var track: VoicePcmTrack? = null
         val gaps = PlaybackGapMeter(sampleRate)
         try {
-            for (waveform in audio) {
+            for (chunk in audio) {
+                playedCount.incrementAndGet()
                 if (!isCurrent() || finishing.get()) break
+                val waveform = chunk.samples
                 val active = track ?: openTrack().also { track = it }
-                val gap = gaps.onWaveform(System.nanoTime(), waveform.size)
+                val arrival = clock()
+                // Ready before the audio already queued ran out: the producer was not late, so a gap here is playback.
+                val readyBeforeGapStart = chunk.readyAtNanos <= gaps.playedUntilNanos
+                val gap = gaps.onWaveform(arrival, waveform.size)
                 if (gap > 0L) VoiceOutputTrace.logGap(engine.lowercase(), gap)
+                val chunkTiming = ChunkTiming(
+                    index = chunk.index,
+                    textWaitMs = chunk.textWaitMs,
+                    synthMs = chunk.synthMs,
+                    audioMs = chunk.audioMs,
+                    queueDepth = chunk.queueDepth,
+                    queuedMs = (arrival - chunk.readyAtNanos) / 1_000_000L,
+                    gapMs = gap / 1_000_000L,
+                    readyBeforeGapStart = readyBeforeGapStart,
+                )
                 // Logged before the write: AudioTrack.write blocks until the whole chunk is queued, so a time taken after
                 // it counts the chunk's own playback length as delay.
                 if (!audioWritten) {
@@ -235,6 +319,12 @@ class VoiceReplyStream<T>(
                 }
                 active.write(waveform, gain, isCurrent)
                 audioWritten = true
+                if (lookaheadAudioMs > 0L) {
+                    queuedAudioMs.addAndGet(-audioMsOf(waveform))
+                    lookaheadChanges.update { it + 1 }
+                }
+                // Logged after the write, off the playback path: the line itself must not delay the next chunk (#2839).
+                timing.record(chunkTiming)
             }
             track?.let { active ->
                 if (isCurrent()) active.drain(isCurrent) else active.discard()
@@ -253,6 +343,9 @@ class VoiceReplyStream<T>(
                 active.release()
             }
             if (gaps.chunks > 0) VoiceOutputTrace.logReplySummary(engine.lowercase(), gaps, underruns)
+            timing.logSummary()
+            // Playback is over: wake a producer waiting for lookahead room so it stops (#2839).
+            if (lookaheadAudioMs > 0L) closeAudio()
             hooks.onPlaybackEnded(generation)
         }
     }
@@ -266,6 +359,17 @@ class VoiceReplyStream<T>(
         const val TAG = "KernelAI"
     }
 }
+
+/** One synthesised chunk waiting for playback, with the producer-side timings [ChunkTimingSummary] logs (#2839). */
+private class QueuedChunk(
+    val samples: FloatArray,
+    val index: Int,
+    val textWaitMs: Long,
+    val synthMs: Long,
+    val audioMs: Long,
+    val queueDepth: Int,
+    val readyAtNanos: Long,
+)
 
 private const val CHUNK_EDGE_FADE_MS = 5
 private const val CHUNK_TAIL_PAD_MS = 50

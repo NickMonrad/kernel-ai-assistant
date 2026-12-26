@@ -42,24 +42,32 @@ concurrency:
 
 jobs:
   # Fails before the environment approval is requested, so a run from any other
-  # ref never reaches the reviewer or the secrets.
+  # ref or track never reaches the reviewer or the secrets. Allowed pairs (fail closed):
+  #   refs/heads/dev  + internal  (release candidates, Option A)
+  #   refs/heads/main + internal  (hotfixes)
+  #   refs/heads/main + alpha     (closed testing, as before)
+  # Everything else, including dev + alpha, is refused.
   check-ref:
-    name: Require main
+    name: Require a release ref and track
     runs-on: ubuntu-latest
     steps:
-      - name: Refuse non-main refs
+      - name: Refuse other refs and tracks
         env:
           REF: ${{ github.ref }}
+          TRACK: ${{ inputs.track }}
         run: |
-          if [ "$REF" != "refs/heads/main" ]; then
-            echo "::error::Play releases run only from refs/heads/main (got $REF)."
-            exit 1
-          fi
+          case "$REF:$TRACK" in
+            refs/heads/main:internal|refs/heads/main:alpha|refs/heads/dev:internal) ;;
+            *)
+              echo "::error::Play releases run from refs/heads/dev (internal track only) or refs/heads/main (internal or alpha). Got ref '$REF', track '$TRACK'."
+              exit 1
+              ;;
+          esac
 
   publish:
     name: Publish to Play (${{ inputs.track }})
     needs: check-ref
-    if: github.ref == 'refs/heads/main'
+    if: needs.check-ref.result == 'success' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/dev' && inputs.track == 'internal'))
     runs-on: ubuntu-latest
     # Internal-track runs use play-internal (wait timer, no reviewer); alpha keeps the reviewer gate on play-release.
     environment: ${{ inputs.track == 'internal' && 'play-internal' || 'play-release' }}
@@ -129,11 +137,18 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
+          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-v2-${{ runner.os }}-
+            gradle-${{ runner.os }}-
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      - name: Restore core:voice CMake sources (#2779)
+        uses: ./.github/actions/cmake-fetch-cache
+        with:
+          save: 'false'
 
       # ── Credentials (written outside the checkout, owner-only) ───────
       - name: Write signing and Play credentials

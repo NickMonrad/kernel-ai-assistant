@@ -9,7 +9,7 @@ This is a **warning signal**, not a hard merge blocker. Always exits 0.
 Usage::
 
     python3 scripts/check_docs_drift.py \\
-        --base-ref origin/main \\
+        --base-ref origin/dev \\
         --head-ref HEAD \\
         [--pr-body "PR body text"] \\
         [--pr-body-file /tmp/pr-body.txt]
@@ -316,7 +316,7 @@ def main() -> None:
     parser.add_argument(
         "--base-ref",
         required=True,
-        help="Base git ref (e.g., origin/main)",
+        help="Base git ref (e.g., origin/dev, or origin/main for a production PR)",
     )
     parser.add_argument(
         "--head-ref",

@@ -2996,6 +2996,7 @@ class QuickIntentRouterTest {
                 is QuickIntentRouter.RouteResult.ClassifierMatch -> hybridResult.intent.intentName
                 is QuickIntentRouter.RouteResult.FallThrough -> null
                 is QuickIntentRouter.RouteResult.NeedsSlot -> hybridResult.intent.intentName
+                is QuickIntentRouter.RouteResult.Clauses -> null
             }
 
             val tier = when {
@@ -3158,7 +3159,6 @@ class QuickIntentRouterTest {
             Arguments.of("alarm for 8pm friday", "20", "0", "friday"),
             Arguments.of("set alarm for 9am sat", "9", "0", "saturday"),
             Arguments.of("set an alarm for 7:30am wed", "7", "30", "wednesday"),
-            Arguments.of("remind me tomorrow at 9", "9", "0", "tomorrow"),
             Arguments.of("set an alarm at 19:00 friday", "19", "0", "friday"),
             Arguments.of("wake me up at 6:30 tomorrow", "6", "30", "tomorrow"),
         )
@@ -3189,7 +3189,6 @@ class QuickIntentRouterTest {
             Arguments.of("set an alarm at 7am for every other day"),
             Arguments.of("set an alarm at 7am for 2 days"),
             Arguments.of("set an alarm at 7am for 6 hours"),
-            Arguments.of("set an alarm at 7am for the 2nd"),
             Arguments.of("set an alarm at 7am for now"),
             Arguments.of("set an alarm at 7am for later"),
             Arguments.of("set an alarm at 19:00 friday"),
@@ -5009,14 +5008,18 @@ class QuickIntentRouterTest {
 
 
         @Test
-        fun `remind me at 9am routes to set_alarm not add_reminder`() {
+        fun `remind me at 9am asks what to remind, never an alarm`() {
             val result = hybridRouter.route("remind me at 9am")
-            assertRegexMatch(result, "set_alarm", "remind me at 9am")
+            val slot = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result, "remind me at 9am")
+            assertEquals("add_reminder", slot.intent.intentName)
+            assertEquals("item", slot.missingSlot.name)
         }
         @Test
-        fun `remind me tomorrow at 7 routes to set_alarm not add_reminder`() {
+        fun `remind me tomorrow at 7 asks what to remind, never an alarm`() {
             val result = hybridRouter.route("remind me tomorrow at 7")
-            assertRegexMatch(result, "set_alarm", "remind me tomorrow at 7")
+            val slot = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result, "remind me tomorrow at 7")
+            assertEquals("add_reminder", slot.intent.intentName)
+            assertEquals("tomorrow", slot.intent.params["day"])
         }
         @Test
         fun `abbreviated weekday fri normalizes to full name`() {
@@ -5106,6 +5109,7 @@ class QuickIntentRouterTest {
                 // Regex matched but needs a slot — still counts as routing to the correct intent
                 assertEquals(expectedIntent, result.intent.intentName, "NeedsSlot wrong intent for '$input'")
             }
+            is QuickIntentRouter.RouteResult.Clauses -> error("a single-intent row must not give Clauses: '$input'")
         }
     }
 }

@@ -37,7 +37,6 @@ import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.StartListeningCuePlayer
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import org.json.JSONObject
@@ -92,7 +91,6 @@ class ChatViewModelToolUsePromptTest {
     private val verboseLoggingPreferenceUseCase: VerboseLoggingPreferenceUseCase = mockk(relaxed = true)
     private val gatedModelStatusRepository: GatedModelStatusRepository = mockk(relaxed = true)
     private val startListeningCuePlayer: StartListeningCuePlayer = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
@@ -136,7 +134,6 @@ class ChatViewModelToolUsePromptTest {
             flowOf(ConversationEntity(id = id, title = null, createdAt = 1L, updatedAt = 1L))
         }
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany listOf("user-msg", "assistant-msg")
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
         every { chatPreferences.userFontColor } returns flowOf(null)
@@ -175,7 +172,6 @@ class ChatViewModelToolUsePromptTest {
             chatPreferences = chatPreferences,
             voiceInputPreferences = voiceInputPreferences,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
-            authRepository = authRepository,
             inferenceEngine = inferenceEngine,
             downloadManager = downloadManager,
             conversationRepository = conversationRepository,

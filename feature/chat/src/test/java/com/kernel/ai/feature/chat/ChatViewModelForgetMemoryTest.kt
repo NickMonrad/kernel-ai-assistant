@@ -9,7 +9,6 @@ import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.ModelDownloadManager
@@ -129,7 +128,6 @@ class ChatViewModelForgetMemoryTest {
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
     private val suggester: PlaceDidYouMeanSuggester = mockk()
     private val voiceInputEvents = MutableSharedFlow<VoiceInputEvent>()
     private val voiceOutputEvents = MutableSharedFlow<VoiceOutputEvent>()
@@ -235,7 +233,6 @@ class ChatViewModelForgetMemoryTest {
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
 
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
@@ -300,7 +297,6 @@ class ChatViewModelForgetMemoryTest {
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
-        authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,
         conversationRepository = conversationRepository,
@@ -360,6 +356,24 @@ class ChatViewModelForgetMemoryTest {
     }
 
     private fun confirmCalls() = intentCalls.filter { it["intent_name"] == "confirm_forget_memory" }
+
+    @Test
+    fun `#2876 a place question that replaces a forget hold deletes nothing on a later yes`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        assertTrue(forgetPending.isAwaitingConfirmation())
+
+        say(vm, "navigate to Porirwa")
+        awaitConversation(vm, "Did you mean Porirua?")
+        assertFalse(forgetPending.isAwaitingConfirmation())
+
+        say(vm, "yes")
+
+        assertEquals(emptyList<String>(), deletedIds)
+        assertTrue(confirmCalls().isEmpty())
+    }
 
     @Test
     fun `yes deletes the memory the question named and nothing else (#2581)`() = runTest(dispatcher) {
@@ -532,5 +546,68 @@ class ChatViewModelForgetMemoryTest {
         say(vm, "two")
 
         assertEquals(listOf("core-4"), deletedIds)
+    }
+
+    /** #2865: a stalled partial heard while the forget question is open; it answers only as a yes, a no or a choice. */
+    private suspend fun TestScope.sayPromotedPartial(vm: ChatViewModel, text: String) {
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, text, captureSessionId = 1L, fromPartial = true))
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `#2865 a promoted yes to the forget question deletes the memory it named`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        say(vm, "forget that I'm allergic to nuts")
+        assertTrue(forgetPending.isAwaitingConfirmation())
+
+        sayPromotedPartial(vm, "yes")
+
+        assertEquals(listOf("core-1"), deletedIds)
+    }
+
+    @Test
+    fun `#2865 a promoted no to the forget question clears the hold and deletes nothing`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        say(vm, "forget that I'm allergic to nuts")
+
+        sayPromotedPartial(vm, "no")
+
+        assertFalse(forgetPending.isAwaitingConfirmation())
+        assertEquals(emptyList<String>(), deletedIds)
+    }
+
+    @Test
+    fun `#2865 a promoted the first to a which-one forget question deletes only that memory`() = runTest(dispatcher) {
+        memories = listOf(
+            ForgetMemoryCandidate("core-3", "Nick likes tea", isCore = true),
+            ForgetMemoryCandidate("core-4", "Nick likes coffee", isCore = true),
+        )
+        val vm = createViewModel()
+        advanceUntilIdle()
+        say(vm, "forget that Nick likes")
+        assertTrue(forgetPending.isAwaitingConfirmation())
+
+        sayPromotedPartial(vm, "the first")
+
+        assertEquals(listOf("core-3"), deletedIds)
+    }
+
+    @Test
+    fun `#2865 a promoted cut-off command while the forget question is open deletes nothing and re-prompts`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        say(vm, "forget that I'm allergic to nuts")
+        assertTrue(forgetPending.isAwaitingConfirmation())
+
+        sayPromotedPartial(vm, "Add flower")
+
+        assertEquals(emptyList<String>(), deletedIds)
+        assertEquals(emptyList<Map<String, String>>(), confirmCalls())
+        assertTrue(forgetPending.isAwaitingConfirmation())
+        coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
     }
 }

@@ -175,8 +175,7 @@ object RouterGolden {
      * [spyArgs] are the arguments the spy classifier received while routing the row.
      *
      * Spy rule. A single-clause `frame:*` row fails if the router called classify() at all: a framed clause must never
-     * reach the classifier. A `clauses` row fails only if an argument equals the text of a framed clause, approximated
-     * as the phrase with its wake lead and frame head removed (the router does not expose its clauses until ADR PR 2a).
+     * reach the classifier. A `clauses` row fails only if an argument equals the text of a framed clause of the result.
      */
     fun check(row: GoldenRow, result: RouteResult, spyArgs: List<String>): String? {
         if (row.tags.any { it.startsWith("frame:") }) {
@@ -185,8 +184,15 @@ object RouterGolden {
                     return "classify() was called ${spyArgs.size} time(s) on a single-clause frame row, first \"${spyArgs.first()}\""
                 }
             } else {
-                val framed = framedText(row.phrase)
-                val hit = spyArgs.firstOrNull { it.trim().lowercase() == framed }
+                // The real clause texts of a joined result: a framed clause (a fall-through with a frame) never reaches
+                // the classifier. A result that is not Clauses (the router did not split) keeps the phrase estimate.
+                val framed = if (result is RouteResult.Clauses) {
+                    result.clauses.filter { (it.result as? RouteResult.FallThrough)?.frame != null }
+                        .map { it.text.trim().lowercase() }.toSet()
+                } else {
+                    setOf(framedText(row.phrase))
+                }
+                val hit = spyArgs.firstOrNull { it.trim().lowercase() in framed }
                 if (hit != null) return "classify() received framed clause \"$hit\""
             }
         }
@@ -216,10 +222,19 @@ object RouterGolden {
         "write down ", "remind me to ",
     )
 
-    private fun checkExpect(expect: Expect, result: RouteResult): String? {
+    private fun checkExpect(expect: Expect, raw: RouteResult): String? {
+        // A one-clause joined request that dropped a negated part ("set a timer, and don't cancel it") routes as its clause.
+        val result = (raw as? RouteResult.Clauses)?.takeIf { it.clauses.size == 1 && it.skipped.isNotEmpty() }
+            ?.clauses?.single()?.result ?: raw
         val got = describe(result)
         val seen = intentOf(result)
         if (seen != null && seen in expect.forbidden) return "forbidden intent $seen, got $got"
+        // The forbidden list covers every clause of a joined request, not only the first.
+        if (result is RouteResult.Clauses) {
+            result.clauses.mapNotNull { intentOf(it.result) }.firstOrNull { it in expect.forbidden }?.let {
+                return "forbidden intent $it, got $got"
+            }
+        }
         checkRoute(expect, result, got, seen)?.let { return it }
         // The frame verdict is checked after the route, so a wrong route is reported with the route it got.
         if (expect.framePresent && expect.frame != null) {
@@ -265,12 +280,22 @@ object RouterGolden {
             "fallthrough" -> {
                 if (result is RouteResult.FallThrough) {
                     if (expect.bestGuessNull && result.bestGuess != null) "FallThrough with a bestGuess, got $got" else null
+                } else if (result is RouteResult.Clauses) {
+                    // Every clause's intent must be allowed. The first clause alone is not enough.
+                    val allAllowed = result.clauses.all { c -> intentOf(c.result)?.let { it in expect.allowed } == true }
+                    if (allAllowed) null else "expected FallThrough, got $got"
                 } else if (seen != null && seen in expect.allowed) {
                     null
                 } else "expected FallThrough, got $got"
             }
             "not" -> null
-            "clauses" -> "clause results are not available in this router (ADR PR 6), expected ${expect.clauses.size} clauses, got $got"
+            "clauses" -> when {
+                result !is RouteResult.Clauses || result.clauses.size != expect.clauses.size ->
+                    "expected ${expect.clauses.size} clauses, got $got"
+                else -> result.clauses.indices.firstNotNullOfOrNull { i ->
+                    checkExpect(expect.clauses[i], result.clauses[i].result)?.let { "clause ${i + 1}: $it" }
+                }
+            }
             else -> "unknown route kind '${expect.route}'"
         }
     }
@@ -288,6 +313,7 @@ object RouterGolden {
         is RouteResult.ClassifierMatch -> result.intent.intentName
         is RouteResult.NeedsSlot -> result.intent.intentName
         is RouteResult.FallThrough -> null
+        is RouteResult.Clauses -> intentOf(result.clauses.first().result)
     }
 
     fun describe(result: RouteResult): String = when (result) {
@@ -295,6 +321,7 @@ object RouterGolden {
         is RouteResult.ClassifierMatch -> "ClassifierMatch(${result.intent.intentName})"
         is RouteResult.NeedsSlot -> "NeedsSlot(${result.intent.intentName}, missing=${result.missingSlot.name})"
         is RouteResult.FallThrough -> "FallThrough(bestGuess=${result.bestGuess?.intentName})"
+        is RouteResult.Clauses -> "Clauses[" + result.clauses.joinToString(" | ") { describe(it.result) } + "]"
     }
 
     /** True when the router handed the phrase to the model (no route): the cost the fall-through rate measures. */
@@ -309,6 +336,7 @@ object RouterGolden {
      * null when the result carries no intent (a fall-through, a thrown error).
      */
     private fun intentOfGot(got: String): String? {
+        if (got.startsWith("Clauses[")) return intentOfGot(got.removePrefix("Clauses[").substringBefore(" | "))
         if (!got.startsWith("RegexMatch(") && !got.startsWith("ClassifierMatch(") && !got.startsWith("NeedsSlot(")) {
             return null
         }
@@ -343,11 +371,11 @@ object RouterGolden {
      * yet, so a row that needs one fails with that reason (the runners record it per row). A "voice" row goes through
      * `route()` unchanged: Actions' voice preparation is not in the router until ADR PR 1, so those rows are decision rows (unscored).
      */
-    fun routeRow(row: GoldenRow): Pair<RouteResult, List<String>> {
+    fun routeRow(row: GoldenRow, frameBypass: () -> Boolean = { false }): Pair<RouteResult, List<String>> {
         require(row.config.classifier == "spy") { "classifier ${row.config.classifier} is not wired yet" }
         val spy = SpyClassifier()
         val clock = row.config.clock
-        val router = QuickIntentRouter(classifier = spy, clock = { clock })
+        val router = QuickIntentRouter(classifier = spy, clock = { clock }, frameBypass = frameBypass)
         val result = router.route(row.phrase)
         return result to spy.arguments.toList()
     }

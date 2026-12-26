@@ -1,7 +1,9 @@
 package com.kernel.ai.core.skills.intent
 
+import androidx.annotation.VisibleForTesting
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
+import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.KernelAIToolSet
@@ -142,17 +144,31 @@ object LockedActionGate {
     @Volatile private var activeHoldId = 0
     /** The id of the hold last put to the user as a question (M-b). A refused call never sets it. */
     @Volatile private var askedHoldId = 0
-    private val unheard = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val unheard = MutableSharedFlow<UnheardAnswer>(extraBufferCapacity = 4)
+
+    /**
+     * An unheard answer. [overlaySpeaksCancel] (#2858): the lock-screen overlay speaks the cancel line itself before it
+     * closes, so the chat only shows it and does not speak it again.
+     */
+    data class UnheardAnswer(val conversationId: String, val overlaySpeaksCancel: Boolean)
 
     /**
      * Conversations whose held action the answer mic heard nothing for (silence, or the overlay closed). The hold is
      * already cancelled; the chat says "Okay, I won't do that." (#2673).
      */
-    val unheardAnswers: SharedFlow<String> = unheard.asSharedFlow()
+    val unheardAnswers: SharedFlow<UnheardAnswer> = unheard.asSharedFlow()
     private val registry by lazy { IntentContractRegistry() }
 
-    /** Milliseconds now. Tests replace it to check the lapse rule. */
-    @Volatile internal var clock: () -> Long = { System.currentTimeMillis() }
+    /** Milliseconds now. Tests replace it to check the lapse rule (and reset it afterwards). */
+    @VisibleForTesting
+    @Volatile var clock: () -> Long = { System.currentTimeMillis() }
+
+    /**
+     * #2837: the conversation and id of the last hold that lapsed or was cancelled without an answer. A yes or no there is
+     * answered with the cancel or timed-out copy, never by the model. Cleared by the next message that is not a yes or no.
+     */
+    @Volatile private var closedScope: String? = null
+    @Volatile private var closedId = 0
 
     /** Wires the device state. [locked] is true for screen-off or keyguard-locked; [optIn] is the saved setting. */
     fun install(
@@ -191,7 +207,7 @@ object LockedActionGate {
     fun pendingCall(conversationId: String?): SkillCall? {
         val held = pending ?: return null
         if (lapsed()) {
-            clearHold()
+            closeHold()
             return null
         }
         if (pendingScope == HANDOFF_SCOPE) return null
@@ -204,6 +220,9 @@ object LockedActionGate {
 
     /** The id of the live hold, or 0 when none is live. Used to tie a lapse timer to its own hold. */
     fun currentHoldId(): Int = if (pending != null && !lapsed()) activeHoldId else 0
+
+    /** The question of the live hold, for a re-ask after silence (#2837). Null when no hold is live. */
+    fun heldQuestion(): String? = if (pending == null || lapsed()) null else pendingQuestion
 
     /** The id of the hold last asked aloud or on screen. An answer passes it to [takeConfirmed] (M-b). */
     fun askedHoldId(): Int = askedHoldId
@@ -251,8 +270,32 @@ object LockedActionGate {
      */
     fun cancelPending(): Boolean {
         val live = pending != null && !lapsed()
-        clearHold()
+        // A lapsed hold is closed too, so a yes or no after it is still answered without the model (#2837).
+        if (pending != null) closeHold() else clearHold()
         return live
+    }
+
+    /**
+     * #2837: the id of the hold in [conversationId] that lapsed or was cancelled without an answer, or 0. A hold that
+     * lapsed but is still in memory counts, so no timer has to fire first.
+     */
+    fun closedHoldIdIn(conversationId: String?): Int {
+        if (conversationId == null) return 0
+        if (pending != null && pendingScope == conversationId && lapsed()) return activeHoldId
+        return if (closedScope == conversationId) closedId else 0
+    }
+
+    /**
+     * #2837: a message that is not a yes or no ends the closed window of [conversationId] only. Another conversation's
+     * record is left alone, and so is a live hold.
+     */
+    fun clearClosedHold(conversationId: String?) {
+        if (conversationId == null) return
+        if (closedScope == conversationId) {
+            closedScope = null
+            closedId = 0
+        }
+        if (pending != null && pendingScope == conversationId && lapsed()) clearHold()
     }
 
     /**
@@ -269,11 +312,11 @@ object LockedActionGate {
      * The answer mic heard nothing (silence, or the overlay was closed): silence means no. Cancels a live hold and tells
      * its chat, which says "Okay, I won't do that.". True when a live hold was cancelled.
      */
-    fun answerNotHeard(): Boolean {
+    fun answerNotHeard(overlaySpeaksCancel: Boolean = false): Boolean {
         val conversation = liveHoldConversation() ?: return false
-        clearHold()
+        closeHold()
         JandalEvents.record("lock_gate", "answer_unheard")
-        unheard.tryEmit(conversation)
+        unheard.tryEmit(UnheardAnswer(conversation, overlaySpeaksCancel))
         return true
     }
 
@@ -288,7 +331,7 @@ object LockedActionGate {
         if (conversationId == null || pending == null || pendingScope != conversationId) return false
         // #2682 round 7 (M-a): a lapse timer cancels only the hold it was set for, never a later hold in the same chat.
         if (holdId != activeHoldId) return false
-        clearHold()
+        closeHold()
         JandalEvents.record("lock_gate", "answer_lapsed")
         return true
     }
@@ -299,6 +342,16 @@ object LockedActionGate {
         pending = null
         pendingQuestion = null
         handoffQuery = null
+    }
+
+    /** Drops the live hold and records it as closed without an answer, for [closedHoldIdIn]. */
+    private fun closeHold() {
+        val scope = pendingScope
+        if (pending != null && scope != null && scope != HANDOFF_SCOPE) {
+            closedScope = scope
+            closedId = activeHoldId
+        }
+        clearHold()
     }
 
     private fun normalise(text: String): String = text.trim().lowercase()
@@ -325,6 +378,8 @@ object LockedActionGate {
     /** The risk the gate judges. An unknown intent is HIGH; a `run_js` skill is LOW only when it is bundled. */
     private fun riskOf(call: SkillCall, intent: String?): IntentRiskLevel = when {
         intent == null -> IntentRiskLevel.HIGH
+        // #3031: an emergency number only opens the dialler, so the lock never holds or refuses it.
+        intent == "make_call" && call.arguments["contact"]?.let { EmergencyCall.target(it) } != null -> IntentRiskLevel.LOW
         intent == "run_js" && call.arguments["skill_name"] !in LockedActionPolicy.BUNDLED_JS_SKILLS -> IntentRiskLevel.HIGH
         else -> registry.riskLevel(intent)
     }
@@ -380,6 +435,8 @@ object LockedActionGate {
                     cancelPending()
                     return SkillResult.Failure(call.skillName, LockedActionReplies.OPEN_CHAT, technicalDetail = "locked_voice_yes")
                 }
+                closedScope = null
+                closedId = 0
                 pending = call
                 pendingQuestion = question
                 pendingSince = clock()
@@ -408,7 +465,7 @@ object LockedActionGate {
                 SkillResult.Failure(
                     skillName = call.skillName,
                     error = decision.message,
-                    technicalDetail = "locked_refused",
+                    technicalDetail = REFUSED_DETAIL,
                 )
             }
         }
@@ -417,8 +474,23 @@ object LockedActionGate {
     /** How long a held HIGH action waits for a yes. Past this it lapses: a late "yes" never runs it. */
     const val PENDING_MS = 45_000L
 
+    /**
+     * #2700/#2837: the least hold time left for a silence re-ask on the lock-screen answer mic. The overlay's native
+     * silence budget is 10 s, so the re-ask prompt plus a full listening window fits in this.
+     */
+    const val REASK_MIN_HOLD_MS = 15_000L
+
+    /**
+     * #2837: the least hold time left for a silence re-ask on the chat mic. The re-ask prompt, the delay before the mic
+     * reopens, and a full 15 s Sherpa capture window must all land before the hold lapses (about 25 s).
+     */
+    const val CHAT_REASK_MIN_HOLD_MS = 25_000L
+
     /** technicalDetail of a HIGH call a voice quick action handed to chat for its spoken yes. */
     const val HANDOFF_DETAIL = "locked_handoff"
+
+    /** technicalDetail of a HIGH call the gate refused with the opt-in off. The refusal fails that call with its unlock line. */
+    const val REFUSED_DETAIL = "locked_refused"
 
     private const val RUN_INTENT = "run_intent"
 
@@ -431,4 +503,6 @@ object LockedActionReplies {
     const val CANCELLED = "Okay, I won't do that."
     const val FAILED = "Sorry, I couldn't do that."
     const val OPEN_CHAT = "Open Jandal chat to confirm that."
+    /** A yes after the held question lapsed or was cancelled (#2837): nothing ran, so the reply says so. */
+    const val LAPSED = "That request timed out, so I didn't do it. Ask me again."
 }

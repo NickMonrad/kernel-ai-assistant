@@ -25,6 +25,17 @@ class QuickIntentRouterAlarmBareHourTest {
         return needs
     }
 
+    /** #2863: a "remind me" turn is a reminder, asking its item when the task is absent; its time params are kept. */
+    private fun reminderParams(input: String): Map<String, String> {
+        val intent = when (val result = router.route(input)) {
+            is QuickIntentRouter.RouteResult.RegexMatch -> result.intent
+            is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent
+            else -> throw AssertionError("Expected a reminder for '$input', got $result")
+        }
+        assertEquals("add_reminder", intent.intentName, "Wrong intent for '$input'")
+        return intent.params
+    }
+
     private fun direct(input: String): Map<String, String> {
         val result = router.route(input)
         assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, result, "Expected direct set for '$input', got $result")
@@ -128,14 +139,14 @@ class QuickIntentRouterAlarmBareHourTest {
 
     @Test
     fun `remind me phrasing reads a bare hour by the calendar rule`() {
-        assertEquals("19:00", direct("remind me at 7")["time"])
-        assertEquals("09:00", direct("remind me tomorrow at 9")["time"])
-        assertEquals("tomorrow", direct("remind me tomorrow at 9")["day"])
+        assertEquals("19:00", reminderParams("remind me at 7")["time"])
+        assertEquals("09:00", reminderParams("remind me tomorrow at 9")["time"])
+        assertEquals("tomorrow", reminderParams("remind me tomorrow at 9")["day"])
     }
 
     @Test
-    fun `remind me with an evening cue sets the pm time`() {
-        assertEquals("19:00", direct("remind me at 7 tonight")["time"])
-        assertEquals("19:00", direct("remind me tonight at 7")["time"])
+    fun `remind me with an evening cue reads the pm time`() {
+        assertEquals("19:00", reminderParams("remind me at 7 tonight")["time"])
+        assertEquals("19:00", reminderParams("remind me tonight at 7")["time"])
     }
 }

@@ -58,24 +58,18 @@ class QuickIntentRouterSttPauseCommaTest {
 
     @Test
     fun `compound command split by a full stop still routes its timer`() {
-        val match = assertInstanceOf(
-            QuickIntentRouter.RouteResult.RegexMatch::class.java,
-            router.route("Turn on, the torch. And set a timer for 5 minutes."),
-        )
+        val clauses = assertInstanceOf(QuickIntentRouter.RouteResult.Clauses::class.java, router.route("Turn on, the torch. And set a timer for 5 minutes."))
 
-        assertEquals("set_timer", match.intent.intentName)
-        assertEquals("300", match.intent.params["duration_seconds"])
+        assertEquals(listOf("toggle_flashlight_on", "set_timer"), clauses.clauses.map { (it.result as QuickIntentRouter.RouteResult.RegexMatch).intent.intentName })
+        assertEquals("300", (clauses.clauses[1].result as QuickIntentRouter.RouteResult.RegexMatch).intent.params["duration_seconds"])
     }
 
     @Test
     fun `compound command with a second comma still routes its timer`() {
-        val match = assertInstanceOf(
-            QuickIntentRouter.RouteResult.RegexMatch::class.java,
-            router.route("Turn on, the torch, and set a timer for 5 minutes."),
-        )
+        val clauses = assertInstanceOf(QuickIntentRouter.RouteResult.Clauses::class.java, router.route("Turn on, the torch, and set a timer for 5 minutes."))
 
-        assertEquals("set_timer", match.intent.intentName)
-        assertEquals("300", match.intent.params["duration_seconds"])
+        assertEquals(listOf("toggle_flashlight_on", "set_timer"), clauses.clauses.map { (it.result as QuickIntentRouter.RouteResult.RegexMatch).intent.intentName })
+        assertEquals("300", (clauses.clauses[1].result as QuickIntentRouter.RouteResult.RegexMatch).intent.params["duration_seconds"])
     }
 
     companion object {

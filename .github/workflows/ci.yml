@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [dev, main]
   push:
-    branches: [main]
+    branches: [dev, main]
   merge_group:
     types: [checks_requested]
 
@@ -32,7 +32,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Non-PR events (push to main, merge groups) always run the release job.
+      # Non-PR events (push to dev or main, merge groups) always run the release job.
       # On PRs, the release job runs only when a changed file matches a
       # release-affecting path: Gradle build/settings/properties/version catalogs,
       # the Gradle wrapper, native sources or prebuilt libs, the manifest, the
@@ -74,7 +74,7 @@ jobs:
       pull-requests: read
 
     steps:
-      # fetch-depth 2 (#2706): the golden gate reads HEAD^1 (main's tip) from the PR merge commit.
+      # fetch-depth 2 (#2706): the golden gate reads HEAD^1 (the base branch's tip, dev or main) from the PR merge commit.
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
           fetch-depth: 2
@@ -142,18 +142,23 @@ jobs:
           fi
 
       # Restore-only in every job except release, which saves this key (it runs on
-      # every main push, so it has the widest dependency set). Same key and paths as play-release.yml.
+      # every push to dev or main, so it has the widest dependency set). Same key and paths as play-release.yml.
       - name: Cache Gradle packages
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
+          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-v2-${{ runner.os }}-
+            gradle-${{ runner.os }}-
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      - name: Restore core:voice CMake sources (#2779)
+        uses: ./.github/actions/cmake-fetch-cache
 
       - name: Cache Sherpa-ONNX AAR
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
@@ -190,13 +195,13 @@ jobs:
         run: |
           set -euo pipefail
           GOLDEN=core/skills/src/sharedTest/resources/router/golden.jsonl
-          # #2706: compare with current main, not pull_request.base.sha (the base when the PR opened, so a branch that
-          # is behind main fails on rows it never touched). The checkout is the PR merge ref, whose first parent is
-          # the base branch's tip.
+          # #2706: compare with the current tip of the PR's base branch (dev or main), not pull_request.base.sha (the
+          # base when the PR opened, so a branch that is behind its base fails on rows it never touched). The checkout
+          # is the PR merge ref, whose first parent is the base branch's tip, whichever base the PR targets.
           BASE=$(git rev-parse HEAD^1)
           git fetch --no-tags --depth=1 origin "$BASE"
           if ! git cat-file -e "$BASE:$GOLDEN" 2>/dev/null; then
-            echo "router golden gate: main has no golden table yet; nothing to compare"
+            echo "router golden gate: the PR base has no golden table yet; nothing to compare"
             exit 0
           fi
           git show "$BASE:$GOLDEN" > "$RUNNER_TEMP/golden-base.jsonl"
@@ -282,11 +287,16 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
+          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-v2-${{ runner.os }}-
+            gradle-${{ runner.os }}-
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      - name: Restore core:voice CMake sources (#2779)
+        uses: ./.github/actions/cmake-fetch-cache
 
       - name: Cache Sherpa-ONNX AAR
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
@@ -351,11 +361,16 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
+          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-v2-${{ runner.os }}-
+            gradle-${{ runner.os }}-
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      - name: Restore core:voice CMake sources (#2779)
+        uses: ./.github/actions/cmake-fetch-cache
 
       - name: Cache Sherpa-ONNX AAR
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
@@ -396,7 +411,9 @@ jobs:
     needs: [changes, unit-tests, lint, build, release, licence-sbom, evidence]
     # A skipped dependency (release, licence-sbom on PRs without release paths) makes
     # success() false, so the gate below is explicit. Only this job may write contents or PRs.
-    if: always() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    # Runs on every push too (dev, main), so the required aggregator never sees a skipped publish on a push.
+    # Only the debug-latest step is ref-gated (dev only).
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -482,7 +499,8 @@ jobs:
           fi
 
       - name: Publish debug release
-        if: (needs.changes.result == 'success' && needs.unit-tests.result == 'success' && needs.lint.result == 'success' && needs.build.result == 'success' && needs.evidence.result == 'success' && (needs.release.result == 'success' || needs.release.result == 'skipped') && (needs['licence-sbom'].result == 'success' || needs['licence-sbom'].result == 'skipped')) && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        # debug-latest comes from pushes to dev only. A push to main never overwrites it (main is promoted, not built per commit).
+        if: (needs.changes.result == 'success' && needs.unit-tests.result == 'success' && needs.lint.result == 'success' && needs.build.result == 'success' && needs.evidence.result == 'success' && (needs.release.result == 'success' || needs.release.result == 'skipped') && (needs['licence-sbom'].result == 'success' || needs['licence-sbom'].result == 'skipped')) && github.event_name == 'push' && github.ref == 'refs/heads/dev'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -510,10 +528,10 @@ jobs:
           **Commit:** \`${GITHUB_SHA}\`
           **Build:** #${{ github.run_number }}"
           else
-            # Direct push to main (no associated PR)
+            # Direct push to dev (no associated PR)
             COMMIT_MSG=$(git log -1 --pretty=format:"%s" $GITHUB_SHA)
             RELEASE_TITLE="Debug build ${SHORT_SHA} — ${COMMIT_MSG}"
-            RELEASE_NOTES="Direct push to main (no associated PR).
+            RELEASE_NOTES="Direct push to dev (no associated PR).
 
           **Commit:** \`${GITHUB_SHA}\`
           **Message:** ${COMMIT_MSG}
@@ -574,11 +592,18 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
+          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-v2-${{ runner.os }}-
+            gradle-${{ runner.os }}-
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      - name: Restore core:voice CMake sources (#2779)
+        uses: ./.github/actions/cmake-fetch-cache
+        with:
+          save: 'true'
 
       - name: Cache Sherpa-ONNX AAR
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
@@ -598,6 +623,15 @@ jobs:
           else
             echo "AAR already present (cached)"
           fi
+
+      # #2738: the release job is the only one that saves the shared Gradle cache, and it
+      # runs on every push to dev or main. Compiling the unit-test sources here (without running the
+      # tests) resolves the testImplementation dependencies, e.g. com.ibm.icu:icu4j, into
+      # ~/.gradle/caches, so the cache-save step stores them and PR unit-test runs restore
+      # them instead of fetching from Maven Central, which rate-limits shared runner IPs
+      # with 429. The unit-tests job still runs the tests.
+      - name: Resolve unit-test dependencies into the Gradle cache (#2738)
+        run: ./gradlew compileDebugUnitTestKotlin compileDebugUnitTestJavaWithJavac
 
       - name: Build release and instrumentation APKs for 16 KB checks
         run: |
@@ -664,11 +698,16 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
+          key: gradle-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-v2-${{ runner.os }}-
+            gradle-${{ runner.os }}-
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      - name: Restore core:voice CMake sources (#2779)
+        uses: ./.github/actions/cmake-fetch-cache
 
       - name: Cache Sherpa-ONNX AAR
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae

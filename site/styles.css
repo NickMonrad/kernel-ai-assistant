@@ -68,7 +68,7 @@ h1 span { color: var(--green); }
 .video-link:hover { filter: brightness(1.08); }
 .video-link:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 .play-badge { display: inline-flex; min-height: 48px; align-items: center; border-radius: 8px; }
-.play-badge img { width: auto; height: 56px; }
+.play-badge img { width: auto; height: 76px; }
 .site-header .play-badge img { height: 48px; }
 .hero-art { position: relative; display: grid; place-items: center; isolation: isolate; }
 .hero-scene { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 28px; box-shadow: var(--shadow); }
@@ -99,6 +99,7 @@ h1 span { color: var(--green); }
 .privacy-art { display: block; width: 100%; height: auto; }
 .privacy-inner > div:last-child > p:not(.eyebrow) { max-width: 700px; color: var(--muted); font-size: 1.05rem; }
 .text-link { display: inline-flex; min-height: 48px; align-items: center; font-weight: 750; }
+.text-links { display: flex; flex-wrap: wrap; column-gap: 24px; margin: 0; }
 .discord-join { margin-top: 28px; }
 .discord-join p { margin-bottom: 14px; color: var(--muted); }
 .discord-note { margin: 14px 0 0; color: var(--muted); font-size: .92rem; }

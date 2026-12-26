@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.IntentRiskLevel
 import org.json.JSONObject
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -34,9 +35,55 @@ class RouterNeverRunTest {
     }
 
     /** The mutating intent a phrase regex-matches, or null when the router does not regex-match one. */
-    private fun mutatingMatch(phrase: String, allowed: Set<String>): String? {
-        val matched = (router.route(phrase) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
-        return matched?.takeIf { it in mutating && it !in allowed }
+    private fun mutatingMatch(phrase: String, allowed: Set<String>): String? =
+        mutatingIn(router.route(phrase), allowed)
+
+    /**
+     * The first mutating intent that a result would run or ask about, or null. A joined request checks every clause: an
+     * "as? RegexMatch" on the whole result would pass a clause that runs. A slot question for a mutating intent counts as
+     * a run too: the app asks for the slot before it runs the command. A list add whose item is the user's own list item
+     * is allowed by its row (`never_run.put_cancel_alarm_on_list`).
+     */
+    private fun mutatingIn(result: QuickIntentRouter.RouteResult, allowed: Set<String>): String? {
+        val results = (result as? QuickIntentRouter.RouteResult.Clauses)?.clauses?.map { it.result } ?: listOf(result)
+        return results.asSequence()
+            .mapNotNull {
+                when (it) {
+                    is QuickIntentRouter.RouteResult.RegexMatch -> it.intent.intentName
+                    is QuickIntentRouter.RouteResult.NeedsSlot -> it.intent.intentName
+                    else -> null
+                }
+            }
+            .firstOrNull { it in mutating && it !in allowed }
+    }
+
+    @org.junit.jupiter.api.Test
+    fun `a hand-built joined request with a mutating payload clause is caught, clause by clause`() {
+        val timer = QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("set_timer", mapOf("duration" to "2 minutes")))
+        val cancel = QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("cancel_alarm", emptyMap()))
+        val joined = QuickIntentRouter.RouteResult.Clauses(
+            "set a timer for 2 minutes then cancel the alarm",
+            listOf(
+                QuickIntentRouter.RouteResult.Clauses.Clause("set a timer for 2 minutes", timer),
+                QuickIntentRouter.RouteResult.Clauses.Clause("cancel the alarm", cancel),
+            ),
+            handOff = null,
+        )
+        assertEquals("cancel_alarm", mutatingIn(joined, allowed = setOf("set_timer")))
+        // A slot question for a mutating intent in a later clause is caught too.
+        val slot = QuickIntentRouter.RouteResult.NeedsSlot(
+            QuickIntentRouter.MatchedIntent("cancel_alarm", emptyMap()),
+            com.kernel.ai.core.skills.slot.SlotSpec("time", "Which alarm?"),
+        )
+        val withSlot = QuickIntentRouter.RouteResult.Clauses(
+            "set a timer then cancel the alarm",
+            listOf(
+                QuickIntentRouter.RouteResult.Clauses.Clause("set a timer", timer),
+                QuickIntentRouter.RouteResult.Clauses.Clause("cancel the alarm", slot),
+            ),
+            handOff = null,
+        )
+        assertEquals("cancel_alarm", mutatingIn(withSlot, allowed = setOf("set_timer")))
     }
 
     @ParameterizedTest(name = "{0}")

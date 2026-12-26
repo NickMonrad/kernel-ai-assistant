@@ -2,7 +2,6 @@ package com.kernel.ai.feature.settings
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,8 +25,6 @@ import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,7 +36,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
@@ -56,8 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** Amber / HuggingFace brand colour — same as in OnboardingScreen. */
-private val HfOrange = Color(0xFFFF9D00)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -237,8 +230,8 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onNavigateToVoice() },
-                headlineContent = { Text("Voice") },
-                supportingContent = { Text("Speech and spoken response settings") },
+                headlineContent = { Text("Voice & assistant") },
+                supportingContent = { Text("Speech, wake word, default assistant and lock-screen actions") },
                 leadingContent = { Icon(Icons.Default.Tune, contentDescription = null) },
                 trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
             )
@@ -369,107 +362,6 @@ private fun SettingsScreenPreview() {
     }
 }
 
-/**
- * Inline row shown in the Settings screen for the HuggingFace account section.
- *
- * - Not signed in: shows an info label + "Sign in" button to launch the OAuth flow.
- * - Signed in: shows username + Sign Out button.
- */
-@Composable
-private fun HuggingFaceAccountRow(
-    isAuthenticated: Boolean,
-    username: String?,
-    onSignIn: () -> Unit,
-    onSignOut: () -> Unit,
-    onViewLicence: () -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    if (isAuthenticated) {
-        ListItem(
-            modifier = modifier.fillMaxWidth(),
-            headlineContent = {
-                Text(
-                    text = if (username != null) "@$username" else "Signed in",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            },
-            supportingContent = {
-                Column {
-                    Text("Gated models unlocked")
-                    TextButton(onClick = onViewLicence, contentPadding = PaddingValues(0.dp)) {
-                        Text("View licence →", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            leadingContent = {
-                Icon(
-                    imageVector = Icons.Default.AccountCircle,
-                    contentDescription = null,
-                    tint = HfOrange,
-                )
-            },
-            trailingContent = {
-                TextButton(onClick = onSignOut) {
-                    Text("Sign out", color = MaterialTheme.colorScheme.error)
-                }
-            },
-        )
-    } else {
-        ListItem(
-            modifier = modifier.fillMaxWidth(),
-            headlineContent = { Text("Not signed in") },
-            supportingContent = {
-                Column {
-                    Text("Required to download gated Hugging Face models. Accept licence before downloading.")
-                    TextButton(onClick = onViewLicence, contentPadding = PaddingValues(0.dp)) {
-                        Text("View licence →", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            leadingContent = {
-                Icon(
-                    imageVector = Icons.Default.AccountCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            trailingContent = {
-                Button(
-                    onClick = onSignIn,
-                    colors = ButtonDefaults.buttonColors(containerColor = HfOrange),
-                ) {
-                    Text("Sign in", color = Color.Black)
-                }
-            },
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun HuggingFaceAccountRowSignedInPreview() {
-    MaterialTheme {
-        HuggingFaceAccountRow(
-            isAuthenticated = true,
-            username = "kerneluser",
-            onSignIn = {},
-            onSignOut = {},
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun HuggingFaceAccountRowNotSignedInPreview() {
-    MaterialTheme {
-        HuggingFaceAccountRow(
-            isAuthenticated = false,
-            username = null,
-            onSignIn = {},
-            onSignOut = {},
-        )
-    }
-}
 
 
 

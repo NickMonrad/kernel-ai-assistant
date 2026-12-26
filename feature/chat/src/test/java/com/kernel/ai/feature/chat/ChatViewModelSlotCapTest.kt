@@ -7,7 +7,6 @@ import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.memory.entity.ConversationEntity
@@ -23,8 +22,11 @@ import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillRegistry
+import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
@@ -34,6 +36,10 @@ import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
+import com.kernel.ai.core.skills.slot.WHICH_REMINDER_CANDIDATES
+import com.kernel.ai.core.skills.slot.WHICH_REMINDER_LIST_ID
+import com.kernel.ai.core.skills.slot.WHICH_REMINDER_SELECTION
+import com.kernel.ai.core.skills.slot.WHICH_REMINDER_SLOT
 import com.kernel.ai.core.voice.SpeechStopCoordinator
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceInputController
@@ -64,6 +70,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -109,7 +116,6 @@ class ChatViewModelSlotCapTest {
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
     private val suggester: PlaceDidYouMeanSuggester = mockk()
     private val voiceInputEvents = MutableSharedFlow<VoiceInputEvent>()
     private val voiceOutputEvents = MutableSharedFlow<VoiceOutputEvent>()
@@ -155,7 +161,6 @@ class ChatViewModelSlotCapTest {
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
 
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
@@ -200,7 +205,6 @@ class ChatViewModelSlotCapTest {
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
-        authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,
         conversationRepository = conversationRepository,
@@ -284,5 +288,125 @@ class ChatViewModelSlotCapTest {
         assertFalse(slotFillerManager.hasPendingFor(convId))
         assertTrue(vm.getConversationAsText().contains("What is the capital of France."))
         verify(exactly = 1) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `the which-one question registers a slot and the Friday answer removes only that reminder`() = runTest(dispatcher) {
+        val thursday = java.time.LocalDateTime.of(2026, 12, 17, 9, 0)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val friday = java.time.LocalDateTime.of(2026, 12, 18, 9, 0)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        slotFillerManager.startSlotFill(
+            convId,
+            PendingSlotRequest(
+                intentName = "remove_from_list",
+                existingParams = mapOf(
+                    "item" to "call the vet",
+                    "list_name" to "reminders",
+                    WHICH_REMINDER_LIST_ID to "2",
+                    WHICH_REMINDER_CANDIDATES to """[{"id":3,"time":$thursday},{"id":4,"time":$friday}]""",
+                ),
+                missingSlot = SlotSpec(
+                    name = WHICH_REMINDER_SLOT,
+                    promptTemplate = "I found more than one reminder for \"call the vet\". Which one did you mean? Thursday 9:00 am or Friday 9:00 am",
+                ),
+            ),
+        )
+
+        val captured = mutableListOf<Map<String, String>>()
+        val removeSkill = mockk<Skill>()
+        every { removeSkill.name } returns "remove_from_list"
+        coEvery { removeSkill.execute(any()) } coAnswers {
+            captured += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Removed it from your reminders.")
+        }
+        every { skillRegistry.get("remove_from_list") } returns removeSkill
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "the Friday one")
+        advanceUntilIdle()
+
+        // The slot resolved to the Friday reminder only, cleared, and the removal ran with just that id.
+        assertFalse(slotFillerManager.hasPendingFor(convId))
+        assertEquals(1, captured.size)
+        assertEquals("[4]", captured.single()[WHICH_REMINDER_SELECTION])
+    }
+
+    // ── #3031: an emergency call is never an answer. The skill is a recorder, so nothing dials. ──
+
+    private fun recordCalls(): List<Map<String, String>> {
+        val calls = mutableListOf<Map<String, String>>()
+        val skill = mockk<Skill>()
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } coAnswers {
+            calls += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Press call to ring 111.")
+        }
+        every { skillRegistry.get("make_call") } returns skill
+        return calls
+    }
+
+    private fun ask(intentName: String, slotName: String, params: Map<String, String> = emptyMap()) = slotFillerManager.startSlotFill(
+        convId,
+        PendingSlotRequest(intentName = intentName, existingParams = params, missingSlot = SlotSpec(name = slotName, promptTemplate = "And?")),
+    )
+
+    @Test
+    fun `an emergency call drops an open question and runs`() = runTest(dispatcher) {
+        val calls = recordCalls()
+        ask("add_reminder", "time", mapOf("item" to "call the plumber"))
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "Call 111, he's not breathing")
+        advanceUntilIdle()
+
+        assertFalse(slotFillerManager.hasPendingFor(convId))
+        assertEquals(listOf("111"), calls.map { it["contact"] })
+        assertTrue(vm.getConversationAsText().contains("Press call to ring 111."))
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `an emergency call goes past an active meal plan`() = runTest(dispatcher) {
+        val calls = recordCalls()
+        coEvery { mealPlanSessionRepository.hasActiveSessionForConversation(any()) } returns true
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "I need an ambulance")
+        advanceUntilIdle()
+
+        assertEquals(listOf("an ambulance"), calls.map { it["contact"] })
+        io.mockk.coVerify(exactly = 0) { mealPlannerCoordinator.ingestUserMessage(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a dictated message keeps the words, and only a bare emergency call runs`() = runTest(dispatcher) {
+        val calls = recordCalls()
+        val sent = mutableListOf<Map<String, String>>()
+        val sms = mockk<Skill>()
+        every { sms.name } returns "send_sms"
+        coEvery { sms.execute(any()) } coAnswers {
+            sent += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Draft ready.")
+        }
+        every { skillRegistry.get("send_sms") } returns sms
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        ask("send_sms", "message", mapOf("contact" to "Sam"))
+        send(vm, "Dad fell, I need an ambulance")
+        advanceUntilIdle()
+        assertEquals(listOf("Dad fell, I need an ambulance"), sent.map { it["message"] })
+        assertEquals(emptyList<Any?>(), calls)
+
+        ask("send_sms", "message", mapOf("contact" to "Sam"))
+        send(vm, "Call 111!")
+        advanceUntilIdle()
+        assertEquals(1, sent.size)
+        assertEquals(listOf("111"), calls.map { it["contact"] })
     }
 }

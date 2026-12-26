@@ -5,6 +5,10 @@ import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.voice.CAPTURE_DEADLINE_CATEGORY
 import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
 import com.kernel.ai.core.voice.NATIVE_STALLED
+import com.kernel.ai.core.voice.SILENCE_MESSAGE_NATIVE_BLANK_RESULT
+import com.kernel.ai.core.voice.SILENCE_MESSAGE_NATIVE_NO_MATCH
+import com.kernel.ai.core.voice.SILENCE_MESSAGE_NATIVE_SPEECH_TIMEOUT
+import com.kernel.ai.core.voice.SILENCE_MESSAGE_NO_SPEECH
 import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputEvent
 import org.junit.jupiter.api.AfterEach
@@ -46,11 +50,17 @@ class LockedAnswerSilenceReAskTest {
     private fun error(message: String, category: String? = null) =
         VoiceInputEvent.Error(mode = VoiceCaptureMode.AlertCommand, message = message, category = category)
 
-    /** The no-speech category plus the silence types MED-2 adds: Sherpa's, the native timeout, a blank final. */
+    /**
+     * The no-speech category plus every silence message the controllers emit (#2712: Sherpa's, the native
+     * timeout, the native no-match, the native blank result) and a blank final. Built from the shared
+     * constants, so a reworded message fails here rather than silently losing the re-ask.
+     */
     private val silenceEvents = listOf(
         error("No speech heard. Try again.", NO_SPEECH_WINDOW_EXHAUSTED),
-        error("I didn't catch anything — please try again."),
-        error("I didn't catch anything before Android speech recognition timed out."),
+        error(SILENCE_MESSAGE_NO_SPEECH),
+        error(SILENCE_MESSAGE_NATIVE_SPEECH_TIMEOUT),
+        error(SILENCE_MESSAGE_NATIVE_NO_MATCH),
+        error(SILENCE_MESSAGE_NATIVE_BLANK_RESULT),
         VoiceInputEvent.Transcript(mode = VoiceCaptureMode.AlertCommand, text = "   "),
     )
 
@@ -108,6 +118,10 @@ class LockedAnswerSilenceReAskTest {
         assertFalse(
             reAsk(error("Voice input took too long. Try again.", CAPTURE_DEADLINE_CATEGORY)),
             "the capture deadline is a real failure",
+        )
+        assertFalse(
+            reAsk(error("Android speech recognition hit a service error.")),
+            "a recogniser failure that is not silence is a real failure",
         )
         assertTrue(LockedActionGate.answerNotHeard(), "a genuine error cancels the live hold")
     }

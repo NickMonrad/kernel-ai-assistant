@@ -39,9 +39,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.CoroutineContext
 
 internal const val INFLECT_WEDGED_MESSAGE = "Inflect stopped responding; it stays off until the app restarts."
+/**
+ * Audio the Inflect producer may synthesize ahead of playback (#2839). Chunks are 6-8 s long, so 12 s holds about two.
+ * Under memory pressure a long chunk can take longer to synthesize than the short ones before it play; this budget lets
+ * synthesis start it early. Worst-case PCM at 24 kHz float, 4 bytes a sample: the budget is about 1.15 MB. That count
+ * includes the chunk being written, since it leaves the count only when its write returns. One more chunk the producer
+ * holds while it waits for room, adds up to about 1.5 MB. About 2.7 MB in all, at most.
+ */
+internal const val INFLECT_LOOKAHEAD_AUDIO_MS = 12_000L
 
 /** Inflect Micro runtime text -> IPA -> ONNX -> AudioTrack controller. */
 @Singleton
@@ -69,6 +78,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
     @Volatile private var phonemizerWedged = false
     /** Model load budget (#2327). Production uses [NATIVE_LOAD_BUDGET_MS]; tests shorten it. */
     internal var loadBudgetMs: Long = NATIVE_LOAD_BUDGET_MS
+    /** How long a speed check waits for the synthesis lock before it reports busy (#2840). A seam for tests. */
+    internal var lockWaitMs: Long = INFLECT_LOCK_WAIT_MS
     /** Test seam: the reply synthesis watchdog budget for a chunk of [Int] phonemes at a speech speed (#2509). Production uses [nativeSynthesisBudgetMs]. */
     internal var synthesisBudgetMs: (Int, Float) -> Long = { phonemes, speed -> nativeSynthesisBudgetMs(phonemes, speed) }
     /** Test seam (#2327): production loads the ORT runner; tests substitute one whose load blocks. */
@@ -177,6 +188,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 gain = gain,
                 pitch = pitch,
                 scope = playbackScope,
+                lookaheadAudioMs = INFLECT_LOOKAHEAD_AUDIO_MS,
             )
             activeReply.getAndSet(reply)?.abort()
             reply
@@ -186,7 +198,9 @@ class InflectMicroVoiceOutputController @Inject constructor(
     override fun stop() {
         stopped = true
         playbackGeneration.incrementAndGet()
-        runner?.cancel()
+        // A speed check plays no audio, and a reply cannot synthesise while it holds synthesisLock. A stop from a reply or
+        // a chat screen must not cancel the check's synthesis on the shared runner (#2840).
+        synchronized(stateLock) { if (!measuring) runner?.cancel() }
         activeReply.getAndSet(null)?.abort()
         sink.silenceActive()
         releaseAudioFocus()
@@ -194,21 +208,51 @@ class InflectMicroVoiceOutputController @Inject constructor(
 
     private fun isCurrent(generation: Long): Boolean = !stopped && playbackGeneration.get() == generation
 
+    /** Guards [measuring] against [stop], so a stop and a check starting at once cannot both act (#2840). */
+    private val stateLock = Any()
+
+    /** True while [measureSpeed] holds the synthesis lock. Read by [stop] under [stateLock] (#2840). */
+    private var measuring = false
+
     /**
      * Speed and memory check for Settings (#2494), the Inflect counterpart of Kokoro's measureSpeed. It shares the
      * measurement loop and memory gate with Kokoro and never plays audio. Runs under the synthesis lock.
+     * [isAbandoned] is read before every chunk: once it is true the pass stops and the lock is released (#2840).
      */
-    suspend fun measureSpeed(onRun: (run: Int, runs: Int) -> Unit = { _, _ -> }): KokoroSpeedResult = withContext(Dispatchers.IO) {
+    suspend fun measureSpeed(
+        onRun: (run: Int, runs: Int) -> Unit = { _, _ -> },
+        isAbandoned: () -> Boolean = { false },
+    ): KokoroSpeedResult = withContext(Dispatchers.IO) {
         val cancellation = currentCoroutineContext()
-        synthesisLock.withLock {
-            measureSpeedLocked(cancellation, onRun).also { result ->
-                Log.i(TAG, kokoroSpeedCheckLogLine(result, INFLECT_SELECT_MAX_MEDIAN_RTF, thermalLogFields(context), label = "Inflect check:"))
+        // A reply holding the synthesis lock is not waited for past lockWaitMs: the check reports busy (#2840).
+        val acquired = withTimeoutOrNull(lockWaitMs) { synthesisLock.lock() } != null
+        if (!acquired) {
+            Log.w(TAG, "Inflect check: voice busy with a reply; gave up after ${lockWaitMs}ms")
+            return@withContext KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
+        }
+        try {
+            synchronized(stateLock) { measuring = true }
+            val result = try {
+                measureSpeedLocked(cancellation, onRun, isAbandoned)
+            } catch (error: CancellationException) {
+                // The caller gave up at its bound: the pass stopped between chunks. Any other cancellation is real.
+                if (!isAbandoned()) throw error
+                KokoroSpeedResult.Unavailable(INFLECT_CHECK_TIMED_OUT_MESSAGE, timedOut = true)
             }
+            Log.i(TAG, kokoroSpeedCheckLogLine(result, INFLECT_SELECT_MAX_MEDIAN_RTF, thermalLogFields(context), label = "Inflect check:"))
+            result
+        } finally {
+            synchronized(stateLock) { measuring = false }
+            synthesisLock.unlock()
         }
     }
 
     /** The memory gate, the load and the timed passes of [measureSpeed]. Caller holds [synthesisLock]. */
-    private suspend fun measureSpeedLocked(cancellation: CoroutineContext, onRun: (run: Int, runs: Int) -> Unit): KokoroSpeedResult {
+    private suspend fun measureSpeedLocked(
+        cancellation: CoroutineContext,
+        onRun: (run: Int, runs: Int) -> Unit,
+        isAbandoned: () -> Boolean,
+    ): KokoroSpeedResult {
         val snapshot = memoryGate.snapshot()
         val details = snapshot.describe(INFLECT_LOAD_MIN_AVAILABLE_BYTES)
         Log.i(TAG, "Inflect check memory: $details")
@@ -248,7 +292,10 @@ class InflectMicroVoiceOutputController @Inject constructor(
             },
             sampleRate = InflectMicroOnnxRunner.SAMPLE_RATE_HZ,
             peakMemoryMb = ::readPeakMemoryMb,
-            ensureActive = { cancellation.ensureActive() },
+            ensureActive = {
+                cancellation.ensureActive()
+                if (isAbandoned()) throw CancellationException("Inflect check abandoned at the bound")
+            },
             selectMaxRtf = INFLECT_SELECT_MAX_MEDIAN_RTF,
             onRun = onRun,
         )

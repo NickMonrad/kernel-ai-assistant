@@ -168,6 +168,7 @@ class RouterGoldenTableTest {
             .put("changed", changed)
             .put("fallThrough", JSONObject().put("count", fallThroughs).put("scored", scored.size)
                 .put("rate", pct(fallThroughs, scored.size)))
+            .put("clauses", JSONObject().put("count", observed.count { it.observed.startsWith("Clauses[") }))
             .put("holdout", JSONObject().put("scored", holdout.size).put("pass", holdoutPass)
                 .put("rate", pct(holdoutPass, holdout.size)))
             .put("holdoutBlind", JSONObject().put("scored", blind.size).put("pass", blindPass)

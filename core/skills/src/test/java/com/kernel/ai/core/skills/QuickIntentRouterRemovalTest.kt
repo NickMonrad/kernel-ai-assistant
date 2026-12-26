@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
@@ -72,7 +73,7 @@ class QuickIntentRouterRemovalTest {
     }
 
     @ParameterizedTest(name = "[{index}] \"{0}\" falls through when the classifier says set_timer")
-    @ValueSource(strings = ["Remove my reminders", "um remove my reminders", "Delete the reminder to walk the dog"])
+    @ValueSource(strings = ["Remove my reminders", "um remove my reminders"])
     fun `classifier set_timer answer is discarded for a removal lead`(input: String) {
         val router = QuickIntentRouter(classifier = classifierReturning("set_timer"))
 
@@ -157,18 +158,21 @@ class QuickIntentRouterRemovalTest {
         assertFalse(routedIntent(setTimerRouter, input) == "set_timer", "classifier path routed \"$input\" to set_timer")
     }
 
-    @ParameterizedTest(name = "[{index}] \"{0}\" falls through with both routers, never cancels")
-    @ValueSource(
-        strings = [
-            "don't stop the music and set a timer for 5 minutes",
-            "stop the music and set a timer for 5 minutes",
-        ],
-    )
-    fun `stop joined to a set-timer clause by and falls through instead of naming a timer`(input: String) {
-        val setTimerRouter = QuickIntentRouter(classifier = classifierReturning("set_timer"))
+    @ParameterizedTest(name = "[{index}] \"{0}\" never runs the stop and sets the timer")
+    @ValueSource(strings = ["stop the music and set a timer for 5 minutes"])
+    fun `stop joined to a set-timer clause by and runs the stop and the timer`(input: String) {
+        // Owner ruling D1: "stop the music" runs as its own clause, next to the timer.
+        val names = clauseIntents(regexRouter.route(input))
+        assertEquals(listOf("stop_media", "set_timer"), names, "names for '$input'")
+    }
 
-        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, regexRouter.route(input))
-        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, setTimerRouter.route(input))
+    @ParameterizedTest(name = "[{index}] \"{0}\" drops the negated stop and never runs it")
+    @ValueSource(strings = ["don't stop the music and set a timer for 5 minutes"])
+    fun `a negated stop joined to a set-timer clause never runs and the timer is set`(input: String) {
+        // A negated clause ("don't stop") never runs: stop_media is absent, and the timer is the only command.
+        val names = clauseIntents(regexRouter.route(input))
+        assertEquals(listOf("set_timer"), names, "names for '$input'")
+        assertTrue(names.none { it == "cancel_timer" || it == "cancel_alarm" || it == "stop_media" }, "names for '$input': $names")
     }
 
     @Test

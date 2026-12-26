@@ -740,6 +740,7 @@ class NativeIntentHandlerTest {
     fun `make_call named contact requires contacts permission when denied`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_DENIED
+        coEvery { contactAliasRepository.getByAlias(any()) } returns null
 
         val result = handleIntent("make_call", mapOf("contact" to "Susan Monrad"))
 
@@ -808,6 +809,7 @@ class NativeIntentHandlerTest {
     fun `send_sms named contact requires contacts permission when denied`() {
         every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
             PackageManager.PERMISSION_DENIED
+        coEvery { contactAliasRepository.getByAlias(any()) } returns null
 
         val result = handleIntent(
             "send_sms",
@@ -816,6 +818,48 @@ class NativeIntentHandlerTest {
 
         val required = assertCapabilityRequired(result, CapabilityKey.ContactLookup, "send_sms")
         assertEquals(mapOf("contact" to "Susan Monrad"), required.contextParams)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_sms and make_call resolve a saved nickname with contacts permission denied`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
+            PackageManager.PERMISSION_DENIED
+        every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
+            PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.getByAlias("wife") } returns ContactAliasEntity(
+            alias = "wife",
+            displayName = "Alice Smith",
+            contactId = "42",
+            phoneNumber = "021111222",
+        )
+
+        for (name in listOf("my wife", "wife")) {
+            val sms = handleIntent("send_sms", mapOf("contact" to name, "message" to "hi"))
+            assertInstanceOf(SkillResult.Success::class.java, sms, "send_sms $name")
+
+            val call = handleIntent("make_call", mapOf("contact" to name))
+            assertInstanceOf(SkillResult.Success::class.java, call, "make_call $name")
+        }
+
+        verify(exactly = 4) { context.startActivity(any()) }
+        verify(exactly = 0) { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) }
+    }
+
+    @Test
+    fun `send_sms and make_call still require contacts permission for an unknown name`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
+            PackageManager.PERMISSION_DENIED
+        every { context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) } returns
+            PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+
+        val sms = handleIntent("send_sms", mapOf("contact" to "my wife", "message" to "hi"))
+        assertCapabilityRequired(sms, CapabilityKey.ContactLookup, "send_sms")
+
+        val call = handleIntent("make_call", mapOf("contact" to "my wife"))
+        assertCapabilityRequired(call, CapabilityKey.ContactLookup, "make_call")
+
         verify(exactly = 0) { context.startActivity(any()) }
     }
 
@@ -2873,6 +2917,332 @@ class NativeIntentHandlerTest {
         coVerify(exactly = 1) { mutations.deleteItem(7L) }
     }
 
+    // #2747 — "delete the reminder to call the vet" after add_reminder made the reminder as a to-do item with a time.
+
+    private fun reminderFixtures(vararg todoItems: ListItemEntity) {
+        val todo = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(todo)
+        coEvery { listItemDao.getByList(2L) } returnsMany listOf(todoItems.toList(), emptyList())
+    }
+
+    @Test
+    fun `remove_from_list finds an add_reminder reminder by name with no fallback list and cancels its notification`() {
+        val reminder = ListItemEntity(id = 11L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_000_000_000L)
+        reminderFixtures(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(11L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet", "list_name" to "reminders"),
+        )
+
+        assertEquals("Removed call the vet from your to-do list.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(11L) }
+        verify(exactly = 1) { listNotificationScheduler.cancel(11L) }
+    }
+
+    @Test
+    fun `remove_from_list matches a reminder case-insensitively and ignores a leading to`() {
+        val reminder = ListItemEntity(id = 12L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_000_000_000L)
+        reminderFixtures(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(12L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "To Call The Vet", "list_name" to "reminders list", "fallback_list_name" to "to-do list"),
+        )
+
+        coVerify(exactly = 1) { mutations.deleteItem(12L) }
+    }
+
+    @Test
+    fun `remove_from_list asks which reminder when two reminders share the text`() {
+        val first = ListItemEntity(id = 13L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 17, 9, 0)))
+        val second = ListItemEntity(id = 14L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 18, 9, 0)))
+        reminderFixtures(first, second)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet", "list_name" to "reminders"),
+        )
+
+        // #2789 — the which-one reply opens a slot listing the candidates; #2756 — the dates differ, so each choice names its day.
+        val question = result as SkillResult.SlotQuestion
+        assertEquals(
+            "I found more than one reminder for \"call the vet\". Which one did you mean? Thursday 9:00 am or Friday 9:00 am",
+            question.request.promptMessage,
+        )
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+        verify(exactly = 0) { listNotificationScheduler.cancel(any()) }
+    }
+
+    @Test
+    fun `remove_from_list says not found when no reminder matches, as before`() {
+        reminderFixtures(ListItemEntity(id = 15L, listId = 2L, text = "Walk the dog", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_000_000_000L))
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet", "list_name" to "reminders"),
+        )
+
+        assertEquals("I couldn't find call the vet in your reminders.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list never removes an ordinary to-do item without a reminder time for a reminder removal`() {
+        reminderFixtures(ListItemEntity(id = 16L, listId = 2L, text = "Call the vet", createdAt = 0L, updatedAt = 0L))
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet", "list_name" to "reminders"),
+        )
+
+        assertEquals("I couldn't find call the vet in your reminders.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    // #2756 — a trailing time or day on the removal item picks between reminders of the same name.
+
+    private fun epochOf(dateTime: LocalDateTime): Long =
+        dateTime.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun vetRemindersFixture(vararg reminders: ListItemEntity) {
+        val todo = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(todo)
+        coEvery { listItemDao.getByList(2L) } returns reminders.toList()
+    }
+
+    @Test
+    fun `remove_from_list picks the 7am vet reminder for at 7 and the 5pm one for at 5pm or 24-hour time`() {
+        val morning = ListItemEntity(id = 21L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        val evening = ListItemEntity(id = 22L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 17, 0)))
+        vetRemindersFixture(morning, evening)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(any()) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        for (item in listOf("call the vet at 7", "call the vet at 5pm", "call the vet at 17:00")) {
+            handleIntent(
+                handlerWithListMutations(mutations),
+                "remove_from_list",
+                mapOf("item" to item, "list_name" to "reminders"),
+            )
+        }
+
+        coVerify(exactly = 1) { mutations.deleteItem(21L) }
+        coVerify(exactly = 2) { mutations.deleteItem(22L) }
+    }
+
+    @Test
+    fun `remove_from_list picks a vet reminder by trailing tomorrow or on Friday when the days differ`() {
+        val clock = java.time.Clock.fixed(
+            java.time.Instant.ofEpochMilli(epochOf(LocalDateTime.of(2026, 12, 16, 12, 0))),
+            java.time.ZoneId.systemDefault(),
+        )
+        val tomorrow = ListItemEntity(id = 23L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 17, 9, 0)))
+        val friday = ListItemEntity(id = 24L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 18, 9, 0)))
+        vetRemindersFixture(tomorrow, friday)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(any()) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        handleIntent(
+            handlerWithListMutations(mutations, clock),
+            "remove_from_list",
+            mapOf("item" to "call the vet tomorrow", "list_name" to "reminders"),
+        )
+        handleIntent(
+            handlerWithListMutations(mutations, clock),
+            "remove_from_list",
+            mapOf("item" to "call the vet on Friday", "list_name" to "reminders"),
+        )
+
+        coVerify(exactly = 1) { mutations.deleteItem(23L) }
+        coVerify(exactly = 1) { mutations.deleteItem(24L) }
+    }
+
+    @Test
+    fun `remove_from_list reports the actual time when a single vet reminder does not match the requested time`() {
+        val reminder = ListItemEntity(id = 25L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        vetRemindersFixture(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet at 5pm", "list_name" to "reminders"),
+        )
+
+        val content = (result as SkillResult.DirectReply).content
+        val actualTime = JandalDateTimeFormat.formatTime(LocalTime.of(7, 0), DateTimeDisplaySettings.current())
+        assertTrue(content.contains(actualTime), "reply must state the reminder's actual time: $content")
+        assertFalse(content.contains("couldn't find"))
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list says not found for a trailing time with no matching name and deletes nothing`() {
+        vetRemindersFixture(ListItemEntity(id = 26L, listId = 2L, text = "Walk the dog", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0))))
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet at 9", "list_name" to "reminders"),
+        )
+
+        assertEquals("I couldn't find call the vet at 9 in your reminders.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list asks which reminder when a bare hour matches both the am and the pm one`() {
+        val morning = ListItemEntity(id = 28L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        val evening = ListItemEntity(id = 29L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 19, 0)))
+        vetRemindersFixture(morning, evening)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet at 7", "list_name" to "reminders"),
+        )
+
+        // #2789 — the which-one reply opens a slot; #2756 review — a bare hour matches the am and the pm hour, so both remain.
+        val question = result as SkillResult.SlotQuestion
+        assertEquals(
+            "I found more than one reminder for \"call the vet\". Which one did you mean? 7:00 am or 7:00 pm",
+            question.request.promptMessage,
+        )
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list removes the reminder a which-one answer selected`() {
+        val first = ListItemEntity(id = 13L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 17, 9, 0)))
+        val second = ListItemEntity(id = 14L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 18, 9, 0)))
+        vetRemindersFixture(first, second)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(13L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+        coEvery { listNameDao.getById(2L) } returns com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listItemDao.getById(13L) } returns first
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf(
+                "item" to "call the vet",
+                "list_name" to "reminders",
+                "which_reminder_selection" to "[13]",
+                "which_reminder_list_id" to "2",
+            ),
+        )
+
+        // #2789 — the slot answer resolved to one reminder: remove exactly it, no re-matching.
+        assertEquals("Removed call the vet from your to-do list.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(13L) }
+        coVerify(exactly = 0) { mutations.deleteItem(14L) }
+    }
+
+    @Test
+    fun `remove_from_list removes both reminders when the which-one answer is both`() {
+        val first = ListItemEntity(id = 13L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 17, 9, 0)))
+        val second = ListItemEntity(id = 14L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 18, 9, 0)))
+        vetRemindersFixture(first, second)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(any()) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+        coEvery { listNameDao.getById(2L) } returns com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listItemDao.getById(13L) } returns first
+        coEvery { listItemDao.getById(14L) } returns second
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf(
+                "item" to "call the vet",
+                "list_name" to "reminders",
+                "which_reminder_selection" to "[13,14]",
+                "which_reminder_list_id" to "2",
+            ),
+        )
+
+        // #2789 — "both" removes every candidate.
+        assertEquals("Removed both from your to-do list.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(13L) }
+        coVerify(exactly = 1) { mutations.deleteItem(14L) }
+    }
+
+    @Test
+    fun `remove_from_list adds the date when two reminders share a weekday in different weeks`() {
+        val first = ListItemEntity(id = 31L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 17, 9, 0)))
+        val second = ListItemEntity(id = 32L, listId = 2L, text = "call the vet", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 24, 9, 0)))
+        vetRemindersFixture(first, second)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "call the vet", "list_name" to "reminders"),
+        )
+
+        // #2789 review — the same weekday in different weeks gets identical labels, so the date is added.
+        val style = DateTimeDisplaySettings.current()
+        val firstDate = JandalDateTimeFormat.formatDayMonth(LocalDate.of(2026, 12, 17), style)
+        val secondDate = JandalDateTimeFormat.formatDayMonth(LocalDate.of(2026, 12, 24), style)
+        val question = result as SkillResult.SlotQuestion
+        assertEquals(
+            "I found more than one reminder for \"call the vet\". Which one did you mean? " +
+                "Thursday 9:00 am ($firstDate) or Thursday 9:00 am ($secondDate)",
+            question.request.promptMessage,
+        )
+    }
+
+    @Test
+    fun `remove_from_list splits every candidate form so an article-stripped name still matches`() {
+        val reminder = ListItemEntity(id = 30L, listId = 2L, text = "call", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        vetRemindersFixture(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(30L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "a call at 7", "list_name" to "reminders"),
+        )
+
+        // #2756 review — the article-stripped form "call at 7" must survive the split as a name term.
+        assertEquals("Removed call from your to-do list.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(30L) }
+    }
+
+    @Test
+    fun `remove_from_list keeps a reminder genuinely named meeting at 7 intact`() {
+        val reminder = ListItemEntity(id = 27L, listId = 2L, text = "meeting at 7", createdAt = 0L, updatedAt = 0L, notificationTime = epochOf(LocalDateTime.of(2026, 12, 16, 7, 0)))
+        vetRemindersFixture(reminder)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(27L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "meeting at 7", "list_name" to "reminders"),
+        )
+
+        assertEquals("Removed meeting at 7 from your to-do list.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(27L) }
+    }
+
     @Test
     fun `reading a long list speaks a summary instead of every bullet`() {
         val hierarchy = com.kernel.ai.core.memory.entity.ListNameEntity(
@@ -4868,17 +5238,237 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `calculate_arithmetic with money output writes cents under one dollar (#2759)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "4.50 minus 3.99", "output" to "money"),
+        )
+
+        assertEquals(SkillResult.DirectReply("The result is 51 cents."), result)
+    }
+
+    @Test
+    fun `calculate_arithmetic with money output writes dollars at one dollar or more (#2759)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "1.50 plus 2.25", "output" to "money"),
+        )
+
+        assertEquals(SkillResult.DirectReply("The result is \$3.75."), result)
+    }
+
+    @Test
+    fun `calculate_arithmetic with money output marks an inexact result approximate (#2759)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "10 / 3", "output" to "money"),
+        )
+
+        assertEquals(SkillResult.DirectReply("The result is approximately \$3.33."), result)
+    }
+
+    @Test
+    fun `calculate_arithmetic with money output speaks a million or more in scale words (#2759 review)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "1234567.89 plus 0", "output" to "money"),
+        )
+
+        assertEquals(
+            SkillResult.DirectReply(
+                "The result is \$1234567.89.",
+                spokenSummary = "The result is about 1.23 million dollars.",
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `calculate_arithmetic with negative money output speaks minus once at a million or more (#2759 review)`() {
+        val result = handleIntent(
+            "calculate_arithmetic",
+            mapOf("expression" to "-1234567.89 plus 0", "output" to "money"),
+        )
+
+        assertEquals(
+            SkillResult.DirectReply(
+                "The result is -\$1234567.89.",
+                spokenSummary = "The result is about minus 1.23 million dollars.",
+            ),
+            result,
+        )
+    }
+
+    @Test
     fun `calculate_arithmetic rounds spoken summary for approximate replies`() {
         val result = handleIntent("calculate_arithmetic", mapOf("expression" to "1 / 3"))
 
         assertEquals(
             SkillResult.DirectReply(
-                "The result is approximately 0.3333333333333333.",
-                spokenSummary = "The result is approximately 0.33.",
+                "The result is approximately 0.3333.",
+                spokenSummary = "The result is approximately 0.333.",
             ),
             result,
         )
     }
+
+    @Test
+    fun `calculate_arithmetic rounds written approximate result to four decimal places`() {
+        val result = handleIntent("calculate_arithmetic", mapOf("expression" to "sqrt(21)"))
+
+        assertEquals(
+            SkillResult.DirectReply(
+                "The result is approximately 4.5826.",
+                spokenSummary = "The result is approximately 4.58.",
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `calculate_arithmetic rounds HALF_UP in written approximate results`() {
+        assertEquals("The result is approximately 3.3333.", arithmeticContent("10 / 3"))
+        assertEquals("The result is approximately 0.6667.", arithmeticContent("2 / 3"))
+    }
+
+    @Test
+    fun `calculate_arithmetic shows exact results in full without approximately`() {
+        assertEquals("The result is 4.", arithmeticContent("12 / 3"))
+        assertEquals("The result is 4165.", arithmeticContent("245 * 17"))
+        assertEquals("The result is 0.3.", arithmeticContent("0.1 + 0.2"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps tiny approximate results readable with six significant figures`() {
+        assertEquals("The result is approximately 0.00003333.", arithmeticContent("1 / 30000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps large approximate results readable with six significant figures`() {
+        assertEquals("The result is approximately 14142135624.", arithmeticContent("sqrt(2) * 10000000000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic shows large exact product in full`() {
+        assertEquals("The result is 123456789000.", arithmeticContent("123456789 * 1000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks tiny approximate result with three significant figures`() {
+        assertEquals("The result is approximately 0.0000333.", arithmeticSpoken("1 / 30000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks tiny negative approximate result without negative zero`() {
+        assertEquals("The result is approximately -0.0000333.", arithmeticSpoken("-1 / 30000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic uses four significant figures below one in written text`() {
+        assertEquals("The result is approximately 0.0001429.", arithmeticContent("1 / 7000"))
+        assertEquals("The result is approximately 0.0001.", arithmeticContent("1 / 9999"))
+        assertEquals("The result is approximately 0.00009999.", arithmeticContent("1 / 10001"))
+    }
+
+    @Test
+    fun `calculate_arithmetic uses three significant figures below one in spoken text`() {
+        assertEquals("The result is approximately 0.000143.", arithmeticSpoken("1 / 7000"))
+        assertEquals("The result is approximately 0.667.", arithmeticSpoken("2 / 3"))
+        assertEquals("The result is approximately -0.143.", arithmeticSpoken("-1 / 7"))
+    }
+
+    @Test
+    fun `calculate_arithmetic switches to whole numbers at one billion`() {
+        assertEquals("The result is approximately 999999999.6667.", arithmeticContent("999999999 + 2 / 3"))
+        assertEquals("The result is approximately 1 billion.", arithmeticSpoken("999999999 + 2 / 3"))
+        assertEquals("The result is approximately 1000000001.", arithmeticContent("1000000000 + 2 / 3"))
+        assertEquals("The result is approximately 1 billion.", arithmeticSpoken("1000000000 + 2 / 3"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks millions and billions with scale words`() {
+        assertEquals("The result is approximately 3.33 million.", arithmeticSpoken("10000000 / 3"))
+        assertEquals("The result is approximately 1 million.", arithmeticSpoken("1000000 + 1 / 3"))
+        assertEquals("The result is approximately 14.1 billion.", arithmeticSpoken("sqrt(2) * 10000000000"))
+        assertEquals("The result is approximately 1 million.", arithmeticSpoken("999999.999 + 2 / 3"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks exact large results with scale words`() {
+        assertEquals("The result is 2000000.", arithmeticContent("2 * 1000000"))
+        assertEquals("The result is 2 million.", arithmeticSpoken("2 * 1000000"))
+        assertEquals("The result is about 123 billion.", arithmeticSpoken("123456789 * 1000"))
+        assertEquals("The result is 1.5 trillion.", arithmeticSpoken("1.5 * 1000000000000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps explicit round scale through unary minus and abs`() {
+        assertEquals("The result is approximately -3.333333.", arithmeticContent("-round(10/3, 6)"))
+        assertEquals("The result is approximately 3.333333.", arithmeticContent("abs(round(-10/3, 6))"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps trailing zeros of explicit round scale`() {
+        assertEquals("The result is 1.0000.", arithmeticContent("round(0.99999, 4)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic shows explicit round scale without re-rounding`() {
+        assertEquals("The result is approximately 3.333333.", arithmeticContent("round(10/3, 6)"))
+        assertEquals("The result is approximately 3.333333.", arithmeticSpoken("round(10/3, 6)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks exact results above trillion with scale words`() {
+        assertEquals("The result is 10 quadrillion.", arithmeticSpoken("10000000000000000"))
+        assertEquals("The result is 1 quintillion.", arithmeticSpoken("1000000000000000000"))
+    }
+
+    @Test
+    fun `calculate_arithmetic floors inexact products without dropping whole numbers`() {
+        assertEquals("The result is approximately 10.", arithmeticContent("floor(10/3*3)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps tiny quotients readable instead of rounding to zero`() {
+        assertEquals(
+            "The result is approximately 0.000000000000000000003333.",
+            arithmeticContent("1 / (3 * 10^20)"),
+        )
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks large explicit rounds readably`() {
+        assertEquals("The result is approximately 33.3 million.", arithmeticSpoken("round(10^8/3, 0)"))
+        assertEquals("The result is approximately 3.33 times ten to the 24.", arithmeticSpoken("round(10^25/3, 1)"))
+    }
+
+    @Test
+    fun `calculate_arithmetic speaks tiny results with an exponent instead of a run of ohs`() {
+        assertEquals(
+            "The result is approximately 3.33 times ten to the minus 21.",
+            arithmeticSpoken("1 / (3 * 10^20)"),
+        )
+        assertEquals(
+            "The result is approximately 8.88 times ten to the minus 16.",
+            arithmeticSpoken("2^-50"),
+        )
+        assertEquals(
+            "The result is approximately 3.3 times ten to the minus 9.",
+            arithmeticSpoken("round(1/(3*10^8), 10)"),
+        )
+    }
+
+    @Test
+    fun `calculate_arithmetic keeps two-decimal spoken summary for normal approximate results`() {
+        assertEquals("The result is approximately 4.58.", arithmeticSpoken("sqrt(21)"))
+    }
+
+    private fun arithmeticContent(expression: String): String =
+        (handleIntent("calculate_arithmetic", mapOf("expression" to expression)) as SkillResult.DirectReply).content
+
+    private fun arithmeticSpoken(expression: String): String? =
+        (handleIntent("calculate_arithmetic", mapOf("expression" to expression)) as SkillResult.DirectReply).spokenSummary
 
     @Test
     fun `calculate_arithmetic reports malformed expressions cleanly`() {

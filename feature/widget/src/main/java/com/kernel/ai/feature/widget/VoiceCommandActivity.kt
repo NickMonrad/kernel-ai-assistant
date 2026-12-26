@@ -55,6 +55,7 @@ import androidx.compose.runtime.collectAsState
 import android.view.HapticFeedbackConstants
 import com.kernel.ai.core.voice.MicHintPolicy
 import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
+import com.kernel.ai.core.voice.SILENCE_MESSAGES
 import com.kernel.ai.core.voice.VoiceInputPreferences
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
@@ -96,6 +97,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import com.kernel.ai.core.voice.WakeOverlayChannel
 import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.core.skills.intent.LockedActionPolicy
 import com.kernel.ai.core.voice.WAKE_OVERLAY_NOTIFICATION_ID
 import com.kernel.ai.core.voice.WakeOverlayPhase
 import com.kernel.ai.core.voice.AcousticEventType
@@ -103,6 +105,12 @@ import com.kernel.ai.core.voice.AcousticJournalBridge
 import com.kernel.ai.core.voice.HeldTake
 import com.kernel.ai.core.voice.WAKE_OVERLAY_NOTIFICATION_TIMEOUT_MS
 import com.kernel.ai.core.voice.WakeOverlayState
+import com.kernel.ai.core.skills.intent.LockedActionReplies
+import com.kernel.ai.core.voice.VoiceSpeakRequest
+import com.kernel.ai.core.voice.VoiceOutputEvent
+import com.kernel.ai.core.voice.VoiceOutputResult
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "KernelAI"
 
@@ -158,32 +166,29 @@ object LockedAnswerToken {
 fun lockedAnswerAccepted(requested: Boolean, token: Long): Boolean = requested && LockedAnswerToken.spend(token)
 
 /**
- * #2700 (MED-2): the no-category silence messages the controllers emit when the mic heard nothing: Sherpa's
- * online and offline no-speech, and the native recognizer's speech timeout.
- */
-private val LOCKED_ANSWER_SILENCE_MESSAGES = setOf(
-    "I didn't catch anything — please try again.",
-    "I didn't catch anything before Android speech recognition timed out.",
-)
-
-/**
  * #2700 (MED-2): whether the capture heard nothing — silence, not a real failure. The standing silence rule
  * (ChatViewModel.onSilentChatCapture) re-asks on any of these: the no-speech category, the no-category silence
- * messages above, and a blank final transcript. A stall, the capture deadline or any other error is a real
- * failure and cancels at once.
+ * messages the controllers emit (#2712: Sherpa's no-speech, the native speech timeout, the native no-match and
+ * blank result, matched via [SILENCE_MESSAGES] so a reword cannot silently stop the re-ask), and a blank final
+ * transcript. A stall, the capture deadline or any other error is a real failure and cancels at once.
  */
 internal fun lockedAnswerIsSilence(event: VoiceInputEvent): Boolean = when (event) {
     is VoiceInputEvent.Error ->
-        event.category == NO_SPEECH_WINDOW_EXHAUSTED || event.message in LOCKED_ANSWER_SILENCE_MESSAGES
-    is VoiceInputEvent.Transcript -> event.text.isBlank()
+        event.category == NO_SPEECH_WINDOW_EXHAUSTED || event.message in SILENCE_MESSAGES
+    // #2865: a promoted partial that is not a yes or no is a cut-off command, so it is silence here too.
+    is VoiceInputEvent.Transcript -> event.text.isBlank() ||
+        (event.fromPartial && !LockedActionPolicy.isYes(event.text) && !LockedActionPolicy.isNo(event.text))
     else -> false
 }
+
+/** #2858: longest wait for the cancel line to end before the locked-answer overlay closes. */
+internal const val LOCKED_CANCEL_LINE_MAX_MS = 6_000L
 
 /**
  * #2700 (MED-1): the hold must outlast the whole re-ask — the prompt plus a full listening window (the native
  * alert session's silence budget is 10 s) — or the second silence would find a lapsed hold and say nothing.
  */
-internal const val LOCKED_ANSWER_REASK_MIN_HOLD_MS = 15_000L
+internal const val LOCKED_ANSWER_REASK_MIN_HOLD_MS = LockedActionGate.REASK_MIN_HOLD_MS
 
 /**
  * #2700: whether a locked-answer capture failure re-asks once instead of cancelling the hold. True only for the
@@ -670,9 +675,11 @@ class VoiceCommandActivity : ComponentActivity() {
                         return@launch
                     }
                     if (retryAttempt != voiceStartAttemptId) return@launch
-                    when (val result = voiceInputController.startListening(VoiceCaptureMode.AlertCommand) {
-                        bindCapture(it, retryAttempt)
-                    }) {
+                    when (val result = voiceInputController.startListening(
+                        mode = VoiceCaptureMode.AlertCommand,
+                        onSessionAdmitted = { bindCapture(it, retryAttempt) },
+                        shortAnswer = lockedAnswer,
+                    )) {
                         is VoiceInputStartResult.Started -> Unit
                         is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
                             showUnavailableAndFinish(result.message, result.recovery)
@@ -687,6 +694,8 @@ class VoiceCommandActivity : ComponentActivity() {
 
             val eventCollectorJob = launch(start = CoroutineStart.UNDISPATCHED) {
                 voiceInputController.events.collect { event ->
+                    // #2858: while the cancel line speaks, the recognizer's ListeningStopped or a late Error must not close the overlay.
+                    if (!cancelLine.mayCloseOn()) return@collect
                     if (ownedCaptureSessionId == null || event.captureSessionId != ownedCaptureSessionId) return@collect
                     when (event) {
                         is VoiceInputEvent.PartialTranscript -> {
@@ -695,7 +704,7 @@ class VoiceCommandActivity : ComponentActivity() {
                         is VoiceInputEvent.Transcript -> {
                             val transcript = event.text
                             Log.d(TAG, "VoiceCommandActivity: final transcript=\"$transcript\"")
-                            if (transcript.isNotBlank() && !isFinishing) {
+                            if (transcript.isNotBlank() && !isFinishing && !(event.fromPartial && lockedAnswerIsSilence(event))) {
                                 lockedAnswerRouted = true
                                 navigator.navigateToActions(this@VoiceCommandActivity, transcript, isVoice = true)
                                 finish()
@@ -717,9 +726,11 @@ class VoiceCommandActivity : ComponentActivity() {
                                 phase = VoiceCommandPhase.Starting
                                 Log.d(TAG, "VoiceCommandActivity: blank transcript — retrying")
                                 val retryAttempt = attemptId
-                                when (val result = voiceInputController.startListening(VoiceCaptureMode.AlertCommand) {
-                                    bindCapture(it, retryAttempt)
-                                }) {
+                                when (val result = voiceInputController.startListening(
+                                    mode = VoiceCaptureMode.AlertCommand,
+                                    onSessionAdmitted = { bindCapture(it, retryAttempt) },
+                                    shortAnswer = lockedAnswer,
+                                )) {
                                     is VoiceInputStartResult.Started -> Unit
                                     is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
                                         showUnavailableAndFinish(result.message, result.recovery)
@@ -764,8 +775,8 @@ class VoiceCommandActivity : ComponentActivity() {
                                 reAskWithPrompt(event.message)
                             } else if (lockedAnswer && lockedAnswerIsSilence(event)) {
                                 // #2700 (LOW-2): the second silence cancels at once; the 2 s error card would only
-                                // delay the cancel line. onDestroy cancels the hold.
-                                finish()
+                                // delay the cancel line. #2858: the line is spoken here before the overlay closes.
+                                cancelLockedAnswerWithLine()
                             } else {
                                 showUnavailableAndFinish(event.message)
                             }
@@ -777,9 +788,11 @@ class VoiceCommandActivity : ComponentActivity() {
 
             val initialAttempt = attemptId
             when (
-                val startResult = voiceInputController.startListening(VoiceCaptureMode.AlertCommand) { sessionId ->
-                    bindCapture(sessionId, initialAttempt)
-                }
+                val startResult = voiceInputController.startListening(
+                    mode = VoiceCaptureMode.AlertCommand,
+                    onSessionAdmitted = { sessionId -> bindCapture(sessionId, initialAttempt) },
+                    shortAnswer = lockedAnswer,
+                )
             ) {
                 is VoiceInputStartResult.Started -> Unit
                 is VoiceInputStartResult.Unavailable -> {
@@ -794,6 +807,43 @@ class VoiceCommandActivity : ComponentActivity() {
                     finish()
                 }
             }
+        }
+    }
+
+    /** #2858: the locked-answer cancel line's speech and the close decision it controls. */
+    private val cancelLine = LockedCancelLine()
+
+    /**
+     * #2858: the second silence on the locked-answer mic. The hold is cancelled and the chat shows the cancel line without
+     * speaking it. This activity speaks the line and closes only after it has ended (bounded by
+     * [LOCKED_CANCEL_LINE_MAX_MS]), so nothing in the chat's lifecycle, which follows the overlay closing, can cut it.
+     */
+    private fun cancelLockedAnswerWithLine() {
+        val cancelled = LockedActionGate.answerNotHeard(overlaySpeaksCancel = true)
+        // Stop taking this capture: nothing else may close the overlay while the line speaks.
+        ownedCaptureSessionId = null
+        cancelLine.begin()
+        lifecycleScope.launch {
+            if (cancelled && voiceOutputPreferences.spokenResponsesEnabled.first()) {
+                // One bound over speak and the line's end. Android TTS speak returns only after playback.
+                val spokenInFull = withTimeoutOrNull(LOCKED_CANCEL_LINE_MAX_MS) {
+                    // Subscribed before speak, so the line's own start and end cannot be missed.
+                    val ended = async(start = CoroutineStart.UNDISPATCHED) {
+                        voiceOutputController.events.first { cancelLine.onVoiceOutput(it) }
+                    }
+                    val result = voiceOutputController.speak(VoiceSpeakRequest(LockedActionReplies.CANCELLED))
+                    if (result !is VoiceOutputResult.Spoken) {
+                        // The chat shows the line but does not speak it when the overlay speaks it, so a refused line is not heard.
+                        Log.w(TAG, "VoiceCommandActivity: cancel line not spoken — $result")
+                        ended.cancel()
+                        return@withTimeoutOrNull false
+                    }
+                    ended.await()
+                    true
+                }
+                if (spokenInFull == null) Log.w(TAG, "VoiceCommandActivity: cancel line did not end within the bound")
+            }
+            finish()
         }
     }
 

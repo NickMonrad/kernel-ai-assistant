@@ -592,17 +592,47 @@ private fun processSubSuperscripts(text: String): String {
 // ── Math delimiter stripping ───────────────────────────────────────────────────
 
 private val DISPLAY_MATH_REGEX = Regex("""\$\$(.+?)\$\$""")
-private val INLINE_MATH_REGEX  = Regex("""\$(.+?)\$""")
+
+// Inline maths: the opening `$` must touch a non-space character, and the closing `$` must follow
+// one and not precede a digit. So a dollar amount such as "$5 and $6" or "$4.50" is not maths.
+private val INLINE_MATH_REGEX  = Regex("""(?<!\$)\$(?![\s$])([^$\n]*?[^\s$])\$(?![\d$])""")
+
+// What a leftover (unclosed) single `$` must contain before it is treated as a formula opener.
+// Markers are LaTeX-only symbols or Unicode super/subscripts left after conversion. A spaced
+// operator ("x + 1") also counts. Plain amounts such as "5-10" or "4.50" do not.
+private val PLAUSIBLE_FORMULA_REGEX =
+    Regex("""[\\^_={}√×÷−<>≤≥≠→²³¹⁰-ⁿ₀-ₜ]|\s[+\-−*/]\s""")
 
 /**
  * Strips `$$…$$` (display math) and `$…$` (inline math) delimiters, keeping their
  * content. `$$` is processed first so it isn't mistakenly split into two `$` pairs.
+ * Any delimiter still unclosed is handled by [dropUnclosedMathDelimiters].
  */
 private fun stripMathDelimiters(text: String): String {
     var result = text
     result = DISPLAY_MATH_REGEX.replace(result) { it.groupValues[1].trim() }
     result = INLINE_MATH_REGEX.replace(result) { it.groupValues[1] }
+    result = dropUnclosedMathDelimiters(result)
     return result
+}
+
+/**
+ * Handles delimiters with no closer left on the line. This happens when a reply is cut off
+ * mid-formula, and also for currency signs.
+ *
+ * - `$$` is always display maths, so every leftover `$$` is dropped and the rest shows as plain text.
+ * - A leftover `$` is dropped only when the text up to the next `$` (or end of line) looks like a
+ *   formula. Otherwise it is a currency sign and is kept.
+ */
+private fun dropUnclosedMathDelimiters(text: String): String {
+    val parts = text.replace("\$\$", "").split('$')
+    val sb = StringBuilder(parts[0])
+    for (i in 1 until parts.size) {
+        val segment = parts[i]
+        if (!PLAUSIBLE_FORMULA_REGEX.containsMatchIn(segment)) sb.append('$')
+        sb.append(segment)
+    }
+    return sb.toString()
 }
 
 // ── LaTeX brace cleanup ────────────────────────────────────────────────────────

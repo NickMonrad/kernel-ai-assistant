@@ -171,23 +171,30 @@ class QuickIntentRouterRemindCancelTest {
 
     @Test
     fun aStopAfterACommaOrAndIsNotAStopOfTheRememberedTask() {
-        // The stop clause after the comma is saved as part of the memory, not run as a timer cancel: save_memory keeps it.
-        assertEquals("save_memory", routedIntent("remember to buy milk, and stop the timer"))
-        assertEquals("save_memory", routedIntent("remember to buy milk and stop the timer"))
+        // ADR 0023 PR a2.2: a remember payload joined to a command is split; the command is its own clause.
+        // Owner ruling D1 (joined requests do both): the stop is its own clause; the remembered task is an add_to_list
+        // (a to-do item), not a memory.
+        assertEquals(listOf("add_to_list", "cancel_timer"), clauseIntents(router.route("remember to buy milk, and stop the timer")))
+        assertEquals(listOf("add_to_list", "cancel_timer"), clauseIntents(router.route("remember to buy milk and stop the timer")))
     }
 
     @Test
-    fun aClauseWithAnAndCommandIsNotBlockedFromTheTimerSet() {
-        // "clear the table and set a timer": the stop verb does not act on the timer (an "and" sits between them),
-        // so the guard does not fire and the timer set is not blocked by it.
+    fun aRememberToWithAnAndCommandFallsThroughAndNoTimerRuns() {
+        // Owner ruling D1: a bare "and" ends the remember payload. The joined input is not routed as a set_timer here: it
+        // falls through (null), so no timer runs from this turn.
         val routed = routedIntent("remember to clear the table and set a timer for 10 minutes")
-        assertFalse(routed == "save_memory", "must not be a memory of the timer, was $routed")
+        assertEquals(null, routed, "the timer must not run from a remember frame, was $routed")
     }
 
     @Test
     fun aTimerSetAfterACommaOrSemicolonIsStillASetTimer() {
-        assertEquals("set_timer", routedIntent("remember to clear the table, set a timer for 10 minutes"))
-        assertEquals("set_timer", routedIntent("remember to clear the table; set a timer for 10 minutes"))
+        // A bare comma is not a separator (ADR 0023 PR a2.2), so the comma case stays one clause and keeps main's routing.
+        assertEquals(null, routedIntent("remember to clear the table, set a timer for 10 minutes"))
+        // A semicolon is a strong separator (ADR step 2): the list add and the timer are each a clause (ADR 0023 PR a2.2).
+        assertEquals(
+            listOf("add_to_list", "set_timer"),
+            clauseIntents(router.route("remember to clear the table; set a timer for 10 minutes")),
+        )
     }
 
     @Test

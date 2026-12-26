@@ -7,6 +7,7 @@ import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillRegistry
+import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.ToolPresentation
@@ -156,6 +157,7 @@ class ActionsViewModelVoiceTest {
         every { voiceOutputPreferences.maxSpokenSentences } returns flowOf(0)
         every { voiceOutputPreferences.placeDidYouMeanEnabled } returns flowOf(false)
         every { quickIntentRouter.pendingSlotFor(any(), any()) } returns null
+        every { quickIntentRouter.isEmergencyCall(any(), any()) } returns false
         mockkObject(InferenceGenerationService.Companion)
         every { InferenceGenerationService.endVoiceHandoff(any()) } just Runs
         viewModel = ActionsViewModel(
@@ -6604,6 +6606,55 @@ class ActionsViewModelVoiceTest {
 
     private fun invokeOnCleared(viewModel: androidx.lifecycle.ViewModel) {
         androidx.lifecycle.ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+    }
+
+    // #2772: grocery homophones on Quick Actions. A voice command fixes a list item; typed input never does.
+
+    /** Records each add_to_list call so a test reads the item the list add stored. */
+    private fun recordingAddToList(calls: MutableList<SkillCall>): Skill = object : Skill {
+        override val name = "add_to_list"
+        override val description = "Add to list"
+        override val schema = SkillSchema()
+        override suspend fun execute(call: SkillCall): SkillResult {
+            calls += call
+            return SkillResult.DirectReply("Added.")
+        }
+    }
+
+    @Test
+    fun `voice add flower to the shopping list stores flour in quick actions`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { quickIntentRouter.route("add flower to the shopping list") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(
+                QuickIntentRouter.MatchedIntent(
+                    intentName = "add_to_list",
+                    params = mapOf("item" to "flower", "list_name" to "shopping list"),
+                ),
+            )
+        every { skillRegistry.get("add_to_list") } returns recordingAddToList(calls)
+
+        viewModel.executeAction("add flower to the shopping list", InputMode.Voice)
+        advanceUntilIdle()
+
+        assertEquals("flour", calls.single().arguments["item"])
+    }
+
+    @Test
+    fun `typed add flower to the shopping list keeps flower in quick actions`() = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { quickIntentRouter.route("add flower to the shopping list") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(
+                QuickIntentRouter.MatchedIntent(
+                    intentName = "add_to_list",
+                    params = mapOf("item" to "flower", "list_name" to "shopping list"),
+                ),
+            )
+        every { skillRegistry.get("add_to_list") } returns recordingAddToList(calls)
+
+        viewModel.executeAction("add flower to the shopping list", InputMode.Text)
+        advanceUntilIdle()
+
+        assertEquals("flower", calls.single().arguments["item"])
     }
 
 }

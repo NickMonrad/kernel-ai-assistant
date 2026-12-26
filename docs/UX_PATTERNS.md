@@ -116,7 +116,7 @@ Example row copy:
 - **Clock** — Alarms, timers, stopwatch, and world clock
 - **People & Contacts** — Contact aliases and people Jandal can recognise
 - **Convert** — Units, currency, and quick calculations
-- **Voice** — Speech and spoken response settings
+- **Voice & assistant** — Speech, wake word, default assistant and lock-screen actions
 - **Models** — Downloads, availability, and inference preferences
 
 Any Tools row or summary related to models / Model Management must follow
@@ -175,7 +175,7 @@ Future search should be able to produce matches such as:
 |---|---|
 | `timer` | Clock, `set a timer for 5 minutes` |
 | `shopping` | Lists, `add milk to shopping list` |
-| `voice` | Voice settings, spoken responses |
+| `voice` | Voice & assistant settings, spoken responses |
 | `model` | Model Management, model availability |
 | `contacts` | People & Contacts |
 | `convert cups` | Convert |
@@ -480,8 +480,8 @@ delete the vector entries first to avoid orphaned RAG vectors.
 | **Swipe left** | Archive. Green background + archive icon. Snap-back if cancelled; confirmation dialog before commit. |
 | **Swipe right** | Delete. Confirmation dialog required. |
 | **Long-press** | Enter multi-select mode. Replace `TopAppBar` with a selection-mode bar showing Archive/Restore + Delete icon buttons and a count badge. |
-| **Trailing ⋮ icon** per row | Context menu: Archive/Restore, Rename, Delete. |
-| **Pin button** (trailing `IconButton`) | Filled pushpin = pinned; outline pushpin = unpinned. |
+| **Trailing ⋮ icon** per row | Context menu: Rename, Pin or Unpin, Archive/Restore, Delete. |
+| **Pin button** (trailing `IconButton`) | Shown only on pinned rows (filled pushpin, tappable to unpin); the archived view has no pin. |
 | **Drag handle** | Drag-to-reorder. Use `sh.calvin.reorderable:2.4.3`. Persist new `sortOrder` on drop. |
 | **Overflow menu** (top-right of screen) | "Show Archived" / "Show Active" toggle. |
 

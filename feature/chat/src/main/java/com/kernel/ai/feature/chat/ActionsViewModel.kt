@@ -1856,6 +1856,8 @@ class ActionsViewModel @Inject constructor(
             }
         }
         cancelPendingVoiceSpeech()
+        // #3031: from the wake word or the widget an emergency call can come while a question is open.
+        if (_pendingSlot.value != null && quickIntentRouter.isEmergencyCall(normalizedQuery)) dropQuestionForEmergencyCall()
         if (_pendingSlot.value != null) {
             // A slot-fill is already in progress — ignore until the user replies or cancels.
             // Voice (#350) may want to cancel-and-proceed here instead.
@@ -1875,7 +1877,11 @@ class ActionsViewModel @Inject constructor(
                 stopAllVoiceOutput(SpeechStopReason.NEW_REPLY)
                 _uiState.value = UiState.Executing
 
-                val routeResult = quickIntentRouter.route(normalizedQuery)
+                // #3056: an emergency call in a joined request runs here, and the other parts do not. A hand-off to chat can get
+                // lost while no screen collects it (locked phone, screen off).
+                val routeResult = quickIntentRouter.route(normalizedQuery).let { routed ->
+                    (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed
+                }
                 // A chat hand-off passes the hold to the chat turn, which releases it only after taking its own hold on
                 // acceptance (#2000, #2264). A spoken local answer passes it to its speech (#2000). Every other route
                 // releases it when it finishes (see finally).
@@ -1890,7 +1896,8 @@ class ActionsViewModel @Inject constructor(
                     }
                 }
                 when (routeResult) {
-                    is QuickIntentRouter.RouteResult.FallThrough -> {
+                    // A joined request (Clauses) is not produced until a2.2; it hands off to chat like a fall-through.
+                    is QuickIntentRouter.RouteResult.FallThrough, is QuickIntentRouter.RouteResult.Clauses -> {
                         Log.d(TAG, "ActionsViewModel: FallThrough for \"$normalizedQuery\" → navigating to chat")
                         handoffToChatForModel(normalizedQuery, inputMode, holdSeq)
                     }
@@ -1971,6 +1978,12 @@ class ActionsViewModel @Inject constructor(
             setSlotReplyAutoRearmArmed(false, "onSlotReplyDropListQuestion")
             clearExpectedSlotPromptSpeech()
             _pendingSlot.value = null
+            executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
+            return
+        }
+        // #3031: an emergency call is never an answer. It drops the question and runs as a new command.
+        if (quickIntentRouter.isEmergencyCall(text, answerTo = pending.request.missingSlot.name)) {
+            dropQuestionForEmergencyCall()
             executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
             return
         }
@@ -2098,6 +2111,13 @@ class ActionsViewModel @Inject constructor(
             return
         }
         completeSlotFill(pending, mergedParams)
+    }
+
+    private fun dropQuestionForEmergencyCall() {
+        Log.d(TAG, "ADB_SLOT_STATE action=dropQuestion intent=${_pendingSlot.value?.request?.intentName} reason=emergencyCall")
+        setSlotReplyAutoRearmArmed(false, "emergencyCall")
+        clearExpectedSlotPromptSpeech()
+        _pendingSlot.value = null
     }
 
     /** Runs the completed reminder or intent with its merged params (#2132 tonight maps to today). */
@@ -2367,10 +2387,12 @@ class ActionsViewModel @Inject constructor(
         inputMode: InputMode,
         route: IntentRoute = IntentRoute.ACTION_UI,
     ): ExecutedAction {
+        // #2772: a voice list add to a shopping or grocery list gets the homophone fix (flower to flour, salary to celery).
+        val listParams = VoiceCommandNormalizer.groceryListParams(intentName, params, voice = inputMode == InputMode.Voice)
         val directSkill = skillRegistry.get(intentName)
         val (skill, callParams) = when {
-            directSkill != null -> directSkill to params
-            else -> skillRegistry.get("run_intent") to (mapOf("intent_name" to intentName) + params)
+            directSkill != null -> directSkill to listParams
+            else -> skillRegistry.get("run_intent") to (mapOf("intent_name" to intentName) + listParams)
         }
         return if (skill != null) {
             // #2673: a voice quick action hands a locked HIGH call to chat, which speaks the question and takes the answer.
@@ -2395,7 +2417,7 @@ class ActionsViewModel @Inject constructor(
                 pendingPhonePermissionAction = PendingPhonePermissionAction(
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                     phoneNumber = phoneNumber,
                     contact = contact,
@@ -2421,7 +2443,7 @@ class ActionsViewModel @Inject constructor(
                 pendingDndAction = PendingDndAction(
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                     enabled = enabled,
                 )
@@ -2444,7 +2466,7 @@ class ActionsViewModel @Inject constructor(
                 pendingWriteSettingsAction = PendingWriteSettingsAction(
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                 )
                 _writeSettingsState.value = WriteSettingsState(
@@ -2461,7 +2483,7 @@ class ActionsViewModel @Inject constructor(
                 pendingWeatherLocationAction = PendingWeatherLocationAction(
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                 )
                 _weatherLocationState.value = WeatherLocationState()
@@ -2478,7 +2500,7 @@ class ActionsViewModel @Inject constructor(
                 pendingContactPermissionAction = PendingContactPermissionAction(
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                     contact = contact,
                 )
@@ -2496,7 +2518,7 @@ class ActionsViewModel @Inject constructor(
                 pendingCalendarLookupAction = PendingCalendarLookupAction(
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                 )
                 _calendarPermissionState.value = CalendarPermissionState()
@@ -2514,13 +2536,13 @@ class ActionsViewModel @Inject constructor(
                     mode = VoiceCaptureMode.Command,
                     query = query,
                     intentName = intentName,
-                    params = params,
+                    params = listParams,
                     inputMode = inputMode,
                 )
                 _microphoneState.value = MicrophoneState()
             }
 
-            val spokenSummary = spokenSummaryFrom(skillResult, params.values)
+            val spokenSummary = spokenSummaryFrom(skillResult, listParams.values)
             if (skillResult is SkillResult.Failure && skillResult.actions.isNotEmpty()) {
                 _settingsActionState.value = SettingsActionState(skillResult.error, skillResult.actions)
             }
@@ -2603,6 +2625,7 @@ class ActionsViewModel @Inject constructor(
     /** Routes that start a chat turn: that turn inherits the quick action's hold (#2000). */
     private fun QuickIntentRouter.RouteResult.handsOffToChat(): Boolean = when (this) {
         is QuickIntentRouter.RouteResult.FallThrough -> true
+        is QuickIntentRouter.RouteResult.Clauses -> true
         is QuickIntentRouter.RouteResult.NeedsSlot -> false
         is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "start_meal_planner" || intent.intentName == "forget_memory"
         is QuickIntentRouter.RouteResult.ClassifierMatch -> needsConfirmation || intent.intentName == "start_meal_planner"
@@ -2705,6 +2728,13 @@ class ActionsViewModel @Inject constructor(
             resultText = result.content,
             isSuccess = true,
             presentationJson = result.presentation?.let(ToolPresentationJson::toJsonString),
+        )
+        // #2789 — Quick Actions runs one shot and registers no slot, so the which-one question is shown as the result.
+        is SkillResult.SlotQuestion -> QuickActionEntity(
+            userQuery = query,
+            skillName = skillName,
+            resultText = result.request.promptMessage,
+            isSuccess = true,
         )
         is SkillResult.Success -> QuickActionEntity(
             userQuery = query,
@@ -3328,146 +3358,16 @@ class ActionsViewModel @Inject constructor(
         }
     }
 
-    private fun normalizeVoiceCommand(text: String): String {
-        val original = text.trim()
-        val normalized = normalizeAlarmTimeFragments(
-            normalizeCommonVoiceMishears(
-                normalizeSpokenNumbers(normalizeSpokenTimes(original))
-            )
-        )
-        if (normalized != original) {
-            Log.d(TAG, "ActionsViewModel: normalized voice command \"$original\" -> \"$normalized\"")
-        }
-        val normalizedListCommand = normalizeListVoiceMishears(normalized)
-        if (normalizedListCommand != normalized) {
-            Log.d(TAG, "ActionsViewModel: normalized list voice command \"$normalized\" -> \"$normalizedListCommand\"")
-        }
-        val listEllipsisMatch = VOICE_ADD_TO_LIST_WITHOUT_VERB.matchEntire(normalizedListCommand)
-        if (listEllipsisMatch != null) {
-            val item = listEllipsisMatch.groupValues[1].trim()
-            val listName = listEllipsisMatch.groupValues[2].trim()
-            val firstWord = item.substringBefore(' ').lowercase()
-            if (item.isNotBlank() && listName.isNotBlank() && firstWord !in NON_LIST_ITEM_LEAD_WORDS) {
-                return "add $item to $listName list"
-            }
-        }
-        return normalizedListCommand
-    }
-
-    private fun normalizeAlarmTimeFragments(text: String): String {
-        if (!ALARM_TIME_CONTEXT.containsMatchIn(text)) return text
-        var normalized = text
-        normalized = SPACED_DIGIT_TIME.replace(normalized) { match ->
-            val hour = match.groupValues[1].toIntOrNull() ?: return@replace match.value
-            val minute = match.groupValues[2].toIntOrNull() ?: return@replace match.value
-            val meridiem = match.groupValues[3].lowercase()
-            if (hour !in 1..12 || minute !in 0..59) return@replace match.value
-            "$hour:${minute.toString().padStart(2, '0')} $meridiem"
-        }
-        normalized = COMPACT_DIGIT_TIME.replace(normalized) { match ->
-            val digits = match.groupValues[1]
-            val meridiem = match.groupValues[2].lowercase()
-            val (hour, minute) = when (digits.length) {
-                3 -> digits.take(1).toInt() to digits.drop(1).toInt()
-                4 -> digits.take(2).toInt() to digits.drop(2).toInt()
-                else -> return@replace match.value
-            }
-            if (hour !in 1..12 || minute !in 0..59) return@replace match.value
-            "$hour:${minute.toString().padStart(2, '0')} $meridiem"
-        }
-        normalized = FLATTENED_THIRTY_TIME.replace(normalized) { match ->
-            val flattened = match.groupValues[1].toIntOrNull() ?: return@replace match.value
-            val hour = flattened - 30
-            val meridiem = match.groupValues[2].lowercase()
-            if (hour !in 1..12) return@replace match.value
-            "$hour:30 $meridiem"
-        }
-        normalized = SPACED_THIRTY_WORD_TIME.replace(normalized) { match ->
-            val hour = match.groupValues[1].toIntOrNull() ?: return@replace match.value
-            val meridiem = match.groupValues[2].trim().lowercase()
-            if (hour !in 0..23) return@replace match.value
-            buildString {
-                append(hour)
-                append(":30")
-                if (meridiem.isNotBlank()) {
-                    append(' ')
-                    append(meridiem)
-                }
-            }
-        }
-        normalized = TO_THIRTY_TIME.replace(normalized, "2:30")
-        normalized = FLATTENED_BARE_THIRTY_TIME.replace(normalized) { match ->
-            val flattened = match.groupValues[1].toIntOrNull() ?: return@replace match.value
-            val hour = flattened - 30
-            if (hour !in 1..23) return@replace match.value
-            "$hour:30"
-        }
-        return normalized
-    }
-
-    private fun normalizeSpokenTimes(text: String): String {
-        return SPOKEN_TIME_PHRASE.replace(text) { match ->
-            val hourWord = match.groupValues[1].lowercase()
-            val minutePhrase = match.groupValues[2].trim()
-            val meridiem = match.groupValues[3].trim()
-            val hour = parseSpokenHour(hourWord) ?: return@replace match.value
-            val minute = parseSpokenMinutePhrase(minutePhrase) ?: return@replace match.value
-            buildString {
-                append(hour)
-                append(':')
-                append(minute.toString().padStart(2, '0'))
-                if (meridiem.isNotBlank()) {
-                    append(' ')
-                    append(meridiem.lowercase())
-                }
-            }
-        }
-    }
-
-    private fun parseSpokenMinutePhrase(phrase: String): Int? {
-        val normalized = phrase.trim().lowercase()
-        if (normalized.isBlank()) return null
-        val minute = parseSpokenNumberPhrase(normalized)?.toIntOrNull() ?: return null
-        return minute.takeIf { it in 0..59 }
-    }
-
-    private fun parseSpokenHour(raw: String): Int? {
-        val normalized = raw.trim().lowercase()
-        return normalized.toIntOrNull()
-            ?.takeIf { it in 1..12 }
-            ?: BASIC_SPOKEN_NUMBERS[normalized]?.takeIf { it in 1..12 }
-    }
-
-    private fun normalizeCommonVoiceMishears(text: String): String {
-        var normalized = text
-        COMMON_VOICE_PHRASE_REPLACEMENTS.forEach { (regex, replacement) ->
-            normalized = regex.replace(normalized, replacement)
-        }
-        return normalized
-    }
-
-    private fun normalizeListVoiceMishears(text: String): String {
-        VOICE_ADD_BRIDGE_ITEM_TO_LIST.matchEntire(text)?.let { match ->
-            return "add bread to ${match.groupValues[1]}list"
-        }
-        VOICE_ADD_BRED_TO_LIST_MISHEAR.matchEntire(text)?.let { match ->
-            return "add bread to ${match.groupValues[1]}list"
-        }
-        VOICE_ADD_BREAD_TO_LIST_MISHEAR.matchEntire(text)?.let { match ->
-            return "add bread to ${match.groupValues[1]}list"
-        }
-        VOICE_ADD_TO_LIST_LEADING_AT.matchEntire(text)?.let { match ->
-            return "add ${match.groupValues[1].trim()} to ${match.groupValues[2]}list"
-        }
-        val addToListLastMatch = VOICE_ADD_TO_LIST_ENDING_LAST.matchEntire(text) ?: return text
-        return addToListLastMatch.groupValues[1] + "list"
-    }
+    private fun normalizeVoiceCommand(text: String): String =
+        VoiceCommandNormalizer.normalize(text) { Log.d(TAG, "ActionsViewModel: $it") }
 
     private fun normalizeVoiceSlotReply(text: String, slotName: String): String {
         val trimmed = text.trim()
         if (trimmed.isBlank()) return trimmed
-        val normalized = if (looksLikeNumericSlot(slotName) || looksLikeStandaloneNumberPhrase(trimmed)) {
-            normalizeSpokenNumbers(trimmed)
+        // "Nine eleven" is 911 here, not 20.
+        if (slotName == "contact" && quickIntentRouter.isEmergencyCall("call $trimmed")) return trimmed
+        val normalized = if (looksLikeNumericSlot(slotName) || VoiceCommandNormalizer.looksLikeStandaloneNumberPhrase(trimmed)) {
+            VoiceCommandNormalizer.normalizeSpokenNumbers(trimmed)
         } else {
             trimmed
         }
@@ -3483,204 +3383,9 @@ class ActionsViewModel @Inject constructor(
         ).any { normalized.contains(it) }
     }
 
-    private fun looksLikeStandaloneNumberPhrase(text: String): Boolean {
-        val words = text.lowercase()
-            .replace(Regex("[^a-z\\s-]"), " ")
-            .trim()
-            .split(Regex("\\s+"))
-            .filter(String::isNotBlank)
-        return words.isNotEmpty() && words.all { SPOKEN_NUMBER_WORDS.contains(it) }
-    }
-
-    private fun normalizeSpokenNumbers(text: String): String {
-        val pattern = Regex(
-            "\\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|oh(?!'?clock)|o(?!'?clock))(?:[ -]+(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|oh(?!'?clock)|o(?!'?clock)))*\\b",
-            RegexOption.IGNORE_CASE,
-        )
-        return pattern.replace(text) { match ->
-            parseSpokenNumberPhrase(match.value) ?: match.value
-        }
-    }
-
-    private fun parseSpokenNumberPhrase(phrase: String): String? {
-        val tokens = phrase.lowercase()
-            .split(Regex("[ -]+"))
-            .filter(String::isNotBlank)
-        if (tokens.isEmpty()) return null
-
-        if (tokens.size >= 2 && tokens.all { SINGLE_DIGIT_SPOKEN_NUMBERS.containsKey(it) }) {
-            return tokens.joinToString(separator = "") { SINGLE_DIGIT_SPOKEN_NUMBERS.getValue(it).toString() }
-        }
-
-        var total = 0
-        var current = 0
-        var sawValue = false
-        for (token in tokens) {
-            when {
-                BASIC_SPOKEN_NUMBERS.containsKey(token) -> {
-                    current += BASIC_SPOKEN_NUMBERS.getValue(token)
-                    sawValue = true
-                }
-                TENS_SPOKEN_NUMBERS.containsKey(token) -> {
-                    current += TENS_SPOKEN_NUMBERS.getValue(token)
-                    sawValue = true
-                }
-                token == "hundred" -> {
-                    current = if (current == 0) 100 else current * 100
-                    sawValue = true
-                }
-                token == "thousand" -> {
-                    val group = if (current == 0) 1 else current
-                    total += group * 1000
-                    current = 0
-                    sawValue = true
-                }
-                else -> return null
-            }
-        }
-        return if (sawValue) (total + current).toString() else null
-    }
-
     private companion object {
         /** #2673: how long a locked hand-off waits for the Actions screen to collect it (well inside the 45 s hold). */
         const val LOCKED_NAVIGATION_COLLECTOR_WAIT_MS = 10_000L
-
-        val VOICE_ADD_TO_LIST_WITHOUT_VERB = Regex(
-            """^(.+?)\s+to\s+(?:(?:my|the)\s+)?(.+?)\s+list$""",
-            RegexOption.IGNORE_CASE,
-        )
-        val VOICE_ADD_BRIDGE_ITEM_TO_LIST = Regex(
-            """^add\s+a\s+bridge\s+to\s+((?:(?:my|the)\s+)?)list$""",
-            RegexOption.IGNORE_CASE,
-        )
-        val VOICE_ADD_BRED_TO_LIST_MISHEAR = Regex(
-            """^(?:and|add)\s+bred\s+to\s+((?:(?:my|the)\s+)?)last$""",
-            RegexOption.IGNORE_CASE,
-        )
-        val VOICE_ADD_BREAD_TO_LIST_MISHEAR = Regex(
-            """^at\s+bridge\s+to\s+((?:(?:my|the)\s+)?)last$""",
-            RegexOption.IGNORE_CASE,
-        )
-        val VOICE_ADD_TO_LIST_LEADING_AT = Regex(
-            """^(?:at|and)\s+(.+?)\s+to\s+((?:(?:my|the)\s+)?)last$""",
-            RegexOption.IGNORE_CASE,
-        )
-        val VOICE_ADD_TO_LIST_ENDING_LAST = Regex(
-            """^((?:add\s+.+?\s+to|put\s+.+?\s+on|(?:chuck|stick|bung|pop|toss)\s+.+?\s+on)\s+(?:(?:my|the)\s+)?)last$""",
-            RegexOption.IGNORE_CASE,
-        )
-        val SPOKEN_TIME_PHRASE = Regex(
-            """\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+((?:oh|o|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)(?:[ -]+(?:one|two|three|four|five|six|seven|eight|nine))?)\s*(am|pm|a\.m\.|p\.m\.)?\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        val ALARM_TIME_CONTEXT = Regex(
-            """\b(?:alarm|wake\s+me|remind\s+me)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        val SPACED_DIGIT_TIME = Regex(
-            """\b(\d{1,2})\s+(\d{2})\s*(am|pm|a\.m\.|p\.m\.)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        val COMPACT_DIGIT_TIME = Regex(
-            """\b(\d{3,4})\s*(am|pm|a\.m\.|p\.m\.)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        val FLATTENED_THIRTY_TIME = Regex(
-            """\b(3[1-9]|4[0-2])\s*(am|pm|a\.m\.|p\.m\.)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        val SPACED_THIRTY_WORD_TIME = Regex(
-            """\b(\d{1,2})\s+(?:thirty|dirty)\s*(am|pm|a\.m\.|p\.m\.)?\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        val FLATTENED_BARE_THIRTY_TIME = Regex(
-            """(?<![:\d])(3[1-9]|4\d|5[0-3])(?![:\d])""",
-            RegexOption.IGNORE_CASE,
-        )
-        val TO_THIRTY_TIME = Regex(
-            """\b(?:to|too)\s+30\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        val COMMON_VOICE_PHRASE_REPLACEMENTS = listOf(
-            Regex("""^add\s+and\s+""", RegexOption.IGNORE_CASE) to "add ",
-            Regex("""^cole\s+""", RegexOption.IGNORE_CASE) to "call ",
-            Regex("""^cold\s+""", RegexOption.IGNORE_CASE) to "call ",
-            Regex("""\bsure\s+i\s+mean\b""", RegexOption.IGNORE_CASE) to "show me",
-            Regex("""\bsure\s+me\b""", RegexOption.IGNORE_CASE) to "show me",
-            Regex("""\bsarah\s+a\b""", RegexOption.IGNORE_CASE) to "set a",
-            Regex("""\bsit\s+a\b""", RegexOption.IGNORE_CASE) to "set a",
-            Regex("""\bsit\s+on\s+the\s+lam\b""", RegexOption.IGNORE_CASE) to "set an alarm",
-            Regex("""\bcancel\s+the\s+time\s+of\b""", RegexOption.IGNORE_CASE) to "cancel the timer",
-            Regex("""\bminute\s+time\b""", RegexOption.IGNORE_CASE) to "minute timer",
-            Regex("""\bstart\s+time\s+for\b""", RegexOption.IGNORE_CASE) to "start timer for",
-            Regex("""\bwhy\s+fine\b""", RegexOption.IGNORE_CASE) to "wifi",
-            Regex("""\bwhy\s+fi\b""", RegexOption.IGNORE_CASE) to "wifi",
-            Regex("""\bday\s+in\s+day\b""", RegexOption.IGNORE_CASE) to "dnd",
-            Regex("""\bnext\s+drink\b""", RegexOption.IGNORE_CASE) to "next track",
-            Regex("""\bget\s+system\s+far\b""", RegexOption.IGNORE_CASE) to "get system info",
-            Regex(
-                """\b((?:create|make|start|new)(?:\s+(?:a|an))?(?:\s+new)?)\s+lust\b""",
-                RegexOption.IGNORE_CASE,
-            ) to "$1 list",
-            Regex("""\bhuge\s+your\s+music\b""", RegexOption.IGNORE_CASE) to "youtube music",
-            Regex("""\byou\s+tube\s+music\b""", RegexOption.IGNORE_CASE) to "youtube music",
-            Regex("""\bnujood\s+music\b""", RegexOption.IGNORE_CASE) to "youtube music",
-            Regex("""\bnew\s+job\s+music\b""", RegexOption.IGNORE_CASE) to "youtube music",
-            Regex("""\bplay\s+exam\b""", RegexOption.IGNORE_CASE) to "plexamp",
-            Regex("""\bplex\s+amp\b""", RegexOption.IGNORE_CASE) to "plexamp",
-            Regex("""\bcomplex\s+amp\b""", RegexOption.IGNORE_CASE) to "plexamp",
-            Regex("""\bplagues\s+amp\b""", RegexOption.IGNORE_CASE) to "plexamp",
-            Regex("""\bpen\s+adult\b""", RegexOption.IGNORE_CASE) to "panadol",
-            Regex("""\bspaghetti\s+pastor\b""", RegexOption.IGNORE_CASE) to "spaghetti pasta",
-            Regex("""\bpowerpoint\s+dick\b""", RegexOption.IGNORE_CASE) to "powerpoint deck",
-            Regex("""\bwhat(?:'s| is)\s+the\s+day\s+today\b""", RegexOption.IGNORE_CASE) to "what's the date today",
-        )
-        val NON_LIST_ITEM_LEAD_WORDS = setOf(
-            "add", "put", "show", "open", "go", "take", "remove", "delete", "clear",
-            "display", "read", "create", "make", "start", "what", "what's", "whats",
-        )
-        val BASIC_SPOKEN_NUMBERS = mapOf(
-            "zero" to 0,
-            "one" to 1,
-            "two" to 2,
-            "three" to 3,
-            "four" to 4,
-            "five" to 5,
-            "six" to 6,
-            "seven" to 7,
-            "eight" to 8,
-            "nine" to 9,
-            "ten" to 10,
-            "eleven" to 11,
-            "twelve" to 12,
-            "thirteen" to 13,
-            "fourteen" to 14,
-            "fifteen" to 15,
-            "sixteen" to 16,
-            "seventeen" to 17,
-            "eighteen" to 18,
-            "nineteen" to 19,
-        )
-        val TENS_SPOKEN_NUMBERS = mapOf(
-            "twenty" to 20,
-            "thirty" to 30,
-            "forty" to 40,
-            "fifty" to 50,
-            "sixty" to 60,
-            "seventy" to 70,
-            "eighty" to 80,
-            "ninety" to 90,
-        )
-        val SINGLE_DIGIT_SPOKEN_NUMBERS = BASIC_SPOKEN_NUMBERS
-            .filterValues { it in 0..9 }
-            .toMutableMap()
-            .apply {
-                put("oh", 0)
-                put("o", 0)
-            }
-        val SPOKEN_NUMBER_WORDS = BASIC_SPOKEN_NUMBERS.keys +
-            TENS_SPOKEN_NUMBERS.keys +
-            setOf("hundred", "thousand", "oh", "o")
     }
 }
 

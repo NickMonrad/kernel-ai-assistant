@@ -28,9 +28,9 @@ enum class KernelModel(
      */
     val preferredForTier: HardwareTier?,
     /**
-     * If `true`, this model is gated on HuggingFace and requires an authenticated
-     * access token to download. The [ModelDownloadManager] will attach a Bearer token
-     * to the download request when this is `true`.
+     * If `true`, this model is gated on HuggingFace. Gated models are excluded from
+     * auto-queue and downloads carry no credentials. No model in the current catalog
+     * is gated.
      */
     val isGated: Boolean = false,
     /**
@@ -123,7 +123,7 @@ enum class KernelModel(
         displayName = "Sherpa SenseVoice Model",
         fileName = "sherpa-sensevoice-model.int8.onnx",
         downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx",
-        approxSizeBytes = 100_000_000L, // ~100 MB
+        approxSizeBytes = 239_233_841L,
         isRequired = false,
         preferredForTier = null,
         isGated = false,
@@ -135,7 +135,7 @@ enum class KernelModel(
         displayName = "Sherpa SenseVoice Tokens",
         fileName = "sherpa-sensevoice-tokens.txt",
         downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt",
-        approxSizeBytes = 100_000L, // ~100 KB
+        approxSizeBytes = 315_894L,
         isRequired = false,
         preferredForTier = null,
         isGated = false,
@@ -154,7 +154,7 @@ enum class KernelModel(
         displayName = "Sherpa Whisper tiny.en Encoder",
         fileName = "sherpa-whisper-tiny.en-encoder.int8.onnx",
         downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/main/tiny.en-encoder.int8.onnx",
-        approxSizeBytes = 74_000_000L, // ~74 MB
+        approxSizeBytes = 12_937_772L,
         isRequired = false,
         preferredForTier = null,
         isGated = false,
@@ -165,7 +165,7 @@ enum class KernelModel(
         displayName = "Sherpa Whisper tiny.en Decoder",
         fileName = "sherpa-whisper-tiny.en-decoder.int8.onnx",
         downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/main/tiny.en-decoder.int8.onnx",
-        approxSizeBytes = 43_000_000L, // ~43 MB
+        approxSizeBytes = 89_853_865L,
         isRequired = false,
         preferredForTier = null,
         isGated = false,
@@ -176,7 +176,7 @@ enum class KernelModel(
         displayName = "Sherpa Whisper tiny.en Tokens",
         fileName = "sherpa-whisper-tiny.en-tokens.txt",
         downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/main/tiny.en-tokens.txt",
-        approxSizeBytes = 150_000L, // ~150 KB
+        approxSizeBytes = 835_554L,
         isRequired = false,
         preferredForTier = null,
         isGated = false,
@@ -194,7 +194,7 @@ enum class KernelModel(
         displayName = "Sherpa Paraformer Encoder",
         fileName = "sherpa-paraformer-encoder.int8.onnx",
         downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en/resolve/main/encoder.int8.onnx",
-        approxSizeBytes = 120_000_000L, // ~120 MB
+        approxSizeBytes = 165_462_184L,
         isRequired = false,
         preferredForTier = null,
         isGated = false,
@@ -205,7 +205,7 @@ enum class KernelModel(
         displayName = "Sherpa Paraformer Decoder",
         fileName = "sherpa-paraformer-decoder.int8.onnx",
         downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en/resolve/main/decoder.int8.onnx",
-        approxSizeBytes = 100_000_000L, // ~100 MB
+        approxSizeBytes = 71_664_561L,
         isRequired = false,
         preferredForTier = null,
         isGated = false,
@@ -216,7 +216,7 @@ enum class KernelModel(
         displayName = "Sherpa Paraformer Tokens",
         fileName = "sherpa-paraformer-tokens.txt",
         downloadUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en/resolve/main/tokens.txt",
-        approxSizeBytes = 100_000L,
+        approxSizeBytes = 75_756L,
         isRequired = false,
         preferredForTier = null,
         isGated = false,

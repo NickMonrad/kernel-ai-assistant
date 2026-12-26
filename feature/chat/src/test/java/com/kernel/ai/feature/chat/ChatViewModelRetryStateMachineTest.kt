@@ -43,7 +43,6 @@ import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.StartListeningCuePlayer
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.feature.chat.model.ChatUiState
@@ -124,7 +123,6 @@ class ChatViewModelRetryStateMachineTest {
     private val verboseLoggingPreferenceUseCase: VerboseLoggingPreferenceUseCase = mockk(relaxed = true)
     private val gatedModelStatusRepository: GatedModelStatusRepository = mockk(relaxed = true)
     private val startListeningCuePlayer: StartListeningCuePlayer = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
@@ -192,7 +190,6 @@ class ChatViewModelRetryStateMachineTest {
         coEvery { conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any()) } returnsMany
             listOf("assistant-msg-1", "assistant-msg-2", "assistant-msg-3")
 
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
         every { chatPreferences.userFontColor } returns flowOf(null)
@@ -271,7 +268,6 @@ class ChatViewModelRetryStateMachineTest {
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
-        authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,
         conversationRepository = conversationRepository,
@@ -510,6 +506,70 @@ class ChatViewModelRetryStateMachineTest {
             assertEquals("I wasn't able to complete that action — please try again, or try phrasing it differently.", savedContents.last())
             assertFalse(savedContents.last().contains("query_wikipedia"))
         }
+
+    @Test
+    fun `#2833 a flow that closes after Thinking with no Complete ends the bubble with the retryable copy`() =
+        runTest(dispatcher) {
+            // The native pass streamed thought, then closed with no Complete and no user Stop. The bubble must not stay empty.
+            every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+                input = "tell me a fun fact about kiwi birds",
+            )
+            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+            coEvery { inferenceEngine.generate(any()) } returns flow {
+                emit(GenerationResult.Thinking("considering kiwi facts"))
+            }
+
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.onInputChanged("tell me a fun fact about kiwi birds")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            assertEquals("Sorry, I ran into an error.", savedContents.last())
+        }
+
+    @Test
+    fun `#2833 partial text before a close with no Complete is kept as the reply`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "tell me a fun fact about kiwi birds",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Thinking("considering kiwi facts"))
+            emit(GenerationResult.Token("Kiwis are flightless birds."))
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("tell me a fun fact about kiwi birds")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals("Kiwis are flightless birds.", savedContents.last())
+    }
+
+    @Test
+    fun `#2833 partial tool confirmation closed with no Complete gets the error copy, not the text`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "set an alarm for 7am",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Thinking("setting the alarm"))
+            emit(GenerationResult.Token("I've set your alarm for 7am."))
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("set an alarm for 7am")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals("Sorry, I ran into an error.", savedContents.last())
+    }
 
     @Test
     fun `#2609 bare query_wikipedia call on a non-tool-query turn is never shown raw`() = runTest(dispatcher) {
@@ -2824,7 +2884,8 @@ class ChatViewModelRetryStateMachineTest {
         setUpBlankRetryScenario()
         // 5000 native tokens on a 7000 window leaves 976 tokens after the reserve: under THINKING_MIN_HEADROOM_TOKENS.
         coEvery { inferenceEngine.generate(any()) } returns
-            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
+            // Not a claim of a saved list (#2864): "Noted." with no tool would be replaced and add a history replay.
+            flowOf(GenerationResult.Token("Here is your list: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
         coEvery { inferenceEngine.generateWithoutThinking(any(), any(), any()) } returns
             flowOf(GenerationResult.Token("The third item is kiwi."), GenerationResult.Complete(durationMs = 0))
 

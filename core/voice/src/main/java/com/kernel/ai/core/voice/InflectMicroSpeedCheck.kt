@@ -1,6 +1,7 @@
 package com.kernel.ai.core.voice
 
 import android.content.Context
+import com.kernel.ai.core.inference.NATIVE_LOAD_BUDGET_MS
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
 import com.kernel.ai.core.voice.kokoro.kokoroSpeedCheckKey
 import kotlinx.coroutines.sync.Mutex
@@ -18,6 +19,26 @@ val voiceSpeedCheckLock = Mutex()
  * audio over five replies; the Inflect load moved MemAvailable by +4 MiB.
  */
 const val INFLECT_SELECT_MAX_MEDIAN_RTF = 0.70
+
+/**
+ * Upper bound on one Inflect check from tap to result (#2840). The chat model load and the Inflect load each have a
+ * [NATIVE_LOAD_BUDGET_MS] budget, and the three timed passes took about 15 s on the S21 once warm. The bound is reasoned
+ * from those budgets, not measured from a cold start, so it is a ceiling, not a target.
+ */
+const val INFLECT_CHECK_TIMEOUT_MS = 2 * NATIVE_LOAD_BUDGET_MS + 30_000L
+
+/**
+ * Shown when the Inflect check does not finish within [INFLECT_CHECK_TIMEOUT_MS], or the voice stays busy with a reply past
+ * [INFLECT_LOCK_WAIT_MS] (#2840). No speed verdict. The Settings card has a "Check again" retry.
+ */
+const val INFLECT_CHECK_TIMED_OUT_MESSAGE = "Couldn't check the voice speed — try again. Your voice hasn't changed."
+
+/** Shown when the setup check times out. There is no button on the setup snackbar, so it names Settings (#2840). */
+const val INFLECT_SETUP_CHECK_TIMED_OUT_MESSAGE =
+    "Inflect Micro's check took too long. Your voice hasn't changed. You can check again in Settings → Voice."
+
+/** How long a check waits for the synthesis lock before it gives up because a reply holds it (#2840). */
+const val INFLECT_LOCK_WAIT_MS = 20_000L
 
 /** Shown when the Inflect check is refused for want of a chat model. Names Inflect, not Kokoro. */
 const val INFLECT_NO_CHAT_MODEL_MESSAGE = "Inflect Micro can't be checked until a chat model is downloaded."
@@ -55,6 +76,10 @@ fun inflectCheckPasses(result: KokoroSpeedResult): Boolean =
  */
 fun isInflectMemoryRefusal(result: KokoroSpeedResult): Boolean =
     result is KokoroSpeedResult.Unavailable && result.memoryShort
+
+/** True when the check hit [INFLECT_CHECK_TIMEOUT_MS] (#2840). That is no speed verdict, so a stored Inflect pass is kept. */
+fun isInflectCheckTimeout(result: KokoroSpeedResult): Boolean =
+    result is KokoroSpeedResult.Unavailable && result.timedOut
 
 /**
  * The engine the user ends up on after an Inflect check. A pass selects Inflect; a failed or refused check keeps the

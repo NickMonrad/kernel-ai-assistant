@@ -30,11 +30,17 @@ class RouterGoldenTableDeviceTest {
         val rows = RouterGolden.parse(text)
         assertTrue("golden table is empty", rows.isNotEmpty())
 
+        // The debug switch (ADR 0023 migration): Settings.Global jandal_router_frames_bypass = 1 routes the pre-PR path.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bypass = {
+            android.provider.Settings.Global.getInt(context.contentResolver, "jandal_router_frames_bypass", 0) == 1
+        }
         var passing = 0
         var scored = 0
         var knownFail = 0
         var decision = 0
         var fallThrough = 0
+        var joined = 0
         var directScored = 0
         var directFallThrough = 0
         var holdoutScored = 0
@@ -48,7 +54,7 @@ class RouterGoldenTableDeviceTest {
             val start = System.nanoTime()
             var got = ""
             val failure: String? = try {
-                val (result, spyCalls) = RouterGolden.routeRow(row)
+                val (result, spyCalls) = RouterGolden.routeRow(row, bypass)
                 got = RouterGolden.describe(result)
                 RouterGolden.check(row, result, spyCalls)
             } catch (e: Throwable) {
@@ -61,6 +67,7 @@ class RouterGoldenTableDeviceTest {
             if (row.status == "known_fail") knownFail++
             if (failure == null) passing++
             if (RouterGolden.isFallThrough(got)) fallThrough++
+            if (got.startsWith("Clauses[")) joined++
             if ("holdout" in row.tags) {
                 holdoutScored++
                 if (failure == null) holdoutPassing++
@@ -74,6 +81,7 @@ class RouterGoldenTableDeviceTest {
         val line = "golden: pass $passing/$scored, known_fail $knownFail, decision $decision"
         Log.i(TAG, line)
         Log.i(TAG, "golden: fall-through $fallThrough/$scored (${"%.1f".format(fallThrough * 100.0 / scored)}%)")
+        Log.i(TAG, "golden: clauses $joined")
         Log.i(TAG, "golden: direct rows that fall through $directFallThrough/$directScored")
         Log.i(TAG, "golden: hold-out pass $holdoutPassing/$holdoutScored")
         problems.forEach { Log.e(TAG, it) }

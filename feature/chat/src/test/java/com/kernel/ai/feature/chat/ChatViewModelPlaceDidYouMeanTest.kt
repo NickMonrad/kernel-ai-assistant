@@ -9,7 +9,6 @@ import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.ModelDownloadManager
@@ -62,6 +61,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.slot
+import io.mockk.spyk
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
@@ -127,7 +127,6 @@ class ChatViewModelPlaceDidYouMeanTest {
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
     private val suggester: PlaceDidYouMeanSuggester = mockk()
     private val voiceInputEvents = MutableSharedFlow<VoiceInputEvent>()
     private val voiceOutputEvents = MutableSharedFlow<VoiceOutputEvent>()
@@ -147,6 +146,21 @@ class ChatViewModelPlaceDidYouMeanTest {
 
     private val offers = PlaceQuestionOffers()
 
+    /** The router under test. A test swaps in a spy to give a classifier offer that needs a yes. */
+    private var router: QuickIntentRouter = QuickIntentRouter()
+
+    private val runIntentCalls = mutableListOf<SkillCall>()
+    private val runIntentSkill = object : Skill {
+        override val name = "run_intent"
+        override val description = "Run intent"
+        override val schema = SkillSchema()
+
+        override suspend fun execute(call: SkillCall): SkillResult {
+            runIntentCalls += call
+            return SkillResult.DirectReply("Done.")
+        }
+    }
+
     @BeforeEach
     fun setUp() {
         // Thinking-off sends (#2419) share the scripted generate() queue.
@@ -156,6 +170,8 @@ class ChatViewModelPlaceDidYouMeanTest {
         }
         Dispatchers.setMain(dispatcher)
         navigateRuns.clear()
+        runIntentCalls.clear()
+        router = QuickIntentRouter()
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
@@ -188,7 +204,6 @@ class ChatViewModelPlaceDidYouMeanTest {
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
 
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
@@ -207,6 +222,7 @@ class ChatViewModelPlaceDidYouMeanTest {
         every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()
 
         every { skillRegistry.get("navigate_to") } returns navigateSkill
+        every { skillRegistry.get("run_intent") } returns runIntentSkill
 
         every { nzTruthSeedingService.isSeeding } returns MutableStateFlow(false)
         every { nzTruthSeedingService.seedIfNeeded() } just runs
@@ -247,7 +263,6 @@ class ChatViewModelPlaceDidYouMeanTest {
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
-        authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,
         conversationRepository = conversationRepository,
@@ -258,7 +273,7 @@ class ChatViewModelPlaceDidYouMeanTest {
         modelSettingsRepository = modelSettingsRepository,
         skillRegistry = skillRegistry,
         skillExecutor = skillExecutor,
-        quickIntentRouter = QuickIntentRouter(),
+        quickIntentRouter = router,
         intentRecoveryOrchestrator = intentRecoveryOrchestrator,
         intentContractRegistry = IntentContractRegistry(),
         slotFillerManager = slotFillerManager,
@@ -299,6 +314,73 @@ class ChatViewModelPlaceDidYouMeanTest {
     }
 
     private fun destinations() = navigateRuns.map { it.arguments["destination"] }
+
+    private fun runIntentNames() = runIntentCalls.map { it.arguments["intent_name"] }
+
+    /** #2876: [text] gives a flashlight classifier offer that needs a yes. Everything else routes as the real router does. */
+    private fun classifierOfferFor(text: String) {
+        router = spyk(QuickIntentRouter())
+        every { router.route(text) } returns QuickIntentRouter.RouteResult.ClassifierMatch(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "toggle_flashlight_on", params = emptyMap(), source = "classifier"),
+            confidence = 0.7f,
+            needsConfirmation = true,
+        )
+    }
+
+    @Test
+    fun `#2876 a classifier offer that a place question replaces never runs on a later yes`() = runTest(dispatcher) {
+        classifierOfferFor("turn on the flashlight")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        // Turn N: the classifier offers the flashlight and holds it for a yes.
+        send(vm, "turn on the flashlight")
+        advanceUntilIdle()
+        // Turn N+1: a navigation that is a near miss asks "Did you mean Porirua?" instead of answering the offer.
+        send(vm, "navigate to Porirwa")
+        awaitConversation(vm, "Did you mean Porirua?")
+        // Turn N+2: the yes answers the place question only.
+        send(vm, "yes")
+
+        assertEquals(listOf<Any?>("Porirua"), destinations())
+        assertEquals(emptyList<Any?>(), runIntentNames())
+    }
+
+    @Test
+    fun `#2876 a classifier offer that a meal planner turn leaves open never runs on a later yes`() = runTest(dispatcher) {
+        classifierOfferFor("turn on the flashlight")
+        every { router.route("plan my meals for the week") } returns QuickIntentRouter.RouteResult.RegexMatch(
+            QuickIntentRouter.MatchedIntent(intentName = "start_meal_planner", params = emptyMap()),
+        )
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        // Turn N: the classifier offers the flashlight and holds it for a yes.
+        send(vm, "turn on the flashlight")
+        advanceUntilIdle()
+        // Turn N+1: the meal planner starts and answers the turn. The planner session is not active afterwards.
+        send(vm, "plan my meals for the week")
+        advanceUntilIdle()
+        // Turn N+2: a yes with no planner session open must not run the offer from turn N.
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Any?>(), runIntentNames())
+    }
+
+    @Test
+    fun `#2876 a classifier offer then yes still runs the offered intent`() = runTest(dispatcher) {
+        classifierOfferFor("turn on the flashlight")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "turn on the flashlight")
+        advanceUntilIdle()
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        assertEquals(listOf<Any?>("toggle_flashlight_on"), runIntentNames())
+    }
 
     @Test
     fun `typed near miss asks, yes runs the suggested place`() = runTest(dispatcher) {
@@ -441,6 +523,60 @@ class ChatViewModelPlaceDidYouMeanTest {
         assertEquals(ChatViewModel.VoiceCaptureState.Listening(), vm.voiceCaptureState.value)
 
         voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "yes", captureSessionId = 1L))
+        advanceUntilIdle()
+        assertEquals(listOf<Any?>("Porirua"), destinations())
+    }
+
+    @Test
+    fun `#2865 a cut-off partial while a place confirm is open re-prompts and never dispatches`() = runTest(dispatcher) {
+        every { slotFillerManager.pendingRequestFor(any()) } returns null
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "navigate to Porirwa", captureSessionId = 1L))
+        awaitConversation(vm, "Did you mean Porirua?")
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Did you mean Porirua?"))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        // The stalled partial is a cut-off command, not a yes: nothing runs and the question stays open.
+        voiceInputEvents.emit(
+            VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "Add flower", captureSessionId = 1L, fromPartial = true),
+        )
+        advanceUntilIdle()
+        assertEquals(emptyList<Any?>(), destinations())
+
+        // The open question still takes a real yes afterwards.
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "yes", captureSessionId = 1L))
+        advanceUntilIdle()
+        assertEquals(listOf<Any?>("Porirua"), destinations())
+    }
+
+    @Test
+    fun `#2865 a promoted yes partial while a place confirm is open confirms it`() = runTest(dispatcher) {
+        every { slotFillerManager.pendingRequestFor(any()) } returns null
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "navigate to Porirwa", captureSessionId = 1L))
+        awaitConversation(vm, "Did you mean Porirua?")
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Did you mean Porirua?"))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(
+            VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "Yes please", captureSessionId = 1L, fromPartial = true),
+        )
         advanceUntilIdle()
         assertEquals(listOf<Any?>("Porirua"), destinations())
     }
@@ -679,4 +815,28 @@ class ChatViewModelPlaceDidYouMeanTest {
             }
         }
     }
+
+    @Test
+    fun `#2865 a promoted one with a place question open re-prompts and runs nothing`() = runTest(dispatcher) {
+        every { slotFillerManager.pendingRequestFor(any()) } returns null
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "navigate to Porirwa", captureSessionId = 1L))
+        awaitConversation(vm, "Did you mean Porirua?")
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Did you mean Porirua?"))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "one", captureSessionId = 1L, fromPartial = true))
+        advanceUntilIdle()
+        assertEquals(emptyList<Any?>(), destinations())
+        coVerify(atLeast = 2) { voiceInputController.startListening(any()) }
+    }
+
 }

@@ -42,7 +42,7 @@ data class SherpaSttModelSpec(
                 "sherpa-sensevoice-model.int8.onnx",
                 "sherpa-sensevoice-tokens.txt",
             ),
-            approxTotalBytes = 100_100_000L,
+            approxTotalBytes = 239_549_735L,
         )
 
         val WHISPER = SherpaSttModelSpec(
@@ -59,7 +59,7 @@ data class SherpaSttModelSpec(
                 "sherpa-whisper-tiny.en-decoder.int8.onnx",
                 "sherpa-whisper-tiny.en-tokens.txt",
             ),
-            approxTotalBytes = 117_150_000L,
+            approxTotalBytes = 103_627_191L,
         )
 
         val PARAFORMER = SherpaSttModelSpec(
@@ -76,7 +76,7 @@ data class SherpaSttModelSpec(
                 "sherpa-paraformer-decoder.int8.onnx",
                 "sherpa-paraformer-tokens.txt",
             ),
-            approxTotalBytes = 220_100_000L,
+            approxTotalBytes = 237_202_501L,
         )
 
         /** All Sherpa STT specs, keyed by engine for fast lookup. */

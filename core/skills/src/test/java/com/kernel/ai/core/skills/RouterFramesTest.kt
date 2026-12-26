@@ -222,12 +222,17 @@ class RouterFramesTest {
                 "I have to leave at 7, can you remind me at 6:30",
                 "I have to wake up at 6, set an alarm",
                 "don't remind me, just set a timer",
-                "don't call mum. call dad",
                 "should I set an alarm? set one for 7",
             ],
         )
         fun `joined to a command falls through unframed`(input: String) {
             assertJoinedFallThrough(input)
+        }
+
+        @Test
+        fun `a negated sentence before a command drops the negation and runs only the command`() {
+            // ADR 0023 PR a2.2: "don't call mum" never runs; "call dad" is the one clause left, with its own confirmation.
+            assertEquals(listOf("make_call"), clauseIntents(router.route("don't call mum. call dad")))
         }
     }
 
@@ -588,22 +593,22 @@ class RouterFramesTest {
             assertEquals("time", slot)
         }
 
-        @ParameterizedTest(name = "[{index}] {0} -> {1} {2}")
+        @ParameterizedTest(name = "[{index}] {0} -> {1}")
         @org.junit.jupiter.params.provider.CsvSource(
             delimiter = '|',
             value = [
-                "remind me to stop the timer at 5pm|stop the timer|17:00",
-                "remind me to stop the timer by 5pm|stop the timer|17:00",
-                "remind me to turn off the alarm at 7pm|turn off the alarm|19:00",
+                "remind me to stop the timer at 5pm|stop the timer at 5pm",
+                "remind me to stop the timer by 5pm|stop the timer by 5pm",
+                "remind me to turn off the alarm at 7pm|turn off the alarm at 7pm",
             ],
         )
-        fun `a cancel task takes a trailing time as the reminder time`(input: String, item: String, time: String) {
+        fun `a cancel task keeps its trailing time, and the reminder asks its own time (#2745)`(input: String, item: String) {
             val result = router.route(input)
-            assertTrue(result is RouteResult.RegexMatch, "got $result for '$input'")
-            val intent = (result as RouteResult.RegexMatch).intent
-            assertEquals("add_reminder", intent.intentName, "intent for '$input'")
-            assertEquals(item, intent.params["item"], "item for '$input'")
-            assertEquals(time, intent.params["time"], "time for '$input'")
+            assertTrue(result is RouteResult.NeedsSlot, "got $result for '$input'")
+            val asked = result as RouteResult.NeedsSlot
+            assertEquals("add_reminder", asked.intent.intentName, "intent for '$input'")
+            assertEquals(item, asked.intent.params["item"], "item for '$input'")
+            assertEquals("time", asked.missingSlot.name, "slot for '$input'")
             assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
         }
 
@@ -1062,6 +1067,136 @@ class RouterFramesTest {
         private fun listAddOf(input: String): Pair<String?, String?> {
             val params = paramsOf(input, "add_to_list")
             return params["item"] to params["list_name"]
+        }
+    }
+
+    /** #2724, #2744, #2787 and the noun-phrase question frame (ADR-0023 PR 2, #2634). Phrasings are fresh, not copied from golden.jsonl. */
+    @Nested
+    @DisplayName("Negation, remind-that and noun-phrase question frames (#2634, #2724, #2744, #2787)")
+    inner class PrFrames {
+
+        @ParameterizedTest(name = "[{index}] {0} is a negation and never reaches the classifier")
+        @ValueSource(
+            strings = [
+                "no need to set an alarm for 6, I'm already up",
+                "no need to cancel the alarm",
+                "no need to set a timer, I've got it",
+                "tomorrow don't cancel the alarm",
+                "at 5pm don't set an alarm for 6",
+            ],
+        )
+        fun `no need to and an adjunct before a negation are framed negations`(input: String) {
+            assertFrame(input, FallThroughFrame.Negation)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is a question and never reaches the classifier")
+        @ValueSource(strings = ["should I set an alarm for 7", "did I set an alarm for 7", "did I cancel the alarm", "should I cancel the alarm"])
+        fun `should I and did I about an alarm are framed questions`(input: String) {
+            assertFrame(input, FallThroughFrame.Question)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} is a framed question, not an alarm (#2787)")
+        @ValueSource(strings = ["is a 7am alarm too early", "would a 6am alarm be too early", "is 6:30 too early for an alarm"])
+        fun `noun-phrase questions about an alarm fall through as questions`(input: String) {
+            assertFrame(input, FallThroughFrame.Question)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} reads the timer (#2787)")
+        @ValueSource(strings = ["is my 20 minute timer finished", "how long is my 20 minute timer", "what's the 20 minute timer at"])
+        fun `status questions about my own timer with its duration read get_timer_remaining`(input: String) {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.RegexMatch && result.intent.intentName == "get_timer_remaining",
+                "'$input' should read the timer, got $result")
+            assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
+        }
+
+        @Test
+        fun `a duration question about my timer that is not a status read stays a framed question`() {
+            assertFrame("is my 20 minute timer enough for rice", FallThroughFrame.Question)
+        }
+
+        /** Ungated (#2634 review, HIGH): no frame, so the model keeps its tools; the classifier never sees it. */
+        private fun assertUngatedFallThrough(input: String) {
+            val result = router.route(input)
+            assertTrue(result is RouteResult.FallThrough && result.frame == null && result.bestGuess == null,
+                "'$input' must fall through ungated, got $result")
+            assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} falls through ungated; its command never runs (#2744)")
+        @ValueSource(
+            strings = [
+                "remind me that I set an alarm for 7",
+                "Jandal, remind me that I set an alarm for 7",
+                "remind me that the alarm is set for 7",
+                "remind me that the bins go out tomorrow at 7",
+                "remind me that I need milk",
+                "can you remind me that I need milk",
+            ],
+        )
+        fun `remind me that falls through ungated and never routes its embedded command`(input: String) {
+            assertUngatedFallThrough(input)
+        }
+
+        /** Joined (#2634 review round 2): the timer runs, and the remind-that clause goes to the model as a clause, not dropped. */
+        @Test
+        fun `a remind-that clause in a joined request goes to the model as its own clause and the timer still runs`() {
+            val result = router.route("set a timer for 10 minutes and remind me that the oven is on")
+            assertTrue(result is RouteResult.Clauses, "joined remind-that must be a Clauses result, got $result")
+            val clauses = (result as RouteResult.Clauses).clauses
+            assertEquals(2, clauses.size, "two clauses: the timer and the remind-that clause")
+            assertTrue(clauses[0].result is RouteResult.RegexMatch && (clauses[0].result as RouteResult.RegexMatch).intent.intentName == "set_timer")
+            assertTrue(clauses[1].result is RouteResult.FallThrough && (clauses[1].result as RouteResult.FallThrough).frame == null,
+                "the remind-that clause must fall through to the model, got ${clauses[1].result}")
+            assertTrue(spy.calls.isEmpty(), "classifier was called: ${spy.calls}")
+        }
+
+        @Test
+        fun `a remind-that clause after a timer never sets an alarm and the statement reaches the model`() {
+            val result = router.route("set a timer for 10 minutes then remind me that I set an alarm for 7")
+            assertTrue(result is RouteResult.Clauses, "joined remind-that must be a Clauses result, got $result")
+            val clauses = (result as RouteResult.Clauses).clauses
+            assertTrue(clauses.none { c -> (c.result as? RouteResult.RegexMatch)?.intent?.intentName == "set_alarm" || c.result is RouteResult.NeedsSlot },
+                "no alarm may be set or asked for, got $result")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} never opens a set_alarm slot (#2634 review round 2)")
+        @ValueSource(
+            strings = [
+                "don't forget to remind me that I set an alarm for 7",
+                "remember to remind me that I set an alarm for 7",
+                "I need you to remind me that I set an alarm for 7",
+                "remind me, that I set an alarm for 7",
+                "can you remind me, that I set an alarm for 7",
+            ],
+        )
+        fun `remind-that with a lead or a comma never routes its embedded alarm`(input: String) {
+            val result = router.route(input)
+            assertTrue(result !is RouteResult.NeedsSlot && result !is RouteResult.RegexMatch,
+                "'$input' must not route its command, got $result")
+            assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
+        }
+
+        @Test
+        fun `a remind-that clause inside a larger request never routes its embedded command`() {
+            val result = router.route("tell me a joke and then remind me that I set an alarm for 7")
+            assertTrue(result !is RouteResult.NeedsSlot && result !is RouteResult.RegexMatch,
+                "the embedded alarm must not route, got $result")
+            assertTrue(spy.calls.none { it.contains("remind", ignoreCase = true) },
+                "the remind-that text must never reach the classifier: ${spy.calls}")
+        }
+
+        @Test
+        fun `a polite passive request about an alarm is not a framed question`() {
+            val result = router.route("could a 6am alarm be set for tomorrow")
+            assertTrue(!(result is RouteResult.FallThrough && result.frame == FallThroughFrame.Question),
+                "a request must not be framed as a question, got $result")
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} keeps its pre-PR route (commands stay commands)")
+        @ValueSource(strings = ["could you set an alarm for 7", "I need to set an alarm", "I need to set a timer for 5 minutes", "set a 7am alarm"])
+        fun `commands and the D7 clock statements keep their pre-PR routes`(input: String) {
+            assertNotFramed(input)
         }
     }
 }

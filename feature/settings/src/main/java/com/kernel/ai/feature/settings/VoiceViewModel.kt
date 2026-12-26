@@ -26,6 +26,8 @@ import java.util.Locale
 import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.engineAfterInflectCheck
 import com.kernel.ai.core.voice.inflectCheckPasses
+import com.kernel.ai.core.voice.INFLECT_CHECK_TIMED_OUT_MESSAGE
+import com.kernel.ai.core.voice.isInflectCheckTimeout
 import com.kernel.ai.core.voice.isInflectMemoryRefusal
 import com.kernel.ai.core.voice.inflectLowMemoryMessage
 import com.kernel.ai.core.voice.inflectSpeedCheckKey
@@ -269,7 +271,7 @@ internal fun aggregateInflectMicroAvailability(
 
     if (graphError != null) {
         val (model, state) = graphError
-        return (state as DownloadState.Error).toAvailability(model, hfAuth = false)
+        return (state as DownloadState.Error).toAvailability(model)
     }
     val frontendError = frontend as? VoicePackDownloadState.Error
     if (frontendError != null) {
@@ -381,6 +383,7 @@ class VoiceViewModel @Inject constructor(
     private val kokoroSpeedCheckCache: KokoroSpeedCheckCache,
     private val kokoroAutoCheck: KokoroAutoCheck,
     private val inflectMicroAutoCheck: InflectMicroAutoCheck,
+    private val inflectSettingsCheck: InflectSettingsCheck,
 ) : ViewModel() {
     /** Set once a Kokoro download is seen in progress, so only a finished download (not opening the screen) runs the check. */
     private var kokoroDownloadSeen = false
@@ -448,6 +451,35 @@ class VoiceViewModel @Inject constructor(
                     it.copy(
                         inflectSpeed = progress?.let { p -> KokoroSpeedUiState.Checking(p.run, p.runs) } ?: KokoroSpeedUiState.Idle,
                     )
+                }
+            }
+        }
+        viewModelScope.launch {
+            // The Settings Inflect check, possibly started by an earlier screen (#2840): a reopened card shows it running,
+            // and a check past its bound shows the retry, whichever screen started it.
+            inflectSettingsCheck.status.collect { status ->
+                if (status is InflectSettingsCheckStatus.Settled) {
+                    // Compared with the saved engine, not this screen's default: the preference may not have loaded yet (#2868).
+                    // Shown and acknowledged only when it matches; otherwise it stays for a visit where it does.
+                    val savedEngine = voiceOutputPreferences.selectedEngine.first()
+                    if (status.engineAfter != savedEngine) return@collect
+                    _uiState.update { it.copy(inflectSpeed = settledInflectSpeed(status.result, savedEngine)) }
+                    inflectSettingsCheck.acknowledgeSettled(status)
+                    return@collect
+                }
+                _uiState.update { state ->
+                    when (status) {
+                        is InflectSettingsCheckStatus.Running ->
+                            if (state.inflectSpeed is KokoroSpeedUiState.CannotRun) state
+                            else state.copy(inflectSpeed = KokoroSpeedUiState.Checking(status.run, status.runs))
+                        InflectSettingsCheckStatus.TimedOut ->
+                            state.copy(inflectSpeed = KokoroSpeedUiState.CannotRun(INFLECT_CHECK_TIMED_OUT_MESSAGE))
+                        // Handled above, against the saved engine.
+                        is InflectSettingsCheckStatus.Settled -> state
+                        InflectSettingsCheckStatus.Idle ->
+                            if (state.inflectSpeed is KokoroSpeedUiState.Checking && !autoInflectCheckShown) state.copy(inflectSpeed = KokoroSpeedUiState.Idle)
+                            else state
+                    }
                 }
             }
         }
@@ -985,27 +1017,15 @@ class VoiceViewModel @Inject constructor(
                 return@launch
             }
             _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Checking()) }
+            val work = inflectSettingsCheck.join(previous)
+            var appliedResult = false
             try {
-                val result = voiceSpeedCheckLock.withLock {
-                    when (val loadResult = chatModelLoader.ensureLoaded()) {
-                        ChatModelLoadResult.Loaded -> inflectMicroVoiceOutputController.measureSpeed { run, runs ->
-                            _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Checking(run, runs)) }
-                        }
-                        ChatModelLoadResult.NoModelDownloaded -> KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)
-                        is ChatModelLoadResult.Failed -> {
-                            Log.w(KOKORO_CHECK_LOG_TAG, "Inflect check: chat model failed to load", loadResult.cause)
-                            KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE)
-                        }
-                    }
-                }
+                // The result is applied before this caller leaves, so a first-time pass selects Inflect before any unload (#2840).
+                // The outcome always completes within INFLECT_CHECK_TIMEOUT_MS: at the bound it is the timed-out result.
+                val result = work.await().also { appliedResult = true }
                 applyInflectCheckResult(result, previous)
             } finally {
-                // Also runs when leaving Settings cancels the check, so a runner loaded only for the check is freed.
-                withContext(NonCancellable) {
-                    if (_uiState.value.selectedOutputEngine != VoiceOutputEngine.InflectMicroExperimental) {
-                        inflectMicroVoiceOutputController.unloadEngine()
-                    }
-                }
+                inflectSettingsCheck.leave(work, previous, applied = appliedResult)
             }
         }
     }
@@ -1015,8 +1035,8 @@ class VoiceViewModel @Inject constructor(
 
     private suspend fun applyInflectCheckResult(result: KokoroSpeedResult, previous: VoiceOutputEngine) {
         // The measurement is a fact even if the user changed the engine meanwhile, so the pass is stored either way.
-        // A memory refusal is no speed verdict (#2594): the stored pass is left as it is.
-        if (!isInflectMemoryRefusal(result)) {
+        // A memory refusal (#2594) or a timeout (#2840) is no speed verdict: the stored pass is left as it is.
+        if (!isInflectMemoryRefusal(result) && !isInflectCheckTimeout(result)) {
             voiceOutputPreferences.setInflectSpeedPass(if (inflectCheckPasses(result)) inflectSpeedCheckKey(context) else null)
         }
         val current = _uiState.value.selectedOutputEngine
@@ -1066,6 +1086,19 @@ class VoiceViewModel @Inject constructor(
         if (_uiState.value.selectedOutputEngine != VoiceOutputEngine.KokoroExperimental) {
             kokoroVoiceOutputController.unloadEngine("settings-release-kokoro-not-selected")
         }
+    }
+
+    /** What a reopened card shows for a check that finished with no screen waiting (#2868). A pass shows the selected engine. */
+    private fun settledInflectSpeed(result: KokoroSpeedResult, current: VoiceOutputEngine): KokoroSpeedUiState = when {
+        inflectCheckPasses(result) -> KokoroSpeedUiState.Idle
+        result is KokoroSpeedResult.Unavailable && result.memoryShort ->
+            KokoroSpeedUiState.Failed(stayingOn = VoiceOutputCopy.title(current), memoryShort = true, details = result.details)
+        result is KokoroSpeedResult.Unavailable -> KokoroSpeedUiState.CannotRun(result.message, result.details)
+        result is KokoroSpeedResult.Measured -> KokoroSpeedUiState.Failed(
+            stayingOn = VoiceOutputCopy.title(current),
+            details = speedCheckDetails(result, INFLECT_SELECT_MAX_MEDIAN_RTF),
+        )
+        else -> KokoroSpeedUiState.Idle
     }
 
     /** The numbers behind a speed fail: the memory the check read, and the median real-time factor it measured. */

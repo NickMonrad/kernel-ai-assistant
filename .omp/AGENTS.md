@@ -15,7 +15,7 @@ User input → Tier 2: QuickIntentRouter (regex + MiniLM, <5ms)
 |Arctic Embed M v1.5|768-dim RAG embeddings, sqlite-vec cosine indexes|Lazy on first RAG query|
 |all-MiniLM-L6-v2 int8|Zero-shot intent classifier|Lazy, null fallback|
 
-Backend fallback: NPU → GPU (Adreno 740) → CPU. Room is the canonical memory store. Short-term memory is the LiteRT KV cache, summarised recursively at 80% capacity.
+Backend fallback: NPU → GPU (Adreno 740) → CPU. Room is the canonical memory store. Short-term memory is the LiteRT KV cache. When it nears the window, the chat resets it and replays the fixed prompt plus the most recent turns that fit (a sliding window). The main trigger is a projected 75% of the window. Older turns stay in Room. RAG can surface them, but same-chat recall is weak today (#2875).
 
 Modules: `settings.gradle.kts` is the list; `.docs/agents/repo-map.md` says what each holds.
 
@@ -27,7 +27,7 @@ Modules: `settings.gradle.kts` is the list; `.docs/agents/repo-map.md` says what
 - FunctionGemma-270M is deprecated: do not load it at startup or wire new features to it.
 - `tryExecuteToolCall()`: an unknown skill or malformed JSON falls back to plain text, never a crash.
 - `safeTokenCount()` nudges powers-of-2 token counts down ~2.4% (Adreno reshape buffer bug); route token counts through it.
-- Context is managed by recursive summarisation, never truncated.
+- Context: history is trimmed only by the chat's reset paths: the projected-75% proactive reset, the turn-count cap, the tool-turn and pre-send fit checks, and overflow recovery. Each replays the fixed prompt plus the most recent turns that fit the `ContextWindowManager` budget. Dropped turns stay in Room and are not reliably recalled (#2875). Don't add other trimming paths. Compaction design: #1594.
 - SMS and email go through user-mediated `ACTION_SENDTO` with `smsto:`/`mailto:` URIs, never silent sends or generic share Intents.
 - Wasm is deferred (ADR-0018). When it lands, capabilities come only from Kotlin host bridge functions; no generic `fetch()`.
 - Regex must be Android ICU-compatible: JVM unit tests pass on syntax that crashes on device (#1968). See `.docs/agents/validation.md`.
@@ -53,7 +53,7 @@ Usage is limited. Follow these on every Jandal session and worker.
 
 ### Workers
 - For smaller work, use Paseo agents on the local Qwen4 model (`omp/llama.cpp/Qwen4-35B-A3B-UD-Q4_K_XL`; free; at most 2 at a time) first.
-- Use Claude Code Haiku 5.5 subagents (the jandal-worker agent) when both Qwen4 slots are busy, for work Qwen4 can't do, or after Qwen4 stalls twice on the same task.
+- Use Claude Code Haiku subagents (the jandal-worker agent) when both Qwen4 slots are busy, for work Qwen4 can't do, or after Qwen4 stalls twice on the same task.
 - Opus only for reviews, design and hard debugging. No Haiku-only reviews.
 - Fixes after a review go back to the agent that owns the PR. The coordinator coordinates and verifies, and does not make the fixes.
 
@@ -62,17 +62,17 @@ Usage is limited. Follow these on every Jandal session and worker.
 - Small review fixes: the coordinator checks them against the diff and merges without a re-review. Big fixes get another Opus round.
 - Medium and high risk keep follow-up rounds as needed. High risk: router, inference and model loading, permissions, anything that changes data or sends messages, release and signing.
 - If unsure of the tier, pick the higher one and say so in the PR body.
-- Merge: a clean independent review plus green CI, then squash-merge. No approval comment needed. Voice PRs also need listening or device evidence. Report merges to the owner.
+- Merge: a clean independent review plus green CI, then squash-merge (promotion and merge-back PRs: merge commit, see runbook Branches). No approval comment needed. Voice PRs also need listening or device evidence. Report merges to the owner.
 
 ## Branches, commits, PRs
 
 - Work in a task worktree, never a shared `main` checkout. Check `git branch --show-current` and `git worktree list` first; add one with `git worktree add ~/.omp/wt/<task-name> <branch>` only if needed.
-- Branch from `origin/main` as `<type>/<issue>-<short-name>` (e.g. `fix/2241-cancel-retry-voice-mode`). `docs/`, `refactor/` and `chore/` may omit the issue (see CONTRIBUTING.md).
+- Branch from `origin/dev` (hotfixes: `origin/main`) as `<type>/<issue>-<short-name>` (e.g. `fix/2241-cancel-retry-voice-mode`). `docs/`, `refactor/` and `chore/` may omit the issue (see CONTRIBUTING.md).
 - Commit: `type(#issue): short description`; types `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`.
-- PR body: `Closes #N`, risk tier, evidence (`.docs/agents/evidence-manifest.md`), and "Unrequested changes" (each change the issue, or with no issue the stated goal, did not ask for, or "None"). After opening, merge `main` if behind and check each CI job.
+- PR body: `Closes #N`, risk tier, evidence (`.docs/agents/evidence-manifest.md`), and "Unrequested changes" (each change the issue, or with no issue the stated goal, did not ask for, or "None"). PRs target `dev` (hotfixes: `main`). After opening, merge the base if behind and check each CI job.
 - No GitHub auto-merge. Merge per the Usage rules section above. End implementation handoffs with **Do not merge — wait for review.**
 - Review path: an independent Opus review (see Usage rules) plus repo evidence. Do not request GitHub Copilot Review; treat Copilot-generated reviews as non-authoritative.
-- CI publishes `app-debug.apk` to prerelease `pr-<number>` after each successful PR CI run (not for `ci-validation-only` PRs), and `debug-latest` from `main`. Both are standing-authorised. Production signing, release publishing and Play submission each need explicit approval.
+- CI publishes `app-debug.apk` to prerelease `pr-<number>` after each successful PR CI run (not for `ci-validation-only` PRs), and `debug-latest` from `dev`. Both are standing-authorised. Production signing, release publishing and Play submission each need explicit approval.
 
 ## Build and test
 
@@ -82,7 +82,7 @@ Usage is limited. Follow these on every Jandal session and worker.
 - When the issue or risk tier needs real-model device validation, run it and report the model and backend tested.
 - CI runs lint, unit tests, debug build and an androidTest compile only: no devices, no real models.
 - Instrumented runs on a phone: follow `.docs/agents/validation.md`, not a bare `connectedDebugAndroidTest`.
-- Devices (serials, house rules, lock protocol): `.docs/agents/risk-based-evidence-policy.md`. S23U is primary, S21 second; never the Honor. Disposable local test data is allowed for an approved test; never alter unrelated personal data or remote accounts without authorisation.
+- Devices (serials, house rules, lock protocol): `.docs/agents/risk-based-evidence-policy.md`. S23U is primary, S21 second; never the Honor. All Jandal data on the S21 and S23U is test data, and agents may change any setting there; restore settings and app permissions that affect later runs. Never uninstall or clear the Play build, never alter other apps' content, and never touch remote accounts without authorisation.
 - Evidence: CI generates it. Publish to `test-results` only when asked, under the **PR** number (`gh pr view --json number --jq .number`), never the issue number. See `.docs/agents/test-evidence-workflow.md`.
 - Output and search tools (`rtk`, `lsp`): `.docs/agents/validation.md`.
 
@@ -103,6 +103,7 @@ Paths are under `.docs/agents/` unless shown. Read one when its trigger applies:
 - Several valid approaches: `decision-heuristics.md`; finding files: `repo-map.md`
 - New screen or UI pattern: `docs/UX_PATTERNS.md`; model-facing screens: `docs/model-availability-ux-patterns.md`
 - Skills: `docs/agents/skill-reference.md`; save-memory routing: `docs/agents/save-memory-routing.md`; thinking mode: `docs/agents/thinking-mode.md`
+- Planning a build, triaging a bug, cutting a release: `docs/BUILD_PROCESS.md`
 - Filing issues: `docs/agents/issue-hygiene.md`; domain terms: `GLOSSARY.md` (use these names in issues and docs)
 - Specs, ADRs, roadmap: `docs/SPEC_INDEX.md`, `docs/adr/`, `docs/ROADMAP.md`
 - Writing or fixing code (router especially): `quality-rules.md`

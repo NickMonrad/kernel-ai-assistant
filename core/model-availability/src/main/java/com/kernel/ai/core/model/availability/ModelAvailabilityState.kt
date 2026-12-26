@@ -9,7 +9,7 @@ package com.kernel.ai.core.model.availability
  * States:
  * - [Ready]: Model is on disk and ready for inference.
  * - [Preparing]: Download is in progress or auto-queued.
- * - [ActionRequired]: User must take an action (sign in, accept licence, etc.).
+ * - [ActionRequired]: User must take an action (accept licence, etc.).
  * - [Unavailable]: Model cannot be used on this device or at this time.
  */
 sealed class ModelAvailabilityState {
@@ -25,7 +25,6 @@ sealed class ModelAvailabilityState {
 }
 
 sealed class ActionReason {
-    data object SignInRequired : ActionReason()
     data object LicenseRequired : ActionReason()
     data class AccessApprovalRequired(val providerName: String) : ActionReason()
     data object ApprovalPending : ActionReason()

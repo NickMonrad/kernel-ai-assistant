@@ -9,7 +9,6 @@ import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
-import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.ModelDownloadManager
@@ -52,9 +51,12 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.skills.slot.SlotValidationResult
+import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
+import com.kernel.ai.core.voice.SILENCE_MESSAGE_NO_SPEECH
 import com.kernel.ai.core.voice.SpeechStopCoordinator
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceInputController
+import com.kernel.ai.core.voice.VoiceNotice
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceCaptureMode
@@ -63,6 +65,7 @@ import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -137,7 +140,6 @@ class ChatViewModelLockedActionTest {
     private val chatPreferences: ChatPreferences = mockk(relaxed = true)
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val intentRecoveryOrchestrator: IntentRecoveryOrchestrator = mockk(relaxed = true)
-    private val authRepository: HuggingFaceAuthRepository = mockk(relaxed = true)
     private val suggester: PlaceDidYouMeanSuggester = mockk()
     private val voiceInputEvents = MutableSharedFlow<VoiceInputEvent>()
     private val voiceOutputEvents = MutableSharedFlow<VoiceOutputEvent>()
@@ -254,7 +256,6 @@ class ChatViewModelLockedActionTest {
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
-        every { authRepository.isAuthenticated } returns MutableStateFlow(false)
 
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
@@ -310,6 +311,7 @@ class ChatViewModelLockedActionTest {
     @AfterEach
     fun tearDown() {
         LockedActionGate.install(locked = { false }, optIn = { false })
+        LockedActionGate.clock = { System.currentTimeMillis() }
         LockedActionGate.cancelPending()
         Dispatchers.resetMain()
         unmockkStatic(Log::class)
@@ -324,7 +326,6 @@ class ChatViewModelLockedActionTest {
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
-        authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,
         conversationRepository = conversationRepository,
@@ -784,15 +785,15 @@ class ChatViewModelLockedActionTest {
         assertEquals(LockedActionGate.HANDOFF_DETAIL, (held as SkillResult.Failure).technicalDetail)
     }
 
-    private fun speakReplies() {
+    private fun speakReplies(spokenResponses: Boolean = true) {
         every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
-        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(spokenResponses)
     }
 
     /** The hand-off chat: asks the held question for [HANDOFF_QUERY], spoken. */
-    private fun TestScope.askedInHandoffChat(conversationId: String = "conv-hold"): ChatViewModel {
+    private fun TestScope.askedInHandoffChat(conversationId: String = "conv-hold", spokenResponses: Boolean = true): ChatViewModel {
         optInNow = true
-        speakReplies()
+        speakReplies(spokenResponses)
         prompts.clear()
         intentCalls.clear()
         scriptModel("Sure, I removed it.")
@@ -891,6 +892,223 @@ class ChatViewModelLockedActionTest {
         coVerify { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == LockedActionReplies.CANCELLED }) }
         assertFalse(LockedActionGate.isHeldIn("conv-hold"))
         assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
+    }
+
+    /** #2837: a silent capture on the chat mic, the error the chat mic emits when nothing was heard. */
+    private suspend fun TestScope.silentChatCapture() {
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = SILENCE_MESSAGE_NO_SPEECH,
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+    }
+
+    @Test
+    fun `silence on a held question re-asks once, then the second silence cancels it (#2837)`() = runTest(dispatcher) {
+        useFakeHoldClock()
+        val vm = askedInHandoffChat()
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        vm.startVoiceInput()
+        runCurrent()
+        silentChatCapture()
+
+        // The first silence speaks "Sorry, I didn't catch that." with the question, then reopens the mic.
+        val reAsk = "Sorry, I didn't catch that. $HELD_QUESTION"
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(reAsk))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        assertTrue(LockedActionGate.isHeldIn("conv-hold"), "the re-ask keeps the hold live")
+        coVerify(exactly = 2) { voiceInputController.startListening(any()) }
+        coVerify { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == reAsk }) }
+
+        // The second silence cancels with the cancel text, and nothing runs.
+        silentChatCapture()
+        advanceUntilIdle()
+        assertFalse(LockedActionGate.isHeldIn("conv-hold"), "the second silence cancels the hold")
+        assertTrue(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
+        assertTrue(prompts.isEmpty(), "silence never reaches the model")
+        assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
+    }
+
+    @Test
+    fun `a no after silence cancelled the held question is answered without the model (#2837)`() = runTest(dispatcher) {
+        val vm = askedInHandoffChat()
+        assertTrue(LockedActionGate.answerNotHeard())
+        advanceUntilIdle()
+        prompts.clear()
+
+        send(vm, "no")
+        advanceUntilIdle()
+
+        assertTrue(prompts.isEmpty(), "a no after a cancelled hold must not reach the model")
+        assertTrue(vm.getConversationAsText().contains("You: no"), vm.getConversationAsText())
+        assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
+    }
+
+    @Test
+    fun `a yes after silence cancelled the held question says it timed out and never reaches the model (#2837)`() = runTest(dispatcher) {
+        val vm = askedInHandoffChat()
+        assertTrue(LockedActionGate.answerNotHeard())
+        advanceUntilIdle()
+        prompts.clear()
+
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        assertTrue(prompts.isEmpty(), "a yes after a cancelled hold must not reach the model")
+        assertTrue(vm.getConversationAsText().contains(LockedActionReplies.LAPSED), vm.getConversationAsText())
+        assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
+    }
+
+    /** #2837: holds time on a fake clock, with the answer mic open so no lapse timer runs. Reset in tearDown. */
+    private var fakeNow = 0L
+
+    private fun useFakeHoldClock() {
+        fakeNow = 1_000_000L
+        LockedActionGate.install(locked = { lockedNow }, optIn = { optInNow }, openAnswerMic = { true })
+        LockedActionGate.clock = { fakeNow }
+    }
+
+    @Test
+    fun `silence re-asks, the hold lapses before the second silence, and that silence cancels and closes it (#2837)`() =
+        runTest(dispatcher) {
+            useFakeHoldClock()
+            val vm = askedInHandoffChat()
+            coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+            vm.startVoiceInput()
+            runCurrent()
+            silentChatCapture()
+            val reAsk = "Sorry, I didn't catch that. $HELD_QUESTION"
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(reAsk))
+            runCurrent()
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            advanceUntilIdle()
+            coVerify { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == reAsk }) }
+
+            // The re-ask used the time, the hold lapses, and only then does the second silence arrive.
+            fakeNow += LockedActionGate.PENDING_MS + 1
+            silentChatCapture()
+            advanceUntilIdle()
+
+            assertFalse(LockedActionGate.isHeldIn("conv-hold"), "the lapsed hold is not live")
+            assertTrue(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
+            assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
+            // The cancel closed the hold, so a later no is answered without the model.
+            prompts.clear()
+            send(vm, "no")
+            advanceUntilIdle()
+            assertTrue(prompts.isEmpty(), "a no after the lapsed silence must not reach the model")
+        }
+
+    @Test
+    fun `silence with less than the chat re-ask budget left cancels without a re-ask (#2837)`() = runTest(dispatcher) {
+        useFakeHoldClock()
+        val vm = askedInHandoffChat()
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        vm.startVoiceInput()
+        runCurrent()
+        fakeNow += LockedActionGate.PENDING_MS - LockedActionGate.CHAT_REASK_MIN_HOLD_MS + 1
+
+        silentChatCapture()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+        assertFalse(LockedActionGate.isHeldIn("conv-hold"))
+        assertTrue(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
+    }
+
+    @Test
+    fun `silence handed off to asr4all cancels without a re-ask (#2837)`() = runTest(dispatcher) {
+        useFakeHoldClock()
+        val notices = MutableSharedFlow<VoiceNotice>(replay = 1)
+        every { voiceInputController.notices } returns notices
+        val vm = askedInHandoffChat()
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        vm.startVoiceInput()
+        runCurrent()
+        notices.tryEmit(VoiceNotice(1L, "Switched to the backup recogniser."))
+
+        silentChatCapture()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+        assertFalse(LockedActionGate.isHeldIn("conv-hold"))
+        assertTrue(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
+    }
+
+    @Test
+    fun `a hold that just lapses in chat, with no timer, answers a later no without the model (#2837)`() = runTest(dispatcher) {
+        useFakeHoldClock()
+        val vm = askedInHandoffChat()
+        fakeNow += LockedActionGate.PENDING_MS + 1
+        prompts.clear()
+
+        send(vm, "no")
+        advanceUntilIdle()
+
+        assertTrue(prompts.isEmpty(), "a no after a plain lapse must not reach the model")
+        assertTrue(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
+    }
+
+    @Test
+    fun `a message that is not yes or no ends the closed window, so a later yes reaches the model (#2837)`() = runTest(dispatcher) {
+        val vm = askedInHandoffChat()
+        assertTrue(LockedActionGate.answerNotHeard())
+        advanceUntilIdle()
+        scriptModel("Okay.")
+        send(vm, "tell me a joke")
+        advanceUntilIdle()
+        prompts.clear()
+
+        send(vm, "yes")
+        advanceUntilIdle()
+
+        assertFalse(vm.getConversationAsText().contains(LockedActionReplies.LAPSED), vm.getConversationAsText())
+        assertTrue(prompts.isNotEmpty(), "the later yes is an ordinary message and reaches the model")
+    }
+
+    @Test
+    fun `a closed hold only answers a yes or no in the conversation that asked (#2837)`() = runTest(dispatcher) {
+        askedInHandoffChat()
+        assertTrue(LockedActionGate.answerNotHeard())
+        advanceUntilIdle()
+        scriptModel("Okay.")
+        prompts.clear()
+        val other = createViewModel(conversationId = "conv-other")
+        advanceUntilIdle()
+
+        other.submitInitialQueryIfNeeded("no", speakResponse = false)
+        advanceUntilIdle()
+
+        assertTrue(prompts.isNotEmpty(), "a no in another conversation is not the closed hold's answer")
+    }
+
+    @Test
+    fun `silence after a closed hold takes the command retry, not a second cancel line (#2837 F1)`() = runTest(dispatcher) {
+        val vm = askedInHandoffChat()
+        assertTrue(LockedActionGate.answerNotHeard())
+        advanceUntilIdle()
+        assertEquals(1, Regex(Regex.escape(LockedActionReplies.CANCELLED)).findAll(vm.getConversationAsText()).count())
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        vm.startVoiceInput()
+        runCurrent()
+
+        silentChatCapture()
+        advanceUntilIdle()
+
+        assertEquals(
+            1,
+            Regex(Regex.escape(LockedActionReplies.CANCELLED)).findAll(vm.getConversationAsText()).count(),
+            "the cancel line is said once",
+        )
+        coVerify { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == "Sorry, I didn't catch that. Please try again." }) }
     }
 
     @Test
@@ -1057,5 +1275,43 @@ class ChatViewModelLockedActionTest {
 
         assertTrue(intentCalls.count { it["intent_name"] == "remove_important_date" } == 1, "$intentCalls")
         assertFalse(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
+    }
+
+    private fun TestScope.cancelLineChat(spokenResponses: Boolean, conversationId: String = "conv-hold"): ChatViewModel =
+        askedInHandoffChat(conversationId, spokenResponses)
+
+    // #2858: the lock-screen overlay speaks the cancel line itself before it closes; the chat shows it and does not speak it.
+
+    @Test
+    fun `an overlay-spoken cancel line is shown once and not spoken again by the chat (#2858)`() = runTest(dispatcher) {
+        val vm = cancelLineChat(spokenResponses = true)
+        clearMocks(voiceOutputController, answers = false)
+
+        assertTrue(LockedActionGate.answerNotHeard(overlaySpeaksCancel = true))
+        runCurrent()
+
+        assertEquals(1, Regex(Regex.escape(LockedActionReplies.CANCELLED)).findAll(vm.getConversationAsText()).count())
+        coVerify(exactly = 0) { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == LockedActionReplies.CANCELLED }) }
+    }
+
+    @Test
+    fun `a chat-spoken cancel line is still spoken by the chat when the overlay does not speak it (#2858)`() = runTest(dispatcher) {
+        cancelLineChat(spokenResponses = true)
+        clearMocks(voiceOutputController, answers = false)
+
+        assertTrue(LockedActionGate.answerNotHeard())
+        runCurrent()
+
+        coVerify(exactly = 1) { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == LockedActionReplies.CANCELLED }) }
+    }
+
+    @Test
+    fun `a Home press with no cancel line still stops speech (#2858)`() = runTest(dispatcher) {
+        val vm = cancelLineChat(spokenResponses = true)
+        clearMocks(voiceOutputController, answers = false)
+
+        vm.onScreenStopped(screenOff = false)
+
+        verify(exactly = 1) { voiceOutputController.stop() }
     }
 }

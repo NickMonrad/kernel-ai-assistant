@@ -235,4 +235,29 @@ class VoicePresynthesisTest {
         assertTrue(releases.isEmpty())
         presynthesis.discard()
     }
+
+    @Test
+    fun `a streamed data-change claim holds nothing when the user asked for a change (#2864)`() = runTest {
+        val presynthesis = VoicePresynthesis(controller, this)
+        presynthesis.startTurn(userAskedForDataChange = true)
+
+        presynthesis.onStreamedText("Done, I've forgotten your test pet's name, and it is gone from my memory for good now. Anything else?", eligible = true, toolCalled = false)
+        advanceUntilIdle()
+
+        assertTrue(queued.isEmpty())
+        assertTrue(releases.isEmpty())
+        presynthesis.discard()
+    }
+
+    @Test
+    fun `the same streamed sentence is held when the user asked for no change (#2864)`() = runTest {
+        val presynthesis = VoicePresynthesis(controller, this)
+        presynthesis.startTurn(userAskedForDataChange = false)
+
+        presynthesis.onStreamedText("Done, I've forgotten your test pet's name, and it is gone from my memory for good now. Anything else?", eligible = true, toolCalled = false)
+        advanceUntilIdle()
+
+        assertTrue(queued.isNotEmpty())
+        presynthesis.discard()
+    }
 }

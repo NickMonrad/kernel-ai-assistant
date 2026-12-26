@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -58,6 +57,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -157,6 +157,22 @@ fun ConversationListScreen(
     LaunchedEffect(unpinnedConversations) { if (!dragInProgress) localUnpinned = unpinnedConversations }
 
     val lazyListState = rememberLazyListState()
+
+    // #2886: the lazy list keeps its scroll anchor across navigation, so a conversation inserted above the first
+    // visible row lands out of view. When a conversation is added to the active list, show the top of the list.
+    // Leaving search or the archived view changes the visible set and can scroll to the top on return; accepted.
+    // Relies on the flows staying subscribed for WhileSubscribed(5_000) across short visits (see ConversationListViewModel).
+    val activeConversationIds: Set<String>? = remember(pinnedConversations, unpinnedConversations, showArchived, searchQuery) {
+        if (showArchived || searchQuery.isNotBlank()) null
+        else (pinnedConversations + unpinnedConversations).mapTo(mutableSetOf()) { it.id }
+    }
+    var knownActiveIds by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(activeConversationIds) {
+        val current = activeConversationIds ?: return@LaunchedEffect
+        val added = newConversationIds(knownActiveIds, current)
+        knownActiveIds = current
+        if (added.isNotEmpty() && !dragInProgress) lazyListState.animateScrollToItem(0)
+    }
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
         val fromKey = from.key as? String ?: return@rememberReorderableLazyListState
         val toKey = to.key as? String ?: return@rememberReorderableLazyListState
@@ -489,6 +505,11 @@ fun ConversationListScreen(
                                                     pendingDelete = conversation
                                                     contextMenuTarget = null
                                                 },
+                                                onTogglePin = {
+                                                    viewModel.togglePin(conversation.id)
+                                                    contextMenuTarget = null
+                                                },
+                                                isPinned = conversation.pinned,
                                             )
                                         },
                                     )
@@ -560,6 +581,11 @@ fun ConversationListScreen(
                                                     pendingDelete = conversation
                                                     contextMenuTarget = null
                                                 },
+                                                onTogglePin = {
+                                                    viewModel.togglePin(conversation.id)
+                                                    contextMenuTarget = null
+                                                },
+                                                isPinned = conversation.pinned,
                                             )
                                         },
                                     )
@@ -716,11 +742,19 @@ private fun ConversationContextMenuItems(
     onArchiveRequest: () -> Unit,
     onRestore: () -> Unit,
     onDelete: () -> Unit,
+    onTogglePin: (() -> Unit)? = null,
+    isPinned: Boolean = false,
 ) {
     if (showArchived) {
         DropdownMenuItem(text = { Text("Restore") }, onClick = onRestore)
     } else {
         DropdownMenuItem(text = { Text("Rename") }, onClick = onRename)
+        if (onTogglePin != null) {
+            DropdownMenuItem(
+                text = { Text(if (isPinned) "Unpin" else "Pin") },
+                onClick = onTogglePin,
+            )
+        }
         DropdownMenuItem(text = { Text("Archive") }, onClick = onArchiveRequest)
     }
     DropdownMenuItem(
@@ -881,7 +915,7 @@ private fun ConversationListItem(
         headlineContent = {
             Text(
                 text = conversation.title ?: "New conversation",
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 color = if (showArchived) MaterialTheme.colorScheme.onSurfaceVariant
                         else MaterialTheme.colorScheme.onSurface,
@@ -910,13 +944,12 @@ private fun ConversationListItem(
         trailingContent = if (!isInSelectionMode) {
             {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!showArchived && onTogglePin != null) {
+                    if (!showArchived && conversation.pinned && onTogglePin != null) {
                         IconButton(onClick = onTogglePin) {
                             Icon(
-                                imageVector = if (conversation.pinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
-                                contentDescription = if (conversation.pinned) "Unpin" else "Pin",
-                                tint = if (conversation.pinned) MaterialTheme.colorScheme.primary
-                                       else MaterialTheme.colorScheme.outline,
+                                imageVector = Icons.Default.PushPin,
+                                contentDescription = "Unpin",
+                                tint = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
@@ -929,7 +962,7 @@ private fun ConversationListItem(
                                 .pointerInput(Unit) {
                                     detectTapGestures(onLongPress = { /* absorb — prevent combinedClickable from firing */ })
                                 }
-                                .padding(horizontal = 4.dp),
+                                .minimumInteractiveComponentSize(),
                         )
                     }
                     if (onMoreClick != null) {
@@ -982,3 +1015,11 @@ private fun formatTimestamp(millis: Long): String = JandalDateTimeFormat.formatW
     Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDateTime(),
     DateTimeDisplaySettings.current(),
 )
+
+/**
+ * Ids in [current] that were not in [previous]. A null or empty [previous] adds nothing: it is the list's first
+ * emission (the flows start empty), so opening the list, or returning after process death with its scroll position
+ * restored, never scrolls. Removals add nothing (#2886).
+ */
+internal fun newConversationIds(previous: Set<String>?, current: Set<String>): Set<String> =
+    if (previous.isNullOrEmpty()) emptySet() else current - previous

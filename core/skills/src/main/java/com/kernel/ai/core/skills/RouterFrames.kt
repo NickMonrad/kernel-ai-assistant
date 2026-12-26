@@ -33,7 +33,7 @@ internal object RouterFrames {
      * not negations, because "forget" is not a command verb here.
      */
     private val NEGATED_COMMAND_HEAD_RE = Regex(
-        """^(?:(?:so|but|oh|um|well|and|no|nah|ok|okay|hey|please)[,]?\s+)?(?:(?:why|how\s+come)\s+(?:you\s+)?(?:(?:didn|won|can|haven|hasn|wouldn|couldn)['’]?t|did\s+not|will\s+not|can\s+not|could\s+not|would\s+not|have\s+not|has\s+not)\s+(?:you\s+)?|(?:(?:i|you|it|we|he|she|they|jandal)\s+)?(?:(?:still|just)\s+)?(?:can['’]?t|can\s+not|cannot|won['’]?t|didn['’]?t|did\s+not|doesn['’]?t|does\s+not|don['’]?t|do\s+not|isn['’]?t|is\s+not|aren['’]?t|are\s+not|wasn['’]?t|was\s+not|shouldn['’]?t|wouldn['’]?t|couldn['’]?t|haven['’]?t|hasn['’]?t|have\s+not|has\s+not|never|not|(?:it|you|we|they)['’]?s\s+not|(?:you|we|they)['’]?re\s+not|i['’]?m\s+not|i['’]?ve\s+not|you['’]?ve\s+not)\s+(?:(?:just|also|even|really|actually|ever|yet|be|have|been)\s+|(?:want|wanted|need|needed)\s+(?:(?:you|me|us)\s+)?to\s+)*)""" +
+        """^(?:(?:so|but|oh|um|well|and|no|nah|ok|okay|hey|please)[,]?\s+)?(?:(?:why|how\s+come)\s+(?:you\s+)?(?:(?:didn|won|can|haven|hasn|wouldn|couldn)['’]?t|did\s+not|will\s+not|can\s+not|could\s+not|would\s+not|have\s+not|has\s+not)\s+(?:you\s+)?|(?:(?:i|you|it|we|he|she|they|jandal)\s+)?(?:(?:still|just)\s+)?(?:can['’]?t|can\s+not|cannot|won['’]?t|didn['’]?t|did\s+not|doesn['’]?t|does\s+not|don['’]?t|do\s+not|isn['’]?t|is\s+not|aren['’]?t|are\s+not|wasn['’]?t|was\s+not|shouldn['’]?t|wouldn['’]?t|couldn['’]?t|haven['’]?t|hasn['’]?t|have\s+not|has\s+not|never|no\s+need\s+to|not|(?:it|you|we|they)['’]?s\s+not|(?:you|we|they)['’]?re\s+not|i['’]?m\s+not|i['’]?ve\s+not|you['’]?ve\s+not)\s+(?:(?:just|also|even|really|actually|ever|yet|be|have|been)\s+|(?:want|wanted|need|needed)\s+(?:(?:you|me|us)\s+)?to\s+)*)""" +
             """(?:set|sets|setting|create|created|creating|add|added|adding|make|made|making|start|started|starting|schedule|scheduled|scheduling|book|booked|booking|remind|reminded|reminding|reminds|cancel|cancels|cancelled|canceled|cancelling|canceling|delete|deleted|deleting|remove|removed|removing|clear|cleared|clearing|dismiss|dismissed|dismissing|stop|stopped|stopping|turn|turned|turning|switch|switched|switching|enable|enabled|enabling|disable|disabled|disabling|text|texted|texting|send|sent|sending|call|called|calling|ring|ringing|dial|dialed|dialled|dialing|dialling|play|played|playing|open|opened|opening|save|saved|saving|note|noted|noting|log|logged|logging|remember|remembered|remembering)\b""",
         RegexOption.IGNORE_CASE,
     )
@@ -47,6 +47,8 @@ internal object RouterFrames {
         """^(?:(?:i|we)(?:['’]ve|\s+have|\s+had)?\s+(?:(?:already|just|also|now|finally|did)\s+)*""" +
             """(?:set|cancell?ed|stopped|deleted|removed|dismissed|cleared|turned\s+off|switched\s+off|started|ended|paused|reset|silenced)""" +
             """\s+(?:\S+\s+){0,6}?(?:alarms?|timers?|countdowns?|reminders?)\b""" +
+            """|(?:(?:already|just|also|now|finally)\s+)*(?:cancell?ed|deleted|removed|dismissed|cleared|stopped|turned\s+off|got\s+rid\s+of)""" +
+            """\s+(?:(?!(?:set|add|create|make|start|schedule|book|remind)\b)\S+\s+){0,6}?(?:alarms?|timers?|countdowns?|reminders?)\b(?!.*\b(?:set|add|create|make|start|schedule|book|remind)\b)""" +
             """|my\s+(?:alarm|timer|reminder|countdown)s?\s+(?:is|are|was|were|has\s+been|have\s+been)\b)""",
         RegexOption.IGNORE_CASE,
     )
@@ -69,7 +71,7 @@ internal object RouterFrames {
         "(?:(?:just|also|really|ever|now|still|even|actually|please|quickly|definitely|seriously)\\s+|go\\s+ahead\\s+and\\s+)*"
 
     /** Command verbs that start a command clause. Shared by the question head and the joined-command check (H2). */
-    private const val COMMAND_HEAD =
+    internal const val COMMAND_HEAD =
         "set|setting|cancel|cancelling|stop|stopping|delete|remove|clear|dismiss|add|create|make|start|book|schedule|" +
             "remind|text|send|call|play|turn|switch|enable|disable|save|note|write|reset|pause|end|ring|dial|message|" +
             "email|open|navigate|wake|lock|unlock|tell|find|check|show|get\\s+rid"
@@ -81,6 +83,94 @@ internal object RouterFrames {
             """(?:$COMMAND_HEAD)\b""",
         RegexOption.IGNORE_CASE,
     )
+
+    /**
+     * Frame 4 (#2769): a question about a timer. An interrogative lead ("is", "are", "would", "could", "will", "why is",
+     * "how long is", "what is", "what's"), then "a <duration> timer" or "a timer for <duration>". The tail after the
+     * timer ("enough for rice", "too long") is not read. A command after it is a separator plus a command head, which the
+     * joined check catches. The duration is digits or written-out words, read as the set_timer patterns read it.
+     */
+    private const val TIMER_QUESTION_LEAD =
+        """^(?:(?:why\s+)?(?:is|are|would|could|will|was)|how\s+long\s+(?:is|would|will)|what\s+(?:is|would)|what['’]s)\s+(?:it\s+)?"""
+    private const val TIMER_QUESTION_DURATION =
+        """(?:\d+|half\s+an\s+hour|(?:$WRITTEN_TENS)(?:[\s-]+(?:$WRITTEN_UNITS))?|$WRITTEN_TEENS|ten|$WRITTEN_UNITS|an?)""" +
+            """(?:\s*|-)(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\b"""
+    private const val TIMER_QUESTION_NOUN = """(?:(?:a|an|the|my|this|that|one)\s+)(?:[a-z]+\s+)?timer\b"""
+
+    /** A clock time or a short clock reading: "7am", "7:30 pm", "6:30". Used by the alarm and reminder question frames. */
+    private const val QUESTION_CLOCK = """(?:\d{1,2}(?::\d{2})?\s*[ap]\.?m\b\.?|\d{1,2}:\d{2}\b)"""
+
+    private val QUESTION_ABOUT_TIMER_RES = listOf(
+        Regex(TIMER_QUESTION_LEAD + "(?:(?:a|an|the|my|this|that|one)\\s+)?" + TIMER_QUESTION_DURATION + "\\s+(?:[a-z]+\\s+)?timers?\\b", RegexOption.IGNORE_CASE),
+        Regex(TIMER_QUESTION_LEAD + TIMER_QUESTION_NOUN + "\\s+for\\s+" + TIMER_QUESTION_DURATION, RegexOption.IGNORE_CASE),
+    )
+
+    /** ADR-0023 noun-phrase question frame (#2787, owner 19 Dec 2026). Not for polite passive requests (see [POLITE_PASSIVE_RE]). */
+    private val NOUN_PHRASE_QUESTION_RES = listOf(
+        // ADR-0023 noun-phrase question frame (#2787, owner 19 Dec 2026): an interrogative lead, a determiner, a clock
+        // value, then an alarm or reminder noun: "is a 7am alarm too early", "would a 6am alarm be too early".
+        Regex(TIMER_QUESTION_LEAD + "(?:a|an|the|my|this|that|one)\\s+" + QUESTION_CLOCK + "\\s+(?:[a-z]+\\s+)?(?:alarms?|reminders?)\\b", RegexOption.IGNORE_CASE),
+        // The slot-then-tail shape: "is 6:30 too early for an alarm", "is 20 minutes too long for a timer".
+        Regex(
+            TIMER_QUESTION_LEAD + "(?:$QUESTION_CLOCK|$TIMER_QUESTION_DURATION)\\s+(?:too\\s+(?:early|late|long|short)|early|late)\\s+for\\s+" +
+                "(?:an?|the|my)\\s+(?:alarms?|timers?|reminders?)\\b",
+            RegexOption.IGNORE_CASE,
+        ),
+    )
+
+    /**
+     * A status question about one of the user's own timers, with its duration ("is my 20 minute timer finished", "how
+     * long is my 20 minute timer", "what's the 20 minute timer at"). Its group 1 is the tail after the timer noun. It is
+     * read by [timerStatusRead] and routes to get_timer_remaining. A tail that is anything else stays a framed question.
+     */
+    private val TIMER_STATUS_RE = Regex(
+        TIMER_QUESTION_LEAD + "(?:my|the|this|that)\\s+" + TIMER_QUESTION_DURATION + "\\s+(?:[a-z]+\\s+)?timer\\b(.*)$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val STATUS_TAIL_RE = Regex(
+        """^(?:(?:still\s+)?(?:running|going|left|remaining|finished|done|up|over|ready|at|off|gone\s+off))?(?:\s+(?:yet|now))?\s*[.?!]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [clause] is a timer status question (see [TIMER_STATUS_RE]): a read, not a command, and never a framed question. */
+    fun timerStatusRead(clause: String): Boolean {
+        val match = TIMER_STATUS_RE.matchEntire(withoutAdjunct(clause).trim()) ?: return false
+        return STATUS_TAIL_RE.matches(match.groupValues[1].trim())
+    }
+
+    /**
+     * A polite passive request ("could a 6am alarm be set for tomorrow", "can it be added to my list"): a request, not a
+     * question. It never becomes a framed Question (#2634 review, LOW).
+     */
+    private val POLITE_PASSIVE_RE = Regex(
+        """^(?:could|can|would|will)\s+.*\bbe\s+(?:set|added|made|created|scheduled|booked|moved|cancelled|canceled|deleted|removed|stopped|started)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Frame 5 head for "remind me that <statement>" (#2744): a memory or a fall-through, never a command. */
+    private val REMIND_THAT_HEAD_RE = Regex(
+        """^$REMIND_THAT_LEADS(?:remind\s+(?:me|us)\s*,?\s*that\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The remind-that clause anywhere in a text (after a separator, or inside a larger request). */
+    private val REMIND_THAT_ANYWHERE_RE = Regex("""\bremind\s+(?:me|us)\s*,?\s*that\b""", RegexOption.IGNORE_CASE)
+
+    /** True when [text] holds a "remind me that" clause anywhere (#2634 review round 2): its embedded command never routes. */
+    fun containsRemindThat(text: String): Boolean = REMIND_THAT_ANYWHERE_RE.containsMatchIn(text)
+
+    /** True when [clause] starts with "remind me that" (after an adjunct): a framed statement (#2744). */
+    fun isRemindThat(clause: String): Boolean = REMIND_THAT_HEAD_RE.containsMatchIn(withoutAdjunct(clause).trim())
+
+    /**
+     * The lead words that may come before "remind me that" (#2634 review round 2): "don't forget to", "remember to",
+     * "I need you to", "can / could / would you", "please", "Jandal", "hey" and the connectors. Each is optional and may
+     * repeat, so a lead the router already strips and one it does not are both covered by one pattern.
+     */
+    private const val REMIND_THAT_LEADS =
+        "(?:(?:(?:don['’]?t\\s+forget|remember|i\\s+need\\s+you|(?:can|could|would|will)\\s+you|please|jandal|hey|so|and|then|ok|okay|um|to)" +
+            "(?:\\s+to)?\\s*,?\\s+)*)"
 
     /** The debug-only settings key that bypasses the frame steps (ADR-0023 migration). Set to 1 with adb to compare. */
     const val BYPASS_SETTING = "jandal_router_frames_bypass"
@@ -114,6 +204,160 @@ internal object RouterFrames {
     /** True when [payload] (frame 3, D7) starts with a clock verb, so a clock match begins at its first token. */
     fun startsWithClockVerb(payload: String): Boolean = CLOCK_PAYLOAD_HEAD_RE.containsMatchIn(payload.trim())
 
+    /** #2815: a wh-question about acting ("what time should I turn on the heater", "what should I set"). A Question frame. */
+    private val WH_QUESTION_ACTING_RE = Regex(
+        """^(?:what|which|when|where|why|how)\s+(?:[a-z']+\s+){0,3}?(?:should|would|could|can|do|shall)\s+i\s+$CAN_I_ADVERB(?:$COMMAND_HEAD)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #2815: a search or ask wrapped round a how/what question ("search for how to turn on the oven"). A Question frame. */
+    private val SEARCH_HOW_RE = Regex(
+        """^(?:(?:can|could|would)\s+you\s+|please\s+)?(?:search|look|google|find|ask)\s+(?:(?:for|up|out|on)\s+)*(?:how|what|when|where|why|whether|if)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #2811: a reminder item that carries a set or start timer command after "and" ("... and set a timer for 10 minutes"). */
+    private val JOINED_TIMER_ITEM_RE = Regex(
+        """\band\s+(?:set|start)\s+(?:(?:a|an|the|my)\s+)?(?:[^\s,;.]+\s+){0,3}?(?:timers?|countdowns?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when a reminder [text] joins a timer command to its item ("... and set a timer for 10 minutes"). Such a reminder falls through. */
+    fun joinedTimerItem(text: String): Boolean = JOINED_TIMER_ITEM_RE.containsMatchIn(text)
+
+    /** One reminder head read by [cleanReminderHead]: the item, and the clock time when the head gives one. */
+    data class CleanHead(val item: String, val time: String?)
+
+    private val BARE_HOUR_RANGE_HEAD_RE = Regex(
+        """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:at|by)\s+(\d{1,2})\s+to\s+\d{1,2}(?:\s*[ap]\.?m\b\.?)?\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val SPOKEN_MINUTE_HEAD_RE = Regex(
+        """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:at|by)\s+((?:quarter|fifteen|twenty(?:[\s-]five)?|twenty|ten|five)\s+to\s+\S+)\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TASK_DATE_OR_JOIN_RE = Regex(
+        """\b(?:on|by|at|next|this|today|tomorrow|tonight|and|or|then|but|so|also)\b|\d""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** A tail with a day, a time word, a minute phrase or a self-correction is not a plain dropped tail: the framed reader keeps it. */
+    private val TAIL_UNSAFE_RE = Regex(
+        """\b(?:tomorrow|today|tonight|morning|afternoon|evening|night|arvo|am|pm|monday|tuesday|wednesday|thursday|friday|saturday|""" +
+            """sunday|past|to|half|quarter|cheers|thanks|mate|ta|i|actually|sorry|wait|scratch|no|not|on|at|by|every|each|""" +
+            """one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty)\b|\d""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val CLOCK_TAIL_HEAD_RE = Regex(
+        """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+(\S.*?)\s+(?:at|by)\s+(\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?)\s+(.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #2811: a reminder head read whole. A bare-hour range ("remind me at 7 to 8 to call mum") gives the task with no time, so
+     * the time is asked. A spoken minute to an hour ("remind me at twenty to 1 to call mum") gives its clock time. A clock
+     * with a dropped tail ("remind me to call the plumber at 5 that he's late") keeps the tail in the item. Null for any other
+     * head, which the framed reader handles as before.
+     */
+    /** A clock with a spoken-minute or sign-off tail ("at 5 thirty", "at 5 sharp", "at 5 o'clock"): the reader cannot place it, so the reminder falls through. */
+    private val GARBLED_CLOCK_TAIL_RE = Regex(
+        """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+\S.*?\s+(?:at|by)\s+\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?\s+""" +
+            """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|quarter|half|""" +
+            """cheers|thanks|mate|ta)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when a reminder head has a clock with a garbled tail; see [GARBLED_CLOCK_TAIL_RE]. */
+    fun garbledClockTail(clause: String): Boolean =
+        GARBLED_CLOCK_TAIL_RE.containsMatchIn(clause.trim()) || GARBLED_AT_HEAD_RE.containsMatchIn(clause.trim())
+
+    /** A head "remind me at 5 thirty to call mum": the spoken minute after the clock is not read, so the reminder falls through. */
+    private val GARBLED_AT_HEAD_RE = Regex(
+        """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:at|by)\s+\d{1,2}\s+""" +
+            """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|quarter|half|sharp)\s+to\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A clock read with a filler after it ("at 5 o'clock", "at 5 sharp", "at 5 sharp please"): the filler is part of the clock. */
+    private val CLOCK_FILLER_TAIL_RE = Regex(
+        """^(?:o['’]?clock|sharp)(?:\s+(?:please|thanks))?[\s.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val CLOCK_FILLER_LEAD_RE = Regex("""^(?:o['’]?clock|sharp)\s+""", RegexOption.IGNORE_CASE)
+
+    fun cleanReminderHead(clause: String): CleanHead? {
+        val text = clause.trim()
+        // "10 to 6" and "5 to 6" are minute steps (ten to six, five to six), not an hour range: the framed reader keeps them.
+        BARE_HOUR_RANGE_HEAD_RE.matchEntire(text)?.let { m ->
+            val first = m.groupValues[1].toInt()
+            if (first in 5..59 && (first % 5 == 0 || first >= 13)) return null
+            return CleanHead(m.groupValues[2].trim(), null)
+        }
+        SPOKEN_MINUTE_HEAD_RE.matchEntire(text)?.let { m ->
+            val phrase = minuteToHourPhrase(m.groupValues[1]) ?: return null
+            // The framed reader's own clock for "N to H" (toHourClock, as remindTail reads it) first, so "quarter to 8" is pm; the
+            // phrase itself when that reader has no clock for it ("quarter to 1" is pinned to the day, 12:45).
+            val (minuteWord, hourDigits) = phrase.split(" to ")
+            val time = toHourClock(minuteWord, hourDigits) ?: phrase
+            return CleanHead(m.groupValues[2].trim(), time)
+        }
+        CLOCK_TAIL_HEAD_RE.matchEntire(text)?.let { m ->
+            // A task with its own day ("call mum on the 20th at 7") or a joined clause is not a dropped tail: the framed reader keeps it.
+            val task = m.groupValues[1].trim()
+            if (TASK_DATE_OR_JOIN_RE.containsMatchIn(task)) return null
+            val raw = m.groupValues[3].trim()
+            if (CLOCK_FILLER_TAIL_RE.matchEntire(raw) != null) return CleanHead(task, m.groupValues[2])
+            // #2819: "o'clock" or "sharp" right after the clock is part of the clock: "at 9 o'clock about the report" keeps
+            // "about the report" as the item tail.
+            val tail = raw.replace(CLOCK_FILLER_LEAD_RE, "").trim()
+            if (tail.isEmpty()) return CleanHead(task, m.groupValues[2])
+            if (TAIL_UNSAFE_RE.containsMatchIn(tail)) return null
+            val (clock, dropped) = reminderClockTail("${m.groupValues[2]} $tail")
+            if (dropped == null) return null
+            return CleanHead("$task $dropped", clock)
+        }
+        return null
+    }
+
+    /**
+     * #2811: a reminder time with a dropped tail ("at 5 that he's late", "at 9 about the report"). Returns the clock and the
+     * tail, which belongs to the item. A day or time word after the clock is not a tail, and the time stays whole.
+     */
+    private val CLOCK_TAIL_RE = Regex(
+        """^(\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?)\s+(?!(?:today|tomorrow|tonight|on|at|by|to|this|next|every|in|the|morning|afternoon|evening|night|am|pm|please|thanks|thank|mate|monday|tuesday|wednesday|thursday|friday|saturday|sunday|and|or|then|but|so|also|because|when|if)\b)([a-z].*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The clock part and the dropped tail of a reminder time phrase; the tail is null when there is none. */
+    fun reminderClockTail(time: String): Pair<String, String?> {
+        val match = CLOCK_TAIL_RE.matchEntire(time.trim()) ?: return time to null
+        return match.groupValues[1] to match.groupValues[2].trim()
+    }
+
+    private val SPOKEN_MINUTE_WORDS = mapOf(
+        "quarter" to "quarter", "fifteen" to "15", "twenty five" to "25", "twenty-five" to "25", "twenty" to "20", "ten" to "10", "five" to "5",
+    )
+    private val SPOKEN_HOUR_WORDS = listOf(
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+    )
+    private val MINUTE_TO_HOUR_RE = Regex(
+        """^(quarter|fifteen|twenty(?:[\s-]five)?|twenty|ten|five)\s+to\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d{1,2})$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #2811: a spoken minute step to an hour ("twenty to 1", "quarter to one") as a digit phrase the clock reads ("20 to 1",
+     * "quarter to 1"). Null when the phrase is not one. A bare digit minute ("7 to 8") is an hour range, not this.
+     */
+    fun minuteToHourPhrase(raw: String): String? {
+        val match = MINUTE_TO_HOUR_RE.matchEntire(raw.trim().lowercase()) ?: return null
+        val minute = match.groupValues[1].replace(Regex("""[\s-]+"""), " ").let { SPOKEN_MINUTE_WORDS[it] } ?: return null
+        val hourWord = match.groupValues[2]
+        val hour = if (hourWord.all { it.isDigit() }) hourWord.toInt() else SPOKEN_HOUR_WORDS.indexOf(hourWord) + 1
+        if (hour !in 1..12) return null
+        return "$minute to $hour"
+    }
+
     /**
      * A separator, then a command head ("don't call mum, call dad", "…so set an alarm"). When a frame head is joined to
      * a command this way, the clause is not framed and falls through unframed, as before this PR, until the PR 6 clause split.
@@ -127,6 +371,14 @@ internal object RouterFrames {
 
     /** True when [text] holds a separator followed by a command head (see [JOINED_COMMAND_RE]). */
     fun joinedToCommand(text: String): Boolean = JOINED_COMMAND_RE.containsMatchIn(text)
+
+    /** #2900: a reminder task that joins an alarm, timer or on/off command ("call mum and set an alarm for 6") would drop that command. */
+    private val JOINED_ALARM_RE = Regex(
+        """(?:^|\s)(?:and|then|so|but)\s+(?:(?:can|could|would|will|please|just|now|also|then)\s+)*""" +
+            """(?:(?:set|cancel|create|make|add|start|stop)\s+(?:an?\s+|the\s+|my\s+)?(?:alarm|timer|reminder)s?\b|wake\s+me(?:\s+up)?\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    fun joinedAlarmOrTimer(text: String): Boolean = JOINED_ALARM_RE.containsMatchIn(text)
 
     /** What a clause with a frame head is: framed (no command runs), or joined to a command (unframed fall-through). */
     sealed interface Verdict {
@@ -148,6 +400,12 @@ internal object RouterFrames {
         }
         PAST_CLOCK_STATEMENT_RE.find(head)?.let { return FallThroughFrame.Statement to it.range.last + 1 }
         QUESTION_ABOUT_ACTING_RE.find(head)?.let { return FallThroughFrame.Question to it.range.last + 1 }
+        WH_QUESTION_ACTING_RE.find(head)?.let { return FallThroughFrame.Question to it.range.last + 1 }
+        SEARCH_HOW_RE.find(head)?.let { return FallThroughFrame.Question to it.range.last + 1 }
+        QUESTION_ABOUT_TIMER_RES.firstNotNullOfOrNull { it.find(head) }?.let { return FallThroughFrame.Question to it.range.last + 1 }
+        if (!POLITE_PASSIVE_RE.containsMatchIn(head)) {
+            NOUN_PHRASE_QUESTION_RES.firstNotNullOfOrNull { it.find(head) }?.let { return FallThroughFrame.Question to it.range.last + 1 }
+        }
         return null
     }
 
@@ -186,6 +444,13 @@ internal object RouterFrames {
     /** True when [text] starts with a negated command head (frame 2). The bypass uses it for the pre-PR negation check. */
     fun negatedHead(text: String): Boolean = NEGATED_COMMAND_HEAD_RE.containsMatchIn(text)
 
+    /**
+     * The punctuation a frame head may carry after its verb (#2622 review): a comma, colon or semicolon, an ellipsis
+     * character or three dots. "remember, cancel the alarm", "remember; cancel the alarm" and "remember... cancel the
+     * alarm" are all the same head. ICU-safe: the ellipsis is written as a \u escape.
+     */
+    private const val HEAD_PUNCT = "(?:\\s*(?:[,:;]|\\u2026|\\.\\.\\.))?"
+
     // ── Frame 5: remind (ADR 0023, #2615, #2582) ────────────────────────────────────────────────────────────────
 
     private const val REMIND_DAY_FULL =
@@ -211,7 +476,7 @@ internal object RouterFrames {
 
     /** A reminder's own time or day, said before the task: "for 5pm", "for tomorrow at 9", "on friday", "tomorrow", "in 10 minutes", "later". */
     private const val REMIND_WHEN =
-        "(?:in\\s+$REMIND_DURATION|later|(?:(?:at|by|for|on)\\s+)?(?:$REMIND_DAY(?:\\s+(?:at|by|for)\\s+$REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?)?" +
+        "(?:in\\s+$REMIND_DURATION|later|(?:(?:at|by|for|on)\\s+)?(?:$REMIND_DAY(?:\\s+$REMIND_DAY_PART)?(?:\\s+(?:at|by|for)\\s+$REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?)?" +
             "|$REMIND_CLOCK(?:\\s+$REMIND_DAY_PART)?(?:\\s+(?:on\\s+)?$REMIND_DAY)?))"
 
     /**
@@ -223,19 +488,168 @@ internal object RouterFrames {
         "^(?:please\\s+)?(?:(?:can|could|would)\\s+you\\s+)?(?:set|add|make|create)\\s+(?:me\\s+)?(?:an?\\s+)?reminder" +
             "(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
         "^reminder(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
-        "^(?:please\\s+)?(?:remember|(?:don't|do\\s+not)\\s+forget)\\s+to\\s+remind\\s+(?:me|us)" +
+        "^(?:please\\s+)?(?:remember$HEAD_PUNCT|(?:don't|do\\s+not)\\s+forget$HEAD_PUNCT)\\s+to\\s+remind\\s+(?:me|us)" +
             "(?:\\s+($REMIND_WHEN))?\\s+(?:to|about)\\s+(\\S.*)$",
-        "^(?:please\\s+)?(?:don't|do\\s+not)\\s+let\\s+me\\s+forget\\s+(?:to|about)\\s+()(\\S.*)$",
+        "^(?:please\\s+)?(?:don't|do\\s+not)\\s+let\\s+me\\s+forget$HEAD_PUNCT\\s+(?:to|about)\\s+()(\\S.*)$",
     ).map { Regex(it, RegexOption.IGNORE_CASE) }
+
+    /**
+     * Frame 5, "remind me <time or day> that S" (#2803): "remind me at 5 that the bins go out", "remind me tomorrow that …",
+     * "remind me on Friday that …". Group 1 is the when, group 2 is S. S is the item verbatim, so the time never reads
+     * as an alarm. Without a when, "remind me that S" stays a framed statement (#2744).
+     */
+    private val REMIND_WHEN_THAT_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(.+?)\s*,?\s+that\b(?:\s+(\S.*))?$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** One word a remind when may hold (#2803): a day, a day part, a clock, a number word, "half", "past", "am", "pm". */
+    private val REMIND_WHEN_WORD_RE = Regex(
+        """(?:at|by|for|on|around|about|this|next|in|the|a|an|tonight|today|tomorrow|later|morning|afternoon|evening|arvo|night""" +
+            """|noon|midday|midnight|half|quarter|past|to|hours?|hrs?|minutes?|mins?|o['’]?clock|am|pm|[ap]\.?m\.?""" +
+            """|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty""" +
+            """|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun""" +
+            """|\d{1,3}(?:[:.]\d{2})?(?:[ap]\.?m\.?)?)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * "N to H" as a clock by the calendar rule (#2807 round 4): "10 to 6" is 5:50, "quarter to 1" is 0:45, so "at 10 to 6
+     * to call mum" is 17:50. N counts minutes only when it is a multiple of 5 or 13 or more, as in the legacy rule. A bare
+     * hour ("7 to 8") returns null and keeps the old reading.
+     */
+    private const val NUMBER_WORD_ALT =
+        "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty"
+
+    private val NUMBER_WORDS = listOf(
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    )
+
+    fun toHourClock(minute: String, hour: String): String? {
+        val word = minute.lowercase()
+        val before = word.toIntOrNull()
+            ?: if (word == "quarter") 15 else NUMBER_WORDS.indexOf(word).takeIf { it > 0 }
+            ?: return null
+        if (before !in 5..59 || (before % 5 != 0 && before < 13)) return null
+        // A spoken hour ("quarter to six", #2654) reads as its digit, as a digit hour does.
+        val h = hour.toIntOrNull() ?: NUMBER_WORDS.indexOf(hour.lowercase()).takeIf { it > 0 }
+            ?: when (hour.lowercase()) { "midnight" -> 0; "midday", "noon" -> 12; else -> null }
+            ?: return null
+        val mins = (60 - before).toString().padStart(2, '0')
+        // #2900: "five to midnight" is 23:55 (the hour before midnight), "ten to midday" is 11:50.
+        if (h == 0) return if (hour.lowercase() == "midnight") "23:$mins" else null
+        // "to 1" is 00:45 or 12:45 by the day (pinned, legacy rules): only hours 2 to 23 are placed here.
+        if (h !in 2..23) return null
+        return "${h - 1}:$mins"
+    }
+
+    /** The head time of a remind when with a clock already read ([toHourClock]); the day still reads from the when. */
+    fun withClock(whenText: String?, clock: String): RemindWhen =
+        RemindWhen(dayWordIn(whenText.orEmpty().lowercase()), clock)
+
+    /** True when every word of [text] is a remind when word (#2803): "at 5", "tomorrow morning", "half 5", "on Friday". */
+    fun isThatWhen(text: String): Boolean {
+        val words = text.trim().split(Regex("""\s+""")).map { it.trimEnd(',') }.filter { it.isNotEmpty() }
+        return words.isNotEmpty() && words.all { REMIND_WHEN_WORD_RE.matches(it) }
+    }
+
+    /** True when [text] holds a day part ("morning", "evening", …) (#2803). */
+    fun hasDayPart(text: String): Boolean = REMIND_DAY_PART_RE.containsMatchIn(text)
+
+    private val THAT_CLOCK_RE = Regex("""\b(\d{1,2})(?:[:.](\d{2}))?\s*(?:([ap])\.?m\b\.?)?""", RegexOption.IGNORE_CASE)
+    private val THAT_IDIOM_RE = Regex("""\b(?:half|quarter|past|to)\b""", RegexOption.IGNORE_CASE)
+    private val THAT_NOON_RE = Regex("""\b(?:noon|midday)\b""", RegexOption.IGNORE_CASE)
+    private val THAT_MIDNIGHT_RE = Regex("""\bmidnight\b""", RegexOption.IGNORE_CASE)
+
+    private const val MINUTE_NUMBER =
+        "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty"
+
+    /**
+     * A number-word minute next to "past": "five past 5", "twenty past six". The digit alone would drop it, so the reminder asks
+     * (#2807 round 3). "5 past 7", "half past", "quarter to" and "N to H" keep their calendar readings in the to-form.
+     */
+    private val PAST_MINUTE_RE = Regex(
+        """\b(?:$MINUTE_NUMBER)\s+past\s+(?:\d{1,2}|$MINUTE_NUMBER)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when a remind when holds a number-word "past" idiom (see [PAST_MINUTE_RE]): its time is asked. */
+    private val HEAD_TIME_IDIOM_RE = Regex("""\b(?:half\s+\d{1,2}(?!\d)|quarter\s+to\b)""", RegexOption.IGNORE_CASE)
+
+    /**
+     * True when a remind when holds a spoken-minute idiom: "five past 5" (see [PAST_MINUTE_RE]), "half 5", "quarter to 6"
+     * (#2807 round 4). Its time is asked, never read as its digit.
+     */
+    fun hasTimeIdiom(whenText: String?): Boolean =
+        whenText != null && (PAST_MINUTE_RE.containsMatchIn(whenText) || HEAD_TIME_IDIOM_RE.containsMatchIn(whenText))
+
+    /**
+     * True when a task holds a number-word minute "past" ("five past 5", "twenty past six") or "half N" (4:30 or 5:30): the digit
+     * alone is not the time, so the reminder asks it (#2807 round 3). "5 past 7", "N to H" and "quarter to H" keep their calendar
+     * readings, as the to-form tests pin them.
+     */
+    private val PAYLOAD_TIME_IDIOM_RE = Regex(
+        """\b(?:$MINUTE_NUMBER)\s+past\s+(?:\d{1,2}|$MINUTE_NUMBER)\b|\bhalf\s+\d{1,2}\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun hasPayloadTimeIdiom(payload: String): Boolean = PAYLOAD_TIME_IDIOM_RE.containsMatchIn(payload)
+
+    /**
+     * The day and the time of a remind when on the statement heads (#2803). The time is null when the reminder must ask it:
+     * "half 5" (4:30 or 5:30), two clocks, no clock, an hour out of range, or a day part with no clock. A day part sets am
+     * (morning) or pm (afternoon, evening, night, arvo). "noon" and "midnight" pass as words, for the clock reading.
+     */
+    fun thatWhen(whenText: String?): RemindWhen {
+        val text = whenText?.lowercase()?.replace(Regex("""\s+"""), " ")?.trim().orEmpty()
+        if (text.isEmpty()) return RemindWhen(null, null)
+        val day = dayWordIn(text)
+        // Only a plain when reads its clock; any other words ("at half 5 o'clock sharp") ask the time (#2807 round 4).
+        if (!isThatWhen(text)) return RemindWhen(day, null)
+        // "half", "quarter", "five past 5", "ten to 6": a spoken minute the digit alone would drop (#2807 round 3).
+        if (THAT_IDIOM_RE.containsMatchIn(text)) return RemindWhen(day, null)
+        if (THAT_NOON_RE.containsMatchIn(text)) return RemindWhen(day, "noon")
+        if (THAT_MIDNIGHT_RE.containsMatchIn(text)) return RemindWhen(day, "midnight")
+        val clocks = THAT_CLOCK_RE.findAll(text).toList()
+        if (clocks.size != 1) return RemindWhen(day, null)
+        val clock = clocks[0]
+        val hour = clock.groupValues[1].toInt()
+        val minute = clock.groupValues[2]
+        val suffix = clock.groupValues[3].lowercase()
+        if (minute.isNotEmpty() && minute.toInt() > 59) return RemindWhen(day, null)
+        if (suffix.isNotEmpty()) {
+            return if (hour in 1..12) RemindWhen(day, "$hour${if (minute.isEmpty()) "" else ":$minute"}${suffix}m") else RemindWhen(day, null)
+        }
+        val part = REMIND_DAY_PART_RE.find(text)?.value?.lowercase()
+        if (part == null) {
+            if (hour > 23) return RemindWhen(day, null)
+            return RemindWhen(day, if (minute.isEmpty()) "$hour" else "$hour:$minute")
+        }
+        if (hour !in 1..11) return RemindWhen(day, null)
+        // "9 this arvo" is 9 pm or 9 am to a person: the afternoon band is not placeable past 8, so it asks (as the to-form does).
+        if ((part == "arvo" || part == "afternoon") && hour >= 9) return RemindWhen(day, null)
+        val meridiem = if (part == "morning") "am" else "pm"
+        return RemindWhen(day, "$hour${if (minute.isEmpty()) "" else ":$minute"}$meridiem")
+    }
+
 
     /** "remember to remind me" / "don't forget to remind me" with no task: the reminder asks for its item. */
     private val REMIND_BARE_FORGET_RE = Regex(
-        """^(?:please\s+)?(?:remember|(?:don't|do\s+not)\s+forget)\s+to\s+remind\s+me[\s.!?]*$""",
+        """^(?:please\s+)?(?:remember$HEAD_PUNCT|(?:don't|do\s+not)\s+forget$HEAD_PUNCT)\s+to\s+remind\s+me[\s.!?]*$""",
         RegexOption.IGNORE_CASE,
     )
 
     private val REMIND_WHEN_WHOLE_RE = Regex("^$REMIND_WHEN$", RegexOption.IGNORE_CASE)
     private val REMIND_DAY_FIND_RE = Regex("\\b$REMIND_DAY\\b", RegexOption.IGNORE_CASE)
+
+    /**
+     * The date word of a remind when, never a day part (#2869): "this arvo", "this morning" and "this evening" are the
+     * am or pm band of today, not a date. A day part is skipped, so the day is null and the time reads the band.
+     */
+    fun dayWordIn(text: String): String? =
+        REMIND_DAY_FIND_RE.findAll(text).map { it.value.lowercase() }.firstOrNull { !REMIND_DAY_PART_RE.containsMatchIn(it) }
+
     private val REMIND_PREPOSITION_RE = Regex("""\b(?:at|by|for|on)\b""", RegexOption.IGNORE_CASE)
 
     /** A task that ends in a time and an optional day: "call mum at 5pm", "call mum on friday at 5". */
@@ -252,6 +666,490 @@ internal object RouterFrames {
     private val REMIND_TRAIL_DAY_RE = Regex("^(\\S.*?)\\s+($REMIND_TRAIL_DAY)\\s*[.!?]*$", RegexOption.IGNORE_CASE)
     private val REMIND_ON_PREFIX_RE = Regex("^on\\s+", RegexOption.IGNORE_CASE)
     private val REMIND_HOUR_TO_RE = Regex("""^\d{1,2}(?::\d{2})?\s+to\s+""", RegexOption.IGNORE_CASE)
+    /** "10 to 12 to ring mum": group 1 the "N to H" time, group 2 the task (#2807 round 4). */
+    private val REMIND_HOUR_TO_TASK_RE = Regex("""^(\d{1,2})\s+to\s+(\S.*)$""", RegexOption.IGNORE_CASE)
+    /** A "to" that opens a task, not a clock: "in 10 minutes to text Aroha". "10 to 6" is not one (#2807 round 4). */
+    private val THAT_TASK_TO_RE = Regex("""\bto\s+(?!\d)""", RegexOption.IGNORE_CASE)
+    /**
+     * "at ten to 6 to call mum", "tomorrow at 10 to 6 to call mum" (#2807 round 4): group 1 the when, group 2 the minute N, group 3
+     * the hour H, group 4 the task. The clock is [toHourClock] of N and H, the calendar rule of the trailing form.
+     */
+    private val REMIND_TO_HEAD_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+""" +
+            """((?:(?:tomorrow|tonight|today|this\s+\w+|next\s+\w+|on\s+\w+)\s+)?(?:at|by|around)\s+(\d{1,2}|quarter|$NUMBER_WORD_ALT))""" +
+            """\s+to\s+(\d{1,2}|$NUMBER_WORD_ALT)\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "at half 5 to call mum", "tomorrow at quarter to 6 to call mum" (#2807 round 4): group 1 the time span, group 2 the task. */
+    private val REMIND_IDIOM_HEAD_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+""" +
+            """((?:(?:tomorrow|tonight|today|this\s+\w+|next\s+\w+|on\s+\w+)\s+)?(?:(?:at|by|for|around)\s+)?""" +
+            """(?:half\s+\d{1,2}(?!\d)|quarter\s+to\s+\d{1,2}(?!\d)))\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    /**
+     * #2856: the same clock idiom with a spoken or digit hour and a day part BEFORE " to <task>" ("at quarter to five this arvo to
+     * call mum"). The day part is required: without one, [REMIND_IDIOM_HEAD_RE] keeps the reading it always had. "night" stays on
+     * that path too (it asks, as main does), and "half <hour> tonight" keeps main's reading (17:30 today). Group 1 is the time span,
+     * group 2 the task.
+     */
+    private val REMIND_DAYPART_IDIOM_HEAD_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+""" +
+            """((?:(?:tomorrow|tonight|today|this\s+\w+|next\s+\w+|on\s+\w+)\s+)?(?:(?:at|by|for|around)\s+)?""" +
+            """(?:half\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)\s+(?:this\s+)?(?:morning|afternoon|evening|arvo)""" +
+            """|quarter\s+to\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)\s+(?:this\s+)?(?:morning|afternoon|evening|arvo|tonight))""" +
+            """)\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** "quarter to 12 tonight", "quarter to 9 this arvo": the quarter-to clock with a day part (tonight included), #2856. */
+    private val QUARTER_DAY_PART_WHEN_RE = Regex(
+        """\bquarter\s+to\s+\d{1,2}(?!\d)\s+(?:this\s+)?(?:morning|afternoon|evening|arvo|tonight)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when a remind when is a quarter-to clock with a day part, tonight included (#2856). */
+    fun hasQuarterDayPart(whenText: String?): Boolean = whenText != null && QUARTER_DAY_PART_WHEN_RE.containsMatchIn(whenText)
+
+    /** A spoken-hour clock idiom in a when, rewritten with its digit hour ("quarter to five" is "quarter to 5"), so the readers see digits (#2869). */
+    fun digitIdiomWhen(whenText: String): String {
+        // "half past four" is "half four", the same idiom the to-form reads (#2856 pins "half past five this arvo" as 17:30).
+        val idiom = IDIOM_SPOKEN_HOUR_RE.replace(HALF_PAST_RE.replace(whenText, "half ")) { m ->
+            "${m.groupValues[1]}${m.groupValues[2]}${NUMBER_WORDS.indexOf(m.groupValues[3].lowercase())}"
+        }
+        // A spoken hour before a day part ("five this arvo") is its digit: the day part sets am or pm (#2869).
+        return SPOKEN_HOUR_BEFORE_PART_RE.replace(idiom) { m -> NUMBER_WORDS.indexOf(m.groupValues[1].lowercase()).toString() }
+    }
+
+    private val HALF_PAST_RE = Regex("""\bhalf\s+past\s+""", RegexOption.IGNORE_CASE)
+
+    private val SPOKEN_HOUR_BEFORE_PART_RE = Regex(
+        """\b($CLOCK_HOUR_WORD_ALT)(?=\s+(?:this\s+)?(?:morning|afternoon|evening|arvo|night|tonight)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #2863: "remind me at <time> [<day part>] <task>" with no "to" before the task ("remind me at 4:45pm call mum", "remind me at
+     * 5 this arvo call mum"). The clock and its day part are the when; the task is the item, verbatim. A task that opens with
+     * "to", "that", "on", a day word or a duration is not this head, and "remind me" with a clock never becomes an alarm.
+     */
+    private val REMIND_AT_TASK_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+""" +
+            """(""" +
+            """(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?(?:at|by)\s+""" +
+            """(?:""" +
+            """(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT|quarter|fifteen|twenty(?:[\s-]five)?|twenty|ten|five)\s+to\s+(?:\d{1,2}|$NTM_HOUR_ALT)(?!\d)""" +
+            """|(?:quarter|half)\s+(?:to|past)\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)""" +
+            """|half\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)(?!\d)""" +
+            """|\d{1,2}(?:[:.]\d{2}|\s\d{2}\b)?(?:\s*[ap]\.?m\b\.?)?(?:\s+o['’]?clock\b)?""" +
+            """|(?:noon|midday|midnight|$CLOCK_HOUR_WORD_ALT)\b""" +
+            """)""" +
+            """(?:\s+(?:at\s+)?(?:this\s+)?(?:morning|afternoon|evening|arvo|night)\b|\s+tonight\b)?""" +
+            """)""" +
+            """\s+(?!(?:""" + REMIND_TASK_STOP_ALT + """)\b|\d)(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Words that cannot open a no-"to" reminder task: a day, a date, a duration, a recurrence, a correction or a second clock (#2863 round 2). */
+    private const val REMIND_TASK_STOP_ALT =
+        "to|that|on|past|at|by|in|for|from|every|each|daily|weekly|monthly|actually|i\\s+mean|sorry|scratch|make|no|or|and|ish|" +
+            "o['’]?clock|minutes?|mins?|hours?|hrs?|seconds?|secs?|days?|weeks?|months?|years?|today|tomorrow|tonight|christmas|weekend|" +
+            "the|this|next|last|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|morning|afternoon|evening|arvo|night|midday|noon|midnight|" +
+            "monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun|" +
+            "am|pm|a\\.m|p\\.m|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|" +
+            "january|february|march|april|june|july|august|september|october|november|december"
+
+    /**
+     * #2863: a task that joins a command ("and turn on the torch", "and set a timer") or holds a second clock ("at 6") is not read
+     * as a reminder item: the router never guesses its split, so the clause falls through.
+     */
+    fun taskJoinsOrHoldsClock(task: String): Boolean =
+        joinedToCommand(task) || joinedTimerItem(task) || REMIND_TRAIL_AT_CLOCK_RE.containsMatchIn(task)
+
+    /** The when and the task of a "remind me at <time> <task>" head with no "to" (#2863), or null when the clause is not one. */
+    fun remindAtTask(clause: String): RemindClause? {
+        val text = clause.replace('’', '\'').replace('‘', '\'').trim()
+        val m = REMIND_AT_TASK_RE.matchEntire(text) ?: return null
+        val whenText = m.groupValues[1].trim()
+        val task = m.groupValues[2].trim()
+        // #2893: a task with an inner "to" is kept verbatim, except after a bare spoken hour ("at one point to call mum"): that
+        // "to" reads as the old path reads it, so the spoken hour never takes the item.
+        // #2898: "at ten to 5" is an "N to M" clock, read as the to form reads it (toHourClock). An unplaceable one is not read here.
+        REMIND_N_TO_M_WHEN_RE.matchEntire(whenText)?.let { n ->
+            val clock = toHourClock(minuteDigits(n.groupValues[2]) ?: return null, n.groupValues[3]) ?: return null
+            val lead = n.groupValues[1].trim().replace(REMIND_LEAD_AT_RE, "").trim()
+            return RemindClause(whenText = lead.ifEmpty { null }, payload = task, clock = clock)
+        }
+        // #2893 round 3: a task with an inner "to" is read here only after a plain clock ("at 5", "tomorrow at 9 pm", "at 5 this arvo").
+        // Any other when ("half past five", "quarter past 5", "5 30", "half 5") keeps the old path, which places its time.
+        if (THAT_TASK_TO_RE.containsMatchIn(task) && !REMIND_PLAIN_CLOCK_WHEN_RE.matches(whenText)) return null
+        return RemindClause(whenText = whenText, payload = task)
+    }
+
+    /** #2898: an "N to M" clock head with no clock the router places (a minute the to form refuses, such as "7 to 8"). */
+    fun isUnplacedNToMHead(clause: String): Boolean {
+        val text = clause.replace('’', '\'').replace('‘', '\'').trim()
+        if (NTM_DAY_AFTER_CLAUSE_RE.matches(text)) return true
+        val whenText = REMIND_AT_TASK_RE.matchEntire(text)?.groupValues?.get(1)?.trim() ?: return false
+        val n = REMIND_N_TO_M_WHEN_RE.matchEntire(whenText) ?: return false
+        val minute = minuteDigits(n.groupValues[2]) ?: return true
+        return toHourClock(minute, n.groupValues[3]) == null
+    }
+
+    /**
+     * #2905: a spoken minute of a head "at <N> to <M>" clock is read as its digit, the same place the digit form is read
+     * ("at ten to 8 tonight" reads as "at 10 to 8 tonight", 19:50). Only ten, fifteen and twenty (and twenty five) are
+     * rewritten; the clock is then read as the digit form is. A clause without the head is returned as it is.
+     */
+    private fun spokenMinuteAsDigit(clause: String): String {
+        val m = NTM_SPOKEN_MINUTE_HEAD_RE.find(clause) ?: return clause
+        val digits = minuteDigits(m.groupValues[2]) ?: return clause
+        return m.groupValues[1] + digits + clause.substring(m.range.last + 1)
+    }
+
+    /** #2905: the head of a remind clause with a spoken minute ("ten", "fifteen", "twenty", "twenty five") before "to": group 1 the head, 2 the minute. */
+    private val NTM_SPOKEN_MINUTE_HEAD_RE = Regex(
+        """^((?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?(?:at|by)\s+)""" +
+            """(ten|fifteen|twenty(?:[\s-]five)?|twenty)(?=\s+to\s+(?:\d{1,2}|$NTM_HOUR_ALT)(?!\d))""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #2898: the minute of an "N to M" clock as digits ("quarter" 15, "twenty five" 25, "twenty" 20), or null. */
+    private fun minuteDigits(word: String): String? {
+        val w = word.lowercase().replace('-', ' ').replace(Regex("""\s+"""), " ")
+        return when {
+            w == "quarter" -> "15"
+            w == "twenty" -> "20"
+            w == "twenty five" -> "25"
+            w.toIntOrNull() != null -> w
+            else -> NUMBER_WORDS.indexOf(w).takeIf { it > 0 }?.toString()
+        }
+    }
+
+    /** #2898: the minute of an "N to M" clock: a quarter, a spoken or digit minute, or "twenty five". */
+    private val NTM_MINUTE_ALT = "quarter|fifteen|twenty(?:[\\s-]five)?|twenty|$CLOCK_HOUR_WORD_ALT|\\d{1,2}"
+
+    /** #2898: "at <minute> to <hour>" with an optional day before it: group 1 the lead (day and "at"), 2 the minute, 3 the hour. */
+    private val REMIND_N_TO_M_WHEN_RE = Regex(
+        """^((?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?(?:at|by)\s+)($NTM_MINUTE_ALT)\s+to\s+(\d{1,2}|$NTM_HOUR_ALT)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** #2898: a remind clause whose "N to M" clock is followed by a day or day part ("at 5 to 6 this arvo go to the shops"). */
+    private val NTM_DAY_AFTER_CLAUSE_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?""" +
+            """(?:at|by)\s+($NTM_MINUTE_ALT)\s+to\s+(?:\d{1,2}|$NTM_HOUR_ALT)\s+(?:this\s+|next\s+|on\s+|in\s+the\s+|at\s+)?(?:morning|afternoon|evening|arvo|night)\b(?!\s+to\s+\S).*""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REMIND_LEAD_AT_RE = Regex("""\s*\b(?:at|by)$""", RegexOption.IGNORE_CASE)
+    /** #2893 round 3: a plain digit clock when, with an optional day, am or pm, or day part ("at 5", "tomorrow at 9 pm", "at 5 this arvo"). */
+    private val REMIND_PLAIN_CLOCK_WHEN_RE = Regex(
+        """^(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?(?:at|by)\s+\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\b\.?)?(?:\s+(?:this\s+)?(?:morning|afternoon|evening|arvo|night|tonight))?$""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** #2893: a bare spoken hour when, with no digit, minute or day part ("at one", "tomorrow at five"). */
+    private val REMIND_BARE_SPOKEN_HOUR_WHEN_RE = Regex(
+        """^(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?(?:at|by)\s+(?:$CLOCK_HOUR_WORD_ALT)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val REMIND_LEAD_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(.+?)[\s.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A "remind me <when>" with no task ("remind me at 9am"): the when, or null. The reminder asks for its item. */
+    fun remindTimeOnly(clause: String): String? {
+        val when_ = REMIND_LEAD_RE.matchEntire(clause.replace('’', '\'').trim())?.groupValues?.get(1)?.trim() ?: return null
+        return when_.takeIf { REMIND_WHEN_WHOLE_RE.matches(it) }
+    }
+
+    /** A "remind me" turn that names a clock or a day ("at", "by", "on", a day, a number): never an alarm, so it falls through when unread. */
+    private val REMIND_CLOCK_LEAD_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\b.*\b(?:at|by|on|tomorrow|today|tonight|noon|midday|midnight|lunch|\d+)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A clock lead with no "to" head: a to-form is left to the router's existing reads, so only a bare task falls through. */
+    fun isRemindClockLead(clause: String): Boolean {
+        val text = clause.replace('’', '\'')
+        return REMIND_CLOCK_LEAD_RE.containsMatchIn(text) && !THAT_TASK_TO_RE.containsMatchIn(text)
+    }
+
+    /** #2898: a "at N" or "tomorrow at N" when whose hour is group 2 (the minute of an "N to M" clock). */
+    private val NTM_HOUR_WHEN_RE = Regex(
+        """^((?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?(?:at|by)\s+)(\d{1,2}|$CLOCK_HOUR_WORD_ALT)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** #2898: a day word right after the "N to M" clock, tomorrow / today / tonight: group 1 the day, group 2 the task. */
+    private val NTM_DAY_AFTER_RE = Regex(
+        """^((?:tomorrow|today|tonight)|(?:(?:on|next|this)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:on|next|this)\s+(?:mon|tues|tue|wed|thurs|thur|thu|fri|sat|sun))\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** #2900: a day phrase the reader does not place ("on Tuesday next week", "this weekend"). */
+    private val NTM_UNPLACED_DAY_RE = Regex(
+        """^(?:(?:on|next|this|last|in|at|by|week|fortnight|after|and|or|the)\b|&|\d|""" +
+            """(?:mon|tues|tue|wed|thurs|thur|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+(?:or|and|&)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** #2900 round 6: a day word anywhere in the task ("go for a run on Sunday", "call mum tomorrow"): the day is not placed here. */
+    private val NTM_DAY_ANYWHERE_RE = Regex(
+        """\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|tomorrow|tonight|today)\b|""" +
+            """\b(?:on|next|this|last)\s+(?:mon|tues|tue|wed|thurs|thur|thu|fri|sat|sun|week)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    /**
+     * #2900 round 6: an "at <N> to midnight/midday/noon" clock with no task after it ("at 5 to midnight", "take the bins out at 5 to
+     * midnight"), "at five to 12 midnight", and an "in the morning" clock: none is placed or read as a task; they fall through.
+     */
+    private val NTM_JUNK_CLOCK_RE = Regex(
+        """\bat\s+(?:\S+\s+)?to\s+(?:midnight|midday|noon)\s*[.!?]*$""" +
+            """|\bat\s+\S+\s+to\s+\d{1,2}\s+(?:midnight|midday|noon)\b""" +
+            """|\bat\s+(?:$NTM_MINUTE_ALT)\s+to\s+(?:\d{1,2}|$NTM_HOUR_ALT)\s+in\s+the\s+(?:morning|afternoon|evening|night)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    fun isNToMJunkClock(clause: String): Boolean = NTM_JUNK_CLOCK_RE.containsMatchIn(clause.replace('’', '\''))
+
+    /** #2900 round 2: a bare day abbreviation at the start of the task (not a full name, so "sat nav" needs no day). */
+    private val NTM_BARE_ABBR_DAY_RE = Regex("""^(?:mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\b""", RegexOption.IGNORE_CASE)
+    private val NTM_BARE_DAYPART_TO_RE = Regex(
+        """^(?:mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\s+(?:night|arvo|morning|afternoon|evening)\s+to\s+\S""", RegexOption.IGNORE_CASE)
+
+    /** #2900: a task that starts with "morning to" (main reads it), and a pm day part before "to" that is dropped. */
+    private val NTM_MORNING_TO_RE = Regex("""^morning\s+to\s+\S""", RegexOption.IGNORE_CASE)
+    private val NTM_PARTTO_STRIP_RE = Regex("""^(?:afternoon|evening|arvo|night)\s+to\s+""", RegexOption.IGNORE_CASE)
+    /** #2900 round 3: an evening or night part before "to" (its pm is not read here: main's split decides). */
+    private val NTM_EVENING_NIGHT_TO_RE = Regex("""^(?:evening|night)\s+to\s+\S""", RegexOption.IGNORE_CASE)
+    /** #2900 round 3: an afternoon part before "to": placed only when the clock is 12:xx to 6:xx (pm), else it falls through. */
+    private val NTM_ARVO_TO_RE = Regex("""^(?:arvo|afternoon)\s+to\s+\S""", RegexOption.IGNORE_CASE)
+    /** #2900 round 3: a bare day abbreviation then an afternoon part then "to" ("fri arvo to call mum"): never placed. */
+    private val NTM_BARE_ARVO_TO_RE = Regex(
+        """^(?:mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\s+(?:arvo|afternoon)\s+to\s+\S""", RegexOption.IGNORE_CASE)
+    /** #2900 round 6: a day word in a task (see [NTM_DAY_ANYWHERE_RE]). */
+    fun hasDayWord(text: String): Boolean = NTM_DAY_ANYWHERE_RE.containsMatchIn(text)
+    private val THIS_DAY_RE = Regex("""^this\s+""", RegexOption.IGNORE_CASE)
+    /**
+     * #2900: an "at <minute> to <hour>" clock with a recurrence ("every day", "every weekday", "daily"). The reminder has no
+     * recurrence slot, so such a clause falls through to the model instead of saving one time (never guessed).
+     */
+    private val NTM_RECURRING_CLAUSE_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?""" +
+            """(?:at|by)\s+($NTM_MINUTE_ALT)\s+to\s+(?:\d{1,2}|$NTM_HOUR_ALT)\b.*\b(?:every|daily|weekdays?|weekends?|(?:mon|tues|wednes|thurs|fri|satur|sun)days)\b.*""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #2900: a remind clause with an "N to M" clock and a recurrence (see [NTM_RECURRING_CLAUSE_RE]). */
+    fun isNToMRecurring(clause: String): Boolean = NTM_RECURRING_CLAUSE_RE.matches(clause.replace('’', '\'').trim())
+
+    /**
+     * #2907: a spoken or digit "N to M to <task>" to-form, with an optional lead ("at ten to 5 to call mum and set an alarm for 6").
+     * Group 1 is the minute, 2 the hour, 3 the task. Its task joins an alarm or timer command, so the clause falls through.
+     */
+    private val NTM_TO_FORM_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+(?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?""" +
+            """(?:at|by)\s+($NTM_MINUTE_ALT)\s+to\s+(\d{1,2}|$NTM_HOUR_ALT)\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #2907: a "remind me at <N> to <M> to <task>" whose task joins an alarm or timer command ("and set an alarm for 6", "and wake me
+     * up at 6"). The joined-alarm guard (#2900) sat after the spoken-minute head reader, so this to-form dropped the command. Now it
+     * falls through, so the command is never dropped.
+     */
+    fun nToMToFormJoinsAlarm(clause: String): Boolean {
+        val m = NTM_TO_FORM_RE.matchEntire(clause.replace('’', '\'').trim()) ?: return false
+        return joinedAlarmOrTimer(m.groupValues[3])
+    }
+
+    /**
+     * #2907: "<lead> at <N> to <M> <this> evening|arvo|afternoon to <task>", with a lead of none, today or tomorrow. The
+     * [canonical] text is the same reminder written with its pm clock ("remind me today at 6:50 pm to call mum"), which the router
+     * already reads as a digit clock. Only a clock the day part places as pm is rewritten: evening 5 to 11 (pm), afternoon or arvo
+     * 1 to 6 (pm). Any other clock, or a task that joins an alarm or timer command, falls through ([canonical] null).
+     */
+    class NToMDayPart(val canonical: String?)
+
+    private val NTM_DAYPART_TO_FORM_RE = Regex(
+        """^((?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+)((?:tomorrow|today)\s+)?(?:at|by)\s+""" +
+            """($NTM_MINUTE_ALT)\s+to\s+(\d{1,2}|$NTM_HOUR_ALT)\s+(?:this\s+)?(evening|arvo|afternoon|morning)\s+to\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Month names (full and short), as a regex alternation. */
+    private const val NTM_MONTH_WORD =
+        "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+
+    /** Weekday names and their abbreviations, as a regex alternation (see [NTM_DAY_CUE_TASK_RE]). */
+    private const val NTM_WEEKDAY_WORD =
+        "mon(?:day)?|tues?(?:day)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?"
+
+    /** The named-day words of [NTM_DATE_TASK_RE]: months, holidays and relative spans (no digits). */
+    private val NTM_DATE_WORD_ALT =
+        """\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b|""" +
+            """christmas|easter|new\s+year|\b(?:month|fortnight|weeks?|days?)\b"""
+
+    /**
+     * #2907 round 2: a date, month, holiday or relative span in a task ("on the 23rd", "on 23 December", "on Christmas Eve", "next month",
+     * "in two days"). Any of these is a day the lead default would overwrite, so the clause falls through.
+     */
+    private val NTM_DATE_TASK_RE = Regex("""\d|""" + NTM_DATE_WORD_ALT, RegexOption.IGNORE_CASE)
+
+    /**
+     * #2911: a day cue in a task, on every route. Accepted: "tomorrow", "on Friday", "next week", "by Friday", "until Friday", "this
+     * month", "in March", "for March", "in two days", "in a fortnight", "on the 23rd", "by 23", "on 23 December", "the 23rd" at the end,
+     * and a holiday. A bare weekday or month ("about Friday", "the May rent") is a topic, not a day, so it keeps main's route. A weekday
+     * in "in", "for" or "since" is not a cue ("in the sun"), and a bare week is not one ("pack for the week"). An ordinal in the middle of
+     * a task is not one ("the 3rd floor"). A bare digit ("take 2 pills") is not a date either.
+     */
+    private val NTM_DAY_CUE_TASK_RE = Regex(
+        """\b(?:tomorrow|tonight|today)\b|""" +
+            """\b(?:on|next|this|last|by|until)\s+(?:the\s+)?(?:$NTM_WEEKDAY_WORD|weekend|week|month|fortnight|$NTM_MONTH_WORD)\b|""" +
+            """\b(?:for|in|since)\s+(?:the\s+)?(?:$NTM_MONTH_WORD)\b|""" +
+            """\bin\s+(?:a\s+|the\s+)?(?:fortnight|\S+\s+(?:days?|weeks?|months?))\b|""" +
+            """\bon\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\b|""" +
+            """\b(?:by|until)\s+(?:the\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th))\b|""" +
+            """\bthe\s+\d{1,2}(?:st|nd|rd|th)\s*$|""" +
+            """\b\d{1,2}\s+(?:$NTM_MONTH_WORD)\b|""" +
+            """christmas|easter|new\s+year""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #2911: a weekday that ends the task ("to call mum Friday"). "about Friday" is a topic, so it does not count ([endsWithWeekdayCue]). */
+    private val NTM_END_WEEKDAY_RE = Regex("""\b(?:$NTM_WEEKDAY_WORD)\s*$""", RegexOption.IGNORE_CASE)
+
+    /** #2911: the word before a task-end weekday that makes it a topic, not a day ("about Friday", "in the sun", "the Sun"). */
+    private val WEEKDAY_TOPIC_PREFIX = setOf("about", "regarding", "in", "for", "since", "the", "a", "an", "re", "of", "is")
+
+    /** #2911: true when the task ends with a bare weekday, unless the word before it makes it a topic ([WEEKDAY_TOPIC_PREFIX]). */
+    fun endsWithWeekdayCue(task: String): Boolean {
+        val m = NTM_END_WEEKDAY_RE.find(task) ?: return false
+        val prev = task.substring(0, m.range.first).trim().lowercase().split(Regex("\\s+")).lastOrNull().orEmpty()
+        return prev !in WEEKDAY_TOPIC_PREFIX
+    }
+
+    /** #2911: a trailing sign-off ("Friday please", "Friday thanks"). Stripped for the day-cue check only; the item keeps it. */
+    private val TRAILING_SIGN_OFF_RE = Regex("""\s+(?:please|thanks|thank\s+you|cheers|ta)\s*[.!?]*$""", RegexOption.IGNORE_CASE)
+
+    /** #2911: a day cue or an end-of-task weekday in the task, which every route falls through on. A sign-off is not part of the task's end. */
+    fun hasDayCueInTask(task: String): Boolean {
+        val core = task.trim().replace(TRAILING_SIGN_OFF_RE, "")
+        return NTM_DAY_CUE_TASK_RE.containsMatchIn(core) || endsWithWeekdayCue(core)
+    }
+
+    fun nToMDayPartClock(clause: String): NToMDayPart? {
+        val text = clause.replace('’', '\'').trim()
+        val m = NTM_DAYPART_TO_FORM_RE.matchEntire(text) ?: return null
+        val head = m.groupValues[1]
+        val leadWord = m.groupValues[2].trim()
+        val part = m.groupValues[5].lowercase()
+        val task = m.groupValues[6].trim()
+        if (joinedAlarmOrTimer(task)) return NToMDayPart(null)
+        // #2911: a day cue in the task ("to call mum on Friday", "tomorrow", "on the 23rd", "next month") is a second day that main
+        // would drop or replace with today. It falls through on every route, the quarter and no-lead routes included.
+        if (hasDayCueInTask(task)) return NToMDayPart(null)
+        // "quarter to 7 this evening" is main's route (with its day cue): it is not rewritten. An arvo clock with no lead is main's too.
+        // A morning clock with no lead is rewritten below (today's am clock), so it is not handed back.
+        if (m.groupValues[3].equals("quarter", ignoreCase = true)) return null
+        if (leadWord.isEmpty() && part != "evening" && part != "morning") return null
+        // The rewritten clock also falls through on a day word, a date, a month or a bare digit in the task (#2907 rounds 2 and 3).
+        if (hasDayWord(task) || NTM_DATE_TASK_RE.containsMatchIn(task)) return NToMDayPart(null)
+        val lead = leadWord.ifEmpty { "today" }
+        val minute = minuteDigits(m.groupValues[3]) ?: return NToMDayPart(null)
+        val hourDigits = m.groupValues[4].toIntOrNull()?.toString()
+            ?: NUMBER_WORDS.indexOf(m.groupValues[4].lowercase()).takeIf { it > 0 }?.toString()
+            ?: return NToMDayPart(null)
+        // toHourClock reads "N to M" as the clock before M ("ten to 7" is 6:50), and has no clock for an hour it cannot place.
+        val clock = toHourClock(minute, hourDigits) ?: return NToMDayPart(null)
+        val hour12 = clock.substringBefore(':').toInt()
+        val mins = clock.substringAfter(':')
+        // #2911: a morning clock is am (5 to 11); evening is pm (5 to 11), afternoon or arvo pm (1 to 6). Any other clock falls through.
+        val placed = if (part == "morning") hour12 in 5..11 else if (part == "evening") hour12 in 5..11 else hour12 in 1..6
+        if (!placed) return NToMDayPart(null)
+        val meridiem = if (part == "morning") "am" else "pm"
+        return NToMDayPart("${head}$lead at $hour12:$mins $meridiem to $task")
+    }
+
+    /**
+     * #2898 / #2900: "<when> at <N> to <M> <task>" with no second "to". [headWhen] is the when (with its "at <N>"), [payloadRaw] the
+     * text after "to": "<M> <task>". Null when the shape is not this clock; a clock that cannot be placed falls through.
+     */
+    private fun ntmClause(headWhen: String, payloadRaw: String): RemindClause? {
+        val w = NTM_HOUR_WHEN_RE.matchEntire(headWhen) ?: return null
+        val pm = NTM_PAYLOAD_RE.matchEntire(payloadRaw.trim()) ?: return null
+        val after = pm.groupValues[2].trim()
+        // A day part before a "to" form is main's split (#2897 round 5): this clock is not read here.
+        if (NTM_PART_TO_RE.containsMatchIn(after)) return null
+        // #2900 round 2: a bare day abbreviation ("fri night to put the bins out", "Sun call mum") is never today. A day part
+        // then "to" is main's split; anything else falls through.
+        if (NTM_BARE_ABBR_DAY_RE.containsMatchIn(after)) {
+            return if (NTM_BARE_DAYPART_TO_RE.containsMatchIn(after) && !NTM_BARE_ARVO_TO_RE.containsMatchIn(after)) null
+            else RemindClause(whenText = headWhen, payload = after, fallThrough = true)
+        }
+        // An unplaceable clock ("7 to 8") is not guessed: it falls through (#2898).
+        val clock = toHourClock(w.groupValues[2], pm.groupValues[1])
+            ?: return RemindClause(whenText = headWhen, payload = after, fallThrough = true)
+        NTM_DAY_AFTER_RE.matchEntire(after)?.let { d ->
+            // #2905: a day named before the hour ("tomorrow at 5 to 6 on Friday call mum") and a day after it: two days, not placed.
+            if (hasDayWord(headWhen)) return RemindClause(whenText = headWhen, payload = after, clock = clock, fallThrough = true)
+            var task = d.groupValues[2].trim().replace(LEADING_TO_RE, "")
+            // #2900 round 6: "Sunday morning to go for a walk" is main's split: this clock is not read here.
+            if (NTM_MORNING_TO_RE.containsMatchIn(task)) return null
+            // #2900 round 2: "Monday arvo to call the bank" is 14:50 Monday; the afternoon, evening or night part is the pm clock.
+            // #2900 round 3: an evening or night part is main's split (the pm is not read here, so the clock is not placed).
+            if (NTM_EVENING_NIGHT_TO_RE.containsMatchIn(task)) return null
+            val arvoTo = NTM_ARVO_TO_RE.containsMatchIn(task)
+            task = task.replace(NTM_PARTTO_STRIP_RE, "")
+            // "this Friday" is read as "on Friday", the day main gives (#2898 round 4).
+            val day = d.groupValues[1].replace(THIS_DAY_RE, "on ")
+            // "tomorrow this arvo go…": a day part after the day is not placed either.
+            // #2900 round 3: an afternoon clock is placed as pm only when its 12-hour reading is 1 to 6 ("ten to 3 arvo" is 2:50 pm,
+            // "ten to 12 arvo" is 11:50 and falls through).
+            val arvoOutOfRange = arvoTo && clock.substringBefore(':').toIntOrNull()?.let { it !in 1..6 } != false
+            return RemindClause(whenText = "$headWhen $day", payload = task, clock = clock,
+                fallThrough = arvoOutOfRange || NTM_DAYPART_AFTER_RE.containsMatchIn(task) ||
+                    NTM_UNPLACED_DAY_RE.containsMatchIn(task) || NTM_DAY_ANYWHERE_RE.containsMatchIn(task))
+        }
+        // A day word left in the task ("go for a run on Sunday") is not set as today: it falls through.
+        if (NTM_DAYPART_AFTER_RE.containsMatchIn(after) || NTM_UNPLACED_DAY_RE.containsMatchIn(after) ||
+            NTM_DAY_ANYWHERE_RE.containsMatchIn(after)) {
+            return RemindClause(whenText = headWhen, payload = after, clock = clock, fallThrough = true)
+        }
+        // A leading "to" before the task ("at 5 to 6 to call mum", "at 5 to midnight to call mum") is not the task.
+        return RemindClause(whenText = headWhen, payload = after.replace(LEADING_TO_RE, ""), clock = clock)
+    }
+
+    /** #2900: a "<when> at <N> to <M> …" remind clause whose hour is a spoken word too ("at five to six on Monday call mum"). */
+    private val NTM_WORD_CLAUSE_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?remind\s+(?:me|us)\s+((?:(?:tomorrow|today|tonight|(?:this|next|on)\s+\w+)\s+)?(?:at|by)\s+(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT))\s+to\s+(.+)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #2900: the task part of a word-hour clock whose day follows the hour ("five to six on Monday call mum"). */
+    private val NTM_WORD_DAY_PAYLOAD_RE = Regex(
+        """^(?:(?:\d{1,2}|$CLOCK_HOUR_WORD_ALT)\s+(?:(?:(?:on|next|this)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:on|next|this)\s+(?:mon|tues|tue|wed|thurs|thur|thu|fri|sat|sun)|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\s|(?:midnight|midday|noon)\s+to\s)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #2898 round 3: a leading "to" after the day ("at 5 to 6 tomorrow to call mum"): the task is the rest. */
+    private val LEADING_TO_RE = Regex("""^to\s+""", RegexOption.IGNORE_CASE)
+    /** #2898: a day part right after the "N to M" clock: not placed (the clock is an afternoon reading), so the clause falls through. */
+    /** #2897 round 5: a day part straight before a "to" form ("this arvo to call mum", "tomorrow morning to go running"): main's split reads it. */
+    private val NTM_PART_TO_RE = Regex(
+        """^(?:(?:this|next)\s+(?:(?!(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\b)\S+\s+)?)?(?:morning|afternoon|evening|arvo|night)\s+to\s+\S|^(?:tomorrow|today|tonight)\s+morning\s+to\s+\S""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val NTM_DAYPART_AFTER_RE = Regex(
+        """^(?:(?:this|in\s+the|at)\s+)?(?:morning|afternoon|evening|arvo|night)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** #2898: the task after "N to M": group 1 the hour M, group 2 the task. */
+    private val NTM_PAYLOAD_RE = Regex("""^(\d{1,2}|$NTM_HOUR_ALT)\s+(\S.*)$""", RegexOption.IGNORE_CASE)
+
+    /** The spoken hour of a clock idiom: one to twelve. "thirteen" and up are not clock hours (#2856). */
+    private const val CLOCK_HOUR_WORD_ALT = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
+    /** #2900: the hour of an "N to M" clock: a clock hour or midnight, midday, noon. */
+    private const val NTM_HOUR_ALT = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|midnight|midday|noon"
+    /** The spoken hour after "half" or "to" in a clock idiom, rewritten as its digit (#2856). Only the time span is rewritten. */
+    private val IDIOM_SPOKEN_HOUR_RE = Regex("""\b(half|to)(\s+)($CLOCK_HOUR_WORD_ALT)\b""", RegexOption.IGNORE_CASE)
     private val REMIND_DAY_PART_RE = Regex("""\b(?:morning|afternoon|evening|night|arvo)\b""", RegexOption.IGNORE_CASE)
     /** A clock with am or pm, or noon or midnight: a time that needs no am or pm question. */
     private val REMIND_EXPLICIT_TIME_RE = Regex("""[ap]\.?m\b|noon|midnight""", RegexOption.IGNORE_CASE)
@@ -262,8 +1160,18 @@ internal object RouterFrames {
     )
     private val GET_OR_WAKE_UP_RE = Regex("""^(?:get|wake)\s+up\b""", RegexOption.IGNORE_CASE)
 
-    /** A remind clause: the time or day said before the task (from a leading adjunct or the head), and the task X. */
-    class RemindClause(val whenText: String?, val payload: String)
+    /**
+     * A remind clause: the time or day said before the task (from a leading adjunct or the head), and the task X.
+     * [verbatim] is a "remind me <when> that S" clause (#2803): S is the reminder's item as dictated, never read as a task.
+     */
+    class RemindClause(
+        val whenText: String?,
+        val payload: String,
+        val verbatim: Boolean = false,
+        val clock: String? = null,
+        /** #2898: a read clock with a day part after it, which is not placed: the clause falls through. */
+        val fallThrough: Boolean = false,
+    )
 
     /** The schedule read from a task that is not a clock command: the item, and its day or time. */
     class RemindTail(val item: String, val day: String?, val time: String?)
@@ -271,9 +1179,22 @@ internal object RouterFrames {
     /** The day and the time of a remind "when" phrase, each null when absent. */
     class RemindWhen(val day: String?, val time: String?)
 
+    /** The "remind me" that a lead when may stand before. */
+    private val REMIND_MID_RE = Regex("""\bremind\s+(?:me|us)\b""", RegexOption.IGNORE_CASE)
+
     /** The remind clause of [clause] (frame 5), or null when no remind head starts it or the head's time is not a plain one. */
     fun remindClause(clause: String): RemindClause? {
-        val text = clause.replace('’', '\'').replace('‘', '\'').trim()
+        val text = spokenMinuteAsDigit(clause.replace('’', '\'').replace('‘', '\'').trim())
+        // A when before "remind me" (#2745 round 2, round 3): "tomorrow at ten to 6 remind me to cancel the alarm" reads its when
+        // as the reminder's, so a time before the head is never a command.
+        REMIND_MID_RE.find(text)?.takeIf { it.range.first > 0 }?.let { mid ->
+            val lead = text.substring(0, mid.range.first).trim().trimEnd(',').trim()
+            if (isThatWhen(lead)) {
+                remindClause(text.substring(mid.range.first))?.takeIf { it.whenText == null }?.let { inner ->
+                    return RemindClause(whenText = lead, payload = inner.payload, verbatim = inner.verbatim)
+                }
+            }
+        }
         // #2694: a leading relative time, "in 20 minutes remind me to X", is the reminder's time (not a clock adjunct).
         REMIND_LEADING_RELATIVE_RE.matchEntire(text)?.let { leading ->
             val relative = leading.groupValues[1]
@@ -287,12 +1208,62 @@ internal object RouterFrames {
         val adjunctText = adjunct?.value?.trim()?.trimEnd(',')?.trim()
         if (adjunct != null && (adjunctText == null || !REMIND_WHEN_WHOLE_RE.matches(adjunctText))) return null
         val rest = if (adjunct != null) text.substring(adjunct.range.last + 1).trim() else text
+        // Only when words stand before "that". Anything else is not a remind-when statement, and the heads below read it.
+        REMIND_WHEN_THAT_RE.matchEntire(rest)?.let { that ->
+            val statementWhen = that.groupValues[1].trim()
+            if (isThatWhen(statementWhen) && (adjunctText == null || isThatWhen(adjunctText))) {
+                val whenText = listOfNotNull(adjunctText, statementWhen).joinToString(" ")
+                return RemindClause(whenText = whenText, payload = that.groupValues[2].trim(), verbatim = true)
+            }
+        }
+        // #2807 round 4: any other "remind me <when> that S" (a dotted time, "midday", a clock the when words do not parse) is still
+        // a reminder: S is the item and the reminder asks its time. It never falls back to the old set_alarm path. A task
+        // ("remind me to buy milk that …") is not a when, so it is not taken here.
+        REMIND_WHEN_THAT_RE.matchEntire(rest)?.let { that ->
+            val statementWhen = that.groupValues[1].trim()
+            val lower = statementWhen.lowercase()
+            if (adjunct == null && !lower.startsWith("to ") && !lower.startsWith("about ") && !THAT_TASK_TO_RE.containsMatchIn(lower)) {
+                return RemindClause(whenText = statementWhen, payload = that.groupValues[2].trim(), verbatim = true)
+            }
+        }
+        REMIND_TO_HEAD_RE.matchEntire(rest)?.let { to ->
+            val clock = toHourClock(to.groupValues[2], to.groupValues[3])
+            if (adjunct == null) {
+                // A bare hour ("at 7 to 8 to x", "quarter to 1") has no calendar clock here: it keeps the existing rules.
+                clock ?: return null
+                return RemindClause(whenText = to.groupValues[1].trim(), payload = to.groupValues[4].trim(), clock = clock)
+            }
+        }
+        // #2856: a day part after the idiom ("at quarter to five this arvo to call mum"): the hour is read as a digit in the time span.
+        REMIND_DAYPART_IDIOM_HEAD_RE.matchEntire(rest)?.let { idiom ->
+            if (adjunct == null) {
+                val whenText = IDIOM_SPOKEN_HOUR_RE.replace(idiom.groupValues[1].trim()) { m ->
+                    "${m.groupValues[1]}${m.groupValues[2]}${NUMBER_WORDS.indexOf(m.groupValues[3].lowercase())}"
+                }
+                return RemindClause(whenText = whenText, payload = idiom.groupValues[2].trim())
+            }
+        }
+        // "at half 5 to call mum", "tomorrow at quarter to 6 to call mum": the time is asked, the task stays whole.
+        REMIND_IDIOM_HEAD_RE.matchEntire(rest)?.let { idiom ->
+            if (adjunct == null) return RemindClause(whenText = idiom.groupValues[1].trim(), payload = idiom.groupValues[2].trim())
+        }
+        // #2900: "five to six on Monday call mum" reads its day after the clock; other word-hour clocks keep the old reads.
+        if (adjunct == null) NTM_WORD_CLAUSE_RE.matchEntire(rest)?.takeIf { NTM_WORD_DAY_PAYLOAD_RE.containsMatchIn(it.groupValues[2]) }
+            ?.let { w -> ntmClause(w.groupValues[1], w.groupValues[2])?.let { return it } }
         val match = REMIND_HEADS.firstNotNullOfOrNull { it.matchEntire(rest) } ?: return null
-        // "10 to 12 to ring mum": the "N to H" time is the reading of the existing reminder rules, not a task.
-        if (REMIND_HOUR_TO_RE.containsMatchIn(match.groupValues[2])) return null
         val headWhen = match.groupValues[1].takeIf { it.isNotBlank() }
+        // #2898: "remind me at 5 to 6 go to the shops" (no second "to"): the "N to M" clock is the when, and the task starts after M.
+        // An unplaceable minute ("7 to 8") is not read here, so the clause falls through.
+        if (headWhen != null && adjunct == null) ntmClause(headWhen, match.groupValues[2])?.let { return it }
+        // "10 to 12 to ring mum" (pinned): the "N to H" time reads like the trailing form, "ring mum at 10 to 12" (#2807 round 4).
+        REMIND_HOUR_TO_TASK_RE.matchEntire(match.groupValues[2].trim())?.let { hour ->
+            val minute = headWhen?.let { Regex("""(\S+)$""").find(it)?.groupValues?.get(1) }
+            val clock = minute?.let { toHourClock(it, hour.groupValues[1]) }
+            if (headWhen == null || adjunct != null || clock == null) return null
+            return RemindClause(whenText = headWhen, payload = hour.groupValues[2], clock = clock)
+        }
+        if (REMIND_HOUR_TO_RE.containsMatchIn(match.groupValues[2])) return null
         if (adjunct != null && headWhen != null) return null
-        if (REMIND_DAY_PART_RE.containsMatchIn(adjunctText ?: headWhen.orEmpty())) return null
         return RemindClause(whenText = adjunctText ?: headWhen, payload = match.groupValues[2].trim())
     }
 
@@ -376,6 +1347,44 @@ internal object RouterFrames {
     }
 
     /** The day word of a trailing day phrase, without its "on"; null when empty. */
+    /** A task ending in a bare hour, "at 5" or "by 5:30" (no am or pm), with the hour as the time (#2745). */
+    private val REMIND_TRAIL_BARE_HOUR_RE = Regex("""^(\S.*?)\s+(?:at|by)\s+(\d{1,2}(?::\d{2})?)\s*[.!?]*$""", RegexOption.IGNORE_CASE)
+
+    /** The bare-hour reading of a task's trailing time, or null when the task does not end in a bare hour. */
+    fun remindTailBareHour(payload: String): RemindTail? {
+        val text = payload.trim()
+        // A day part is read by the older rules, as before.
+        if (REMIND_DAY_PART_RE.containsMatchIn(text)) return null
+        val bare = REMIND_TRAIL_BARE_HOUR_RE.matchEntire(text) ?: return null
+        val before = bare.groupValues[1]
+        val time = bare.groupValues[2]
+        // "book the dentist on Friday at 2": the day is split off the task, as the other trailing readings do.
+        val item = REMIND_TRAIL_DAY_RE.matchEntire(before)?.let { RemindTail(it.groupValues[1], trailDay(it.groupValues[2]), time) }
+            ?: RemindTail(before, null, time)
+        // "the meeting that starts at 5": the "at 5" belongs to a that/which/when/where/who clause in the item, not to the task.
+        // The task stays whole with no time, so the reminder asks its time (round 4 #2807).
+        if (REMIND_BARE_HOUR_CLAUSE_RE.containsMatchIn(item.item)) return RemindTail(text, null, null)
+        return item.takeIf { !REMIND_BARE_HOUR_DAY_WORD_RE.containsMatchIn(it.item) }
+    }
+
+    /** A relative clause in a bare-hour task's item ("the bus which leaves at 6"): its "at N" is not the task's time (round 4 #2807). */
+    private val REMIND_BARE_HOUR_CLAUSE_RE = Regex("""\b(?:that|which|when|where|who)\b""", RegexOption.IGNORE_CASE)
+
+    /** A "set / add / make / create / schedule a reminder" clause: its task keeps its own old reading, so the bare hour is not read (#2745). */
+    private val REMINDER_SET_HEAD_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:set|add|make|create|schedule)\s+(?:me\s+)?(?:an?\s+)?reminder\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [clause] is a "set / add a reminder" clause (see [REMINDER_SET_HEAD_RE]). */
+    fun isReminderSetHead(clause: String): Boolean = REMINDER_SET_HEAD_RE.containsMatchIn(clause.trim())
+
+    /** A day word inside a bare-hour task's item: such a task has a schedule the bare reading cannot place. */
+    private val REMIND_BARE_HOUR_DAY_WORD_RE = Regex(
+        """\b(?:today|tomorrow|tonight|morning|afternoon|evening|night|noon|midnight)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private fun trailDay(phrase: String): String? = phrase.replace(REMIND_ON_PREFIX_RE, "").lowercase().ifEmpty { null }
 
     /** The day (normalised: "this evening" is "tonight") and the time of a remind "when" phrase. */
@@ -404,8 +1413,17 @@ internal object RouterFrames {
      * other frames.
      */
     private val REMEMBER_THAT_HEAD_RE = Regex(
-        """^(?:please\s+)?(?:remember(?:\s+that)?|(?:don't|do\s+not)\s+forget\s+that|note\s+that|keep\s+in\s+mind(?:\s+that)?)""" +
+        """^(?:please\s+)?(?:remember$HEAD_PUNCT(?:\s+that)?|(?:don't|do\s+not)\s+forget$HEAD_PUNCT\s+that|note$HEAD_PUNCT\s+that|keep\s+in\s+mind$HEAD_PUNCT(?:\s+that)?)""" +
             """\s+(?!(?:this|these|those|it|that|to|about|when|what|where|how|who|why|which|me|us|you|something|anything|everything|nothing)\b)(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Frame 6, memory form (#2752): "save a memory that S" and "save a memory: S". The word "memory" is whole, so "save a memo"
+     * and "save a memory" never reach the note patterns. S is stored verbatim.
+     */
+    private val SAVE_MEMORY_HEAD_RE = Regex(
+        """^(?:save|store)\s+(?:a\s+|an\s+|my\s+|the\s+)?memory(?:\s+that\s+|\s*[:,]\s*)(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -419,7 +1437,8 @@ internal object RouterFrames {
 
     /** Frame 6 content S, or null when [clause] is not a remember-that head. Verbatim, with its end punctuation removed. */
     fun rememberThatContent(clause: String): String? =
-        REMEMBER_THAT_HEAD_RE.matchEntire(normalisedApostrophes(clause))?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', '?')
+        (REMEMBER_THAT_HEAD_RE.matchEntire(normalisedApostrophes(clause)) ?: SAVE_MEMORY_HEAD_RE.matchEntire(normalisedApostrophes(clause)))
+            ?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', '?')
             ?.takeIf { it.isNotEmpty() }
 
     /**
@@ -427,7 +1446,7 @@ internal object RouterFrames {
      * that starts with "to" or "that" is frame 7 or 6, so it is not matched here.
      */
     private val DONT_FORGET_NOUN_HEAD_RE = Regex(
-        """^(?:please\s+)?(?:don't|do\s+not)\s+forget\s+(?!(?:to|that|about|me|us|you|i|it|this)\b)(\S.*)$""",
+        """^(?:please\s+)?(?:don't|do\s+not)\s+forget$HEAD_PUNCT\s+(?!(?:to|that|about|me|us|you|i|it|this)\b)(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -438,7 +1457,7 @@ internal object RouterFrames {
 
     /** Frame 7: "remember to X" or "don't forget to X" (with a leading adjunct allowed). Group 1 is X. */
     private val REMEMBER_TO_HEAD_RE = Regex(
-        """^(?:please\s+)?(?:remember|(?:don't|do\s+not)\s+forget)\s+to\s+(\S.*)$""",
+        """^(?:please\s+)?(?:remember$HEAD_PUNCT|(?:don't|do\s+not)\s+forget$HEAD_PUNCT)\s+to\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -471,6 +1490,31 @@ internal object RouterFrames {
 
     /** True when [payload] starts with "remind me" or "remind us": frame 5's shape, which frame 7 never takes. */
     fun isRemindPayload(payload: String): Boolean = REMIND_PAYLOAD_RE.containsMatchIn(payload.trim())
+
+    /**
+     * A cancel, stop or dismiss of an alarm, timer or reminder, read from its shape (#2745): "cancel the alarm at 6", "stop the
+     * timer at 5". Its trailing time belongs to it, so a remind task of this shape asks its own time, as a set does. The
+     * route does not have to match: "cancel the alarm at 6" has no clock route with its time.
+     */
+    private val CANCEL_CLOCK_TASK_RE = Regex(
+        """^(?:cancel|cancels|cancelled|canceled|cancelling|canceling|delete|deleted|remove|removed|clear|cleared|dismiss|dismissed|kill|stop|stopped|stopping|snooze|turn\s+off|switch\s+off)""" +
+            """\s+(?:(?:the|my|that|this|a|an|our|your)\s+)?(?:[a-z0-9]+\s+)?(?:alarms?|timers?|reminders?)""" +
+            """(?=\s*$|\s*[.!?,]|\s+(?:at|by|for|on|tomorrow|tonight|today|this|next|in|now|please|thanks|before|after|until)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [payload] is a cancel or stop of an alarm, timer or reminder (see [CANCEL_CLOCK_TASK_RE]). */
+    fun isCancelClockTask(payload: String): Boolean = CANCEL_CLOCK_TASK_RE.containsMatchIn(payload.trim())
+
+    /** A cancel or stop task split from a trailing day (#2745): the task without the day (its time stays), and the day or null. */
+    class CancelTaskDay(val item: String, val day: String?)
+
+    /** The trailing day of a cancel or stop task (sign-offs stripped): "cancel the alarm on friday" is "cancel the alarm" on Friday. */
+    fun cancelTaskDay(payload: String): CancelTaskDay {
+        val text = RouterLeads.stripTrailingPolite(payload.trim()).trim()
+        REMIND_TRAIL_DAY_RE.matchEntire(text)?.let { return CancelTaskDay(it.groupValues[1], trailDay(it.groupValues[2])) }
+        return CancelTaskDay(text, null)
+    }
 
     /** A message head in X ("tell Sarah to …", "text mum that …"): frame 9, not built yet, so the task never runs. */
     private val MESSAGE_PAYLOAD_RE = Regex(
@@ -691,7 +1735,7 @@ internal object RouterFrames {
     private const val MESSAGE_NAME = """(?!(?:$MESSAGE_NOT_NAME)\b)[a-z][a-z'’-]*"""
 
     /** A recipient in a keyword head: "Sarah", "Aunt Mary", "mum", "my boss", "the plumber". The check is in [isRecipientPhrase]. */
-    private const val MESSAGE_CONTACT = """(?:(?:my|the)\s+)?$MESSAGE_NAME(?:\s+$MESSAGE_NAME)?"""
+    private const val MESSAGE_CONTACT = """(?:(?:my|the)\s+)?$MESSAGE_NAME(?:\s+$MESSAGE_NAME){0,2}"""
 
     /** Family and role words: a recipient on their own, lowercase or capitalised ("mum", "the plumber", "my boss"). */
     private const val RECIPIENT_WORDS =
@@ -752,7 +1796,9 @@ internal object RouterFrames {
         if (words[0].lowercase() == "my" || words[0].lowercase() == "the") {
             return words.size == 2 && RECIPIENT_WORD_RE.matches(words[1])
         }
-        if (words.size == 2) return isRecipientWord(words[0]) && isRecipientWord(words[1]) && words[1].first().isUpperCase()
+        if (words.size in 2..3) {
+            return isRecipientWord(words[0]) && words.drop(1).all { isRecipientWord(it) && it.first().isUpperCase() }
+        }
         return words.size == 1 && isRecipientWord(words[0])
     }
 
@@ -760,6 +1806,48 @@ internal object RouterFrames {
     private val MESSAGE_BODY_RE = Regex(
         """^(text|sms|message|tell|ask|email)\s+($MESSAGE_CONTACT)\s+(?:(?:a|an)\s+)?(?:(?:message|text|msg|note)\s+)?""" +
             """(?:to|that|saying)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * "send a message / text / email to X saying|that …" and "send X a message / text saying|that …": the body is text in a
+     * draft, never a command (coordinator decision, 18 Dec 2026, PR #2730). Groups: kind, contact, body (form 1); contact,
+     * kind, body (form 2).
+     */
+    private val SEND_TO_BODY_RE = Regex(
+        """^send\s+(?:(?:a|an)\s+)?(text\s+message|text\s+msg|message|text|sms|email)\s+to\s+((?:$MESSAGE_CONTACT(?:\s+and\s+$MESSAGE_CONTACT)?)|myself)\s+(?:saying|that)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Self-send with a body keyword (#2740 review round 2): "email me saying …", "text me to say …". The recipient is "myself",
+     * as main's self-send route names it, and the body after the keyword is the draft text, never a command. "that" is not a
+     * keyword here: "text me that link" is a deictic object, so it falls through unframed (round 3), never cut.
+     */
+    private val MESSAGE_SELF_BODY_RE = Regex(
+        """^(text|sms|message|email)\s+(?:me|myself)\s+(?:(?:a|an)\s+)?(?:(?:message|text|msg|note|email)\s+)?(?:saying|to\s+say)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "send a message saying BODY" with no recipient named: a draft whose recipient is asked for (contact null). */
+    private val SEND_BARE_BODY_RE = Regex(
+        """^send\s+(?:a|an)\s+(message|text|sms|email|msg)\s+(?:saying|that)\s+(\S.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Pattern-level boundary for a message body (#2740). A send / text / message / email head with a body keyword
+     * ("saying", "that", "to say") is a message even when no recipient parses ("send a message to aunt mary jane
+     * saying …" in lower case). Such a clause is framed, so the body never runs as a command. "tell" and "ask" are
+     * not here: "tell stories that …" is not a message.
+     */
+    private val MESSAGE_PAYLOAD_HEAD_RE = Regex(
+        """^(?:send\s+(?:(?:a|an)\s+)?(?:message|text|sms|email|msg)\b|(?:text|sms|message|email)\b\s+(?!(?:that|saying)\s)).*?\s(?:saying|that|to\s+say)\s+\S""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val SEND_CONTACT_BODY_RE = Regex(
+        """^send\s+($MESSAGE_CONTACT)\s+(?:a|an)\s+(message|text|sms|email)\s+(?:saying|that)\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -847,6 +1935,13 @@ internal object RouterFrames {
     }
 
     /**
+     * A "send … to X saying|that" head names its recipient, so the draft takes the contact as written ("sam" included, as on
+     * main). Only the body is framed: it is text in the draft and never runs.
+     */
+    private fun sendBodyFrame(kind: String, contact: String, body: String): MessageFrame =
+        MessageFrame.Draft(email = kind.equals("email", ignoreCase = true), contact = contact, body = body)
+
+    /**
      * The frame 9 verdict of [clause], or null when the older path keeps it. Keyword heads draft when the recipient parses,
      * and are framed otherwise. A bare head drafts only when a recipient parses ("text mum I'm late", "tell Sam happy
      * birthday"); a "tell / ask" body must also start like a clause. "tell me", "ask Jandal", "tell stories about dogs",
@@ -862,8 +1957,20 @@ internal object RouterFrames {
                 MessageFrame.Framed
             }
         }
+        MESSAGE_SELF_BODY_RE.matchEntire(text)?.let { match ->
+            return MessageFrame.Draft(email = match.groupValues[1].equals("email", ignoreCase = true), contact = "myself", body = match.groupValues[2].trim())
+        }
         MESSAGE_NOBODY_RE.matchEntire(text)?.let { match ->
             return MessageFrame.Draft(email = false, contact = null, body = match.groupValues[2].trim())
+        }
+        SEND_TO_BODY_RE.matchEntire(text)?.let { match ->
+            return sendBodyFrame(kind = match.groupValues[1], contact = match.groupValues[2].trim(), body = match.groupValues[3].trim())
+        }
+        SEND_CONTACT_BODY_RE.matchEntire(text)?.let { match ->
+            return sendBodyFrame(kind = match.groupValues[2], contact = match.groupValues[1].trim(), body = match.groupValues[3].trim())
+        }
+        SEND_BARE_BODY_RE.matchEntire(text)?.let { match ->
+            return MessageFrame.Draft(email = match.groupValues[1].equals("email", ignoreCase = true), contact = null, body = match.groupValues[2].trim())
         }
         BARE_HEAD_RE.matchEntire(text)?.let { match ->
             val verb = match.groupValues[1].lowercase()
@@ -871,7 +1978,10 @@ internal object RouterFrames {
             val words = rest.split(Regex("\\s+")).map { cleanWord(it) }.filter { it.isNotEmpty() }
             val first = words.firstOrNull() ?: return null
             // "me", "myself", "us" and "Jandal" are never recipients: the older path keeps them ("tell me the time").
-            if (first.lowercase() in setOf("me", "myself", "us", "jandal")) return null
+            // A body keyword after "me" ("text me that link") is undraftable: unframed, never cut or run (#2740 round 3).
+            if (first.lowercase() in setOf("me", "myself", "us", "jandal")) {
+                return if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) MessageFrame.Unframed else null
+            }
             // A named assistant is never a recipient, and its body must not run: framed.
             if (ASSISTANT_WORD_RE.matches(first)) return MessageFrame.Framed
             val recipient = bareRecipient(rest)
@@ -882,20 +1992,29 @@ internal object RouterFrames {
             }
             // No recipient parses. "text" heads go to the model unframed, so no send_sms slot is asked for a non-message.
             // "tell" and "ask" with no recipient stay on the older path.
+            // "text my boss saying hi" with no recipient that parses: the body is framed, so no command in it runs.
+            if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) return MessageFrame.Unframed
             if (verb != "text" && verb != "sms" && verb != "message") return null
             if (words.size < 2 || PHONE_LEAD_RE.containsMatchIn(rest)) return null
             // "text my boss" and "text mum" name a recipient with no body: the older path asks for the message.
             if (first.lowercase() in setOf("my", "the") && RECIPIENT_WORD_RE.matches(words[1])) return null
             return MessageFrame.Unframed
         }
+        // A message head with a body keyword that no rule drafted: the body is framed, so no command in it runs.
+        if (MESSAGE_PAYLOAD_HEAD_RE.containsMatchIn(text)) return MessageFrame.Unframed
         return null
     }
 
     // ── Frames 10a and 10b: notes and list adds (ADR 0023, #2637) ───────────────────────────────────────────────
 
-    /** Frame 10a: "write down X", "save / make a note (to / that / about) X", "note to self X". Group 1 is X. */
+    /**
+     * Frame 10a: "write down X", "save / make / take a note (to / that / about) X", "note to self X", and "note[,:] X" or
+     * "make / take / save a note: X" with a comma or colon (#2746). Group 1 is X. A bare "note" with a space ("note buy
+     * milk") is not a head here: it stays on the older path.
+     */
     private val NOTE_HEAD_RE = Regex(
-        """^(?:write\s+down|(?:save|make)\s+(?:a|an)\s+note(?:\s+(?:to|that|about))?|note\s+to\s+self(?:\s+(?:that|to))?)\s+(\S.*)$""",
+        """^(?:write\s+down\s+|note\s+to\s+self(?:\s+(?:that|to))?(?:\s*[,:]\s*|\s+)|""" +
+            """(?:save|make|take)\s+(?:a|an)\s+note(?:\s+(?:to|that|about))?(?:\s*[,:]\s*|\s+)|note\s*[,:]\s*)(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -906,9 +2025,13 @@ internal object RouterFrames {
     )
 
     /** Frame 10a: the note text X, verbatim, or null when [clause] is not a note head. X's command never runs. */
-    fun noteContent(clause: String): String? =
-        NOTE_HEAD_RE.matchEntire(normalisedApostrophes(clause).trimEnd('.', '!', '?'))?.groupValues?.get(1)?.trim()
-            ?.takeIf { it.isNotEmpty() && !NOTE_PLACEHOLDER_RE.matches(it) }
+    fun noteContent(clause: String): String? {
+        val raw = NOTE_HEAD_RE.matchEntire(normalisedApostrophes(clause).trimEnd('.', '!', '?'))?.groupValues?.get(1)?.trim()
+            ?: return null
+        // Note content is dictation and keeps its words, sign-offs and politeness included (#2652 round 2). "note thank you" is "thank you".
+        val content = raw.trim().ifEmpty { raw }
+        return content.takeIf { it.isNotEmpty() && !NOTE_PLACEHOLDER_RE.matches(it) }
+    }
 
     /** Frame 10b: "add / put X to / on <list>". Group 1 is X, group 2 the list name (one or two words and "list"). */
     private val ADD_TO_LIST_RE = Regex(

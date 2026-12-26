@@ -560,6 +560,12 @@ class SelectableVoiceInputController @Inject constructor(
         onSessionAdmitted: (Long) -> Unit,
     ): VoiceInputStartResult = startListeningInternal(mode, onSessionAdmitted)
 
+    override suspend fun startListening(
+        mode: VoiceCaptureMode,
+        onSessionAdmitted: (Long) -> Unit,
+        shortAnswer: Boolean,
+    ): VoiceInputStartResult = startListeningInternal(mode, onSessionAdmitted, shortAnswer)
+
     private suspend fun awaitNativeTeardownSettle(gen: Long): Boolean {
         while (gen == generation.get()) {
             val (settle, invalidation) = synchronized(captureOwnerLock) {
@@ -649,6 +655,7 @@ class SelectableVoiceInputController @Inject constructor(
     private suspend fun startListeningInternal(
         mode: VoiceCaptureMode,
         onSessionAdmitted: (Long) -> Unit,
+        shortAnswer: Boolean = false,
     ): VoiceInputStartResult {
         var previousNativeSessionId: Long? = null
         val (gen, invalidation) = synchronized(captureOwnerLock) {
@@ -695,8 +702,8 @@ class SelectableVoiceInputController @Inject constructor(
                         return@withLock VoiceInputStartResult.Cancelled()
                     }
                     val result = when (engine) {
-                        VoiceInputEngine.Auto -> startAuto(mode, allowOnlineFallback, gen, onSessionAdmitted)
-                        VoiceInputEngine.AndroidNative -> startNative(mode, allowOnlineFallback, gen, onSessionAdmitted)
+                        VoiceInputEngine.Auto -> startAuto(mode, allowOnlineFallback, gen, onSessionAdmitted, shortAnswer)
+                        VoiceInputEngine.AndroidNative -> startNative(mode, allowOnlineFallback, gen, onSessionAdmitted, shortAnswer)
                         VoiceInputEngine.Asr4all -> startAsr4all(mode, gen, onSessionAdmitted)
                         else -> if (voiceInputPreferences.allowsSherpaRuntime()) {
                             startSherpa(mode, gen, onSessionAdmitted)
@@ -740,6 +747,7 @@ class SelectableVoiceInputController @Inject constructor(
         allowOnlineFallback: Boolean,
         gen: Long,
         onSessionAdmitted: (Long) -> Unit,
+        shortAnswer: Boolean,
     ): VoiceInputStartResult {
         val asr4allReady = asr4allVoiceInputController.isAvailable()
         // An offline model wins without the online fallback, so the native availability check is skipped then.
@@ -797,7 +805,7 @@ class SelectableVoiceInputController @Inject constructor(
                 // a session immediately can lose the shared on-device service
                 // (ERROR_SERVER_DISCONNECTED on the S23 Ultra), so let it settle first.
                 if (ranLiveCheck) delay(LIVE_CHECK_SETTLE_MS)
-                startNative(mode, allowOnlineFallback, gen, onSessionAdmitted)
+                startNative(mode, allowOnlineFallback, gen, onSessionAdmitted, shortAnswer)
             }
             AutoSttRoute.Asr4all -> startAsr4all(mode, gen, onSessionAdmitted)
             AutoSttRoute.Unavailable -> termsBlockedRefusal() ?: VoiceInputStartResult.Unavailable(AUTO_STT_UNAVAILABLE_MESSAGE)
@@ -821,6 +829,7 @@ class SelectableVoiceInputController @Inject constructor(
         allowOnlineFallback: Boolean,
         gen: Long,
         onSessionAdmitted: (Long) -> Unit,
+        shortAnswer: Boolean,
     ): VoiceInputStartResult {
         activate(nativeAndroidVoiceInputController)
         val nativeStart = NativeStartFallback()
@@ -836,6 +845,7 @@ class SelectableVoiceInputController @Inject constructor(
                     admitSession(gen, nativeAndroidVoiceInputController, sessionId, mode, onSessionAdmitted)
                 },
                 isWanted = { gen == generation.get() },
+                shortAnswer = shortAnswer,
             )
         } catch (e: Throwable) {
             // A throw from the native start must still release the held terminal and the fallback slot.

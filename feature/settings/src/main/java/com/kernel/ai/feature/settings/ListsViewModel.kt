@@ -823,6 +823,7 @@ class ListsViewModel @Inject constructor(
                         listMutations.applyVisibleHierarchyOrder(listId, baselineRows)
                     } ?: return@launch
                     written = true
+                    revealDroppedParent(listId, pendingPlacement)
                     applyCheckedStateReminderTransitions(mutation)
                     selectItemSort(ItemSort.MANUAL)
                     return@launch
@@ -838,12 +839,19 @@ class ListsViewModel @Inject constructor(
                     )
                 } ?: return@launch
                 written = true
+                revealDroppedParent(listId, pendingPlacement)
                 applyCheckedStateReminderTransitions(mutation)
             } finally {
                 isHierarchyTransitionPending = false
                 if (!written) onUnwritten()
             }
         }
+    }
+
+    /** Expands the parent a committed drop landed under, so the dropped row stays visible (#2842). */
+    private fun revealDroppedParent(listId: Long, placement: PendingHierarchyPlacement) {
+        val parentItemId = parentToExpandAfterDrop(placement, collapsedParentItemIds) ?: return
+        setParentCollapsed(listId, parentItemId, collapsed = false)
     }
 
     /**

@@ -8,7 +8,9 @@ import android.util.Log
  * have finished is a gap. Arrivals inside [THRESHOLD_NANOS] are scheduling jitter and are not counted.
  */
 internal class PlaybackGapMeter(private val sampleRate: Int) {
-    private var playedUntilNanos = 0L
+    private var playedUntil = 0L
+    /** End of the audio played so far on the model in [onWaveform]; the next chunk's gap starts here. */
+    val playedUntilNanos: Long get() = playedUntil
     var chunks = 0
         private set
     var gaps = 0
@@ -21,14 +23,14 @@ internal class PlaybackGapMeter(private val sampleRate: Int) {
     /** Records one waveform that arrived at [arrivalNanos]. Returns the gap before it, 0 when none was counted. */
     fun onWaveform(arrivalNanos: Long, sampleCount: Int): Long {
         var gap = 0L
-        if (chunks > 0 && arrivalNanos - playedUntilNanos >= THRESHOLD_NANOS) {
-            gap = arrivalNanos - playedUntilNanos
+        if (chunks > 0 && arrivalNanos - playedUntil >= THRESHOLD_NANOS) {
+            gap = arrivalNanos - playedUntil
             gaps++
             totalGapNanos += gap
             if (gap > maxGapNanos) maxGapNanos = gap
         }
-        val start = maxOf(arrivalNanos, playedUntilNanos)
-        playedUntilNanos = start + sampleCount.toLong() * NANOS_PER_SECOND / sampleRate
+        val start = maxOf(arrivalNanos, playedUntil)
+        playedUntil = start + sampleCount.toLong() * NANOS_PER_SECOND / sampleRate
         chunks++
         return gap
     }

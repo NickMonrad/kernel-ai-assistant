@@ -153,6 +153,59 @@ class ActionsViewModelTest {
         )
     }
 
+    /** #3031: the skill is a recorder, so nothing dials. */
+    private fun runsOnly(contact: String) {
+        val calls = CapturingRunIntentSkill.default.calls.map { it.arguments }
+        assertEquals(listOf(mapOf("intent_name" to "make_call", "contact" to contact)), calls)
+        assertNull(viewModel.pendingSlot.value)
+    }
+
+    @Test
+    fun `an emergency call as a slot reply drops the question and runs (#3031)`() = runTest(dispatcher) {
+        viewModel.executeAction("add to my list")
+        advanceUntilIdle()
+        viewModel.onSlotReply("milk")
+        advanceUntilIdle()
+        assertEquals("list_name", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+
+        viewModel.onSlotReply("he's not breathing call 1:11", InputMode.Voice)
+        advanceUntilIdle()
+
+        runsOnly("111")
+    }
+
+    @Test
+    fun `a new emergency command is not ignored while a question is open (#3031)`() = runTest(dispatcher) {
+        viewModel.executeAction("send a message")
+        advanceUntilIdle()
+        assertNotNull(viewModel.pendingSlot.value)
+
+        viewModel.executeAction("ring triple one", InputMode.Voice)
+        advanceUntilIdle()
+
+        runsOnly("111")
+    }
+
+    @Test
+    fun `an emergency in a dictated message stays text, a bare emergency call does not (#3031)`() = runTest(dispatcher) {
+        viewModel.executeAction("send a message")
+        advanceUntilIdle()
+        viewModel.onSlotReply("Nick")
+        advanceUntilIdle()
+        viewModel.onSlotReply("I need an ambulance")
+        advanceUntilIdle()
+        assertEquals("I need an ambulance", CapturingRunIntentSkill.default.calls.single().arguments["message"])
+        CapturingRunIntentSkill.default.reset()
+
+        viewModel.executeAction("send a message")
+        advanceUntilIdle()
+        viewModel.onSlotReply("Nick")
+        advanceUntilIdle()
+        viewModel.onSlotReply("Call 111")
+        advanceUntilIdle()
+        runsOnly("111")
+    }
+
     @Test
     fun `typed and voice verb-first arithmetic reach native intent execution`() = runTest(dispatcher) {
         viewModel.executeAction("Add twenty-five and fifteen")
@@ -171,6 +224,42 @@ class ActionsViewModelTest {
         assertEquals(
             mapOf("intent_name" to "calculate_arithmetic", "expression" to "100 / 10"),
             CapturingRunIntentSkill.default.calls[1].arguments,
+        )
+    }
+
+    @Test
+    fun `a joined request from Quick Actions hands off to chat and runs no clause here (ADR 0023 step 2)`() = runTest(dispatcher) {
+        val input = "set a timer for 5 minutes and turn on the torch"
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            if (firstArg<String>() == "run_intent") runIntentSkill else null
+        }
+        every { quickIntentRouter.route(input) } returns QuickIntentRouter.RouteResult.Clauses(
+            input = input,
+            clauses = listOf(
+                QuickIntentRouter.RouteResult.Clauses.Clause(
+                    "set a timer for 5 minutes",
+                    QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("set_timer", mapOf("duration" to "5 minutes"))),
+                ),
+                QuickIntentRouter.RouteResult.Clauses.Clause(
+                    "turn on the torch",
+                    QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("toggle_flashlight_on", emptyMap())),
+                ),
+            ),
+            handOff = null,
+        )
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.events.collect { events += it }
+        }
+
+        viewModel.executeAction(input)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<Any?>(), runIntentSkill.calls)
+        assertEquals(
+            listOf(ActionsViewModel.UiEvent.NavigateToChat(input, speakResponse = false)),
+            events,
         )
     }
 
