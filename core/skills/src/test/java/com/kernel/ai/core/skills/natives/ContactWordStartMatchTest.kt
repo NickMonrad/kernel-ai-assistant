@@ -553,7 +553,8 @@ class ContactWordStartMatchTest {
     fun `make_call mum with two Mum contacts does not dial either`() {
         val f = fixture(listOf("Mum Jane", "Mum Susan"))
         val result = runBlocking { f.handler.handle("make_call", mapOf("contact" to "mum")) }
-        assertInstanceOf(SkillResult.Failure::class.java, result)
+        val question = assertInstanceOf(SkillResult.SlotQuestion::class.java, result)
+        assertEquals("I found more than one mum: Mum Jane or Mum Susan. Who do you mean?", question.request.promptMessage)
         verify(exactly = 0) { f.context.startActivity(any()) }
     }
 

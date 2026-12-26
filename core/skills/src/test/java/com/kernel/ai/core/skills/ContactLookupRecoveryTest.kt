@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -207,5 +208,21 @@ class ContactLookupRecoveryTest {
     fun `leading our and your are not stripped so alias keys match the repository`() {
         val result = ContactLookupRecovery.notFoundResult("send_sms", "our mum")
         assertEquals("our mum", result.actions.first().deepLink.args[ContactLookupRecovery.ARG_ALIAS])
+    }
+
+    /** #3054: which saved names a family word is asked about. */
+    @Test
+    fun `close family words match whole words of the same relative only`() {
+        val close = listOf(
+            "gran" to "Granny", "gran" to "Nana Jones", "gran" to "Grandma (home)", "gran" to "Kuia Rangi", "granny" to "Gran",
+            "mum" to "Mummy", "mum" to "Mums Mobile", "mum" to "Māmā", "dad" to "Daddy", "dad" to "Pāpā",
+            "aunt" to "Aunty Bev", "auntie" to "Aunt Rose", "grandad" to "Koro", "pop" to "Poppa Jim",
+        )
+        val apart = listOf(
+            "gran" to "Grant Oakes", "gran" to "Granger", "gran" to "Grandad", "pop" to "Poppy", "nan" to "Nancy", "mum" to "Jack Ma",
+            "mum" to "Mumford", "mum" to "Dad", "dad" to "Dadson", "mum" to "Whaea Rose", "sister" to "Sis", "boss" to "Manager Jo",
+        )
+        for ((word, name) in close) assertTrue(ContactLookupRecovery.hasCloseFamilyWord(word, name), "$word / $name")
+        for ((word, name) in apart) assertFalse(ContactLookupRecovery.hasCloseFamilyWord(word, name), "$word / $name")
     }
 }
