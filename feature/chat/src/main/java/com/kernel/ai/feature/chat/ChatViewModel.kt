@@ -10,6 +10,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.ContextWindowManager
+import com.kernel.ai.core.inference.ThinkingChoice
+import com.kernel.ai.core.inference.thinkingCapState
+import com.kernel.ai.core.inference.ThinkingPlan
+import com.kernel.ai.core.inference.chooseThinkingPlan
 import com.kernel.ai.core.inference.ReplayBudgetMode
 import com.kernel.ai.core.inference.exchangeReplayTokens
 import com.kernel.ai.core.inference.InferenceGenerationService
@@ -80,6 +84,7 @@ import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.natives.ForgetOutcome
+import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
@@ -607,6 +612,14 @@ class ChatViewModel @Inject constructor(
 
     /** The Delete button under the reply [messageId] to a forget (#2939). It asks first, like the words. */
     fun deleteForgottenMessages(messageId: String) = sendForButton(messageId, "Delete those messages")
+
+    /** #3179: "forget the boat" with no route of its own asks what "forget my boat" asks, when a saved memory names it. */
+    private suspend fun forgetSavedThing(text: String, route: QuickIntentRouter.RouteResult?): QuickIntentRouter.RouteResult? {
+        if (route !is QuickIntentRouter.RouteResult.FallThrough || route.frame != null || route.handOff != null || LockedActionGate.isLockedNow()) return route
+        val thing = ForgetWording.thing(text) ?: return route
+        if (memoryRepository.getAllCoreMemories().none { it.category == "user" && ForgetMemoryMatcher.isAbout(thing, it.content) }) return route
+        return QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("forget_memory", mapOf("query" to thing), source = "conversation"))
+    }
 
     /** The reply that shows an Undo button, or null (#2960). */
     val undoableForgetReply: StateFlow<String?> = ForgetUndo.undoableReply
@@ -2156,7 +2169,7 @@ class ChatViewModel @Inject constructor(
         debugGenerationId: String?,
         abortProbe: Boolean,
         continuationProbe: Boolean,
-        thinkingOff: Boolean,
+        thinkingPlan: ThinkingPlan,
         finalRetry: Boolean,
         turnGate: FramedTurnGate?,
         memorySourceIds: List<String>,
@@ -2166,10 +2179,15 @@ class ChatViewModel @Inject constructor(
         val source = when {
             abortProbe -> inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
             continuationProbe -> inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(debugTraceId = debugGenerationId)
-            thinkingOff -> inferenceEngine.generateWithoutThinking(
+            thinkingPlan.choice == ThinkingChoice.OFF -> inferenceEngine.generateWithoutThinking(
                 prompt,
                 debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
                 finalRetry = finalRetry,
+            )
+            thinkingPlan.budgetTokens != null -> inferenceEngine.generateWithThinkingBudget(
+                prompt,
+                thinkingTokenBudget = checkNotNull(thinkingPlan.budgetTokens),
+                debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
             )
             BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
             else -> inferenceEngine.generate(prompt)
@@ -2200,6 +2218,7 @@ class ChatViewModel @Inject constructor(
         val removalsBefore: Long,
     ) {
         val savedMemory: String? get() = gate?.savedMemory
+        val statesBirthday: Boolean = statesBirthday(message)
     }
 
     /** The checks of the model turn that runs or ran last, for [finalReplyText]. Null before its message is read. */
@@ -2218,11 +2237,12 @@ class ChatViewModel @Inject constructor(
         val earlierClockRuns = asksForClock(text) && clockRepository?.let { it.getAllTimers().isNotEmpty() || it.observeActiveAlarms().first().isNotEmpty() } == true
         val claims = ClaimChecks(text, gate, earlierClockRuns, dataChange, forget, removalAsked(text, previousReply, removedEarlier), removalsBefore)
         turnClaims = claims
+        forgetMessage = text.takeIf { forget != ForgetWording.Asked.NO }
         // What the router removed in this turn is told to the model, so voice may start with it.
         val removalForVoice = if (RemovalRuns.count() > removalsBefore) RemovalAsked.NO else claims.removal
-        voicePresynthesis.startTurn(dataChange, gate?.savedMemory, forget, removalForVoice, lead = pendingLeadSpeech)
-        val isRequest = dataChange || forget != ForgetWording.Asked.NO || claims.removal > RemovalAsked.ORDINARY
-        streamedClaims = StreamedClaimGuard(holdsEverySentence = isRequest, isOff = !isRequest && claims.removal == RemovalAsked.NO) { withoutFalseClaims(it, claims) }
+        voicePresynthesis.startTurn(dataChange, gate?.savedMemory, forget, removalForVoice, lead = pendingLeadSpeech, statesBirthday = claims.statesBirthday)
+        val isRequest = claims.statesBirthday || dataChange || forget != ForgetWording.Asked.NO || claims.removal > RemovalAsked.ORDINARY
+        streamedClaims = StreamedClaimGuard(holdsEverySentence = isRequest, isOff = !isRequest && claims.removal == RemovalAsked.NO) { text -> withoutFalseClaims(text, claims).let { withoutBirthdayClaim(it) ?: it } }
         return claims
     }
 
@@ -2391,7 +2411,7 @@ class ChatViewModel @Inject constructor(
             kernelAIToolSet.saveReportInTurn() == STATE_NOT_KEPT -> withoutStateClaims(reply)
             else -> null
         }
-        return checked ?: if (saveFailed) replyAfterRefusedSave(reply, userAskedForSave(), kernelAIToolSet.saveReportInTurn(), confirmations) else reply
+        return checked ?: if (saveFailed) replyAfterRefusedSave(reply, userAskedForSave(), forgetNotDone() ?: kernelAIToolSet.saveReportInTurn(), confirmations) else reply
     }
 
     /** The app said its line about the code in a message of its own in this turn, after a command that ran (#3167). */
@@ -2411,7 +2431,7 @@ class ChatViewModel @Inject constructor(
     /** #3162: the app's line stands before the reply to a message that tells an unasked code, so nothing depends on finding a false claim. */
     private fun withCodeLine(text: String, isModelText: Boolean): String {
         val reply = withoutLeakAtTheEnd(text)
-        val checked = withDroppedSave(if (isModelText) aroundOwnLines(reply, turnClaims, ::checkedModelText) else reply)
+        val checked = withNothingForgotten(withDroppedSave(if (isModelText) aroundOwnLines(reply, turnClaims, ::checkedModelText) else reply))
         // The model repeats the line from the chat, also when the code is kept.
         if (kernelAIToolSet.toldCodeKeptInTurn() && SECRET_NOT_SAVED in checked) return checked.replace(SECRET_NOT_SAVED, "").trim().ifEmpty { SAVE_STANDS_REPLY }
         if (!kernelAIToolSet.codeToldInTurn()) return checked
@@ -2490,11 +2510,22 @@ class ChatViewModel @Inject constructor(
 
     /** What the user sees when the model wrote nothing and no tool has a result to show. After a refused save they asked for, that is the refusal. */
     private fun blankReplyText(): String =
-        kernelAIToolSet.takeIf { it.saveFailedInTurn() && userAskedForSave() }?.saveReportInTurn()?.takeIf { it.isNotBlank() }
+        forgetNotDone().takeIf { kernelAIToolSet.saveFailedInTurn() } ?: kernelAIToolSet.takeIf { it.saveFailedInTurn() && userAskedForSave() }?.saveReportInTurn()?.takeIf { it.isNotBlank() }
             ?: "I lost my train of thought there — could you say that again?"
+
+    /** The model tried to keep a request to forget as a memory (#3179). The user asked for no save, so the reply is about the forget. */
+    private fun forgetNotDone(): String? =
+        UnexecutedDataChange.FORGET_REQUEST.honestReply.takeIf { !userAskedForSave() && (turnClaims?.forget ?: ForgetWording.Asked.NO) != ForgetWording.Asked.NO }
 
     /** The model wrote a fact from the message as a save, only as text, in some pass of this turn (#3208). [withDroppedSave] says so when nothing ran. */
     private var saveDropped = false
+
+    /** Nothing of the turn before is said in this one. A function, as sendMessage is at the JVM method-size limit. */
+    private fun startTurnLines() {
+        routerRan = null
+        saveDropped = false
+        forgetMessage = null
+    }
 
     /** The intent that the router ran before this model turn, with its confirmation (#3208). A lookup is left out: its text is for the model. */
     private var routerRan: Pair<String, String>? = null
@@ -2517,10 +2548,40 @@ class ChatViewModel @Inject constructor(
 
     /** [reply], then the line for a dropped save, because the words before it may be spoken already. A code has its own line, and a question about a held action waits for its own yes. */
     private fun withDroppedSave(reply: String): String {
-        val isDue = saveDropped && !callClaims.isNearDanger && turnClaims?.let(::nothingRan) == true && !kernelAIToolSet.saveFailedInTurn() && !kernelAIToolSet.codeRefusedInTurn() &&
-            LockedActionGate.turnHoldText() == null && !clockQuestionIsOpen()
-        return if (!isDue || DROPPED_SAVE_LINE in reply || UnexecutedDataChange.SAVE.honestReply in reply) reply else "$reply\n\n$DROPPED_SAVE_LINE".trim()
+        if (DROPPED_SAVE_LINE in reply || UnexecutedDataChange.SAVE.honestReply in reply) return reply
+        val left = withoutBirthdayClaim(reply)
+        return if (left == null && !(saveDropped && isUnsavedTurn())) reply else "${left ?: reply}\n\n$DROPPED_SAVE_LINE".trim()
     }
+
+    /** The message of this model turn when it asks to forget something, for [withNothingForgotten]. */
+    private var forgetMessage: String? = null
+
+    /**
+     * [reply] to a request to forget that did nothing (#3179), with the line that says so. Beside a fact of the user's own the line is about both,
+     * as the user may think that it is kept. For the request alone it stands after a bare "Okay." or "Kia ora."; an answer in words stays as it is.
+     */
+    private fun withNothingForgotten(reply: String): String {
+        val message = forgetMessage ?: return reply
+        if (reply.isBlank() || callClaims.isNearDanger || turnClaims?.let(::nothingRan) != true || kernelAIToolSet.codeRefusedInTurn() ||
+            LockedActionGate.turnHoldText() != null || clockQuestionIsOpen()
+        ) return reply
+        val forget = UnexecutedDataChange.FORGET_REQUEST.honestReply
+        val both = UnexecutedDataChange.NOTHING_DONE.honestReply
+        val statesFact = ForgetWording.statesFactBeside(message)
+        if (statesFact && forget in reply) return reply.replace(forget, both)
+        if (OwnLines.FIXED.any { it in reply } || (!statesFact && !onlyAcknowledges(reply) && !onlyGreets(reply))) return reply
+        requestHistoryReplay("nothingForgotten")
+        return "$reply\n\n${if (statesFact) both else forget}"
+    }
+
+    /** [reply] without "I'll make a note of that" when the user told a birthday and nothing was saved (#2844), or null when it has no such claim. */
+    private fun withoutBirthdayClaim(reply: String): String? =
+        if (turnClaims?.statesBirthday == true && claimsToNote(reply) && isUnsavedTurn()) replyAfterUnsaved(reply, "") else null
+
+    /** Nothing ran or was saved in this turn, no other line speaks of it, and nobody is in danger. */
+    private fun isUnsavedTurn(): Boolean =
+        !callClaims.isNearDanger && turnClaims?.let(::nothingRan) == true && !kernelAIToolSet.saveFailedInTurn() && !kernelAIToolSet.codeRefusedInTurn() &&
+            LockedActionGate.turnHoldText() == null && !clockQuestionIsOpen()
 
     private fun nothingRan(claims: ClaimChecks): Boolean = routerRan == null && !somethingRan(claims) && claims.gate?.ranIntents.isNullOrEmpty()
 
@@ -2609,6 +2670,7 @@ class ChatViewModel @Inject constructor(
         // Refused because the clause already ran: what the model says about it is true (#2956).
         if (gate == null || refused.isEmpty() || (!gate.besideCommand && gate.ranIntents.containsAll(refused))) return reply
         if (reply.isBlank() || reply.endsWith(FramedTurnGate.SAY_THE_REST_AGAIN)) return reply
+        if (gate.onlyForgets) return forgetRefusal()
         // A reply that was checked before has its line already.
         val said = RefusedCallReply.LINES.firstOrNull { it in reply }
         val words = said?.let { reply.replaceFirst(it, "").trim() } ?: reply
@@ -2635,11 +2697,17 @@ class ChatViewModel @Inject constructor(
         val refused = kernelAIToolSet.gateRefusalsInTurn()
         return when {
             gate == null || (!gate.besideCommand && refused.isEmpty()) -> null
+            gate.onlyForgets -> forgetRefusal()
             gate.besideCommand -> "${if (refused.isEmpty()) FramedTurnGate.NOTHING_ELSE_DONE else RefusedCallReply.line(refused, "", startedContacts())} ${FramedTurnGate.SAY_THE_REST_AGAIN}"
             gate.ranIntents.containsAll(refused) -> FramedTurnGate.ALREADY_DONE
             else -> if (callClaims.opening.isEmpty()) FramedTurnGate.REFUSAL else RefusedCallReply.line(refused, "", startedContacts())
         }
     }
+
+    /** The reply to a message that only asks to forget, after the model tried something else (#3179). What it says about that is never shown. */
+    private fun forgetRefusal(): String =
+        if (kernelAIToolSet.actionRanInTurn()) (kernelAIToolSet.actionConfirmationsInTurn() + FramedTurnGate.NOTHING_ELSE_DONE).joinToString("\n\n")
+        else UnexecutedDataChange.FORGET_REQUEST.honestReply
 
     /** [reply] without its claims that it kept how a password is, or null when it has none. The user asked for no save and hears of none (#3162). */
     private fun withoutStateClaims(reply: String): String? =
@@ -2650,7 +2718,8 @@ class ChatViewModel @Inject constructor(
         if (failure.error != SAVE_NOT_SUPPORTED && failure.error != SECRET_NOT_SAVED && failure.error != STATE_NOT_KEPT) return null
         val answer = ToolCallExtractor.saveMemoryCall(raw)?.let { raw.removeRange(it.range).trim() }.orEmpty()
         val honest = if (failure.error == SECRET_NOT_SAVED) codeReply(answer, otherActionRan = false) else if (failure.error == STATE_NOT_KEPT) withoutStateClaims(answer) else null
-        return honest ?: if (answer.isBlank()) failure.error else replyAfterRefusedSave(answer, userAskedForSave(), failure.error, "")
+        val report = forgetNotDone() ?: failure.error
+        return honest ?: if (answer.isBlank()) report else replyAfterRefusedSave(answer, userAskedForSave(), report, "")
     }
 
     private fun saveReported(): Boolean =
@@ -2894,21 +2963,34 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * True when a pass sends with thinking off (#2419): the blank-response retry, or a pass with under
-     * THINKING_MIN_HEADROOM_TOKENS of room beyond the reserve. Thinking has no output cap and shares the window with the reply.
+     * The thinking plan for one pass (#2419, #2884). The plan comes from the window headroom and the blank-response retry only,
+     * as on dev. The user's thinking setting is applied by the engine, so it is only used for the log reason here. A CAPPED
+     * plan is applied as OFF unless [thinkingCapState] says the cap is on, which is the same decision the engine uses for the
+     * conversation's delimiters. Logged per turn with the choice, applied choice, budget and headroom.
      */
-    private fun thinkingOffForPass(blankRetry: Boolean, fixedTokens: Int, promptTokens: Int): Boolean {
+    private fun thinkingPlanForPass(blankRetry: Boolean, fixedTokens: Int, promptTokens: Int): ThinkingPlan {
         // The native KV count already holds the fixed prompt and the whole history. Use the larger of it and the estimate,
         // so a long chat is judged on what is really in the window (#2419).
         val usedTokens = maxOf(fixedTokens, nativeContextTokens ?: 0)
-        val lowRoom = !ContextWindowManager.thinkingHasRoom(activeContextWindowSize, usedTokens, promptTokens)
-        if (!blankRetry && !lowRoom) return false
+        val headroom = ContextWindowManager.promptFitHeadroom(activeContextWindowSize, usedTokens, promptTokens)
+        val decided = chooseThinkingPlan(headroomTokens = headroom, thinkingEnabled = true, blankRetry = blankRetry)
+        val capOn = thinkingCapState(debugOverride = inferenceEngine.thinkingCapDebugOverride).capped
+        val applied = if (decided.choice == ThinkingChoice.CAPPED && !capOn) ThinkingPlan(ThinkingChoice.OFF, null) else decided
+        val userOff = !_showThinkingProcess.value
         Log.i(
             "KernelAI",
-            "thinking_off_for_pass reason=${if (blankRetry) "blankResponseRetry" else "lowRoom"} " +
-                "window=$activeContextWindowSize fixed=$fixedTokens prompt=$promptTokens",
+            "thinking_plan choice=${decided.choice} applied=${applied.choice} budget=${decided.budgetTokens ?: "none"} " +
+                "headroom=$headroom window=$activeContextWindowSize fixed=$fixedTokens prompt=$promptTokens blank_retry=$blankRetry",
         )
-        return true
+        if (applied.choice == ThinkingChoice.OFF) {
+            val reason = when {
+                blankRetry -> "blankResponseRetry"
+                userOff -> "userSetting"
+                else -> "lowRoom"
+            }
+            Log.i("KernelAI", "thinking_off_for_pass reason=$reason window=$activeContextWindowSize fixed=$fixedTokens prompt=$promptTokens")
+        }
+        return applied
     }
 
     internal fun buildToolUsePrompt(): String {
@@ -3062,6 +3144,7 @@ class ChatViewModel @Inject constructor(
      * message, so a reopened chat replays it (#2668).
      */
     private suspend fun beginFramedTurn(
+        text: String,
         framedFallThrough: QuickIntentRouter.RouteResult.FallThrough?,
         userMsgId: String,
         ranIntents: Set<String> = emptySet(),
@@ -3083,7 +3166,7 @@ class ChatViewModel @Inject constructor(
                 takenBack = takenBack,
                 besideCommand = it.frame == QuickIntentRouter.FallThroughFrame.BesideCommand,
             )
-        }
+        } ?: if (ForgetWording.onlyForgets(text)) FramedTurnGate(intentContractRegistry, onlyForgets = true) else null
         framedFallThrough?.let { fallThrough ->
             val handOff = FramedTurnGate.handOffText(fallThrough)
             conversationRepository.saveEngineContent(userMsgId, handOff)
@@ -4761,8 +4844,7 @@ class ChatViewModel @Inject constructor(
             startCallClaims(text)
             if (lockedHoldEndsTurn(convId, text, submitMode, handoffSeq)) return@launch
             LockedActionGate.beginTurn(convId)
-            routerRan = null
-            saveDropped = false
+            startTurnLines()
             dropHeldClockUnlessConfirmed(convId, text)
             // Tracks whether this turn had a conversation reset (independent command).
             // Used by the history replay section to exclude previous independent-command
@@ -4950,7 +5032,7 @@ class ChatViewModel @Inject constructor(
                 undoRoute != null -> undoRoute
                 normaliseVoiceForRouting -> VoiceCommandNormalizer.routeVoiceTranscript(quickIntentRouter, routedText)
                 else -> quickIntentRouter.route(routedText)
-            }
+            }.let { forgetSavedThing(routedText, it) }
             val joinedRoute = routerRoute as? QuickIntentRouter.RouteResult.Clauses
             val mealPlannerRoute = routerRoute ?: QuickIntentRouter.RouteResult.FallThrough(input = text)
             logTurnStage("route_done")
@@ -5221,7 +5303,7 @@ class ChatViewModel @Inject constructor(
                 ?.takeIf { framedFallThrough != null || ranIntents.isNotEmpty() || failedIntents.isNotEmpty() || joinedRoute?.handOff != null || joinedRoute?.takenBack != null }
             codeLineSaid = joinedRoute?.skipped.orEmpty().contains(SECRET_NOT_SAVED)
             // The gate lives in this send's closure. It is armed only for this turn's generations (#2668).
-            turnGate = beginFramedTurn(handOffTurn, userMsgId, ranIntents, failedIntents, savedMemories, joinedRoute?.takenBack)
+            turnGate = beginFramedTurn(text, handOffTurn, userMsgId, ranIntents, failedIntents, savedMemories, joinedRoute?.takenBack)
             if (!safeRunIntentTest) {
                 val previousUserMessage = _messages.value.dropLast(1)
                     .lastOrNull { it.role == ChatMessage.Role.USER }
@@ -6590,20 +6672,21 @@ class ChatViewModel @Inject constructor(
             var firstTokenLogged = false
             var firstThinkingTextLogged = false
             // Thinking has no output cap and shares the window with the visible reply (#2419). Any retry pass in this turn (the
-            // blank-response retry or the overflow-recovery replay) must produce text, so it runs with thinking off; so does a
-            // pass with under THINKING_MIN_HEADROOM_TOKENS of room left.
-            val thinkingOffForPass = thinkingOffForPass(
+            // blank-response retry or the overflow-recovery replay) must produce text, so it runs with thinking off. A pass with
+            // less room is capped to a budget that fits it, and off only below the minimum budget (#2884).
+            val thinkingPlanForPass = thinkingPlanForPass(
                 blankRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
                 fixedTokens = passFixedTokens,
                 promptTokens = passPromptTokens,
             )
+            val thinkingOffForPass = thinkingPlanForPass.choice == ThinkingChoice.OFF
             // Built outside this coroutine body, which is at the JVM method-size limit.
             val generation = passGeneration(
                 prompt = currentPrompt,
                 debugGenerationId = debugGenerationId,
                 abortProbe = loadSkillAbortProbe,
                 continuationProbe = loadSkillNativeContinuationProbe,
-                thinkingOff = thinkingOffForPass,
+                thinkingPlan = thinkingPlanForPass,
                 finalRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
                 turnGate = turnGate,
                 memorySourceIds = memorySourceIds,
@@ -7865,10 +7948,12 @@ class ChatViewModel @Inject constructor(
         val extracted = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
         // #3053: the text tool call goes through the same calendar gate as the tool call. A refusal never reaches the skill.
+        // A message that only asks to forget is gated first, as for a tool call: no question about an alarm or an event (#3179).
+        val isForgetRefused = framedTurnGate?.onlyForgets == true && ToolCallExtractor.intentName(extracted)?.let { framedTurnGate.refusalForIntent(KernelAIToolSet.resolveRunIntentName(it)) } != null
         val calendarIntent = try {
             org.json.JSONObject(extracted).optJSONObject("arguments")?.optString("intent_name").orEmpty()
         } catch (e: Exception) { "" }
-        if (kernelAIToolSet.calendarCreateRefused(calendarIntent.trim().lowercase().replace('-', '_').replace(' ', '_'))) {
+        if (!isForgetRefused && kernelAIToolSet.calendarCreateRefused(calendarIntent.trim().lowercase().replace('-', '_').replace(' ', '_'))) {
             kernelAIToolSet.markCalendarCreateRefused()
             Log.i("KernelAI", "calendar_create_refused: text tool call, the user did not ask for an event")
             val skillName = try {
@@ -7880,7 +7965,7 @@ class ChatViewModel @Inject constructor(
                 fallback,
             )
         }
-        if (clockTextCallStopped(extracted)) return null
+        if (!isForgetRefused && clockTextCallStopped(extracted)) return null
         val result = skillExecutor.execute(extracted, framedTurnGate, memorySourceIds, conversationId)
         kernelAIToolSet.noteKept(extracted, result)
         // This save was carried out, or its refusal is told.

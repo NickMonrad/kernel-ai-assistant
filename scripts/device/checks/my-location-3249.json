@@ -1,0 +1,7 @@
+{
+  "about": "Weather in \"my location\" is the phone's location (#3249). O1 last: it leaves the Location question open.",
+  "checks": [
+    {"id": "O2", "prs": [3252], "about": "Location on: a real answer, with no place looked up by name", "needs": {"permissions": {"android.permission.ACCESS_COARSE_LOCATION": true}}, "chats": [{"messages": [{"text": "What's the weather in my location", "expect": [{"reply": "\\d+\\s*\u00b0"}, {"reply_not": "My Location|Location permission"}, {"log_not": "Named-location weather"}]}]}]},
+    {"id": "O1", "prs": [3252], "about": "Location off: Quick Actions asks for the phone's location", "needs": {"permissions": {"android.permission.ACCESS_COARSE_LOCATION": false}}, "chats": [{"where": "actions", "messages": [{"text": "What's the weather in my location", "expect": [{"reply": "Let me check if I can use your location"}, {"log": "CapabilityRequired\\(WeatherCurrentLocation\\)"}, {"log_not": "Named-location weather"}]}]}]}
+  ]
+}

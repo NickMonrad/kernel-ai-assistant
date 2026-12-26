@@ -92,13 +92,6 @@ class ContextWindowManager {
         const val THINKING_MIN_HEADROOM_TOKENS = 2048
 
         /**
-         * True when a turn leaves at least [THINKING_MIN_HEADROOM_TOKENS] beyond [RESPONSE_RESERVE] after the fixed prompt and
-         * the prompt sent this turn (#2419). Uses the same inputs as [promptFitHeadroom].
-         */
-        fun thinkingHasRoom(windowSize: Int, fixedPromptTokens: Int, promptTokens: Int): Boolean =
-            promptFitHeadroom(windowSize, fixedPromptTokens, promptTokens) >= THINKING_MIN_HEADROOM_TOKENS
-
-        /**
          * History budget for the next native rebuild. [currentPromptTokens] (user text, anaphora block, RAG) is
          * sent after the replay, so it is reserved too (#2409). [mode] selects the budget:
          *

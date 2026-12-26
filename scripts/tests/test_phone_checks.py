@@ -22,13 +22,14 @@ import phone_checks as pc  # noqa: E402
 
 SHIPPED = sorted((HERE.parent / "device" / "checks").glob("*.json"))
 SCHEMA = """
-create table conversations (id text, pendingReplyUserMsgId text);
+create table conversations (id text, pendingReplyUserMsgId text, title text);
 create table messages (id text, conversationId text, role text, content text, timestamp integer, forget_state text, toolCallJson text);
 create table core_memories (content text, createdAt integer, origin text, status text);
 create table important_dates (label text, month integer, day integer, created_at integer);
 create table scheduled_alarms (id text, entry_type text, label text, createdAt integer, triggerAtMillis integer, enabled integer,
   duration_ms integer, alarm_hour integer, alarm_minute integer, one_off_date_epoch_day integer);
-create table list_items (text text, createdAt integer, notificationTime integer);
+create table list_items (text text, createdAt integer, notificationTime integer, lifecycle text);
+create table lists (name text, createdAt integer);
 create table episodic_memories (content text, createdAt integer);
 create table user_profile (profileText text);
 create table quick_actions (userQuery text, skillName text, resultText text, timestamp integer);
@@ -89,7 +90,7 @@ class FakePhone:
         mid = f"m{self.count}"
         if conv is None:
             conv = self.conv = f"c{self.count}"
-            self.db.execute("insert into conversations values (?, null)", (conv,))
+            self.db.execute("insert into conversations (id) values (?)", (conv,))
         self.db.execute("update conversations set pendingReplyUserMsgId = ? where id = ?", (mid, conv))
         self.db.execute("insert into messages values (?,?,?,?,?,null,null)", (mid, conv, "user", text, self.ms()))
         self.write(f"ADB_INTENT_TRACE commandId=x-{self.count} input=redacted submitMode=Text")
@@ -407,6 +408,15 @@ class Turns(Base):
                 self.assertEqual(pc.NOT_RUN, results["R2"]["verdict"])
                 self.assertIn("battery 24%", self.stopped)
                 self.assertIn(reason, got["why"] + self.stopped)
+
+    def test_the_yes_of_a_clean_up_goes_into_the_chat_that_asked(self):
+        phone = FakePhone()
+        phone.quick_action = lambda text: (setattr(phone, "screen", "chat"), phone.take(text))
+        phone.replies = {"Forget my boat": "Shall I forget it? Say yes to delete it.", "yes": "Forgotten."}
+        self.run_rows(phone, row("hi", after=["Forget my boat", "yes", "Cancel all my alarms"]))
+        chats = dict(phone.db.execute("select content, conversationId from messages where role = 'user'").fetchall())
+        self.assertEqual(chats["Forget my boat"], chats["yes"])
+        self.assertEqual(3, len(set(chats.values())))  # the clean-up after the answer opens its own chat again
 
     def test_evidence_of_an_earlier_run_is_never_overwritten(self):
         old = self.tmp / "out" / "rows" / "R1-2"

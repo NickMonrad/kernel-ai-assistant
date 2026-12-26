@@ -23,9 +23,39 @@ internal object RouterClauses {
         "(?:(?:and|but|please|just|now|also|so|then|can\\s+you|could\\s+you|would\\s+you|can\\s+i|i\\s+need\\s+to|i\\s+have\\s+to" +
             "|i\\s+want\\s+to|i'd\\s+like\\s+to)\\s+)*"
 
+    /** #3024: a trip stands as a part ("take me home and play some music"). "Drive carefully" and "get me a coffee" do not. */
+    const val TRIP_HEAD = "(?:drive(?:\\s+(?:me|us))?|(?:take|get)\\s+me|(?:get\\s+me\\s+)?directions)\\s+(?:(?:back|straight|down|over|up|out|round|around|along|across)\\s+)?(?:to(?!\\s+(?:it|them|that)\\b)|home)"
+
+    /**
+     * The words before "and take me home" already hold a purpose or a text, so the trip may belong to it: "to come", "called pack",
+     * "for packing", an email, a note. Then the message stays whole, as without this rule. "To my list" and "to 20" are no purpose.
+     */
+    private val HOLDS_TEXT_RE = Regex(
+        "^$LEAD(?:remember|don['’]?t\\s+forget|do\\s+not\\s+forget|make|create|e-?mail|note|write)\\b|" +
+            "\\bto\\s+(?!(?:the|an?|my|our|your|his|her|their|this|that)\\b)\\p{L}|" +
+            "\\b(?:called|named|labell?ed|titled|saying|says|about)\\b|\\bfor\\s+(?!(?:morn|even)ing\\b)\\p{L}+ing\\b|" +
+            "\\b(?:an?|the|my)\\s+(?:new\\s+)?(?:note|e-?mail|message|text)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "Add pick up Mum" has not said where yet, so what follows can still be part of it: "and drive to the airport to my calendar". */
+    private val ADDS_RE = Regex("^$LEAD(?:add|put)\\b(?!.*\\b(?:list|calendar|diary|schedule|event|appointment|meeting)\\b)", RegexOption.IGNORE_CASE)
+
+    /** An alarm or a timer with words after its time: "set an alarm for 6am get up". */
+    private val ALARM_RE = Regex("\\b(?:alarm|timer)\\b", RegexOption.IGNORE_CASE)
+    private val ENDS_WITH_TIME_RE = Regex(
+        "(?:\\d|[ap]\\.?m\\.?|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|half|hours?|min(?:ute)?s?|sec(?:ond)?s?|o['’]?clock|" +
+            "noon|midday|midnight|today|tonight|tomorrow|morning|arvo|afternoon|evening|night|\\w+days?|alarms?|timers?))$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun mayHoldTrip(before: String): Boolean = HOLDS_TEXT_RE.containsMatchIn(before) || ADDS_RE.containsMatchIn(before) ||
+        (ALARM_RE.containsMatchIn(before) && !ENDS_WITH_TIME_RE.containsMatchIn(before))
+    private val TRIP_HEAD_RE = Regex("^$LEAD$TRIP_HEAD\\b", RegexOption.IGNORE_CASE)
+
     /** A command head or a frame head, after any leads. */
     private val HEAD_RE = Regex(
-        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|close|dim|remind|remember|forget|don't|dont|do\\s+not|never|if|note|write|save|message|text)\\b",
+        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|close|dim|remind|remember|forget|don't|dont|do\\s+not|never|if|note|write|save|message|text|$TRIP_HEAD)\\b",
         RegexOption.IGNORE_CASE,
     )
 
@@ -284,6 +314,8 @@ internal object RouterClauses {
             // A sentence stop splits without a head; every other separator needs a head after it. A bare connector
             // also needs a command before it: "what do I need from Pack and Save" is one question, not two clauses.
             if (!sentenceStop && !HEAD_RE.containsMatchIn(rest)) continue
+            // "Remember to lock the door and drive home" is one thing to remember, and so are a note and what an alarm is for.
+            if (!strong && TRIP_HEAD_RE.containsMatchIn(rest) && mayHoldTrip(s.substring(clauseStart, m.range.first).trim())) continue
             if (!strong && !commandBefore(s.substring(clauseStart, m.range.first).trim())) continue
             if (rest.isBlank()) continue
             cuts += m.range

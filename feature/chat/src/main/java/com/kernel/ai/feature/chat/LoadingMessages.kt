@@ -126,7 +126,7 @@ internal object LoadingMessages {
     val generating: List<String> = listOf(
         "On it…",
         "Mull it over…",
-        "She's processing…",
+        "Working on it…",
         "Churning through it…",
         "Noodling on that…",
         "Brain going brrr…",

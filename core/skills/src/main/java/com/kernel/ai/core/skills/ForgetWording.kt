@@ -154,6 +154,12 @@ object ForgetWording {
 
     /** "the name of my dog". */
     private val THE_OF_MINE = re("^the\\s++(?:\\S++\\s++){1,5}?(?:my|our)\\s++\\S")
+
+    /** "the starfruit allergy": only ever about a person, so no "my" is needed (#3179). */
+    private val THE_FACT_ABOUT_ME = re(
+        "^the\\s++(?:\\S++\\s++){0,4}?(?:allerg(?:y|ies)|intolerances?|phobias?|nicknames?|surname|maiden\\s++name|blood\\s++type)(?:\\s++to\\s++\\S.{0,60})?$",
+    )
+    private const val MAX_THING_WORDS = 5
     private val DATE = re("\\b(?:birthdays?|anniversar(?:y|ies))\\b")
     private val DATE_LIST = re("\\bimportant\\s+(?:dates?|days?)\\b")
 
@@ -244,9 +250,22 @@ object ForgetWording {
         if (isObject) return null
         if (OWNED.containsMatchIn(rest) || NAMED_OWNER.containsMatchIn(rest)) return Kind.POSSESSION
         if (first == "the") {
-            return Kind.POSSESSION.takeIf { explicit || THE_OF_MINE.containsMatchIn(rest) || TOLD_TAIL.containsMatchIn(rest) }
+            return Kind.POSSESSION.takeIf { explicit || THE_OF_MINE.containsMatchIn(rest) || THE_FACT_ABOUT_ME.matches(rest) || TOLD_TAIL.containsMatchIn(rest) }
         }
         return if (isFact) null else Kind.NAME.takeIf { isName(rest) }
+    }
+
+    /**
+     * "the boat" when [message] is only "forget the boat", else null (#3179). It can also mean "never mind the boat", so [read] does not
+     * take it: the chat asks to forget it only when a saved memory names it. Never a timer, a list or a meeting.
+     */
+    fun thing(message: String): String? {
+        val lead = RouterLeads.strip(oneSpace(message.trim())).text
+        // "I want to forget the boat": their own forgetting.
+        if (oneSpace(message.trim()).removeSuffix(lead).trim().endsWith(" to", ignoreCase = true)) return null
+        val said = afterForget(withoutSignOff(withoutSignOff(lead)))?.let(::withoutTail)?.replaceFirst(ABOUT, "") ?: return null
+        val words = words(said)
+        return said.takeIf { words.size in 2..MAX_THING_WORDS && bare(words.first()) == "the" && words.all(NAME_WORD::matches) && !NOT_A_MEMORY.containsMatchIn(said) }
     }
 
     /** One to four words, none of them a small word: "Bubbles", "Mr Whiskers", "Bubbles the fish", "Hemi and Mere". */
@@ -313,6 +332,60 @@ object ForgetWording {
 
     /** The parts of [message] that ask to forget, and the others. */
     private fun parts(message: String): Pair<List<String>, List<String>> = split(message).partition { afterForget(it) != null }
+
+    /**
+     * What [message] says beside its requests to forget: "" for "forget the milk", "I'm vegan" for "forget the milk, I'm vegan". Null when it
+     * asks to forget nothing: "don't forget the milk", "remember I get tired and forget my keys". Only this part can be a fact to keep.
+     */
+    internal fun besideForget(message: String): String? {
+        val (forgets, others) = parts(message)
+        return (others + forgets.mapNotNull(::factAfterThing)).joinToString(". ").takeIf { forgets.isNotEmpty() && !isHabit(message) && !isToldTo(message) }
+    }
+
+    /** "forget that I'm allergic to oats", "forget my dog is called Biscuit": the request is about the statement, so it is never cut. */
+    private val FORGETS_STATEMENT = re(
+        "^(?:about\\s+)?(?:that\\s+(?!because\\b|cos\\b|[-\u2013\u2014])|the\\s+fact\\b|(?:what|which|who|whose|where|when|how|why|if|whether|i|im|i${AP}(?:m|ve|d|ll)|we|we${AP}(?:re|ve))\\s|" +
+            "(?:my|our)\\s+(?:(?!(?:because|cause|cos|as|since|my|our|i|im|i${AP}(?:m|ve))\\s)$W\\s+){1,4}?(?:is|are|was|has|have)\\s)",
+    )
+    private const val OWN_STATEMENT =
+        "(?:(?:i${AP}m|im|i\\s+am|i\\s+have|i\\s+can(?:${AP}?t|not))\\s+\\S|i${AP}ve\\s+\\S+\\s+\\S|(?:my|our)\\s+(?:$W\\s+){1,3}?(?:is|are|has)\\s+\\S)"
+
+    /** Where a fact starts after the thing to forget, also without a stop, as speech has none: "the milk because I'm allergic to oats". */
+    private val FACT_AFTER = re(
+        "\\s+[-\u2013\u2014]+\\s+|\\s*[\u2013\u2014]\\s*|:\\s+|\\s+${AP}?(?:because|cause|cos)\\s+|\\s+(?:as|since)\\s+(?=(?:i|im|we|my|our|he|she|they|it)\\b)|\\s+(?=$OWN_STATEMENT)",
+    )
+
+    /** "the milk I'm allergic to" is one thing, with no fact beside it. */
+    private val ENDS_OPEN = re("\\s(?:to|at|on|in|with|for|about|of|from)$")
+
+    /** The fact in [part] after the thing that it asks to forget, or null when it only names the thing or a statement. */
+    private fun factAfterThing(part: String): String? {
+        val rest = afterForget(part)?.trim() ?: return null
+        if (FORGETS_STATEMENT.containsMatchIn(rest) || ENDS_OPEN.containsMatchIn(rest)) return null
+        return FACT_AFTER.find(rest)?.takeIf { it.range.first > 0 }?.let { rest.substring(it.range.last + 1).trim() }?.takeIf { it.isNotEmpty() }
+    }
+
+    /** A clear command after the thing to forget, as speech has no stops: "forget the 7am alarm set it for 8". Group 1 is the word before it. */
+    private val COMMAND_AFTER = re(
+        "(?<!\\S)(\\S++)\\s+(?=(?:(?:set|make|change|move)\\s+(?:it|that|them|one|another|an?)\\s|add\\s+\\S|put\\s+(?:it|them|some|an?|\\S+\\s+(?:on|in))\\s|(?:remind|wake)\\s+me\\b|" +
+            "(?:call|ring|text|message|email)\\s+(?:my|mum|mom|dad|him|her|them)\\b|(?:play|start)\\s+(?:some|an?|my|it)\\b|(?:get|buy)\\s.{1,60}\\sinstead\\b))",
+    )
+
+    /** After these the word is a noun, or someone else does it: "the add button", "the reminder I set a week ago". */
+    private val NOT_BEFORE_COMMAND = setOf(
+        "the", "a", "an", "my", "our", "your", "his", "her", "their", "this", "that", "which", "who", "to", "about", "of", "i", "we", "you", "he", "she", "they", "it", "always", "never", "not",
+        "will", "would", "can", "could", "should", "must", "did", "do", "does", "didn't", "don't", "can't", "won't",
+    )
+
+    private fun hasCommandAfter(part: String): Boolean = afterForget(part)?.let { rest ->
+        !FORGETS_STATEMENT.containsMatchIn(rest) && COMMAND_AFTER.findAll(rest).any { it.groupValues[1].lowercase().replace('\u2019', '\'') !in NOT_BEFORE_COMMAND }
+    } == true
+
+    /** The whole of [message] asks to forget something, or says "never mind": "Forget the milk". Not with a second request after it. */
+    fun onlyForgets(message: String): Boolean = besideForget(message)?.isEmpty() == true && parts(message).first.none(::hasCommandAfter)
+
+    /** Beside a request to forget, [message] states a fact of the user's own: "Forget the trampoline. I'm allergic to sesame." */
+    fun statesFactBeside(message: String): Boolean = besideForget(message)?.let { it.isNotEmpty() && AskedFact.own(it) is AskedFact.Reading.Fact } == true
 
     private fun split(message: String): List<String> =
         RouterLeads.stripTrailingSignOffs(RouterLeads.strip(oneSpace(message)).text).split(CLAUSE_END).map { RouterLeads.strip(it).text }.filter { it.isNotBlank() }

@@ -1195,6 +1195,9 @@ private val FORGET_CLAIMS = listOf(
     Regex("""\bi no longer (?:remember|recall|know|have|hold|store|keep)\b|\bno longer (?:in|part of) $MY_MEMORY\b"""),
     Regex("""\bconsider (?:it|that|this) (?:forgotten|deleted|erased|wiped)\b"""),
     Regex("""\bi(?:'ll| will|'m going to) $SOFTLY(?:forget|disregard)\b"""),
+    // "I have made a note to forget the starfruit allergy" (#3179)
+    Regex("""\b(?:made|make|making|taken|take) (?:a |an? [a-z]+ )?(?:note|sure) (?:to|that i(?:'ll| will| should)) $SOFTLY(?:forget|disregard)\b"""),
+    Regex("""\bnoted (?:to|your request to) $SOFTLY(?:forget|disregard)\b"""),
 )
 
 /** The same beside a second request ([ForgetWording.Asked.BESIDE]): "I've deleted it. Here's a joke". "The moa is gone" is the answer. */
@@ -1730,12 +1733,26 @@ private val PLAIN_QUESTION = Regex(
 /** #3208: a "yes" to an offer often saved nothing. The router saves "remember …" itself. */
 internal const val DROPPED_SAVE_LINE = "I haven't saved that yet. To have me keep it, say \"remember\" and then the whole thing in one message."
 
+private val STATES_BIRTHDAY = Regex("""\b(?:birthday|anniversary) (?:is|on|in|today|tomorrow)\b|\bborn on\b""")
+private val KEEPS_IN_MIND = Regex("""\bi(?:'ll| will) keep (?:that|it|this) in mind\b""")
+
+/** A sentence of [message] tells a birthday or an anniversary (#2844): "It's Aroha's birthday on Friday". A question tells none. */
+internal fun statesBirthday(message: String): Boolean =
+    message.split(SENTENCE_BOUNDARY).any { !it.trim().endsWith("?") && !isOrdinaryQuestion(it) && STATES_BIRTHDAY.containsMatchIn(plainClause(it)) }
+
+/** [reply] says that the model noted what it was told: "I'll make a note of that", "Noted!", "I'll keep that in mind" (#2844). */
+internal fun claimsToNote(reply: String): Boolean =
+    unexecutedDataChange(reply, userAskedForDataChange = true) == UnexecutedDataChange.SAVE || KEEPS_IN_MIND.containsMatchIn(reply.lowercase().replace('\u2019', '\''))
+
 /** Every sentence of [message] only asks to know something: "How do alarm clocks work?" "Could you set an alarm?" is none. */
 internal fun isOrdinaryQuestion(message: String): Boolean =
     message.split(SENTENCE_BOUNDARY).map(::plainClause).filter { it.any(Char::isLetterOrDigit) }.let { said -> said.isNotEmpty() && said.all { PLAIN_QUESTION.containsMatchIn(it) && !hasJoinedCommand(it) } }
 
 /** [reply] is only "Sure!" or "Done." */
 internal fun onlyAcknowledges(reply: String): Boolean = ONLY_ACKNOWLEDGES.matches(reply.trim().lowercase().replace(Regex("^sure\\b(?! thing)"), "ok"))
+
+/** [reply] is only a greeting: "Kia ora." */
+internal fun onlyGreets(reply: String): Boolean = ONLY_HELLO.matches(reply.trim().lowercase())
 
 /** The user asks for a timer or an alarm somewhere in [message]. */
 internal fun asksForClock(message: String): Boolean =

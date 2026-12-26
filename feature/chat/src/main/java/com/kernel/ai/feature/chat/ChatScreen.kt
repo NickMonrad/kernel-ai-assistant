@@ -1388,23 +1388,28 @@ internal fun MessageBubble(
             )
         }
 
+    // The thinking text is hidden by default, even while it streams (#3256). Only the
+    // chip shows; the user's tap opens or closes the text, and the TTFT log below needs
+    // the arrival of thinking text, which no longer changes the layout.
+    val hasStreamingThinking = !isUser && message.isStreaming && !message.thinkingText.isNullOrBlank()
+    LaunchedEffect(hasStreamingThinking) {
+        if (hasStreamingThinking) onFirstThinkingTextVisible()
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth().onGloballyPositioned {
-            if (!isUser && message.isStreaming) {
-                if (!message.thinkingText.isNullOrBlank()) onFirstThinkingTextVisible()
-                if (message.content.isNotBlank()) onFirstAnswerTokenVisible()
-            }
+            if (!isUser && message.isStreaming && message.content.isNotBlank()) onFirstAnswerTokenVisible()
         },
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
-        // Thinking bubble — auto-expands while streaming, collapses when done, user-toggleable
+        // Thinking bubble — closed by default, including while streaming. `expanded` is only the
+        // user's choice: a tap on the chip opens or closes the text, and it stays as they left it.
         if (showThinkingProcess && (!message.thinkingText.isNullOrBlank() || message.isStreaming)) {
-            var userExpanded by rememberSaveable(key = "thinking_userExpanded") { mutableStateOf(false) }
-            val expanded = userExpanded || message.isStreaming
+            var expanded by rememberSaveable(key = "thinking_userExpanded") { mutableStateOf(false) }
             Column(modifier = Modifier.padding(bottom = 4.dp).testTag("think_bubble")) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     AssistChip(
-                        onClick = { userExpanded = !userExpanded },
+                        onClick = { expanded = !expanded },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Outlined.Bolt,

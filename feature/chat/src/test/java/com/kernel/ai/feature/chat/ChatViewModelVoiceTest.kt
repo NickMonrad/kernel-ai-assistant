@@ -177,6 +177,11 @@ class ChatViewModelVoiceTest {
             val traceId = secondArg<String?>()
             if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
         }
+        // Capped passes (#2884) share the scripted queue with generate(), as the thinking-off sends do.
+        every { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) } answers {
+            val traceId = thirdArg<String?>()
+            if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
+        }
         Dispatchers.setMain(dispatcher)
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0

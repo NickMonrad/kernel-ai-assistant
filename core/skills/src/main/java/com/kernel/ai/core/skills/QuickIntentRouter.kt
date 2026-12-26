@@ -8,6 +8,8 @@ import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.MoneyArithmetic
 import com.kernel.ai.core.skills.natives.ScaleWordArithmetic
+import com.kernel.ai.core.skills.natives.UNCLEAR_CALENDAR_DAY
+import com.kernel.ai.core.skills.natives.parseImportantDateInput
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import android.util.Log
 import kotlinx.coroutines.delay
@@ -566,6 +568,8 @@ class QuickIntentRouter(
     // "remove my 6 am alarm", "cancel the alarm at half past six". The handler matches the alarm at that time. A cancel
     // with no time stays the next-alarm cancel.
     private val ALARM_CANCEL_VERB = """(?:cancel|delete|remove|dismiss|clear|turn\s+off|stop|get\s+rid\s+of)"""
+    private val NAV_ME = """(?:(?:navigate|drive)(?:\s+(?:me|us))?|(?:take|get)\s+me)"""
+    private val NAV_FROM_RE = Regex("""(?<!\bfar)\s+from\s.*$""", RegexOption.IGNORE_CASE)
     private val CLOCK_HOUR_WORD = """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b"""
     private val ALARM_CLOCK_TIME =
         """(?:\d{1,2}\.\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s+\d{2}(?:\s*[ap]\.?m\b\.?)?|(?:$CLOCK_HOUR_WORD|\d{1,2})\s*o[’']?clock|\d{1,2}:\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s*[ap]\.?m\b\.?|(?:half\s+past|quarter\s+(?:past|to))\s+(?:$CLOCK_HOUR_WORD|\d{1,2})(?:\s*[ap]\.?m\b\.?)?|$CLOCK_HOUR_WORD\s*[ap]\.?m\b\.?|(?:[01]\d|2[0-3])[0-5]\d|\d{1,2})"""
@@ -776,6 +780,7 @@ class QuickIntentRouter(
         .replace(Regex("""^buying\b\s*""", RegexOption.IGNORE_CASE), "buy ")
 
     private fun normalizeImportantDateLabel(raw: String): String = raw.trim()
+        .replace(Regex("""^it(?:['’]s|\s+is)\s+""", RegexOption.IGNORE_CASE), "")
         .replace(Regex("""^(?:my|the)\s+""", RegexOption.IGNORE_CASE), "")
         .replace(Regex("""^(?:an?\s+)?important\s+(?:date|day)(?:\s+for)?\s+""", RegexOption.IGNORE_CASE), "")
         .replace(Regex("""^(?:an?\s+)?important\s+(?:date|day)(?:\s+for)?$""", RegexOption.IGNORE_CASE), "")
@@ -3125,6 +3130,16 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
         ),
+        // #3249: "what's the weather near me", "weather where I am": the current location, with no "in" before it.
+        IntentPattern(
+            intentName = "get_weather",
+            regex = Regex(
+                """^(?:what(?:'s|s| is)\s+the\s+weather(?:\s+like)?|how(?:'s|\s+is)\s+the\s+weather|weather(?:\s+forecast)?)\s+""" +
+                    OwnPlace.AROUND_ME + """(?:\s+(?:today|tonight|(?:right\s+)?now))?[.!?]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, _ -> emptyMap() },
+        ),
         // #2033/#2056 — tomorrow-vs-today comparisons, with or without a place and in any usual word order. The
         // tool speaks the computed sentence, so the model never restates these numbers. Sets compare=true.
         IntentPattern(
@@ -4243,19 +4258,26 @@ class QuickIntentRouter(
         ),
 
         // ── Navigation ──
-        IntentPattern(
-            intentName = "navigate_to",
-            regex = Regex(
-                """^(?:navigate|directions?|drive|take\s+me|get\s+me(?!\s+the\s+nearest))(?:\s+to)?\s+(.+?)\s*[?!.]*$""",
-                RegexOption.IGNORE_CASE,
-            ),
-            paramExtractor = { match, _ -> mapOf("destination" to match.groupValues[1].trim()) },
-        ),
+        // #3024: only with "to", or with a word or an address that is a place by itself. "Get me a coffee", "take me through the
+        // recipe" and "drive carefully" are for the model. "From …" is left out, because Maps starts where the user is.
+        // "Get me an ambulance" stays one here: the emergency step turns it into the call and names the rest, as beside "Remember X." (#3220).
+        *listOf(
+            """(?!get\s+me\s+(?:down|over|up|out|round|around|along|across)\b)(?:$NAV_ME|(?:get\s+me\s+)?directions?)(?:\s+from\s+.+?)?(?:\s+(?:back|straight|down|over|up|out|round|around|along|across))?\s+to\s+(.+?)""",
+            """(?:navigate|directions?)\s+(?!(?:me|us|to|from|on|for|about|in|how|back|straight)\b)(.+?)""",
+            """(?!get\s+me\s+\d)(?:$NAV_ME|(?:get\s+(?:me\s+)?)?directions?)\s+(?:(?:back|straight)\s+)?(home|there|downtown|into\s+(?:town|the\s+city)|\d[\d/]*\w?\s+\p{L}+\s+\p{L}.*?)""",
+            """get\s+me\s+((?:an?|the)\s+(?:ambulance|paramedics?|police|cops|fire\s+(?:brigade|service|department)))(?:\s+please)?""",
+        ).map { place ->
+            IntentPattern(
+                intentName = "navigate_to",
+                regex = Regex("""^$place(?:\s+(?:right\s+)?now)?\s*[?!.]*$""", RegexOption.IGNORE_CASE),
+                paramExtractor = { match, _ -> mapOf("destination" to match.groupValues[1].replaceFirst(NAV_FROM_RE, "").trim()) },
+            )
+        }.toTypedArray(),
         // "navigate" / "get directions" (no destination) → ask where
         IntentPattern(
             intentName = "navigate_to",
             regex = Regex(
-                """^(?:navigate|directions?|get\s+directions?)$""",
+                """^(?:(?:navigate|(?:get\s+(?:me\s+)?)?directions?)(?:\s+to)?|$NAV_ME\s+to)\s*[?!.]*$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -4271,7 +4293,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "navigate_to",
             regex = Regex(
-                """^find\s+(?:(?:a|my)\s+)?(?:route|way|path|shortcut|directions?)\s+(?:to\s+)?(.+)$""",
+                """^find\s+(?!(?:a\s+)?way\s+to\s+(?!the\b)\p{L}+\s+(?:my|the|it|this|that|an?)\b)(?:(?:a|my)\s+)?(?:route|way|path|shortcut|directions?)\s+(?:to\s+)?(.+)$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("destination" to match.groupValues[1].trim()) },
@@ -5353,7 +5375,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "remove_from_list",
             regex = Regex(
-                """(?:remove|delete|take|cross off)\s+((?:(?![.?!](?:\s|$)).)+?)\s+(?:from|off)\s+(?:(?:my|the)\s+)?((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
+                """(?:remove|delete|take(?!\s+me\b)|cross off)\s+((?:(?![.?!](?:\s|$)).)+?)\s+(?:from|off)\s+(?:(?:my|the)\s+)?((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -5396,7 +5418,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "get_list_items",
             regex = Regex(
-                """\b(?:display|show|read|get)\s+(?:the\s+)?list\s+called\s+((?:(?![.?!](?:\s|$)).)+)""",
+                """\b(?:display|show|read|get(?:\s+me(?=\s+the\b))?)\s+(?:the\s+)?list\s+called\s+((?:(?![.?!](?:\s|$)).)+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("list_name" to match.groupValues[1].trim()) },
@@ -5405,7 +5427,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "get_list_items",
             regex = Regex(
-                """\b(?:what(?:'s|\s+is)\s+(?:on|in)|show(?:\s+me)?|read(?:\s+(?:out|me))?|get|list)\s+(?:(?:my|the)\s+)?((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
+                """\b(?:what(?:'s|\s+is)\s+(?:on|in)|show(?:\s+me)?|read(?:\s+(?:out|me))?|get(?!\s+me\s)|get\s+me(?=\s+(?:my|the)\s+(?!list\b))|list)\s+(?:(?:my|the)\s+)?((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> listNameWithDescriptor(match.groupValues[1], match.groupValues[2]) },
@@ -5445,7 +5467,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "save_memory",
             regex = Regex(
-                """^(?:(?:can|could|would)\s+you\s+|please\s+)?(?:save|store|keep)\s+(?:(?:to|in)\s+memory(?:\s+that)?|that(?!\s+(?:to|in|into|on|as|for|down)\b|\s+(?:notes?|lists?|ones?|answers?|recipes?)\b))\s*[:\-–]?\s*(.+)""",
+                """^(?:(?:can|could|would)\s+you\s+|please\s+)?(?:save|store|keep)\s+(?:(?:to|in)\s+memory(?:\s+that)?|that(?!\s+(?:to|in|into|on|as|for|down)\b|\s+(?:notes?|lists?|ones?|answers?|recipes?)\b))\s*[:\-–]?\s*(?=.*[\p{L}\p{N}])(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -5740,7 +5762,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "smart_home_on",
             regex = Regex(
-                """^(?!(?:wifi|wi-fi|bluetooth|bt|hotspot|airplane|flight|dnd|torch|flashlight|hold|what|is|are|how|when|where|who|why|which|does|do|did|can|could|would|should|will|am|was|were)\b)(?:the\s+)?(.+?)\s+on$""",
+                """^(?!(?:wifi|wi-fi|bluetooth|bt|hotspot|airplane|flight|dnd|torch|flashlight|hold|what|is|are|how|when|where|who|why|which|does|do|did|can|could|would|should|will|am|was|were)\b)(?!get\s+me\s+(?!(?:the|my)\s))(?:get\s+(?:me\s+)?(?=(?:the|my)\s))?(?:the\s+)?(.+?)\s+on$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("device" to match.groupValues[1].trim()) },
@@ -5759,7 +5781,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "smart_home_off",
             regex = Regex(
-                """^(?!(?:wifi|wi-fi|bluetooth|bt|hotspot|airplane|flight|dnd|torch|flashlight)\b)(?:the\s+)?(.+?)\s+off$""",
+                """^(?!(?:wifi|wi-fi|bluetooth|bt|hotspot|airplane|flight|dnd|torch|flashlight)\b)(?!get\s+me\s+(?!(?:the|my)\s))(?:get\s+(?:me\s+)?(?=(?:the|my)\s))?(?:the\s+)?(.+?)\s+off$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("device" to match.groupValues[1].trim()) },
@@ -5868,13 +5890,23 @@ class QuickIntentRouter(
     /** Range/keyword params for calendar read phrasings; no range means the skill's default (today). */
     private fun calendarReadParams(raw: String, keyword: String? = null): Map<String, String> {
         val lower = raw.lowercase()
+        // #3240: the weekday two days from now. Null when the question names tomorrow too.
+        val inTwoDays = clock().plusDays(2).dayOfWeek.name
         val range = when {
+            RequestedDay.asWeekday(raw, calendarClock())?.contains(inTwoDays, ignoreCase = true) == true -> "day_after_tomorrow"
             Regex("""\bnext\s+week\b""").containsMatchIn(lower) -> "next_week"
-            Regex("""\bthis\s+week\b""").containsMatchIn(lower) -> "this_week"
+            Regex("""\b(?:this|rest\s+of\s+the)\s+week\b""").containsMatchIn(lower) -> "this_week"
+            Regex("""\b(?:this|the)\s+weekend\b""").containsMatchIn(lower) -> "this_weekend"
             Regex("""\btomorrow\b""").containsMatchIn(lower) -> "tomorrow"
             Regex("""\btoday\b""").containsMatchIn(lower) -> "today"
-            Regex("""\b(?:coming\s+up|upcoming)\b""").containsMatchIn(lower) -> "upcoming"
-            else -> null
+            Regex("""\b(?:coming\s+up|upcoming|next\s+(?:7|seven)\s+days)\b""").containsMatchIn(lower) -> "upcoming"
+            keyword != null -> null
+            // #3242: any other day. The reader says so when it is not clear which one, and never shows today instead.
+            else -> when (val day = RequestedDay.inQuestion(raw, calendarClock())) {
+                RequestedDay.None -> null
+                RequestedDay.Unclear -> UNCLEAR_CALENDAR_DAY
+                is RequestedDay.One -> if (day.date == clock().toLocalDate()) "today" else day.date.toString()
+            }
         }
         return buildMap {
             range?.let { put("range", it) }
@@ -6151,7 +6183,7 @@ class QuickIntentRouter(
         if (frameBypass()) return routeMessage(rawInput)
         // #2960: only words that name the forget. A bare "undo" is read by the chat, which knows what it follows.
         if (ForgetUndoWords.isExplicit(rawInput)) return RouteResult.RegexMatch(MatchedIntent(intentName = "undo_forget", params = emptyMap(), source = "regex"))
-        val withStop = SpokenTakeBack.withStop(rawInput)
+        val withStop = SpokenTakeBack.withStop(rawInput).let { codeTakenBack(it ?: rawInput) ?: it }
         if (withStop != null) {
             routeMessage(withStop).let { if (it is RouteResult.Clauses && it.takenBack != null) return it.copy(input = rawInput.trim()) }
         }
@@ -6159,11 +6191,20 @@ class QuickIntentRouter(
         val without = withoutTakenBackFact(rawInput, route)
         if (savesTakenBack(rawInput, without ?: route)) return refusedSave(rawInput)
         return without ?: when {
-            route !is RouteResult.FallThrough || route.handOff != null -> route
+            route !is RouteResult.FallThrough -> dateBeforeStop(rawInput, route) ?: route
+            route.handOff != null -> route
             route.frame == null -> namedBirthday(rawInput) ?: route
             route.frame == FallThroughFrame.UnsafeClauses -> forgetTakenBack(rawInput) ?: route
             else -> route
         }
+    }
+
+    /** #3229: "Remember my gate code is 7719. Don't save the code." with "Don't save that." in its place. Null beside a command. */
+    private fun codeTakenBack(input: String): String? {
+        val sentences = if (input.length > RouterClauses.PASTE_CHARS) return null else RememberTurn.sentences(input)
+        val (fact, back) = sentences.takeIf { it.size > 1 } ?: return null
+        if (!asksToSave(fact.text) || RememberTurn.isExplicitTakeBack(back.text) || !RememberTurn.isSaveTakeBack(back.text, fact.text)) return null
+        return if (sentences.drop(2).any { isOtherCommand(routeTurn(it.text)) }) null else input.replaceRange(back.range, "Don't save that. ")
     }
 
     /**
@@ -6263,18 +6304,22 @@ class QuickIntentRouter(
     private fun savesTakenBack(input: String, route: RouteResult): Boolean {
         val stored = storedBy(route)
         if (stored.isEmpty() || input.length > RouterClauses.PASTE_CHARS) return false
-        if (stored.any { (text, isToDo) -> SpokenTakeBack.isIn(text, isToDo) }) return true
+        if (stored.any { (text, isToDo) -> SpokenTakeBack.isIn(text, isToDo, readsCode = !isReminder(route)) }) return true
         val texts = RememberTurn.sentences(input).flatMap { withStops(it.text) }
-        // "Remember my gate code is 7719. Don't save the code." alone goes to the model beside the save.
-        val isBesideMore = (route as? RouteResult.Clauses)?.let { it.clauses.size > 1 } == true
         val open = texts.indices.count { at ->
             val isExplicit = RememberTurn.isExplicitTakeBack(texts[at])
-            if (!isExplicit && !(isBesideMore && RememberTurn.isSaveTakeBack(texts[at], fact = texts.take(at).joinToString(" ")))) return@count false
-            val saves = texts.take(at).filter { storedBy(routeTurn(it)).isNotEmpty() || storedBy(routeTurn(withoutStop(it))).isNotEmpty() }
+            if (!RememberTurn.isSaveTakeBack(texts[at], fact = texts.take(at).joinToString(" "))) return@count false
+            // "Remind me to change the gate code at 9am. Don't save the code.": a reminder is no save of a code.
+            val saves = texts.take(at).filter { text ->
+                listOf(text, withoutStop(text)).map { routeTurn(it) }.any { storedBy(it).isNotEmpty() && (isExplicit || !isReminder(it)) }
+            }
             (if (isExplicit) saves.takeLast(1) else saves).any { !SpokenTakeBack.mayQuote(it) && RememberTurn.isSaveTakeBack(texts[at], fact = it) }
         }
         return open > if ((route as? RouteResult.Clauses)?.takenBack != null) 1 else 0
     }
+
+    private fun isReminder(route: RouteResult): Boolean =
+        ((route as? RouteResult.RegexMatch)?.intent ?: (route as? RouteResult.NeedsSlot)?.intent)?.intentName == "add_reminder"
 
     /** The words that [route] stores, or asks more about to store them, and whether they are a thing to do. */
     private fun storedBy(route: RouteResult): List<Pair<String, Boolean>> {
@@ -6329,19 +6374,47 @@ class QuickIntentRouter(
     private val FORGET_LEAD_RE = Regex("(?:please )?forget (.{1,300})", RegexOption.IGNORE_CASE)
 
     /**
-     * #2844: "Aroha's birthday is 14 May", and nothing else in the message, is saved as a date. One word before the "'s", so there is no place
-     * for "delete", "yes" or "suppose". It is read only when nothing else took the message, and not as one of more clauses.
+     * #2844: "Aroha's birthday is 14 May" or "Our anniversary is 3 March", and nothing else in the message, is saved as a date. One word
+     * before the "'s", so there is no place for "delete", "yes" or "suppose". It is read only when nothing else took the message, and not as
+     * one of more clauses.
      */
     private fun namedBirthday(input: String): RouteResult? {
-        val match = NAMED_BIRTHDAY_RE.matchEntire(input.trim().replace('\u2019', '\'')) ?: return null
+        val said = RouterLeads.strip(input).text.replace('\u2019', '\'')
+        // "It's Aroha's birthday on 14 May" says the same as "Aroha's birthday is on 14 May".
+        val text = IT_IS_BIRTHDAY_RE.replace(said, "$1 is on ")
+        val match = NAMED_BIRTHDAY_RE.matchEntire(text) ?: return if (text == said) null else savedDate(text)
         val params = extractImportantDateParams(label = match.groupValues[1], date = match.groupValues[2])
         return RouteResult.RegexMatch(MatchedIntent(intentName = "save_important_date", params = params, source = "regex")).takeIf { params["date"] != null }
     }
 
+    /**
+     * #2844: "My birthday is 3 March." became a plain memory, and "Remember Aroha's birthday is 14 May." asked for the date, because the date
+     * patterns end at the date. One such sentence goes where it goes without its stop, when that saves a real date.
+     */
+    private fun dateBeforeStop(input: String, route: RouteResult): RouteResult? {
+        val isRead = (route as? RouteResult.RegexMatch)?.intent?.intentName == "save_memory" || (route as? RouteResult.NeedsSlot)?.intent?.intentName == "save_important_date"
+        if (!isRead || input.length > RouterClauses.PASTE_CHARS || withoutStop(input) == input.trim()) return null
+        if (RememberTurn.sentences(input).size != 1) return null
+        return savedDate(input)
+    }
+
+    /** The save of a birthday or an anniversary with a real date that [text] is without its stop, or null. */
+    private fun savedDate(text: String): RouteResult? {
+        val saved = (routeMessage(withoutStop(text)) as? RouteResult.RegexMatch)?.takeIf { it.intent.intentName == "save_important_date" }
+        val label = saved?.intent?.params?.get("label").orEmpty()
+        // "Remember to call Mum on her birthday on 3 March." is something to do.
+        if (label.startsWith("to ", ignoreCase = true)) return null
+        return saved?.takeIf { DATE_NOUN_END_RE.containsMatchIn(label) && parseImportantDateInput(it.intent.params["date"].orEmpty()) != null }
+    }
+
+    private val IT_IS_BIRTHDAY_RE = Regex("^it(?:'?s| is) (.{1,60}\\b(?:birthday|anniversary)) on ", RegexOption.IGNORE_CASE)
+
+    private val DATE_NOUN_END_RE = Regex("\\b(?:birthday|anniversary)$", RegexOption.IGNORE_CASE)
+
     /** The words before "'s" that are no name are contractions and days, which are closed classes. */
     private val NAMED_BIRTHDAY_RE = Regex(
-        "((?!(?:who|what|when|where|how|that|this|there|here|it|he|she|let|today|tomorrow|yesterday|(?:every|some|any|no)?one|(?:every|some|any|no)body)['\u2019])\\p{L}[\\p{L}-]+['\u2019]s birthday) is (?:on )?(?:the )?" +
-            "((?:\\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN})(?: of)? $DATE_MONTH_WORD|$DATE_MONTH_WORD (?:the )?(?:\\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN}))[.!]*",
+        "((?:our )?(?!(?:who|what|when|where|how|that|this|there|here|it|he|she|let|today|tomorrow|yesterday|(?:every|some|any|no)?one|(?:every|some|any|no)body)['\u2019])\\p{L}[\\p{L}-]+['\u2019]s (?:birthday|(?:wedding )?anniversary)|our (?:wedding )?anniversary) is (?:on )?(?:the )?" +
+            "((?:(?:\\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN})(?: of)? $DATE_MONTH_WORD|$DATE_MONTH_WORD (?:the )?(?:\\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN}))(?:,? \\d{4})?)[.!]*",
         RegexOption.IGNORE_CASE,
     )
 
@@ -6534,7 +6607,11 @@ class QuickIntentRouter(
 
     /** A question, a request or words about a danger: the model answers it, and nobody expects to find it in the memory. */
     private fun asks(text: String): Boolean =
-        text.trimEnd().endsWith("?") || (RouterClauses.hasHead(text) && !RememberTurn.startsLikeCorrection(text)) || EmergencyCall.mayBeDanger(text)
+        text.trimEnd().endsWith("?") || (RouterClauses.hasHead(text) && !RememberTurn.startsLikeCorrection(text)) || EmergencyCall.mayBeDanger(text) ||
+            GET_ME_RE.containsMatchIn(RouterLeads.strip(text).text)
+
+    /** #3024: "Remember I like tea. Get me a recipe for pancakes.": the fact is still saved, now that the second sentence is no trip. */
+    private val GET_ME_RE = Regex("""^(?:get|take)\s+me\s""", RegexOption.IGNORE_CASE)
 
     /** "And remember she hates mushrooms." asks for a second save, which the model beside the first one can't make. */
     private val SAVE_WORD_RE = Regex("\\b(?:remember|save|store|note|memori[sz]e|keep)\\b", RegexOption.IGNORE_CASE)
@@ -6878,18 +6955,67 @@ class QuickIntentRouter(
      * command block. A clause routes through here too, so each clause gets the result it would get said alone.
      */
     internal fun routeSingle(input: String): RouteResult =
-        correctedTimeRoute(input) ?: routeSingleUncorrected(input)
+        routeDaysAhead(input) ?: correctedTimeRoute(input) ?: routeSingleUncorrected(input)
+
+    /**
+     * #3240: "the day after tomorrow" was read as "tomorrow". Only what is set on a day takes the weekday. A text, a memory or a
+     * question keeps the user's words.
+     */
+    private fun routeDaysAhead(input: String): RouteResult? {
+        val weekday = RequestedDay.asWeekday(input, calendarClock())
+        // Only a reminder has an item. In "I want to add dentist to my calendar the day after tomorrow", "I" is who asks.
+        val hasItem = RequestedDay.SET_WITH.containsMatchIn(input) || input.contains("forget", ignoreCase = true)
+        val hidden = weekday?.takeIf { hasItem && RequestedDay.isInItem(input) }?.let { RequestedDay.hidden(input) }
+        // "Tomorrow, at 5pm" is "tomorrow at 5pm": the comma kept the day in the item, and the reminder was set for today.
+        val text = (hidden?.first ?: weekday ?: input).replace(DAY_COMMA_RE, "$1 ")
+        if (text == input) return null
+        val routed = correctedTimeRoute(text) ?: routeSingleUncorrected(text)
+        val intent = (routed as? RouteResult.RegexMatch)?.intent ?: (routed as? RouteResult.NeedsSlot)?.intent ?: return null
+        val day = when (intent.intentName) {
+            "add_reminder", "set_alarm" -> intent.params["day"]
+            "create_calendar_event" -> intent.params["date"]
+            else -> null
+        }
+        if (hidden == null) return routed.takeIf { day != null }
+        // The day belongs to the item ("to text Sam that we fly out the day after tomorrow"), so its words stay there.
+        val params = intent.params.mapValues { (_, value) -> value.replace(RequestedDay.HIDDEN, hidden.second) }
+        return when {
+            intent.intentName != "add_reminder" -> null
+            routed is RouteResult.NeedsSlot -> routed.copy(intent = intent.copy(params = params))
+            else -> RouteResult.RegexMatch(intent.copy(params = params))
+        }
+    }
+
+    private val DAY_COMMA_RE =
+        Regex("""\b(today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day),\s+(?=at\s+\d)""", RegexOption.IGNORE_CASE)
 
     /**
      * The single-request route without the self-correction step (#2659). The payload command block and the smart-home guard
      * apply here as well. Tests compare [routeSingle] against it to show that a non-time clause routes unchanged.
      */
-    internal fun routeSingleUncorrected(input: String): RouteResult = try {
+    internal fun routeSingleUncorrected(input: String): RouteResult {
+        val said = RouterLeads.strip(input).text.trim()
+        val bare = said.replaceFirst(ME_OR_UP_RE, "$1 ")
+        if (bare == said) return routeAsSaid(input)
+        return routeAsSaid(bare).takeIf { it !is RouteResult.FallThrough } ?: RouteResult.FallThrough(input = input.trim())
+    }
+
+    /** #3024: "play me some music" is "play some music" and "open up Spotify" is "open Spotify". "Play Me Too" and "open Up" are names. */
+    private val ME_OR_UP_RE =
+        Regex("""^([Pp]lay(?=\s+me\s)|(?:[Oo]pen|[Ss]tart)(?=\s+up\s))\s+(?:me|up)\s+(?!(?:and|too|myself|time|against|out|by|on|at|in|with)\b)(?=\S)""")
+
+    private fun isCallMe(text: String): Boolean = CALL_ME_RE.containsMatchIn(RouterLeads.strip(text).text.trim())
+
+    private val CALL_ME_RE = Regex("""^(?:call|ring|dial|phone)\s+me\s+(?!\d)""", RegexOption.IGNORE_CASE)
+
+    private fun routeAsSaid(input: String): RouteResult = try {
         val main = guardReminderItem(input, guardSmartHomeTarget(input, playDeviceTitle(input, playJoinedQuery(input, routeWithValues(input)))))
         // #2742: a joined object list ("turn on the torch and the lights") names two devices and only one would run. The
         // whole turn goes to the model, so no part of the request is dropped. Only a device or toggle route is checked.
         val intent = (main as? RouteResult.NeedsSlot)?.intent ?: (main as? RouteResult.RegexMatch)?.intent
-        if (isJoinedDeviceList(input, main) || RouterFrames.isContactMeOther(intent)) {
+        // #3024: "call me a cab" and "call me later" are no call to "me …". "Call me an ambulance" has its contact read already.
+        val callsMe = intent?.intentName == "make_call" && intent.params["contact"].orEmpty().startsWith("me ", ignoreCase = true) && isCallMe(input)
+        if (isJoinedDeviceList(input, main) || RouterFrames.isContactMeOther(intent) || callsMe) {
             RouteResult.FallThrough(input = input.trim())
         } else {
             payloadCommandBlock(input, main) ?: main
@@ -7089,7 +7215,7 @@ class QuickIntentRouter(
     }
 
     /** A clause that the router reads but can't run, so the model answers it beside the commands that run. */
-    private fun leftToModel(part: String): Boolean = RouterFrames.isRemindThat(part) || RouterFrames.isMessageForModel(part)
+    private fun leftToModel(part: String): Boolean = RouterFrames.isRemindThat(part) || RouterFrames.isMessageForModel(part) || isCallMe(part)
 
     /**
      * #2918: "Remember my shed code is 4417. That is set to cancel the alarm." says what the code is for: the second sentence belongs to
@@ -7397,7 +7523,7 @@ class QuickIntentRouter(
     private val PLAY_JOIN_HEAD =
         "dim|set|setting|cancel|cancelling|stop|stopping|delete|remove|clear|dismiss|add|create|make|start|book|schedule|" +
             "remind|text|send|call|play|turn|switch|enable|disable|save|note|write|reset|pause|end|ring|dial|message|" +
-            "email|open|navigate|wake|lock|unlock|find|check|get\\s+rid"
+            "email|open|navigate|wake|lock|unlock|find|check|get\\s+rid|${RouterClauses.TRIP_HEAD}"
 
     private val PLAY_JOINED_COMMAND_RE = Regex("""\b(?:and|then)\s+(?:then\s+)?(?:$PLAY_JOIN_HEAD)\b""", RegexOption.IGNORE_CASE)
 
@@ -8504,8 +8630,13 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
+    /** #3024: an hour is not a place. Three or four digits can be a postcode. */
+    private val weatherHour =
+        """(?:(?:half\s+past\s+|quarter\s+(?:past|to)\s+)?(?:\d{1,2}(?:[:.]\d{2})?|$CLOCK_HOUR_WORD)(?:\s*o[’']?clock)?(?:\s*[ap]\.?m\b\.?)?(?:\s+in\s+the\s+(?:morning|afternoon|evening))?|noon|midday|midnight|the\s+(?:moment|morning|afternoon|evening))"""
+    private val weatherHourFirst = Regex("""^at\s+$weatherHour\s+in\s+(?!the\s+(?:morning|afternoon|evening)\b)""", RegexOption.IGNORE_CASE)
+
     private val weatherTemporalTail = Regex(
-        """(?i)(?:(?:^|\s+)(?:for|over|in|on|at)?\s*(?:the\s+)?next\s+(?:few|one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+days|(?:^|\s+)(?:for|over|in|on|at)?\s*(?:tomorrow|today|tonight|now)|(?:^|\s+)this\s+(?:week|weekend|afternoon|evening|morning)|(?:^|\s+)(?:(?:for|over|this|in)\s+)?(?:the\s+)?next\s+weekend|(?:^|\s+)(?:(?:for|over|this|in)\s+)?(?:the\s+)?weekend|(?:^|\s+)(?:and\s+)?(?:the\s+)?day\s+after(?:\s+tomorrow)?|(?:^|\s+)(?:for|over)\s+the|(?:^|\s+)(?:and|or)|(?:^|\s+)please)$""",
+        """(?i)(?:(?:^|\s+)(?:at|in(?=\s+the\b))\s+$weatherHour|(?:^|\s+)(?:for|over|in|on|at)?\s*(?:the\s+)?next\s+(?:few|one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+days|(?:^|\s+)(?:for|over|in|on|at)?\s*(?:tomorrow|today|tonight|(?:right\s+)?now|right)|(?:^|\s+)this\s+(?:week|weekend|afternoon|evening|morning)|(?:^|\s+)(?:(?:for|over|this|in)\s+)?(?:the\s+)?next\s+weekend|(?:^|\s+)(?:(?:for|over|this|in)\s+)?(?:the\s+)?weekend|(?:^|\s+)(?:and\s+)?(?:the\s+)?day\s+after(?:\s+tomorrow)?|(?:^|\s+)(?:for|over)\s+the|(?:^|\s+)(?:and|or)|(?:^|\s+)please)$""",
     )
 
     private val weatherLocationPrefix = Regex(
@@ -8548,7 +8679,7 @@ class QuickIntentRouter(
         // Clean temporal wording out of an extracted location before geocoding —
         // e.g. "Sydney for the next 5 days" → "Sydney".
         normalized["location"]?.let { location ->
-            val cleaned = stripWeatherTemporal(location)
+            val cleaned = stripWeatherTemporal(location, raw)
             if (cleaned.isBlank()) normalized.remove("location") else normalized["location"] = cleaned
         }
 
@@ -8596,11 +8727,13 @@ class QuickIntentRouter(
     }
 
     /** Remove trailing temporal phrases from a captured location before geocoding. */
-    private fun stripWeatherTemporal(location: String): String {
-        var current = location.trim()
+    private fun stripWeatherTemporal(location: String, raw: String = ""): String {
+        // The hour needs its "at": "will it rain at 5" names no place, and "weather in 1" is still asked about.
+        val word = listOf("at", "in").firstOrNull { raw.contains(" $it ${location.trim()}", ignoreCase = true) }.orEmpty()
+        var current = weatherHourFirst.replaceFirst("$word ${location.trim()}".trim(), "")
         while (true) {
             val stripped = weatherTemporalTail.replaceFirst(current, "").trim().trimEnd(',')
-            if (stripped == current) return current
+            if (stripped == current) return "$current ".removePrefix("$word ").trim()
             current = stripped
         }
     }
@@ -8612,7 +8745,7 @@ class QuickIntentRouter(
      */
     private fun recoverWeatherLocation(raw: String): String? {
         val match = weatherLocationPrefix.find(raw) ?: return null
-        val cleaned = stripWeatherTemporal(match.groupValues[1])
+        val cleaned = stripWeatherTemporal(match.groupValues[1], raw)
         return cleaned.takeIf { it.isNotBlank() }
     }
 

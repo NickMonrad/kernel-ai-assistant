@@ -433,6 +433,27 @@ class ChatViewModelForgetMemoryTest {
     }
 
     @Test
+    fun `forget the thing asks only when a saved memory is about it (#3179)`() = runTest(dispatcher) {
+        memories = listOf(ForgetMemoryCandidate("core-1", "I have a boat called Kea", isCore = true), ForgetMemoryCandidate("core-2", "I like oat milk", isCore = true))
+        coEvery { memoryRepository.getAllCoreMemories() } returns memories.map { memory ->
+            mockk(relaxed = true) { every { id } returns memory.id; every { content } returns memory.text; every { category } returns "user" }
+        }
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        listOf("forget the milk", "forget the kayak", "forget the timer").forEach { say(vm, it) }
+        assertTrue(intentCalls.none { it["intent_name"] == "forget_memory" }, "$intentCalls")
+
+        say(vm, "Forget the boat")
+        assertEquals("the boat", intentCalls.single { it["intent_name"] == "forget_memory" }["query"])
+        assertTrue(forgetPending.isAwaitingConfirmation())
+        assertEquals(emptyList<String>(), deletedIds)
+
+        say(vm, "yes")
+        assertEquals(listOf("core-1"), deletedIds)
+    }
+
+    @Test
     fun `yes with a longer form is accepted for the forget question only (#2581)`() = runTest(dispatcher) {
         val vm = createViewModel()
         advanceUntilIdle()

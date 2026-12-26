@@ -49,6 +49,7 @@ internal class VoicePresynthesis(
 
     /** Set per turn: the user asked for a data change, so a claim of one in the streamed text ends holding (#2864). */
     private var userAskedForDataChange = false
+    private var statesBirthday = false
     private var forgetAsked = ForgetWording.Asked.NO
     private var removalAsked = RemovalAsked.NO
 
@@ -77,6 +78,7 @@ internal class VoicePresynthesis(
         forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
         removalAsked: RemovalAsked = RemovalAsked.NO,
         lead: String = "",
+        statesBirthday: Boolean = false,
     ) {
         discard()
         attempted = false
@@ -87,6 +89,7 @@ internal class VoicePresynthesis(
         this.forgetAsked = forgetAsked
         this.removalAsked = removalAsked
         this.lead = lead
+        this.statesBirthday = statesBirthday
     }
 
     /**
@@ -110,7 +113,7 @@ internal class VoicePresynthesis(
         // later sentence can still reject the turn: the reply is then spoken unstreamed, with the honest reply.
         if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text, savedMemory) ||
             unexecutedDataChange(text, userAskedForDataChange, savedMemory, forgetAsked, removalAsked) != null || withoutSaveDenials(text, savedMemory) != text ||
-                SECRET_NOT_SAVED.substringBefore('.') in text
+                SECRET_NOT_SAVED.substringBefore('.') in text || (statesBirthday && claimsToNote(text))
         ) {
             disableForTurn()
             return
