@@ -568,6 +568,8 @@ class QuickIntentRouter(
     // "remove my 6 am alarm", "cancel the alarm at half past six". The handler matches the alarm at that time. A cancel
     // with no time stays the next-alarm cancel.
     private val ALARM_CANCEL_VERB = """(?:cancel|delete|remove|dismiss|clear|turn\s+off|stop|get\s+rid\s+of)"""
+    private val NAV_ME = """(?:(?:navigate|drive)(?:\s+(?:me|us))?|(?:take|get)\s+me)"""
+    private val NAV_FROM_RE = Regex("""(?<!\bfar)\s+from\s.*$""", RegexOption.IGNORE_CASE)
     private val CLOCK_HOUR_WORD = """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b"""
     private val ALARM_CLOCK_TIME =
         """(?:\d{1,2}\.\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s+\d{2}(?:\s*[ap]\.?m\b\.?)?|(?:$CLOCK_HOUR_WORD|\d{1,2})\s*o[’']?clock|\d{1,2}:\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s*[ap]\.?m\b\.?|(?:half\s+past|quarter\s+(?:past|to))\s+(?:$CLOCK_HOUR_WORD|\d{1,2})(?:\s*[ap]\.?m\b\.?)?|$CLOCK_HOUR_WORD\s*[ap]\.?m\b\.?|(?:[01]\d|2[0-3])[0-5]\d|\d{1,2})"""
@@ -4256,19 +4258,26 @@ class QuickIntentRouter(
         ),
 
         // ── Navigation ──
-        IntentPattern(
-            intentName = "navigate_to",
-            regex = Regex(
-                """^(?:navigate|directions?|drive|take\s+me|get\s+me(?!\s+the\s+nearest))(?:\s+to)?\s+(.+?)\s*[?!.]*$""",
-                RegexOption.IGNORE_CASE,
-            ),
-            paramExtractor = { match, _ -> mapOf("destination" to match.groupValues[1].trim()) },
-        ),
+        // #3024: only with "to", or with a word or an address that is a place by itself. "Get me a coffee", "take me through the
+        // recipe" and "drive carefully" are for the model. "From …" is left out, because Maps starts where the user is.
+        // "Get me an ambulance" stays one here: the emergency step turns it into the call and names the rest, as beside "Remember X." (#3220).
+        *listOf(
+            """(?!get\s+me\s+(?:down|over|up|out|round|around|along|across)\b)(?:$NAV_ME|(?:get\s+me\s+)?directions?)(?:\s+from\s+.+?)?(?:\s+(?:back|straight|down|over|up|out|round|around|along|across))?\s+to\s+(.+?)""",
+            """(?:navigate|directions?)\s+(?!(?:me|us|to|from|on|for|about|in|how|back|straight)\b)(.+?)""",
+            """(?!get\s+me\s+\d)(?:$NAV_ME|(?:get\s+(?:me\s+)?)?directions?)\s+(?:(?:back|straight)\s+)?(home|there|downtown|into\s+(?:town|the\s+city)|\d[\d/]*\w?\s+\p{L}+\s+\p{L}.*?)""",
+            """get\s+me\s+((?:an?|the)\s+(?:ambulance|paramedics?|police|cops|fire\s+(?:brigade|service|department)))(?:\s+please)?""",
+        ).map { place ->
+            IntentPattern(
+                intentName = "navigate_to",
+                regex = Regex("""^$place(?:\s+(?:right\s+)?now)?\s*[?!.]*$""", RegexOption.IGNORE_CASE),
+                paramExtractor = { match, _ -> mapOf("destination" to match.groupValues[1].replaceFirst(NAV_FROM_RE, "").trim()) },
+            )
+        }.toTypedArray(),
         // "navigate" / "get directions" (no destination) → ask where
         IntentPattern(
             intentName = "navigate_to",
             regex = Regex(
-                """^(?:navigate|directions?|get\s+directions?)$""",
+                """^(?:(?:navigate|(?:get\s+(?:me\s+)?)?directions?)(?:\s+to)?|$NAV_ME\s+to)\s*[?!.]*$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -4284,7 +4293,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "navigate_to",
             regex = Regex(
-                """^find\s+(?:(?:a|my)\s+)?(?:route|way|path|shortcut|directions?)\s+(?:to\s+)?(.+)$""",
+                """^find\s+(?!(?:a\s+)?way\s+to\s+(?!the\b)\p{L}+\s+(?:my|the|it|this|that|an?)\b)(?:(?:a|my)\s+)?(?:route|way|path|shortcut|directions?)\s+(?:to\s+)?(.+)$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("destination" to match.groupValues[1].trim()) },
@@ -5366,7 +5375,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "remove_from_list",
             regex = Regex(
-                """(?:remove|delete|take|cross off)\s+((?:(?![.?!](?:\s|$)).)+?)\s+(?:from|off)\s+(?:(?:my|the)\s+)?((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
+                """(?:remove|delete|take(?!\s+me\b)|cross off)\s+((?:(?![.?!](?:\s|$)).)+?)\s+(?:from|off)\s+(?:(?:my|the)\s+)?((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -5409,7 +5418,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "get_list_items",
             regex = Regex(
-                """\b(?:display|show|read|get)\s+(?:the\s+)?list\s+called\s+((?:(?![.?!](?:\s|$)).)+)""",
+                """\b(?:display|show|read|get(?:\s+me(?=\s+the\b))?)\s+(?:the\s+)?list\s+called\s+((?:(?![.?!](?:\s|$)).)+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("list_name" to match.groupValues[1].trim()) },
@@ -5418,7 +5427,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "get_list_items",
             regex = Regex(
-                """\b(?:what(?:'s|\s+is)\s+(?:on|in)|show(?:\s+me)?|read(?:\s+(?:out|me))?|get|list)\s+(?:(?:my|the)\s+)?((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
+                """\b(?:what(?:'s|\s+is)\s+(?:on|in)|show(?:\s+me)?|read(?:\s+(?:out|me))?|get(?!\s+me\s)|get\s+me(?=\s+(?:my|the)\s+(?!list\b))|list)\s+(?:(?:my|the)\s+)?((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> listNameWithDescriptor(match.groupValues[1], match.groupValues[2]) },
@@ -5753,7 +5762,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "smart_home_on",
             regex = Regex(
-                """^(?!(?:wifi|wi-fi|bluetooth|bt|hotspot|airplane|flight|dnd|torch|flashlight|hold|what|is|are|how|when|where|who|why|which|does|do|did|can|could|would|should|will|am|was|were)\b)(?:the\s+)?(.+?)\s+on$""",
+                """^(?!(?:wifi|wi-fi|bluetooth|bt|hotspot|airplane|flight|dnd|torch|flashlight|hold|what|is|are|how|when|where|who|why|which|does|do|did|can|could|would|should|will|am|was|were)\b)(?!get\s+me\s+(?!(?:the|my)\s))(?:get\s+(?:me\s+)?(?=(?:the|my)\s))?(?:the\s+)?(.+?)\s+on$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("device" to match.groupValues[1].trim()) },
@@ -5772,7 +5781,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "smart_home_off",
             regex = Regex(
-                """^(?!(?:wifi|wi-fi|bluetooth|bt|hotspot|airplane|flight|dnd|torch|flashlight)\b)(?:the\s+)?(.+?)\s+off$""",
+                """^(?!(?:wifi|wi-fi|bluetooth|bt|hotspot|airplane|flight|dnd|torch|flashlight)\b)(?!get\s+me\s+(?!(?:the|my)\s))(?:get\s+(?:me\s+)?(?=(?:the|my)\s))?(?:the\s+)?(.+?)\s+off$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("device" to match.groupValues[1].trim()) },
@@ -6598,7 +6607,11 @@ class QuickIntentRouter(
 
     /** A question, a request or words about a danger: the model answers it, and nobody expects to find it in the memory. */
     private fun asks(text: String): Boolean =
-        text.trimEnd().endsWith("?") || (RouterClauses.hasHead(text) && !RememberTurn.startsLikeCorrection(text)) || EmergencyCall.mayBeDanger(text)
+        text.trimEnd().endsWith("?") || (RouterClauses.hasHead(text) && !RememberTurn.startsLikeCorrection(text)) || EmergencyCall.mayBeDanger(text) ||
+            GET_ME_RE.containsMatchIn(RouterLeads.strip(text).text)
+
+    /** #3024: "Remember I like tea. Get me a recipe for pancakes.": the fact is still saved, now that the second sentence is no trip. */
+    private val GET_ME_RE = Regex("""^(?:get|take)\s+me\s""", RegexOption.IGNORE_CASE)
 
     /** "And remember she hates mushrooms." asks for a second save, which the model beside the first one can't make. */
     private val SAVE_WORD_RE = Regex("\\b(?:remember|save|store|note|memori[sz]e|keep)\\b", RegexOption.IGNORE_CASE)
@@ -6980,12 +6993,29 @@ class QuickIntentRouter(
      * The single-request route without the self-correction step (#2659). The payload command block and the smart-home guard
      * apply here as well. Tests compare [routeSingle] against it to show that a non-time clause routes unchanged.
      */
-    internal fun routeSingleUncorrected(input: String): RouteResult = try {
+    internal fun routeSingleUncorrected(input: String): RouteResult {
+        val said = RouterLeads.strip(input).text.trim()
+        val bare = said.replaceFirst(ME_OR_UP_RE, "$1 ")
+        if (bare == said) return routeAsSaid(input)
+        return routeAsSaid(bare).takeIf { it !is RouteResult.FallThrough } ?: RouteResult.FallThrough(input = input.trim())
+    }
+
+    /** #3024: "play me some music" is "play some music" and "open up Spotify" is "open Spotify". "Play Me Too" and "open Up" are names. */
+    private val ME_OR_UP_RE =
+        Regex("""^([Pp]lay(?=\s+me\s)|(?:[Oo]pen|[Ss]tart)(?=\s+up\s))\s+(?:me|up)\s+(?!(?:and|too|myself|time|against|out|by|on|at|in|with)\b)(?=\S)""")
+
+    private fun isCallMe(text: String): Boolean = CALL_ME_RE.containsMatchIn(RouterLeads.strip(text).text.trim())
+
+    private val CALL_ME_RE = Regex("""^(?:call|ring|dial|phone)\s+me\s+(?!\d)""", RegexOption.IGNORE_CASE)
+
+    private fun routeAsSaid(input: String): RouteResult = try {
         val main = guardReminderItem(input, guardSmartHomeTarget(input, playDeviceTitle(input, playJoinedQuery(input, routeWithValues(input)))))
         // #2742: a joined object list ("turn on the torch and the lights") names two devices and only one would run. The
         // whole turn goes to the model, so no part of the request is dropped. Only a device or toggle route is checked.
         val intent = (main as? RouteResult.NeedsSlot)?.intent ?: (main as? RouteResult.RegexMatch)?.intent
-        if (isJoinedDeviceList(input, main) || RouterFrames.isContactMeOther(intent)) {
+        // #3024: "call me a cab" and "call me later" are no call to "me …". "Call me an ambulance" has its contact read already.
+        val callsMe = intent?.intentName == "make_call" && intent.params["contact"].orEmpty().startsWith("me ", ignoreCase = true) && isCallMe(input)
+        if (isJoinedDeviceList(input, main) || RouterFrames.isContactMeOther(intent) || callsMe) {
             RouteResult.FallThrough(input = input.trim())
         } else {
             payloadCommandBlock(input, main) ?: main
@@ -7185,7 +7215,7 @@ class QuickIntentRouter(
     }
 
     /** A clause that the router reads but can't run, so the model answers it beside the commands that run. */
-    private fun leftToModel(part: String): Boolean = RouterFrames.isRemindThat(part) || RouterFrames.isMessageForModel(part)
+    private fun leftToModel(part: String): Boolean = RouterFrames.isRemindThat(part) || RouterFrames.isMessageForModel(part) || isCallMe(part)
 
     /**
      * #2918: "Remember my shed code is 4417. That is set to cancel the alarm." says what the code is for: the second sentence belongs to
@@ -7493,7 +7523,7 @@ class QuickIntentRouter(
     private val PLAY_JOIN_HEAD =
         "dim|set|setting|cancel|cancelling|stop|stopping|delete|remove|clear|dismiss|add|create|make|start|book|schedule|" +
             "remind|text|send|call|play|turn|switch|enable|disable|save|note|write|reset|pause|end|ring|dial|message|" +
-            "email|open|navigate|wake|lock|unlock|find|check|get\\s+rid"
+            "email|open|navigate|wake|lock|unlock|find|check|get\\s+rid|${RouterClauses.TRIP_HEAD}"
 
     private val PLAY_JOINED_COMMAND_RE = Regex("""\b(?:and|then)\s+(?:then\s+)?(?:$PLAY_JOIN_HEAD)\b""", RegexOption.IGNORE_CASE)
 
@@ -8600,8 +8630,13 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
+    /** #3024: an hour is not a place. Three or four digits can be a postcode. */
+    private val weatherHour =
+        """(?:(?:half\s+past\s+|quarter\s+(?:past|to)\s+)?(?:\d{1,2}(?:[:.]\d{2})?|$CLOCK_HOUR_WORD)(?:\s*o[’']?clock)?(?:\s*[ap]\.?m\b\.?)?(?:\s+in\s+the\s+(?:morning|afternoon|evening))?|noon|midday|midnight|the\s+(?:moment|morning|afternoon|evening))"""
+    private val weatherHourFirst = Regex("""^at\s+$weatherHour\s+in\s+(?!the\s+(?:morning|afternoon|evening)\b)""", RegexOption.IGNORE_CASE)
+
     private val weatherTemporalTail = Regex(
-        """(?i)(?:(?:^|\s+)(?:for|over|in|on|at)?\s*(?:the\s+)?next\s+(?:few|one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+days|(?:^|\s+)(?:for|over|in|on|at)?\s*(?:tomorrow|today|tonight|now)|(?:^|\s+)this\s+(?:week|weekend|afternoon|evening|morning)|(?:^|\s+)(?:(?:for|over|this|in)\s+)?(?:the\s+)?next\s+weekend|(?:^|\s+)(?:(?:for|over|this|in)\s+)?(?:the\s+)?weekend|(?:^|\s+)(?:and\s+)?(?:the\s+)?day\s+after(?:\s+tomorrow)?|(?:^|\s+)(?:for|over)\s+the|(?:^|\s+)(?:and|or)|(?:^|\s+)please)$""",
+        """(?i)(?:(?:^|\s+)(?:at|in(?=\s+the\b))\s+$weatherHour|(?:^|\s+)(?:for|over|in|on|at)?\s*(?:the\s+)?next\s+(?:few|one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+days|(?:^|\s+)(?:for|over|in|on|at)?\s*(?:tomorrow|today|tonight|(?:right\s+)?now|right)|(?:^|\s+)this\s+(?:week|weekend|afternoon|evening|morning)|(?:^|\s+)(?:(?:for|over|this|in)\s+)?(?:the\s+)?next\s+weekend|(?:^|\s+)(?:(?:for|over|this|in)\s+)?(?:the\s+)?weekend|(?:^|\s+)(?:and\s+)?(?:the\s+)?day\s+after(?:\s+tomorrow)?|(?:^|\s+)(?:for|over)\s+the|(?:^|\s+)(?:and|or)|(?:^|\s+)please)$""",
     )
 
     private val weatherLocationPrefix = Regex(
@@ -8644,7 +8679,7 @@ class QuickIntentRouter(
         // Clean temporal wording out of an extracted location before geocoding —
         // e.g. "Sydney for the next 5 days" → "Sydney".
         normalized["location"]?.let { location ->
-            val cleaned = stripWeatherTemporal(location)
+            val cleaned = stripWeatherTemporal(location, raw)
             if (cleaned.isBlank()) normalized.remove("location") else normalized["location"] = cleaned
         }
 
@@ -8692,11 +8727,13 @@ class QuickIntentRouter(
     }
 
     /** Remove trailing temporal phrases from a captured location before geocoding. */
-    private fun stripWeatherTemporal(location: String): String {
-        var current = location.trim()
+    private fun stripWeatherTemporal(location: String, raw: String = ""): String {
+        // The hour needs its "at": "will it rain at 5" names no place, and "weather in 1" is still asked about.
+        val word = listOf("at", "in").firstOrNull { raw.contains(" $it ${location.trim()}", ignoreCase = true) }.orEmpty()
+        var current = weatherHourFirst.replaceFirst("$word ${location.trim()}".trim(), "")
         while (true) {
             val stripped = weatherTemporalTail.replaceFirst(current, "").trim().trimEnd(',')
-            if (stripped == current) return current
+            if (stripped == current) return "$current ".removePrefix("$word ").trim()
             current = stripped
         }
     }
@@ -8708,7 +8745,7 @@ class QuickIntentRouter(
      */
     private fun recoverWeatherLocation(raw: String): String? {
         val match = weatherLocationPrefix.find(raw) ?: return null
-        val cleaned = stripWeatherTemporal(match.groupValues[1])
+        val cleaned = stripWeatherTemporal(match.groupValues[1], raw)
         return cleaned.takeIf { it.isNotBlank() }
     }
 
