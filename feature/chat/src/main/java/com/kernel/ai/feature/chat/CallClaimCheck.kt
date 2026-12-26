@@ -22,6 +22,8 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
     /** The user says that they, or somebody else, called for help. */
     private var isReported = false
     private val mayBeDanger: Boolean
+    /** A danger is told in these messages or may be told in the last two: the app adds nothing about a save or the phone (#3208). */
+    val isNearDanger: Boolean
     private val isStory: Boolean
     private val isDangerNow: Boolean
 
@@ -36,6 +38,7 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
         }
         val recent = userTexts.takeLast(2)
         mayBeDanger = isDanger || recent.any { EmergencyCall.mayBeDanger(it) || (HELPER_RE.containsMatchIn(it) && !ASKS_ABOUT_RE.containsMatchIn(it)) }
+        isNearDanger = isDanger || recent.any(EmergencyCall::mayBeDanger)
         isStory = STORY_RE.containsMatchIn(last) || (!mayBeDanger && recent.any(STORY_RE::containsMatchIn))
         isDangerNow = !isStory && !isReported && EmergencyCall.isDanger(last)
     }
