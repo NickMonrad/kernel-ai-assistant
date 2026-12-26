@@ -17,7 +17,9 @@ import com.kernel.ai.core.datetime.JandalDateTimeFormat
 enum class CalendarRange(val wireName: String, val phrase: String) {
     TODAY("today", "today"),
     TOMORROW("tomorrow", "tomorrow"),
+    DAY_AFTER_TOMORROW("day_after_tomorrow", "the day after tomorrow"),
     THIS_WEEK("this_week", "this week"),
+    THIS_WEEKEND("this_weekend", "this weekend"),
     NEXT_WEEK("next_week", "next week"),
     UPCOMING("upcoming", "in the next 7 days"),
     ;
@@ -29,7 +31,9 @@ enum class CalendarRange(val wireName: String, val phrase: String) {
             return when (normalized) {
                 "today", "now" -> TODAY
                 "tomorrow" -> TOMORROW
+                "day_after_tomorrow", "the_day_after_tomorrow" -> DAY_AFTER_TOMORROW
                 "this_week", "week", "rest_of_week", "thisweek" -> THIS_WEEK
+                "this_weekend", "weekend" -> THIS_WEEKEND
                 "next_week", "nextweek" -> NEXT_WEEK
                 "upcoming", "next_7_days", "next_seven_days", "coming_up" -> UPCOMING
                 else -> null
@@ -75,7 +79,9 @@ object CalendarEventReplies {
             else -> when (range) {
                 CalendarRange.TODAY, null -> today to today.plusDays(1)
                 CalendarRange.TOMORROW -> today.plusDays(1) to today.plusDays(2)
+                CalendarRange.DAY_AFTER_TOMORROW -> today.plusDays(2) to today.plusDays(3)
                 CalendarRange.THIS_WEEK -> today to nextMonday(today)
+                CalendarRange.THIS_WEEKEND -> maxOf(today, nextMonday(today).minusDays(2)) to nextMonday(today)
                 CalendarRange.NEXT_WEEK -> nextMonday(today) to nextMonday(today).plusWeeks(1)
                 CalendarRange.UPCOMING -> today to today.plusDays(7)
             }
@@ -168,13 +174,14 @@ object CalendarEventReplies {
         events: List<CalendarEventRecord>,
         zone: ZoneId,
         style: DateTimeStyle = DateTimeDisplaySettings.current(),
+        day: String? = null,
     ): String {
         val cleanKeyword = keyword?.trim()?.takeIf { it.isNotEmpty() }
         if (cleanKeyword != null) {
             val matches = events.filter { matchesKeyword(it, cleanKeyword) }
-            val windowPhrase = range?.phrase ?: "the next year"
+            val windowPhrase = day?.let { "on $it" } ?: "in ${range?.phrase ?: "the next year"}"
             if (matches.isEmpty()) {
-                return "I couldn't find anything matching '$cleanKeyword' on your calendar in $windowPhrase."
+                return "I couldn't find anything matching '$cleanKeyword' on your calendar $windowPhrase."
             }
             val next = matches.first()
             val laterCount = matches.size - 1
@@ -182,7 +189,7 @@ object CalendarEventReplies {
             return "Your next match for '$cleanKeyword' is ${describe(next, zone, withDay = true, style)}.$tail"
         }
 
-        val windowPhrase = (range ?: CalendarRange.TODAY).phrase
+        val windowPhrase = day?.let { "on $it" } ?: (range ?: CalendarRange.TODAY).phrase
         if (events.isEmpty()) {
             return "Nothing on your calendar $windowPhrase."
         }
@@ -205,12 +212,13 @@ object CalendarEventReplies {
         events: List<CalendarEventRecord>,
         zone: ZoneId,
         style: DateTimeStyle = DateTimeDisplaySettings.current(),
+        day: String? = null,
     ): String {
         val cleanKeyword = keyword?.trim()?.takeIf { it.isNotEmpty() }
         if (cleanKeyword != null) {
             val matches = events.filter { matchesKeyword(it, cleanKeyword) }
-            val windowPhrase = range?.phrase ?: "the next year"
-            if (matches.isEmpty()) return "Nothing matching $cleanKeyword on your calendar in $windowPhrase."
+            val windowPhrase = day?.let { "on $it" } ?: "in ${range?.phrase ?: "the next year"}"
+            if (matches.isEmpty()) return "Nothing matching $cleanKeyword on your calendar $windowPhrase."
             val next = matches.first()
             val laterCount = matches.size - 1
             val tail = when (laterCount) {
@@ -220,7 +228,7 @@ object CalendarEventReplies {
             }
             return "Your next match is ${spokenSentence(next, zone, withDay = true, style)}$tail"
         }
-        val windowPhrase = (range ?: CalendarRange.TODAY).phrase
+        val windowPhrase = day?.let { "on $it" } ?: (range ?: CalendarRange.TODAY).phrase
         if (events.isEmpty()) return "Nothing on your calendar $windowPhrase."
         val withDay = range != null && range != CalendarRange.TODAY && range != CalendarRange.TOMORROW
         val header = "You have ${if (events.size == 1) "1 event" else "${events.size} events"} $windowPhrase."
@@ -239,10 +247,12 @@ object CalendarEventReplies {
         events: List<CalendarEventRecord>,
         zone: ZoneId,
         style: DateTimeStyle = DateTimeDisplaySettings.current(),
+        day: String? = null,
     ): ToolPresentation.CalendarAgenda {
         val effective = range ?: CalendarRange.TODAY
-        val title = effective.phrase.replaceFirstChar { it.uppercaseChar() }
+        val title = day ?: effective.phrase.replaceFirstChar { it.uppercaseChar() }
         val grouped = effective == CalendarRange.THIS_WEEK ||
+            effective == CalendarRange.THIS_WEEKEND ||
             effective == CalendarRange.NEXT_WEEK ||
             effective == CalendarRange.UPCOMING
         val rows = events.map { event -> event to dayOf(event, zone) }
@@ -259,7 +269,7 @@ object CalendarEventReplies {
         return ToolPresentation.CalendarAgenda(
             title = title,
             days = days.filter { it.rows.isNotEmpty() },
-            emptyMessage = "Nothing on your calendar ${effective.phrase}.",
+            emptyMessage = "Nothing on your calendar ${day?.let { "on $it" } ?: effective.phrase}.",
         )
     }
 

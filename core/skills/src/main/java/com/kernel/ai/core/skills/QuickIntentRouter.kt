@@ -8,6 +8,7 @@ import com.kernel.ai.core.skills.natives.DATE_MONTH_WORD
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.MoneyArithmetic
 import com.kernel.ai.core.skills.natives.ScaleWordArithmetic
+import com.kernel.ai.core.skills.natives.UNCLEAR_CALENDAR_DAY
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import android.util.Log
 import kotlinx.coroutines.delay
@@ -5868,13 +5869,23 @@ class QuickIntentRouter(
     /** Range/keyword params for calendar read phrasings; no range means the skill's default (today). */
     private fun calendarReadParams(raw: String, keyword: String? = null): Map<String, String> {
         val lower = raw.lowercase()
+        // #3240: the weekday two days from now. Null when the question names tomorrow too.
+        val inTwoDays = clock().plusDays(2).dayOfWeek.name
         val range = when {
+            RequestedDay.asWeekday(raw, calendarClock())?.contains(inTwoDays, ignoreCase = true) == true -> "day_after_tomorrow"
             Regex("""\bnext\s+week\b""").containsMatchIn(lower) -> "next_week"
-            Regex("""\bthis\s+week\b""").containsMatchIn(lower) -> "this_week"
+            Regex("""\b(?:this|rest\s+of\s+the)\s+week\b""").containsMatchIn(lower) -> "this_week"
+            Regex("""\b(?:this|the)\s+weekend\b""").containsMatchIn(lower) -> "this_weekend"
             Regex("""\btomorrow\b""").containsMatchIn(lower) -> "tomorrow"
             Regex("""\btoday\b""").containsMatchIn(lower) -> "today"
-            Regex("""\b(?:coming\s+up|upcoming)\b""").containsMatchIn(lower) -> "upcoming"
-            else -> null
+            Regex("""\b(?:coming\s+up|upcoming|next\s+(?:7|seven)\s+days)\b""").containsMatchIn(lower) -> "upcoming"
+            keyword != null -> null
+            // #3242: any other day. The reader says so when it is not clear which one, and never shows today instead.
+            else -> when (val day = RequestedDay.inQuestion(raw, calendarClock())) {
+                RequestedDay.None -> null
+                RequestedDay.Unclear -> UNCLEAR_CALENDAR_DAY
+                is RequestedDay.One -> if (day.date == clock().toLocalDate()) "today" else day.date.toString()
+            }
         }
         return buildMap {
             range?.let { put("range", it) }
@@ -6890,7 +6901,39 @@ class QuickIntentRouter(
      * command block. A clause routes through here too, so each clause gets the result it would get said alone.
      */
     internal fun routeSingle(input: String): RouteResult =
-        correctedTimeRoute(input) ?: routeSingleUncorrected(input)
+        routeDaysAhead(input) ?: correctedTimeRoute(input) ?: routeSingleUncorrected(input)
+
+    /**
+     * #3240: "the day after tomorrow" was read as "tomorrow". Only what is set on a day takes the weekday. A text, a memory or a
+     * question keeps the user's words.
+     */
+    private fun routeDaysAhead(input: String): RouteResult? {
+        val weekday = RequestedDay.asWeekday(input, calendarClock())
+        // Only a reminder has an item. In "I want to add dentist to my calendar the day after tomorrow", "I" is who asks.
+        val hasItem = RequestedDay.SET_WITH.containsMatchIn(input) || input.contains("forget", ignoreCase = true)
+        val hidden = weekday?.takeIf { hasItem && RequestedDay.isInItem(input) }?.let { RequestedDay.hidden(input) }
+        // "Tomorrow, at 5pm" is "tomorrow at 5pm": the comma kept the day in the item, and the reminder was set for today.
+        val text = (hidden?.first ?: weekday ?: input).replace(DAY_COMMA_RE, "$1 ")
+        if (text == input) return null
+        val routed = correctedTimeRoute(text) ?: routeSingleUncorrected(text)
+        val intent = (routed as? RouteResult.RegexMatch)?.intent ?: (routed as? RouteResult.NeedsSlot)?.intent ?: return null
+        val day = when (intent.intentName) {
+            "add_reminder", "set_alarm" -> intent.params["day"]
+            "create_calendar_event" -> intent.params["date"]
+            else -> null
+        }
+        if (hidden == null) return routed.takeIf { day != null }
+        // The day belongs to the item ("to text Sam that we fly out the day after tomorrow"), so its words stay there.
+        val params = intent.params.mapValues { (_, value) -> value.replace(RequestedDay.HIDDEN, hidden.second) }
+        return when {
+            intent.intentName != "add_reminder" -> null
+            routed is RouteResult.NeedsSlot -> routed.copy(intent = intent.copy(params = params))
+            else -> RouteResult.RegexMatch(intent.copy(params = params))
+        }
+    }
+
+    private val DAY_COMMA_RE =
+        Regex("""\b(today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day),\s+(?=at\s+\d)""", RegexOption.IGNORE_CASE)
 
     /**
      * The single-request route without the self-correction step (#2659). The payload command block and the smart-home guard
