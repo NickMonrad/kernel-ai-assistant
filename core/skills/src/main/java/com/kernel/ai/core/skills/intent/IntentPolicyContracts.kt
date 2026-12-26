@@ -84,6 +84,7 @@ internal val POLICY_CONTRACTS: List<IntentContract> = listOf(
     // Deletes a saved memory (personal data): HIGH.
     policy("forget_memory", "Forget Memory", IntentRiskLevel.LOW, mutates = true, IntentKind.CONTENT),
     policy("confirm_forget_memory", "Confirm Forget Memory", IntentRiskLevel.HIGH, mutates = true, IntentKind.CONTENT),
+    policy("undo_forget", "Undo Forget", IntentRiskLevel.HIGH, mutates = true, IntentKind.CONTENT),
     policy("search_memory", "Search Memory", IntentRiskLevel.LOW, mutates = false, IntentKind.CONTENT),
     policy("start_meal_planner", "Start Meal Planner", IntentRiskLevel.LOW, mutates = true, IntentKind.CONTENT),
     policy("meal_planner", "Meal Planner", IntentRiskLevel.LOW, mutates = true, IntentKind.CONTENT),

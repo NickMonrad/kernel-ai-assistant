@@ -240,4 +240,59 @@ class SlotContactChoiceTest {
         )
         assertEquals("true", invalid.base["contact_choice_confirm"])
     }
+
+    // ── #3054: a question with several names ──
+
+    private fun startSeveral(at: LocalDateTime = asked) = manager.startSlotFill(
+        "s",
+        PendingSlotRequest(
+            intentName = "make_call",
+            existingParams = mapOf(
+                "contact" to "mum",
+                CONTACT_CHOICE_OPTIONS to ContactChoiceOption.toJson(
+                    listOf(ContactChoiceOption("7", "Jo's Mum", "Jo's Mum", "0211"), ContactChoiceOption("8", "Māmā Rose", "Māmā Rose", "0212")),
+                ),
+                CONTACT_CHOICE_LIST to "Jo's Mum or Māmā Rose",
+                CONTACT_CHOICE_ASKED_AT to at.toString(),
+            ),
+            missingSlot = SlotSpec(CONTACT_CHOICE_SLOT, "I found more than one mum: {contact_choice_list}. Who do you mean?"),
+        ),
+    )
+
+    @Test
+    fun `a picked name binds that contact and drops the other names`() {
+        for ((reply, id) in listOf("Jo's Mum" to "7", "Jos mum" to "7", "mama rose" to "8", "I meant Rose" to "8", "the second one" to "8")) {
+            startSeveral()
+            val done = assertInstanceOf(SlotFillResult.Completed::class.java, manager.onUserReply("s", reply, registry, asked), reply)
+            assertEquals(id, done.params[CONTACT_CHOICE_ID], reply)
+            assertFalse(CONTACT_CHOICE_OPTIONS in done.params || CONTACT_CHOICE_LIST in done.params, reply)
+        }
+    }
+
+    @Test
+    fun `a name after two minutes asks again and calls nobody`() {
+        startSeveral()
+        val again = assertInstanceOf(SlotFillResult.NeedsMore::class.java, manager.onUserReply("s", "Rose", registry, asked.plusMinutes(2)))
+        assertNull(again.request.existingParams[CONTACT_CHOICE_ID])
+    }
+
+    @Test
+    fun `silence and unclear replies end the question in the end, with nothing picked`() {
+        startSeveral()
+        assertInstanceOf(SlotFillResult.NeedsMore::class.java, manager.onMissedReply("s"))
+        repeat(5) { if (manager.hasPendingFor("s")) manager.onUserReply("s", "yes", registry, asked) }
+        assertFalse(manager.hasPendingFor("s"))
+    }
+
+    @Test
+    fun `a locked phone re-asks several names without saying one`() {
+        com.kernel.ai.core.skills.intent.LockedActionGate.install(locked = { true }, optIn = { false })
+        try {
+            startSeveral()
+            val again = assertInstanceOf(SlotFillResult.NeedsMore::class.java, manager.onMissedReply("s"))
+            assertEquals("Which contact do you mean?", again.request.promptMessage)
+        } finally {
+            com.kernel.ai.core.skills.intent.LockedActionGate.install(locked = { false }, optIn = { false })
+        }
+    }
 }

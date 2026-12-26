@@ -57,6 +57,21 @@ object ContactLookupRecovery {
         "flatmate", "roommate",
     )
 
+    /**
+     * Close family words (#3054): each row is the names families use for the same relative. A saved word from the row of the
+     * word that was said is only ever asked about, never called at once. The one place for these words.
+     *
+     * Left out on purpose: "ma" and "pa" (also surnames: "Jack Ma"), "whaea" (mother, aunt or a teacher), and words where two
+     * forms are often two people (brother, sister, uncle).
+     */
+    private val CLOSE_FAMILY_WORDS: List<Set<String>> = listOf(
+        setOf("mum", "mom", "mam", "mama", "mumma", "mummy", "mother"),
+        setOf("dad", "daddy", "papa", "father"),
+        setOf("gran", "granny", "grandma", "grandmother", "nan", "nana", "nanna", "nanny", "nonna", "kuia"),
+        setOf("grandad", "granddad", "grandpa", "grandfather", "pop", "poppa", "koro"),
+        setOf("aunt", "auntie", "aunty"),
+    )
+
     /** Same leading words that `ContactAliasRepository.normalise` strips, so alias keys agree. */
     private val LEADING_DETERMINERS = listOf("my ", "the ")
 
@@ -65,7 +80,20 @@ object ContactLookupRecovery {
      * relationship word. Case and macrons are ignored ("Grān" -> "gran").
      */
     fun relationshipWordOf(query: String): String? =
-        stripMarks(normaliseQuery(query)).takeIf { it in RELATIONSHIP_WORDS }
+        stripMarks(normaliseQuery(query)).takeIf { word -> word in RELATIONSHIP_WORDS || CLOSE_FAMILY_WORDS.any { word in it } }
+
+    /** The words that mean the same relative as [word], with [word] first. Only [word] when it has no close words (#3054). */
+    fun closeFamilyWords(word: String): List<String> =
+        (listOf(word) + CLOSE_FAMILY_WORDS.firstOrNull { word in it }.orEmpty()).distinct()
+
+    /**
+     * True when a whole word of [displayName] is a close word for [word]: "Granny", "Nana Jones" and "Grans Mobile" for "gran",
+     * never "Grant" or "Poppy" (#3054). A close word also counts with an "s" (a possessive saved without its apostrophe).
+     */
+    fun hasCloseFamilyWord(word: String, displayName: String): Boolean {
+        val close = CLOSE_FAMILY_WORDS.firstOrNull { word in it } ?: return false
+        return tokenise(displayName).any { it in close || it.removeSuffix("s") in close }
+    }
 
     /**
      * The whole-word rule for relationship words (#3048). True when one whole word of [displayName]

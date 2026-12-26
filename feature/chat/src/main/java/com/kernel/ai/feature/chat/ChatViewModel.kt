@@ -53,6 +53,7 @@ import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
 import com.kernel.ai.core.memory.turn.LiveTurnRegistry
 import com.kernel.ai.core.memory.turn.ProcessToken
+import com.kernel.ai.core.memory.repository.ForgetUndo
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
@@ -65,6 +66,7 @@ import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.AppLaunchIntents
 import com.kernel.ai.core.skills.CalendarEventRequest
 import com.kernel.ai.core.skills.ClockRequest
+import com.kernel.ai.core.skills.ForgetUndoWords
 import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.KernelAIToolSet
@@ -122,6 +124,7 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerActivity
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.mealplan.MealPlannerReply
+import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
 import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
@@ -249,7 +252,7 @@ private const val SAFE_RUN_INTENT_TEST_PREFIX = "__orchtest:safe_run_intent:"
 private val SAVE_INTENTS = setOf("save_memory", "save_important_date")
 
 /** #2939: the forget intents. Their replies are forget commands, and a confirm refreshes the chat's forget state. */
-private val FORGET_INTENTS = setOf("forget_memory", "confirm_forget_memory")
+private val FORGET_INTENTS = setOf("forget_memory", "confirm_forget_memory", "undo_forget")
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_COMMAND = "__orchtest:load_skill_abort_replay"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_COMMAND = "__orchtest:load_skill_native_continuation"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_USER_TEXT =
@@ -509,6 +512,30 @@ class ChatViewModel @Inject constructor(
         conversationRepository.markForgetCommand(listOfNotNull(noId, keepId))
         syncForgetStateInChat()
         return true
+    }
+
+    /**
+     * #2960: "undo", "no, undo that" and the like straight after the reply to a forget, or to its undo, mean that forget.
+     * After anything else they route as they always did.
+     */
+    private fun undoOfLastReply(text: String): QuickIntentRouter.RouteResult? {
+        val reply = _messages.value.dropLast(1).lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT } ?: return null
+        val isAfterForget = ForgetUndo.isReply(reply.id) || reply.toolCall?.skillName in setOf("confirm_forget_memory", "undo_forget")
+        if (!isAfterForget || !ForgetUndoWords.countsAfterForget(text)) return null
+        val params = if (ForgetUndoWords.isBare(text)) mapOf(ForgetMemoryPending.PARAM_REPLY_ID to reply.id) else emptyMap()
+        return QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("undo_forget", params, source = "conversation"))
+    }
+
+    /** The reply that shows an Undo button, or null (#2960). */
+    val undoableForgetReply: StateFlow<String?> = ForgetUndo.undoableReply
+
+    /** The Undo button under the reply [messageId] to a forget (#2960). What the user has typed stays in the box. */
+    fun undoForget(messageId: String) {
+        if (!ForgetUndo.tapped(messageId)) return
+        val draft = _inputText.value
+        replaceInputText("Undo")
+        sendMessage()
+        replaceInputText(draft)
     }
 
     /** Debug-only recovery test: "__orchtest:intent:input" forces that intent (non-sandboxed). Other input is unchanged. */
@@ -3534,7 +3561,7 @@ class ChatViewModel @Inject constructor(
                 toolCallJson = toolCall.toJsonString(),
                 messageId = msgId,
             )
-            if (skillName in FORGET_INTENTS) recordForgetTurn(skillName, savedId)
+            if (skillName in FORGET_INTENTS) recordForgetTurn(skillName, savedId, isFailedUndo = content == ForgetMemoryReplies.UNDO_FAILED)
             if (indexed && shouldIndexToolCallResult(skillName)) indexForRag(savedId, convId, content) else leaveOutOfIndex(savedId)
         }
         if (speak) {
@@ -3547,19 +3574,19 @@ class ChatViewModel @Inject constructor(
      * statement (#3006), the reply, and for a confirm the yes or choice turn. The message that
      * stated the fact is marked only when a forget runs, in the repository, so a "no" leaves the fact replayable.
      */
-    private suspend fun recordForgetTurn(skillName: String, savedId: String?) {
+    private suspend fun recordForgetTurn(skillName: String, savedId: String?, isFailedUndo: Boolean = false) {
         val pending = forgetMemoryPending ?: return
         val turnId = pending.requestMessageId
         val ids = when (skillName) {
-            "forget_memory", "confirm_forget_memory" -> listOfNotNull(savedId, turnId)
+            in FORGET_INTENTS -> listOfNotNull(savedId, turnId)
             else -> emptyList()
         }
         conversationRepository.markForgetCommand(ids)
-        if (skillName == "confirm_forget_memory" && pending.lastOutcome == ForgetOutcome.FORGOTTEN) {
-            syncForgetStateInChat()
-            requestHistoryReplay("forgotten")
-        }
+        val hasForgotten = skillName == "confirm_forget_memory" && pending.lastOutcome == ForgetOutcome.FORGOTTEN
+        if (hasForgotten || (skillName == "undo_forget" && pending.lastOutcome == ForgetOutcome.UNDONE)) requestHistoryReplay("forgotten")
         syncForgetStateInChat()
+        // #2960: "undo" and the button mean the forget of this reply, also when an undo failed and can be tried again.
+        if (savedId != null && (hasForgotten || isFailedUndo)) ForgetUndo.repliedWith(savedId)
     }
 
     /**
@@ -4779,8 +4806,9 @@ class ChatViewModel @Inject constructor(
             if (forgetMarksChangedSinceSync()) {
                 val before = _messages.value.associate { it.id to it.forgetState }
                 syncForgetStateInChat()
-                // The native conversation still holds a message that was forgotten from another screen (#3050).
-                if (_messages.value.any { it.forgetState != null && before[it.id] == null }) requestHistoryReplay("forgotten")
+                // The native conversation still holds a message that was forgotten from another screen (#3050), or lacks one that
+                // an undo there brought back (#2960).
+                if (_messages.value.any { it.id in before && (it.forgetState == null) != (before[it.id] == null) }) requestHistoryReplay("forgotten")
             }
             forgetCountAtTurnStart = conversationRepository.forgetCount()
             activeReplyIsMemorySearchAnswer = false
@@ -4849,8 +4877,10 @@ class ChatViewModel @Inject constructor(
             // Keep the exact DEBUG recovery follow-up on ordinary model generation, not QIR actions.
             // A joined request (Clauses) runs below through the clause runner. The meal planner reads it as a route, so an
             // active plan takes a joined input the same as a single one (owner, 18 Dec 2026, PR #2725 review).
+            val undoRoute = undoOfLastReply(text)
             val routerRoute = when {
                 safeRunIntentTest || isLoadSkillAbortProbeFollowUp -> null
+                undoRoute != null -> undoRoute
                 normaliseVoiceForRouting -> VoiceCommandNormalizer.routeVoiceTranscript(quickIntentRouter, routedText)
                 else -> quickIntentRouter.route(routedText)
             }
@@ -8448,14 +8478,17 @@ class ChatViewModel @Inject constructor(
             // with that value pinned, so the gate cannot decide differently a moment later. Unlocked: the normal
             // did-you-mean question opens, and only its yes calls. Either way the bound call needs a yes that names Mary.
             val lockedAtRerun = LockedActionGate.isLockedNow()
-            if (lockedAtRerun) {
+            // #3054: a question with several names has no bound contact for the gate to hold. It opens as the slot question, and
+            // the contact its answer picks goes through the gate, which asks "Call Mum Jane? Say yes to call.".
+            if (lockedAtRerun && CONTACT_CHOICE_ID in first.request.existingParams) {
                 LockedActionGate.beginTurn(convId)
                 LockedActionGate.check(
                     SkillCall(skillName = confirmed.skillName, arguments = rerunArgs, route = IntentRoute.OTHER),
                     lockedNowOverride = true,
                 ) ?: SkillOutcomeEvents.execute(heldSkill, rerunArgs, IntentRoute.OTHER)
             } else {
-                openSkillQuestion(convId, first.request.intentName, rerunArgs, first.request)
+                // The chat shows these params as the request, so they are what was asked, without the contacts' ids and numbers.
+                openSkillQuestion(convId, first.request.intentName, confirmed.arguments, first.request)
                 return true
             }
         } else {
@@ -8467,7 +8500,8 @@ class ChatViewModel @Inject constructor(
             is SkillResult.Failure -> held.error
             else -> LockedActionReplies.FAILED
         }
-        appendAssistantMessage(convId, reply, shouldIndex = false, spokenSummary = spokenSummaryFrom(held))
+        val savedId = appendAssistantMessage(convId, reply, shouldIndex = false, spokenSummary = spokenSummaryFrom(held))
+        confirmed.arguments["intent_name"]?.takeIf { it in FORGET_INTENTS }?.let { recordForgetTurn(it, savedId, reply == ForgetMemoryReplies.UNDO_FAILED) }
         return true
     }
 
@@ -9333,7 +9367,7 @@ private fun shouldIndexToolCallResult(skillName: String): Boolean {
     // Recovered intents are device actions (transient) — never indexable.
     if (skillName.startsWith("Recovered: ")) return false
     return when (skillName) {
-        "forget_memory", "confirm_forget_memory",  // #2939: forget replies quote the fact they act on
+        "forget_memory", "confirm_forget_memory", "undo_forget",  // #2939: forget replies quote the fact they act on
         "run_intent",       // device actions — transient state, not facts
         "get_weather",      // ephemeral — must always call live
         "get_system_info",  // ephemeral — time/date always stale

@@ -419,12 +419,7 @@ class MemoryRepositoryImpl @Inject constructor(
             db.withTransaction {
                 val core = coreDao.getAll()
                 val episodic = episodicDao.getAll()
-                // The same chain as deleteWithReplaced: ids are UUIDs, so one set serves both tables.
-                val replaced = (core.map { it.supersededBy to it.id } + episodic.map { it.supersededBy to it.id })
-                    .groupBy({ it.first }, { it.second })
-                val going = LinkedHashSet<String>()
-                var next: List<String> = (coreIds + episodicIds).distinct()
-                while (next.isNotEmpty()) next = next.filter(going::add).flatMap { replaced[it].orEmpty() }
+                val going = withReplaced(coreIds + episodicIds, core, episodic)
                 core.filter { it.id in going }.map { m ->
                     val links = db.memorySourceDao().getForCoreMemory(m.id).map { it.messageId }
                     ForgetMemorySource(m.id, m.content, isCore = true, isUserFact = m.category == "user", messageIds = links)
@@ -434,6 +429,16 @@ class MemoryRepositoryImpl @Inject constructor(
                 }
             }
         }
+
+    /** The same chain as [deleteWithReplaced]: ids are UUIDs, so one set serves both tables. */
+    private fun withReplaced(ids: List<String>, core: List<CoreMemoryEntity>, episodic: List<EpisodicMemoryEntity>): Set<String> {
+        val replaced = (core.map { it.supersededBy to it.id } + episodic.map { it.supersededBy to it.id })
+            .groupBy({ it.first }, { it.second })
+        val going = LinkedHashSet<String>()
+        var next: List<String> = ids.distinct()
+        while (next.isNotEmpty()) next = next.filter(going::add).flatMap { replaced[it].orEmpty() }
+        return going
+    }
 
     override fun forgetEpoch(): Long = forgetEpochCounter.get()
 
@@ -504,11 +509,14 @@ class MemoryRepositoryImpl @Inject constructor(
         episodicIds: List<String>,
         messageIds: List<String>,
         profile: ForgetProfileEdit?,
+        undo: ForgetUndoNote?,
     ) = withContext<Unit>(NonCancellable) {
         indexMigration.ensureCurrent()
+        var held: ForgetUndo.Held? = null
         val messageRows = mutableListOf<Long>()
         val ids = messageIds.distinct()
         val deleted = db.withTransaction {
+            val before = undo?.let { readForUndo(coreIds + episodicIds, ids, profile, it) }
             if (profile != null) removeFromProfile(profile)
             val rows = deleteWithReplaced(coreIds, episodicIds)
             if (ids.isNotEmpty()) {
@@ -522,12 +530,98 @@ class MemoryRepositoryImpl @Inject constructor(
             forgetEpochCounter.incrementAndGet()
             ForgetState.forgetRan()
             if (profile != null) ProfileRemovals.add(profile.sentences)
+            held = before?.invoke(ForgetState.forgets())
             rows
         }
+        // Only now is it forgotten. A forget without an undo ends the undo of the one before it.
+        held?.let(ForgetUndo::keep) ?: ForgetUndo.clear()
         // Vectors go after the commit. A failure leaves only an orphan vector, which the next rebuild drops.
         deleteVectors(deleted, messageRows)
         if (ids.isNotEmpty()) ForgetState.changed()
         Log.i(TAG, "Forgot ${deleted.core.size} core and ${deleted.episodic.size} episodic memories, ${ids.size} messages")
+    }
+
+    /** Reads in the forget's transaction, before it changes anything, what an undo must put back (#2960). */
+    private suspend fun readForUndo(
+        memoryIds: List<String>,
+        messageIds: List<String>,
+        edit: ForgetProfileEdit?,
+        note: ForgetUndoNote,
+    ): (Long) -> ForgetUndo.Held {
+        val core = coreDao.getAll()
+        val episodic = episodicDao.getAll()
+        val going = withReplaced(memoryIds, core, episodic)
+        val sources = db.memorySourceDao()
+        val links = core.filter { it.id in going }.flatMap { sources.getForCoreMemory(it.id) } +
+            episodic.filter { it.id in going }.flatMap { sources.getForEpisodicMemory(it.id) } + sources.getForMessages(messageIds)
+        val linked = links.mapNotNull { it.coreMemoryId ?: it.episodicMemoryId }.toSet() - going
+        val texts = (core.map { it.id to it.content } + episodic.map { it.id to it.content }).filter { it.first in linked }.toMap()
+        // Those already marked are not in the list: another forget hid them, and an undo of this one must not show them.
+        val hidden = messageDao.getModelFacingByIds(messageIds).map { it.id }
+        val indexRows = messageEmbeddingDao.getByRowIds(messageEmbeddingDao.getRowIdsForMessages(messageIds))
+        val profile = if (edit == null) null else db.userProfileDao().get()
+        return { forgets ->
+            ForgetUndo.Held(
+                core.filter { it.id in going }, episodic.filter { it.id in going }, links.distinctBy { it.rowId }, texts, hidden,
+                indexRows, profile, edit?.newText, edit?.sentences.orEmpty().map { it.text }, note, forgets,
+            )
+        }
+    }
+
+    override suspend fun undoForget(replyId: String?): ForgetUndone? = withContext(NonCancellable) {
+        val slot = ForgetUndo.take(replyId) ?: return@withContext null
+        val done = try {
+            // A later forget may have run since the take. It can have hidden the same messages, so nothing comes back.
+            db.withTransaction { if (ForgetState.forgets() == slot.held.forgets) restore(slot.held) else null }
+        } catch (e: Throwable) {
+            ForgetUndo.putBack(slot)
+            throw e
+        } ?: return@withContext null
+        ForgetState.changed()
+        indexMigration.indexAgain(slot.held.indexRows.map { it.messageId })
+        Log.i(TAG, "Undid a forget: ${slot.held.core.size} core and ${slot.held.episodic.size} episodic memories, ${done.messages} messages")
+        done
+    }
+
+    /** In one transaction. The rows come back with their own row ids, so nothing that points at them changes. */
+    private suspend fun restore(held: ForgetUndo.Held): ForgetUndone {
+        // A chat summary that is being written now has not read the messages that come back, so it is not stored (#2939).
+        forgetEpochCounter.incrementAndGet()
+        // Told again since the forget: that memory stays, and what the old one replaced or was linked to is now its own.
+        val savedAgain = coreDao.getAll().filter { it.category == "user" && it.status == MemoryStatus.ACTIVE }
+        val nowIs = held.core.filter { it.status == MemoryStatus.ACTIVE }.mapNotNull { old ->
+            savedAgain.firstOrNull { it.content.equals(old.content, ignoreCase = true) }?.let { old.id to it.id }
+        }.toMap()
+        fun currentId(id: String?) = nowIs[id] ?: id
+        held.core.filter { it.id !in nowIs }.forEach { coreDao.insert(it.copy(vectorized = false, supersededBy = currentId(it.supersededBy))) }
+        val liveChats = held.episodic.map { it.conversationId }.distinct().filter { db.conversationDao().getById(it) != null }
+        val (episodic, lost) = held.episodic.partition { it.conversationId in liveChats }
+        episodic.forEach { episodicDao.restore(it.copy(vectorized = false, supersededBy = currentId(it.supersededBy))) }
+
+        val texts = (coreDao.getAll().map { it.id to it.content } + episodicDao.getAll().map { it.id to it.content }).toMap()
+        db.memorySourceDao().insertAll(
+            held.links.map { it.copy(coreMemoryId = currentId(it.coreMemoryId)) }.filter {
+                val id = it.coreMemoryId ?: it.episodicMemoryId
+                id in texts && (id !in held.linkedText || held.linkedText[id] == texts[id])
+            },
+        )
+        val messages = if (held.messageIds.isEmpty()) 0 else messageDao.unmarkForgotten(held.messageIds)
+        held.indexRows.forEach { messageEmbeddingDao.insertIfModelFacing(it) }
+
+        val isProfileSame = held.profile != null && db.userProfileDao().get()?.profileText == held.profileAfter
+        if (isProfileSame) held.profile?.let { db.userProfileDao().upsert(it) }
+        return ForgetUndone(
+            memories = held.core.filter { it.id in held.note.memoryIds }.map { it.content } +
+                episodic.filter { it.id in held.note.memoryIds }.map { it.content },
+            summaries = episodic.count { it.id in held.note.summaryIds },
+            lostSummaries = lost.count { it.id in held.note.summaryIds || it.id in held.note.memoryIds },
+            messages = messages,
+            lostMessages = held.messageIds.size - messages,
+            profile = held.profileSentences,
+            isProfileLost = held.profile != null && !isProfileSame,
+            dates = held.note.dates,
+            replacement = held.note.replacement,
+        )
     }
 
     /** In the forget's transaction, so it throws before anything else is written (#3009). */
