@@ -720,6 +720,9 @@ class KernelAIToolSet @Inject constructor(
     /** The model searched the memory in this turn, so its answer repeats what is stored (#3050). */
     fun searchedMemoryInTurn(): Boolean = "search_memory" in turnToolNames
 
+    /** No tool but save_memory and load_skill was called in this turn (#3278). A save written as text is not recorded here. */
+    fun onlyMemorySavesInTurn(): Boolean = turnToolNames.all { it == "save_memory" || it == LOAD_SKILL_NAME }
+
     /**
      * True when the last terminal result executed nothing: an unknown-intent hint (#2424) or a refused open_app
      * Settings after a hint (#2463). No device action ran for it, so the turn is not reported as an action that ran.
