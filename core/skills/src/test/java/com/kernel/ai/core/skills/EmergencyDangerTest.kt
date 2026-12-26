@@ -120,7 +120,7 @@ class EmergencyDangerTest {
         assertEquals(dangers, (dangers + everyday).filter(EmergencyCall::isDanger))
     }
 
-    /** #3187: "My last try took a whole weekend" got the line on a phone. Most of these are ordinary messages that the repo already had. */
+    /** #3187: "My last try took a whole weekend" got "I haven't called anyone. Ring 000 yourself." on a phone. Most of these are ordinary messages that the repo already had. */
     @Test
     fun `a word that can also be about a danger is none in an everyday message`() {
         val everyday = listOf(
@@ -146,5 +146,26 @@ class EmergencyDangerTest {
             "I need the police", "I need the police now", "Send the police, he's outside", "I need an ambulance my dad fell", "Get an ambulance to 14 Rimu Street",
         )
         assertEquals(emptyList<String>(), dangers.filterNot(EmergencyCall::isDanger))
+    }
+
+    /** Hurt, fall, die and stop moving are said of things and of tired knees too, so they need somebody. */
+    @Test
+    fun `a thing that falls or dies is no danger, a person is`() {
+        val everyday = listOf(
+            "My knees hurt after the run", "My back hurts from gardening all weekend", "I hurt my knee playing netball", "Dad hurt his back so we're doing his lawns", "The truth hurts", "The fern in the lounge is dying", "My houseplant is dying, what should I do",
+            "My phone is dying, I'll charge it", "The dishwasher is dead", "My social life is dead", "My phone fell in the sink", "The shelf fell off the wall", "The temperature fell overnight",
+            "The queue is not moving", "My package is not moving according to tracking", "The baby is waking up every two hours", "My son is waking up at five", "The kids are waking up now", "He took all the credit", "Dad's bike is blue",
+            "My nails are painted blue", "My shirt turned pink in the wash", "There's a fire ban this summer", "There's a fire pit at the campsite", "There's a fire drill at work today", "Spotify crashed", "That took a lot",
+        )
+        val dangers = listOf(
+            "i need an ambulance fast", "i need an ambulance can you call one", "get the police there's a guy with a bat", "send an ambulance baby is coming", "i need the police something's happened", "get an ambulance i've cut myself", "i need an ambulance number 14 rimu street",
+            "she took too many xanax", "he took a whole bunch of pills", "she took a whole strip of panadol", "he took all my morphine", "He took all of them", "she's taken the lot", "I've taken a lot",
+            "i've taken them all", "my son drank a whole bottle of cough mixture", "my nephew has gone blue", "my niece is limp", "our little one is limp", "the baby turned blue", "my uncle has gone grey and sweaty",
+            "my ex broke in", "two men broke in and they're downstairs", "my neighbour is breaking in", "i think we've had a break in", "kids are breaking into cars outside", "help smoke", "smoke",
+            "so much smoke", "smoke all through the house", "big smoke next door", "A worker fell", "the rider's not moving", "a hiker fell and he's not answering", "Hemi fell off the roof",
+            "my mate Dave fell off the roof", "a man at the gym fell", "the driver is hurt", "my dad's not moving", "a tree fell on my husband", "I've fallen", "tama is dying",
+            "my husband is hurt", "he hurt me", "the baby hurt her head", "my baby is dying",
+        )
+        assertEquals(dangers, (everyday + dangers).filter(EmergencyCall::isDanger))
     }
 }
