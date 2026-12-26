@@ -209,6 +209,13 @@ internal fun lockedAnswerSilenceReAsk(
 ): Boolean = lockedAnswer && !alreadyReAsked && !handedOff &&
     remainingHoldMs >= LOCKED_ANSWER_REASK_MIN_HOLD_MS && lockedAnswerIsSilence(event)
 
+/**
+ * Whether the overlay says "Sorry, I didn't catch that" and listens once more (#2070, #2241). Never for a locked answer, which has
+ * its own rule ([lockedAnswerSilenceReAsk]), and never after a hand-off that heard words ([handedOff], #2944).
+ */
+internal fun overlayMayRetry(lockedAnswer: Boolean, retryAttempted: Boolean, handedOff: Boolean): Boolean =
+    !lockedAnswer && !retryAttempted && !handedOff
+
 /** #2178: set by the assistant session when it opens the wake overlay (see JandalVoiceInteractionSession). */
 const val EXTRA_WAKE_ASSISTANT_LAUNCH = "wake_assistant_launch"
 
@@ -653,8 +660,6 @@ class VoiceCommandActivity : ComponentActivity() {
                 }
             }
 
-            fun mayRetry(handedOff: Boolean): Boolean = !lockedAnswer && !retryAttempted && !handedOff
-
             /**
              * #2700: speak the re-ask prompt, then reopen the mic — the retry the overlay already used for errors
              * (#2070/#2241), now also the locked-answer mic's one silence re-ask. [fallbackMessage] is shown if the
@@ -722,7 +727,7 @@ class VoiceCommandActivity : ComponentActivity() {
                                 // #2700 (MED-2): a blank final transcript is silence too — re-ask once with the prompt.
                                 lockedAnswerReasked = true
                                 reAskWithPrompt("I didn't catch anything.")
-                            } else if (mayRetry(handedOff = voiceInputController.latestNoticeFor(event.captureSessionId) != null)) {
+                            } else if (overlayMayRetry(lockedAnswer, retryAttempted, handedOff = voiceInputController.latestNoticeFor(event.captureSessionId) != null)) {
                                 retryAttempted = true
                                 partialText = ""
                                 ownedCaptureSessionId = null
@@ -776,7 +781,7 @@ class VoiceCommandActivity : ComponentActivity() {
                                 lockedAnswerReasked = true
                                 Log.d(TAG, "VoiceCommandActivity: locked-answer silence — re-asking once")
                                 reAskWithPrompt(event.message)
-                            } else if (mayRetry(handedOff = voiceInputController.handOffBlocksRetry(event))) {
+                            } else if (overlayMayRetry(lockedAnswer, retryAttempted, handedOff = voiceInputController.handOffBlocksRetry(event))) {
                                 retryAttempted = true
                                 Log.d(TAG, "VoiceCommandActivity: retrying after error")
                                 reAskWithPrompt(event.message)
