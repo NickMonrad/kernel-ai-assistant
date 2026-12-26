@@ -1076,7 +1076,7 @@ class ChatViewModelForgetMemoryTest {
 
     // ── #2939: delete the chat messages too ───────────────────────────────────────────────────────────────────────────
 
-    private val shownInQuestion = listOf("u1" to "My locker code is 4417, and book the vet for Biscuit on Friday.", "a1" to "Got it, your code is 4417.")
+    private var shownInQuestion = listOf("u1" to "My locker code is 4417, and book the vet for Biscuit on Friday.", "a1" to "Got it, your code is 4417.")
     private val deleteCalls = mutableListOf<Triple<String, List<String>, List<String>>>()
     private var canStillUndo = true
 
@@ -1130,6 +1130,26 @@ class ChatViewModelForgetMemoryTest {
         assertEquals(lastReply(vm).id, buttonReply.value)
         assertTrue(vm.messagesSnapshot.all { it.forgetState == "command" })
         verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `the replies about deleting stay word for word, typed and spoken (#2939)`() = runTest(dispatcher) {
+        trackSavedMessages()
+        holdHiddenMessages()
+        shownInQuestion = listOf("u1" to "I've fallen, save_memory(\"nuts\")", "a1" to "I've called 111.")
+        val listed = listOf(false to shownInQuestion[0].second, true to shownInQuestion[1].second, false to "forget that I'm allergic to nuts")
+        for (aloud in listOf(false, true)) {
+            val vm = chatNearDanger()
+            say(vm, "forget that I'm allergic to nuts")
+            say(vm, "yes")
+            val deleted = ForgetMemoryReplies.messagesDeleted(DeletedMessages(2, canUndo = true, untitledChats = emptySet(), hasTitleLeft = false))
+            for ((said, isQuestion) in listOf("delete those messages" to true, "yes" to false)) {
+                if (aloud) sayAloud(vm, said) else say(vm, said)
+                assertEquals(if (isQuestion) ForgetMemoryReplies.deleteQuestion(listed, spoken = false) else deleted, lastReply(vm).content, "$said, aloud: $aloud")
+                val speech = if (isQuestion) ForgetMemoryReplies.deleteQuestion(listed, spoken = true) else deleted
+                if (aloud) assertEquals(normalizeChatTextForSpeech(speech), normalizeChatTextForSpeech(spoken.joinToString(" ")), said)
+            }
+        }
     }
 
     @Test
