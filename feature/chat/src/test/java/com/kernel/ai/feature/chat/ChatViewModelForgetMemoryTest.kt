@@ -914,11 +914,11 @@ class ChatViewModelForgetMemoryTest {
         return vm
     }
 
-    private fun TestScope.sayAloud(vm: ChatViewModel, text: String) {
+    private suspend fun TestScope.sayAloud(vm: ChatViewModel, text: String) {
         spoken.clear()
         vm.startVoiceInput()
         advanceUntilIdle()
-        voiceInputEvents.tryEmit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, text, captureSessionId = 1L))
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, text, captureSessionId = 1L))
         advanceUntilIdle()
     }
 
