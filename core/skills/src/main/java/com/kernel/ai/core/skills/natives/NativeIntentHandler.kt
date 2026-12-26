@@ -567,9 +567,12 @@ class NativeIntentHandler @Inject constructor(
 
     // ── Close-match question (#2980) ─────────────────────────────────────────
 
-    /** A model-route call never supplies the choice params: they are only set by this handler's own question. */
+    /**
+     * A model-route call never supplies the choice params: they are only set by this handler's own question. Nor does it set
+     * [QuickIntentRouter.DIALLER_ONLY], which is for half-heard calls for help (#3127).
+     */
     private fun contactChoiceParams(params: Map<String, String>, route: IntentRoute): Map<String, String> =
-        if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_KEYS else params
+        if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_KEYS - QuickIntentRouter.DIALLER_ONLY else params
 
     /** The bound contact id, honoured only together with its name (review r1 H6): an id alone never dials. */
     private fun pairedChoiceId(params: Map<String, String>): String? =
@@ -2103,11 +2106,14 @@ class NativeIntentHandler @Inject constructor(
         val said = params["contact"] ?: return SkillResult.modelHint("make_call", "No contact specified")
         // #3031: before any permission or contact lookup. Only a contact with the exact name of a service comes first.
         val service = EmergencyCall.serviceIn(said)
-        val savedService = service?.let { contactNamedLikeService(it) }
+        val diallerOnly = params[QuickIntentRouter.DIALLER_ONLY] != null
+        val savedService = if (diallerOnly) null else service?.let { contactNamedLikeService(it) }
         if (savedService == null) {
             val number = EmergencyCall.numberIn(said, emergencyDialler::isEmergencyNumber) ?: service?.let { emergencyDialler.localNumber() }
             if (number != null) return emergencyDialler.open(number)
         }
+        // #3127: words that may be cut off never go on to a contact or a direct call.
+        if (diallerOnly) return SkillResult.Failure("make_call", "I couldn't tell which number to ring. Ring it yourself.")
         val contact = savedService ?: said
         if (isVoicemailTarget(contact)) {
             return openVoicemail(contact)
