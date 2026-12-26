@@ -6,7 +6,7 @@ Desk research, 27 Dec 2026. Nothing was run. Web pages were read on 26–27 Dec 
 
 ## Short answer
 
-Yes on some phones, but not as a general feature yet. A Galaxy S26 makes a 256×256 image in 23.5 s. On the Galaxy S23 Ultra, older Stable Diffusion 1.5 should take seconds. Newer models that edit from an instruction ("make the apple green") have crashed there; a fix shipped on 24 December and nobody has publicly confirmed it. The S21 has no working fast route that I found.
+Yes on some phones, but not as a general feature yet. A Galaxy S26 makes a 256×256 image in 23.5 s. On the Galaxy S23 Ultra, older Stable Diffusion 1.5 should take seconds. Newer models that edit from an instruction ("make the apple green") have crashed there. A test build made FLUX.2 klein images in about 25 s on another phone with the same chip, but with 16 GB of memory. A fix shipped on 24 December, and I found no public report of it working on an S23 Ultra. The S21 has no working fast route that I found.
 
 Do three things, in this order:
 
@@ -34,8 +34,9 @@ I found no formal deprecation notice.
 | Same | Generate | 4.26 GB | 5.0 GiB | 66.2 s, 512² | Same, 28 Sep 2026 |
 | Same, 2 steps (others use 4) | Generate | 4.26 GB | not given | 103 s, 256²; 200 s, 512² | Galaxy S22 Ultra, M by an [app developer](https://huggingface.co/litert-community/Bonsai-Image-ternary-4B#measured-in-an-app-on-three-galaxy-phones), undated |
 | FLUX.2 klein 4B, LiteRT, GPU | Generate and edit | 6.2 GB | largest part 912 MB; total not given | 306 s generate, 328–369 s edit, 256² | Pixel 8a, M by the [converter](https://github.com/google-ai-edge/LiteRT-LM/blob/main/omni/docs/FLUX.2-klein-4B-LiteRT.README.md), undated |
-| FLUX.2 klein 4B, Local Dream, NPU | Generate and edit | not checked | not given | 30.2 s, size not stated | Snapdragon 8 Elite class (Hexagon v79), M by the [author](https://github.com/xororz/local-dream/pull/365), 22 Nov 2026 |
-| FLUX 3 Image Klein, same | Generate and edit | [9.0 GB](https://github.com/xororz/local-dream/releases) | not given | 93.3 s | Same |
+| FLUX.2 klein 4B, Local Dream, NPU | Generate and edit | not checked | not given | 30.2 s, size not stated | Snapdragon 8 Elite class (Hexagon v79), M by the [contributor who wrote the speed-up](https://github.com/xororz/local-dream/pull/365), 22 Nov 2026 |
+| FLUX.2 klein 4B, Local Dream test build, NPU | Generate (edit not tested) | not checked | not given | 24.5–25.0 s, 512²; crashed at 1024² | iQOO 11S, 8 Gen 2, 16 GB, M by a [user](https://github.com/xororz/local-dream/issues/366), 11 Dec 2026 |
+| FLUX 3 Image Klein, Local Dream, NPU (8 Elite class) | Generate and edit | [9.0 GB](https://github.com/xororz/local-dream/releases) | not given | 93.3 s | Same |
 | Qwen Image 2.1 Turbo, same | Generate and edit | about 7 GB for the main part | not given | 86.0 s | Same |
 | SDXL (Animagine 3.1), NPU | Generate, inpaint | [3.4–3.8 GB](https://huggingface.co/xororz/sdxl-qnn/tree/main) for similar packs | not given | 55 s, 1024² | POCO F7, 8s Gen 4, 12 GB, M by a [user](https://github.com/xororz/local-dream/pull/388), 23 Dec 2026 |
 | SD 1.5, Qualcomm NPU | Generate, inpaint | [about 1.05 GB](https://huggingface.co/xororz/sd-qnn/tree/main) | not given | 8–15 s, 512², 20 steps | 8 Gen 2, C by the [Off Grid app](https://dev.to/alichherawalla/how-to-run-stable-diffusion-on-your-android-phone-on-device-ai-image-generation-2gbe), Dec 2026 |
@@ -45,7 +46,7 @@ I found no formal deprecation notice.
 
 The first DreamLite claims [under 1 s](https://arxiv.org/abs/2603.28713) on a Xiaomi 14, but with prompts encoded in advance.
 
-**The S23 Ultra problem.** Two S23 Ultra owners reported the new models failing in Local Dream ([25 Nov](https://github.com/xororz/local-dream/issues/366), [20 Dec](https://github.com/xororz/local-dream/issues/381)). SD 1.5 worked for one. [Version alpha.10](https://github.com/xororz/local-dream/releases/tag/v3.0.0-alpha.10) (24 Dec) says it fixes 8 Gen 2 crashes and black images. Its author says the final code was [not run on a device](https://github.com/xororz/local-dream/pull/390).
+**The S23 Ultra problem.** Two S23 Ultra owners reported the new models failing in Local Dream ([25 Nov](https://github.com/xororz/local-dream/issues/366), [20 Dec](https://github.com/xororz/local-dream/issues/381)). SD 1.5 worked for one. On an iQOO 11S with the same chip and 16 GB, a test build made correct FLUX.2 klein images at 512² in about 25 s, but crashed at 1024². [Version alpha.10](https://github.com/xororz/local-dream/releases/tag/v3.0.0-alpha.10) (24 Dec) says it fixes 8 Gen 2 crashes and black images. The contributor who wrote the fix says the final code was [not run on a device](https://github.com/xororz/local-dream/pull/390).
 
 ### Runtimes
 
@@ -58,7 +59,7 @@ The first DreamLite claims [under 1 s](https://arxiv.org/abs/2603.28713) on a Xi
 | ExecuTorch | Has a [Qualcomm example](https://github.com/pytorch/executorch/tree/main/examples/qualcomm/qaihub_scripts/stable_diffusion) for SD 2.1. No timing found |
 | Qualcomm AI Hub / QNN | Best measured route for SD 1.5. One build per chip family |
 | Samsung NPU | No route found for the Exynos 2100. Local Dream's [Exynos request](https://github.com/xororz/local-dream/issues/318) is still open |
-| MediaTek NPU | LiteRT supports [Dimensity 9300, 9400 and 9500](https://developers.google.com/edge/litert/next/mediatek). No phone image timing found |
+| MediaTek NPU | LiteRT supports [Dimensity 7300, 8300, 9000, 9200, 9300, 9400 and 9500](https://developers.google.com/edge/litert/next/mediatek). No phone image timing found |
 | ML Kit GenAI / Gemini Nano | Reads images only. The [feature list](https://developers.google.com/ml-kit/genai) has no image generation or editing |
 
 Local Dream's code is [CC BY-NC 4.0](https://github.com/xororz/local-dream/blob/master/LICENSE), so do not copy it into our Apache-2.0 source.
@@ -100,7 +101,7 @@ Rules for any on-phone generation:
 | SwarmUI | Its [own API](https://github.com/mcmonkeyprojects/SwarmUI/blob/master/docs/API.md) | WebSocket progress and previews | Optional token | Not checked |
 | MCP | A way to call tools, not an image server; belongs with #944 | Varies | Varies | Varies |
 
-**OpenAI-style image endpoint** (`/v1/images/generations` and `/v1/images/edits`): `sd-server` and AMD-backed [Lemonade](https://github.com/lemonade-sdk/lemonade/blob/main/docs/api/openai.md) offer both. [LocalAI](https://localai.io/docs/features/image-generation/) documents generation. Ollama's [compatibility page](https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx) lists no image endpoint. The plain format has no step progress or cancel.
+**OpenAI-style image endpoint** (`/v1/images/generations` and `/v1/images/edits`): `sd-server` and AMD-backed [Lemonade](https://github.com/lemonade-sdk/lemonade/blob/main/docs/api/openai.md) offer both. [LocalAI](https://localai.io/docs/models/capabilities/vision/image-generation/) documents generation. Ollama's [compatibility page](https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx) lists no image endpoint. The plain format has no step progress or cancel.
 
 **Choice:** start with `sd-server`'s job API. Add the OpenAI format second, for other servers.
 
@@ -108,7 +109,7 @@ Rules for any on-phone generation:
 
 - **Finding and pairing.** Show a QR code on the computer holding the address, a key and the certificate fingerprint. Allow typing them too. I found no network discovery in `sd-server`, so automatic finding needs a helper.
 - **Encryption.** Our release build blocks plain HTTP, and a build check enforces it (`app/build.gradle.kts`, #1678). Keep that: Android's [exceptions](https://developer.android.com/privacy-and-security/security-config) are fixed by domain, so they do not suit an address the user types.
-  - *Home network:* a small HTTPS proxy in front of the server, with its certificate pinned at pairing.
+  - *Home network:* a small HTTPS proxy in front of the server, with its certificate pinned at pairing. The app trusts only system certificates today, so this connection needs its own certificate check in code.
   - *Away from home:* [Tailscale Serve](https://tailscale.com/kb/1312/serve) gives the machine a certificate on its private name. Never suggest opening a router port.
 - **Android permission.** We target SDK 36, so local access still works. From target 37, Android [blocks it by default](https://developer.android.com/privacy-and-security/local-network-permission). The app must ask for `ACCESS_LOCAL_NETWORK` or use the system picker. Google's [definition](https://developer.android.com/privacy-and-security/local-network-definition) excludes VPN connections, but also lists the 100.64.0.0/10 range that Tailscale uses. Test this.
 - **Computer asleep.** The phone sees a timeout. A refused permission usually looks the same, so check that first. Then say "Can't reach your computer. It may be asleep", with Retry.
@@ -119,7 +120,7 @@ Rules for any on-phone generation:
 
 The same connection could serve text: [llama.cpp's server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) has API keys and optional TLS.
 
-A computer the user owns is not a cloud, but [ADR-0003](../adr/0003-local-first-no-cloud-inference.md) says language and speech models run on the phone. It does not mention images or a user's own computer, so the owner must decide. Suggested wording: *off by default; only a machine the user has paired; never a fallback; no cloud addresses offered; always labelled.* Accept only private or tailnet addresses, or the box could reach a cloud service. Decide on text separately: it would send chat history and memories, not one picture.
+A computer the user owns is not a cloud, but [ADR-0003](../adr/0003-local-first-no-cloud-inference.md) says language and speech models run on the phone. It does not mention images or a user's own computer, so the owner must decide. It also says gaps are to be solved with on-device models, and that any feature needing a new host must be named in `PRIVACY.md` and the Play Data safety form. The amendment must cover both. Suggested wording: *off by default; only a machine the user has paired; never a fallback; no cloud addresses offered; always labelled.* Accept only private or tailnet addresses, or the box could reach a cloud service. Decide on text separately: it would send chat history and memories, not one picture.
 
 ## 4. Licences
 
@@ -153,7 +154,7 @@ For the first three, users should install the weights themselves. Jandal should 
 
 **Marking.** Add a visible "Made with AI" label in the app and a signed C2PA record in the file. The [C2PA Android library](https://github.com/contentauth/c2pa-android) is Apache-2.0. Its record can be stripped, and a key inside an app can be extracted. [TrustMark](https://github.com/adobe/trustmark) is an MIT invisible watermark. SynthID for images is [limited to partners](https://arxiv.org/abs/2510.09263). Keep any mark the server added.
 
-EU marking duties for makers of image systems have [applied since 2 Aug 2026](https://www.goodwinlaw.com/en/insights/publications/2026/08/alerts-technology-dpc-eu-ai-act-transparency-obligations-now-in-force). Whether Jandal counts needs legal advice.
+EU marking duties for makers of image systems have [applied since 2 Aug 2026](https://www.goodwinlaw.com/en/insights/publications/2026/08/alerts-technology-dpc-eu-ai-act-transparency-obligations-now-in-force); systems already on the market had until 2 Dec 2026. Whether Jandal counts needs legal advice.
 
 ## 6. Recommendation
 
@@ -163,12 +164,12 @@ EU marking duties for makers of image systems have [applied since 2 Aug 2026](ht
 | B. Erase and upscale on the phone | M | After A, if people use it |
 | C. Pair with the user's computer; images only | L | Best route to real editing. Needs the ADR |
 | D. SD 1.5 on Snapdragon flagships | L | Trial only: one chip brand, older quality |
-| E. Instruction edits on the phone | L | Wait. Check again in about 3 months |
+| E. Instruction edits on the phone | L | Wait for the S23 Ultra test below. If it fails, check again in about 3 months |
 
 **First cheap experiment (no Jandal code).** Close Jandal first. Record time, anonymous memory plus swap, heat, and what Android closes.
 
 1. S23 Ultra and S21: the Bonsai sample app at 256², three runs each.
-2. S23 Ultra: Local Dream alpha.10 with SD 1.5, then FLUX.2 klein 4B for one generation and one edit.
+2. S23 Ultra: Local Dream alpha.10 with SD 1.5, then FLUX.2 klein 4B at 512² for one generation and one edit.
 3. Both: ML Kit cut-out on 20 ordinary photos, using a tiny test app.
 4. Desktop: one edit per model through `sd-server`, including cancel and sleep.
 
@@ -193,7 +194,7 @@ The time limits are my suggestions.
 
 ## What I could not confirm
 
-- Any successful FLUX.2 klein, FLUX 3 or Qwen Image run on an S23 Ultra.
+- Any successful FLUX.2 klein, FLUX 3 or Qwen Image run on an S23 Ultra itself.
 - Any image timing on the Exynos 2100 or Snapdragon 7s Gen 3.
 - Peak memory for the Local Dream models, and anonymous memory for any model.
 - Speed of the owner's three models on an RX 9070 XT.
