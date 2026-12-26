@@ -178,11 +178,13 @@ class ActionsViewModel @Inject constructor(
     private val savedNameCheck: com.kernel.ai.core.skills.natives.SavedNameCheck,
     private val kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp,
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
+    private val heardCallForHelpGate: com.kernel.ai.core.voice.HeardCallForHelpGate = com.kernel.ai.core.voice.HeardCallForHelpGate(),
 ) : ViewModel() {
 
     init {
         // #2285: the te reo greeting matcher stays off while a slot or did-you-mean question is pending.
         greetingMatchGate.register(this) { _pendingSlot.value != null || pendingPlaceQuestion != null }
+        heardCallForHelpGate.register(this) { heard, sessionId -> sessionId == actionsVoiceSessionId && cutCallForHelp(heard) != null }
     }
 
     // ── Action history ──────────────────────────────────────────────────────
@@ -2616,6 +2618,7 @@ class ActionsViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         greetingMatchGate.unregister(this)
+        heardCallForHelpGate.unregister(this)
         endAnswerSpeechHold()
         // QuickIntentRouter is a @Singleton — no cleanup needed here.
         // startListeningCuePlayer is also a @Singleton that intentionally outlives this ViewModel
@@ -3155,14 +3158,17 @@ class ActionsViewModel @Inject constructor(
             }
 
 
+    /** #3127: the call to run when the words of a failed capture are a call for help. The capture then goes no further (#2877). */
+    private fun cutCallForHelp(heard: String): QuickIntentRouter.MatchedIntent? =
+        quickIntentRouter.emergencyCallInCutWords(heard, answerTo = _pendingSlot.value?.request?.missingSlot?.name)
+
     /**
      * #3127: the recogniser failed after it had recognised [heard]. A command goes into the Quick Action sheet for the user
      * to check and send; it never runs by itself, because the words may be cut off. The exception is an explicit call for help
      * ("call 111"): it opens the dialler, never a contact or a direct call. Returns false for the answer to a question, which is asked again as before.
      */
     private fun handleHeardText(mode: VoiceCaptureMode, heard: String): Boolean {
-        val openSlot = _pendingSlot.value?.request?.missingSlot?.name
-        quickIntentRouter.emergencyCallInCutWords(heard, answerTo = openSlot)?.let { call ->
+        cutCallForHelp(heard)?.let { call ->
             _voiceCaptureState.value = VoiceCaptureState.Processing(mode, heard)
             executeActionInternal(heard, InputMode.Voice, replayOfPlaceQuestion = false, cutCall = call)
             return true

@@ -3220,6 +3220,58 @@ class ChatViewModelVoiceTest {
         ui.cancel()
     }
 
+    // #2877: "call 111" to the reminder question, then a stall. The gate stops the hand-off, and the screen opens the dialler.
+    @Test
+    fun `a call for help in an unfinished free-text answer opens the dialler and saves nothing (#2877)`() = runTest(dispatcher) {
+        stubPendingSlotForEcho(
+            PendingSlotRequest(
+                intentName = "add_reminder",
+                existingParams = emptyMap(),
+                missingSlot = SlotSpec(name = "item", promptTemplate = "What would you like me to remind you about?"),
+            ),
+            VoiceCaptureMode.SlotReply,
+        )
+        every { quickIntentRouter.emergencyCallInCutWords("call 111", "item") } returns
+            QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "111", QuickIntentRouter.DIALLER_ONLY to "true"))
+        every { quickIntentRouter.route("call 111") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "111")))
+        val calls = mutableListOf<Map<String, String>>()
+        val skill = mockk<Skill>()
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } coAnswers {
+            calls += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Press call to ring 111.")
+        }
+        every { skillRegistry.get("make_call") } returns skill
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        assertFalse(heardCallForHelpGate.isCallForHelp("call 111", 1L), "no capture of this screen is open")
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        assertTrue(heardCallForHelpGate.isCallForHelp("call 111", 1L))
+        assertFalse(heardCallForHelpGate.isCallForHelp("call 111", 2L), "another screen's capture")
+        assertFalse(heardCallForHelpGate.isCallForHelp("Check the test", 1L))
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.SlotReply,
+                message = "Android speech recognition stopped responding before it returned a result.",
+                captureSessionId = 1L,
+                category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH,
+                heardText = "call 111",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf(mapOf("contact" to "111", "dialler_only" to "true")), calls)
+        verify(exactly = 0) { slotFillerManager.onUserReply(any(), any(), any(), any()) }
+        verify(exactly = 0) { slotFillerManager.onMissedReply(any()) }
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+
+        androidx.lifecycle.ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+        assertFalse(heardCallForHelpGate.isCallForHelp("call 111", 1L))
+    }
+
     // #2877: an unfinished answer hands over to the offline recogniser; when that hears nothing, the question is asked aloud again.
     @Test
     fun `a free-text question is re-asked when the offline recogniser then hears nothing (#2877)`() = runTest(dispatcher) {
@@ -4435,6 +4487,7 @@ class ChatViewModelVoiceTest {
     gatedModelStatusRepository = gatedModelStatusRepository,
     startListeningCuePlayer = startListeningCuePlayer,
     voiceInputPreferences = voiceInputPreferences,
+    heardCallForHelpGate = heardCallForHelpGate,
     kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
     mealPlanSessionRepository = mealPlanSessionRepository,
     mealPlannerCoordinator = mealPlannerCoordinator,
@@ -4442,6 +4495,7 @@ class ChatViewModelVoiceTest {
         savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
 )
 
+    private val heardCallForHelpGate = com.kernel.ai.core.voice.HeardCallForHelpGate()
     private val heatStatus = MutableStateFlow(0)
     private val heatGovernorForDrain = com.kernel.ai.core.inference.thermal.ThermalGovernor(
         source = object : com.kernel.ai.core.inference.thermal.ThermalStatusSource {

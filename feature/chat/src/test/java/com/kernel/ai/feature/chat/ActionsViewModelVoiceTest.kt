@@ -126,6 +126,8 @@ class ActionsViewModelVoiceTest {
 
     private lateinit var viewModel: ActionsViewModel
 
+    private val heardCallForHelpGate = com.kernel.ai.core.voice.HeardCallForHelpGate()
+
     @BeforeEach
     fun setUp() {
         Dispatchers.setMain(dispatcher)
@@ -175,6 +177,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            heardCallForHelpGate = heardCallForHelpGate,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
                 savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
@@ -7150,13 +7153,52 @@ class ActionsViewModelVoiceTest {
         assertEquals(1, viewModel.pendingSlot.value?.request?.misses)
     }
 
-    /** The strict router check found [call] in "call the police"; the wide check would match it too. */
-    private fun cutCallForHelp(): Skill {
-        val call = QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "the police", QuickIntentRouter.DIALLER_ONLY to "true"))
-        every { quickIntentRouter.emergencyCallInCutWords("call the police", any()) } returns call
-        every { quickIntentRouter.isEmergencyCall("call the police", any()) } returns true
-        every { quickIntentRouter.route("call the police") } returns
-            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "the police")))
+    // #2877: "call 111" to the reminder question, then a stall. The gate stops the hand-off, and the screen opens the dialler.
+    @Test
+    fun `a call for help in an unfinished free-text answer opens the dialler and saves nothing (#2877)`() = runTest(dispatcher) {
+        val skill = cutCallForHelp("call 111", "111")
+        every { quickIntentRouter.route("add a reminder") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "add_reminder", params = emptyMap()),
+            missingSlot = SlotSpec("item", "What would you like me to remind you about?"),
+        )
+        viewModel.executeAction("add a reminder", InputMode.Text)
+        advanceUntilIdle()
+        assertFalse(heardCallForHelpGate.isCallForHelp("call 111", 1L), "no capture of this screen is open")
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+
+        assertTrue(heardCallForHelpGate.isCallForHelp("call 111", 1L))
+        assertFalse(heardCallForHelpGate.isCallForHelp("call 111", 2L), "another screen's capture")
+        assertFalse(heardCallForHelpGate.isCallForHelp("Check the test", 1L))
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.SlotReply,
+                message = "Android speech recognition stopped responding before it returned a result.",
+                captureSessionId = 1L,
+                category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH,
+                heardText = "call 111",
+            ),
+        )
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { quickIntentRouter.emergencyCallInCutWords("call 111", "item") }
+        coVerify(exactly = 1) { skill.execute(any()) }
+        coVerify(exactly = 1) { skill.execute(match { it.arguments == mapOf("contact" to "111", "dialler_only" to "true") }) }
+        verify(exactly = 0) { skillRegistry.get(match { it != "make_call" }) }
+        assertEquals(null, viewModel.pendingSlot.value)
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+
+        invokeOnCleared(viewModel)
+        assertFalse(heardCallForHelpGate.isCallForHelp("call 111", 1L))
+    }
+
+    /** The strict router check found a call in [heard]; the wide check would match it too. */
+    private fun cutCallForHelp(heard: String = "call the police", target: String = "the police"): Skill {
+        val call = QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to target, QuickIntentRouter.DIALLER_ONLY to "true"))
+        every { quickIntentRouter.emergencyCallInCutWords(heard, any()) } returns call
+        every { quickIntentRouter.isEmergencyCall(heard, any()) } returns true
+        every { quickIntentRouter.route(heard) } returns
+            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to target)))
         val skill = mockk<Skill>()
         every { skillRegistry.get("make_call") } returns skill
         every { skill.name } returns "make_call"

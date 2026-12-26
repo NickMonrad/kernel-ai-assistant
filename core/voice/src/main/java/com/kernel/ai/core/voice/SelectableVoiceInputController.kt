@@ -208,6 +208,7 @@ class SelectableVoiceInputController @Inject constructor(
     private val androidNativeRecognitionSupport: AndroidNativeRecognitionSupport,
     private val sttGlossary: SttGlossary,
     private val greetingMatchGate: GreetingMatchGate = GreetingMatchGate(),
+    private val heardCallForHelpGate: HeardCallForHelpGate = HeardCallForHelpGate(),
 ) : VoiceInputController, VoiceCaptureAdmissionController {
 
     private val activeController = MutableStateFlow<VoiceInputController>(sherpaOnnxVoiceInputController)
@@ -1316,7 +1317,9 @@ class SelectableVoiceInputController @Inject constructor(
             openGeneration == generation.get() &&
             error.captureSessionId == expectedNativeSessionId &&
             facts.sessionId == error.captureSessionId &&
-            (isAsr4allHandoffEligible(error.category, facts.speechProgress) || isAsr4allStallAfterSpeechEligible(error.category))
+            (isAsr4allHandoffEligible(error.category, facts.speechProgress) || isAsr4allStallAfterSpeechEligible(error.category)) &&
+            // #2877: a call for help in the words is never dropped for a second try. The screen gets the error and opens the dialler.
+            error.heardText?.let { heardCallForHelpGate.isCallForHelp(it, error.captureSessionId) } != true
     }
 
     /**

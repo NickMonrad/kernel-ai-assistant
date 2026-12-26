@@ -384,6 +384,7 @@ class ChatViewModel @Inject constructor(
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences,
     private val kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp,
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
+    private val heardCallForHelpGate: com.kernel.ai.core.voice.HeardCallForHelpGate = com.kernel.ai.core.voice.HeardCallForHelpGate(),
     private val thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
     private val clockRepository: com.kernel.ai.core.memory.clock.ClockRepository? = null,
 ) : ViewModel() {
@@ -399,6 +400,7 @@ class ChatViewModel @Inject constructor(
         greetingMatchGate.register(this) {
             conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null || pendingPlaceDidYouMean != null
         }
+        heardCallForHelpGate.register(this) { heard, sessionId -> sessionId == chatVoiceSessionId && cutCallForHelp(heard) != null }
         // #2324: at CRITICAL heat any generation ends at once. The engine is cancelled for every generation (title, profile and
         // sweep included). The chat side (reset, notice) runs only for this chat's live turn. combine also catches a generation
         // that starts while the tier is already CRITICAL.
@@ -4039,14 +4041,20 @@ class ChatViewModel @Inject constructor(
         onSilentChatCapture(ECHO_CAPTURE_MESSAGE, handedOff = false)
     }
 
+    private fun openSlotName(): String? = conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot?.name
+
+    /** #3127: the call to run when the words of a failed capture are a call for help. The capture then goes no further (#2877). */
+    private fun cutCallForHelp(heard: String): QuickIntentRouter.MatchedIntent? =
+        quickIntentRouter.emergencyCallInCutWords(heard, answerTo = openSlotName())
+
     /**
      * #3127: the recogniser failed after it had recognised [heard]. The words go into the text box for the user to check and
      * send; they never run by themselves, because they may be cut off. The exception is an explicit call for help ("call 111"):
      * it opens the dialler, never a contact or a direct call. Returns false when a question is open or the box already holds a draft: the usual re-ask follows.
      */
     private fun handleHeardText(heard: String): Boolean {
-        val openSlot = conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot?.name
-        val cutCall = quickIntentRouter.emergencyCallInCutWords(heard, answerTo = openSlot)
+        val openSlot = openSlotName()
+        val cutCall = cutCallForHelp(heard)
         if (cutCall != null && emergencyCallEndsTurn(heard, SubmitMode.Voice, cutCall)) {
             chatVoiceAwaitingFinal = false
             return true
@@ -8082,6 +8090,7 @@ class ChatViewModel @Inject constructor(
         Log.d(TAG, "ChatViewModel: onCleared speaking=${_isSpeakingResponse.value}")
         EpisodicSweepActivity.chatClosed(this)
         greetingMatchGate.unregister(this)
+        heardCallForHelpGate.unregister(this)
         voicePresynthesis.discard()
         awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null

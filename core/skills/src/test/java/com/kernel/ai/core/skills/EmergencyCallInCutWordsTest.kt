@@ -38,6 +38,8 @@ class EmergencyCallInCutWordsTest {
         "ring the dentist tomorrow morning", "call 1 800 flowers", "phone Anne about the boat",
         "set a timer for 111 seconds", "play 911 by Lady Gaga", "text Sam that the police are outside", "turn on the torch",
         "add 999 to 111", "what is the number for the police", "note that the fire engine was red", "navigate to the police station",
+        "remind me to contact the police about my statement", "who do I contact 111 or the doctor", "save a contact 111 Taxis",
+        "the best contact police have is my brother", "don't contact the police about the party", "what is the contact number for the police",
     )
 
     @Test
@@ -56,6 +58,7 @@ class EmergencyCallInCutWordsTest {
         "call the police" to "now", "call the fire brigade" to "the kitchen is on fire", "call emergency" to "services please",
         "help call 111" to "please", "Jandal call the police" to "please", "can you call an ambulance" to "please",
         "he's not breathing call 111" to "now", "quick call an ambulance" to "she collapsed", "phone the ambulance" to "now",
+        "contact 111" to "please", "contact the police" to "now",
     )
 
     @Test
@@ -88,5 +91,18 @@ class EmergencyCallInCutWordsTest {
     fun `words dictated into a message are a call only when they are nothing else`() {
         assertNull(router.emergencyCallInCutWords("tell him to call the police", answerTo = "message"))
         assertNotNull(router.emergencyCallInCutWords("call the police", answerTo = "message"))
+    }
+
+    // #2877: these are the free-text questions a stall can cut off.
+    @Test
+    fun `a call for help said to a free-text question is found, an ordinary answer is not`() {
+        listOf("item", "content", "message", "body", "subject", "title", "label").forEach { slot ->
+            listOf("Call 111", "contact 111", "call an ambulance", "please call 111 now").forEach {
+                assertNotNull(router.emergencyCallInCutWords(it, answerTo = slot), "$slot: $it")
+            }
+            listOf("Check the test", "Call", "call mum", "tell him to contact the police").forEach {
+                assertNull(router.emergencyCallInCutWords(it, answerTo = slot), "$slot: $it")
+            }
+        }
     }
 }
