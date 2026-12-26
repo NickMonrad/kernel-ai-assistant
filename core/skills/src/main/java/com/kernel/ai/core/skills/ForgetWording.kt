@@ -342,6 +342,12 @@ object ForgetWording {
         return others.joinToString(". ").takeIf { forgets.isNotEmpty() && !isHabit(message) && !isToldTo(message) }
     }
 
+    /** The whole of [message] asks to forget something, or says "never mind": "Forget the milk". */
+    fun onlyForgets(message: String): Boolean = besideForget(message)?.isEmpty() == true
+
+    /** Beside a request to forget, [message] states a fact of the user's own: "Forget the trampoline. I'm allergic to sesame." */
+    fun statesFactBeside(message: String): Boolean = besideForget(message)?.let { it.isNotEmpty() && AskedFact.own(it) is AskedFact.Reading.Fact } == true
+
     private fun split(message: String): List<String> =
         RouterLeads.stripTrailingSignOffs(RouterLeads.strip(oneSpace(message)).text).split(CLAUSE_END).map { RouterLeads.strip(it).text }.filter { it.isNotBlank() }
 

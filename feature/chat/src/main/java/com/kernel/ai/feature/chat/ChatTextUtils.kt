@@ -1740,6 +1740,9 @@ internal fun isOrdinaryQuestion(message: String): Boolean =
 /** [reply] is only "Sure!" or "Done." */
 internal fun onlyAcknowledges(reply: String): Boolean = ONLY_ACKNOWLEDGES.matches(reply.trim().lowercase().replace(Regex("^sure\\b(?! thing)"), "ok"))
 
+/** [reply] is only a greeting: "Kia ora." */
+internal fun onlyGreets(reply: String): Boolean = ONLY_HELLO.matches(reply.trim().lowercase())
+
 /** The user asks for a timer or an alarm somewhere in [message]. */
 internal fun asksForClock(message: String): Boolean =
     message.split(SENTENCE_BOUNDARY).map(::plainClause).any { CLOCK_REQUEST.containsMatchIn(it) && !CLOCK_QUESTION.containsMatchIn(it) }

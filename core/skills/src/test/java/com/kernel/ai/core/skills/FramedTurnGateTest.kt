@@ -104,6 +104,44 @@ class FramedTurnGateTest {
         }
     }
 
+    /** #3179, S21: "Forget the milk" became "Added milk to your forgot." */
+    @Nested
+    inner class OnlyForgets {
+        private val gate = FramedTurnGate(contracts, onlyForgets = true)
+
+        @Test
+        fun `only look-ups and removals may run, whatever tools there are`() {
+            for (name in com.kernel.ai.core.skills.intent.RouterIntentClassifications.map.keys + contracts.knownIntentNames + RemovalRuns.REMOVING_INTENTS + "some_new_intent") {
+                val mayRun = !contracts.mutates(name) || name in RemovalRuns.REMOVING_INTENTS
+                assertEquals(mayRun, gate.refusalForSkill("run_intent", name) == null, name)
+            }
+            for (name in listOf("add_to_list", "bulk_add_to_list", "create_list", "create_note", "add_reminder", "set_alarm", "set_timer", "create_calendar_event", "make_call", "send_sms", "save_important_date")) assertNotNull(gate.refusalForIntent(name), name)
+            for (name in listOf("remove_from_list", "cancel_alarm", "cancel_timer", "get_list_items")) assertNull(gate.refusalForIntent(name), name)
+            for (name in listOf("save_memory", "run_js", "some_new_skill")) assertNotNull(gate.refusalForSkill(name), name)
+            for (name in FramedTurnGate.READ_ONLY_SKILLS) assertNull(gate.refusalForSkill(name), name)
+        }
+
+        @Test
+        fun `an ordinary framed turn still removes nothing`() {
+            for (name in RemovalRuns.REMOVING_INTENTS) assertNotNull(FramedTurnGate(contracts).refusalForIntent(name), name)
+        }
+
+        @Test
+        fun `the whole message has to be a request to forget`() {
+            for (text in listOf("Forget the milk", "forget the milk please", "Can you forget the milk?", "Forget it.", "Forget the milk and forget the bread")) assertTrue(ForgetWording.onlyForgets(text), text)
+            for (text in listOf(
+                "Forget the milk and add eggs", "Forget the milk, get bread instead", "Forget the trampoline. I'm allergic to sesame.", "Don't forget the milk", "Add milk",
+                "Remember I get tired and forget my keys", "Did you forget the milk?", "",
+            )) assertFalse(ForgetWording.onlyForgets(text), text)
+        }
+
+        @Test
+        fun `a fact of the user's own beside the request is found`() {
+            for (text in listOf("Forget the trampoline. I'm allergic to sesame.", "I'm vegan, forget the ham", "Forget the boat, my sister lives in Nelson")) assertTrue(ForgetWording.statesFactBeside(text), text)
+            for (text in listOf("Forget the milk", "Forget the milk and add eggs", "Forget the movie. What's the weather?", "I'm vegan", "Don't forget the milk, I'm vegan")) assertFalse(ForgetWording.statesFactBeside(text), text)
+        }
+    }
+
     @Nested
     inner class HandOffText {
 

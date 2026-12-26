@@ -1620,6 +1620,102 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         assertEquals("Lovely.", shown.last())
     }
 
+    /** The tool calls that ran in [actionsRecorded]. */
+    private val ran = mutableListOf<String>()
+
+    private fun actionsRecorded() {
+        actionsWork()
+        coEvery { skillExecutor.execute(any(), any(), any(), any()) } coAnswers { realExecutor.execute(firstArg(), secondArg(), thirdArg(), arg(3)) }
+        val works = skillRegistry.get("run_intent")!!
+        every { skillRegistry.get("run_intent") } returns object : Skill by works {
+            override suspend fun execute(call: SkillCall): SkillResult = works.execute(call).also { ran += call.arguments["intent_name"].orEmpty() }
+        }
+    }
+
+    /** #3179, S21 row T5 (E-2B): "Forget the milk" made the list "forgot" with milk on it. */
+    @Test
+    fun `a message that only asks to forget adds, saves, sets and sends nothing`() = runTest(dispatcher) {
+        actionsRecorded()
+        val honest = UnexecutedDataChange.FORGET_REQUEST.honestReply
+        val calls = listOf(
+            "add_to_list" to """{"items": ["milk"], "list_name": "forgot"}""", "add_reminder" to """{"text":"forget the milk","time":"18:00"}""", "set_alarm" to """{"time":"07:00"}""",
+            "create_note" to """{"text":"milk"}""", "create_calendar_event" to """{"title":"milk","date":"tomorrow"}""", "send_sms" to """{"contact":"Sam","message":"no milk"}""",
+        )
+        for (voice in listOf(false, true)) for (after in listOf("Added milk to your forgot.", "Kia ora.", "No worries, I've added it.")) {
+            for ((intent, parameters) in calls) {
+                nextCase()
+                spoken.clear()
+                model(after) { kernelAIToolSet.runIntent(intent, parameters) }
+                send("Forget the milk", voice)
+                assertEquals(honest, shown.last(), "$intent, then $after")
+                if (voice) assertEquals(words(honest), words(spoken.joinToString(" ")), intent)
+                // As text.
+                nextCase()
+                model("""{"name":"run_intent","arguments":{"intent_name":"$intent","parameters":"${parameters.replace("\"", "\\\"")}"}}""")
+                send("Forget the milk", voice)
+                assertEquals(honest, shown.last(), "$intent as text")
+            }
+            nextCase()
+            model(after) { kernelAIToolSet.saveMemory("User has asked to forget the milk.") }
+            send("Forget the milk", voice)
+            assertEquals(honest, shown.last(), "save, then $after")
+        }
+        assertEquals(emptyList<String>(), ran + contents)
+    }
+
+    @Test
+    fun `a request to forget may take something away, and a message that asks for more runs as before`() = runTest(dispatcher) {
+        actionsRecorded()
+        model("I've taken milk off your list.") { kernelAIToolSet.runIntent("remove_from_list", """{"item":"milk","list_name":"shopping"}""") }
+        send("Forget the milk")
+        assertEquals(listOf("remove_from_list"), ran)
+        assertFalse("haven't" in shown.last(), "$shown")
+        nextCase()
+        ran.clear()
+        model("Okay, eggs it is.") { kernelAIToolSet.runIntent("add_to_list", """{"item":"eggs","list_name":"shopping"}""") }
+        val more = "Forget the milk and get eggs on the list instead"
+        send(more, route = RouteResult.FallThrough(input = more))
+        assertEquals(listOf("add_to_list"), ran)
+        assertFalse("haven't" in shown.last(), "$shown")
+    }
+
+    /** #3179, S21 row T6 (E-2B): the reply was "Kia ora.", and neither the trampoline nor the sesame was dealt with. */
+    @Test
+    fun `a request to forget that did nothing says so`() = runTest(dispatcher) {
+        val forget = UnexecutedDataChange.FORGET_REQUEST.honestReply
+        val both = UnexecutedDataChange.NOTHING_DONE.honestReply
+        val beside = "Forget the trampoline. I'm allergic to sesame."
+        for ((said, reply, expected) in listOf(
+            Triple(beside, "Kia ora.", "Kia ora.\n\n$both"),
+            Triple(beside, "Good to know, sesame is in a lot of dips.", "Good to know, sesame is in a lot of dips.\n\n$both"),
+            Triple(beside, "I've forgotten the trampoline.", both),
+            Triple("Forget the trampoline", "Kia ora.", "Kia ora.\n\n$forget"),
+            Triple("Forget the trampoline", "Okay.", "Okay.\n\n$forget"),
+            // An answer to "never mind", and messages that ask to forget nothing.
+            Triple("Forget the trampoline", "No worries, we'll leave the trampoline.", "No worries, we'll leave the trampoline."),
+            Triple("Forget it", "Okay.", "Okay."),
+            Triple("I'm allergic to sesame.", "Kia ora.", "Kia ora."),
+        )) for (voice in listOf(false, true)) {
+            nextCase()
+            spoken.clear()
+            model(reply)
+            send(said, voice, route = RouteResult.FallThrough(input = said))
+            assertEquals(expected, shown.last(), said)
+            if (voice) assertEquals(words(expected), words(spoken.joinToString(" ").replace("keeorah", "Kia ora", ignoreCase = true)), said)
+        }
+        // Saved by the model: nothing to deny.
+        nextCase()
+        contents.clear()
+        model("Got it.") { kernelAIToolSet.saveMemory("Kiri is allergic to sesame") }
+        send(beside, route = RouteResult.FallThrough(input = beside))
+        assertEquals(listOf("Kiri is allergic to sesame"), contents)
+        assertFalse("haven't" in shown.last(), "$shown")
+        // The next turn, run by the router, says nothing of it.
+        nextCase()
+        send("Remember my sister lives in Nelson")
+        assertFalse("haven't" in shown.last(), "$shown")
+    }
+
     @Test
     fun `an action of the router is never denied, also with brackets or lines in its result`() = runTest(dispatcher) {
         every { skillRegistry.get("play_media") } returns null

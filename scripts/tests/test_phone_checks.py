@@ -29,6 +29,7 @@ create table important_dates (label text, month integer, day integer, created_at
 create table scheduled_alarms (id text, entry_type text, label text, createdAt integer, triggerAtMillis integer, enabled integer,
   duration_ms integer, alarm_hour integer, alarm_minute integer, one_off_date_epoch_day integer);
 create table list_items (text text, createdAt integer, notificationTime integer);
+create table lists (name text, createdAt integer);
 create table episodic_memories (content text, createdAt integer);
 create table user_profile (profileText text);
 create table quick_actions (userQuery text, skillName text, resultText text, timestamp integer);
