@@ -365,8 +365,24 @@ object ForgetWording {
         return FACT_AFTER.find(rest)?.takeIf { it.range.first > 0 }?.let { rest.substring(it.range.last + 1).trim() }?.takeIf { it.isNotEmpty() }
     }
 
-    /** The whole of [message] asks to forget something, or says "never mind": "Forget the milk". */
-    fun onlyForgets(message: String): Boolean = besideForget(message)?.isEmpty() == true
+    /** A clear command after the thing to forget, as speech has no stops: "forget the 7am alarm set it for 8". Group 1 is the word before it. */
+    private val COMMAND_AFTER = re(
+        "(?<!\\S)(\\S++)\\s+(?=(?:(?:set|make|change|move)\\s+(?:it|that|them|one|another|an?)\\s|add\\s+\\S|put\\s+(?:it|them|some|an?|\\S+\\s+(?:on|in))\\s|(?:remind|wake)\\s+me\\b|" +
+            "(?:call|ring|text|message|email)\\s+(?:my|mum|mom|dad|him|her|them)\\b|(?:play|start)\\s+(?:some|an?|my|it)\\b|(?:get|buy)\\s.{1,60}\\sinstead\\b))",
+    )
+
+    /** After these the word is a noun, or someone else does it: "the add button", "the reminder I set a week ago". */
+    private val NOT_BEFORE_COMMAND = setOf(
+        "the", "a", "an", "my", "our", "your", "his", "her", "their", "this", "that", "which", "who", "to", "about", "of", "i", "we", "you", "he", "she", "they", "it", "always", "never", "not",
+        "will", "would", "can", "could", "should", "must", "did", "do", "does", "didn't", "don't", "can't", "won't",
+    )
+
+    private fun hasCommandAfter(part: String): Boolean = afterForget(part)?.let { rest ->
+        !FORGETS_STATEMENT.containsMatchIn(rest) && COMMAND_AFTER.findAll(rest).any { it.groupValues[1].lowercase().replace('\u2019', '\'') !in NOT_BEFORE_COMMAND }
+    } == true
+
+    /** The whole of [message] asks to forget something, or says "never mind": "Forget the milk". Not with a second request after it. */
+    fun onlyForgets(message: String): Boolean = besideForget(message)?.isEmpty() == true && parts(message).first.none(::hasCommandAfter)
 
     /** Beside a request to forget, [message] states a fact of the user's own: "Forget the trampoline. I'm allergic to sesame." */
     fun statesFactBeside(message: String): Boolean = besideForget(message)?.let { it.isNotEmpty() && AskedFact.own(it) is AskedFact.Reading.Fact } == true

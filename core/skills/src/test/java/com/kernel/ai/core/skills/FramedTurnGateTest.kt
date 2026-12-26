@@ -135,6 +135,19 @@ class FramedTurnGateTest {
             )) assertFalse(ForgetWording.onlyForgets(text), text)
         }
 
+        /** Speech has no commas. With the gate the old alarm could go and the new one be refused. */
+        @Test
+        fun `a second request with no stop before it is a request of its own`() {
+            for (text in listOf(
+                "Forget the 7am alarm set it for 8", "forget the timer make it 10 minutes", "forget the milk add eggs instead", "forget the milk get oat milk instead", "Forget the gym remind me to stretch at 6",
+                "forget the milk put bread on the list", "Forget the alarm change it to 9", "forget the podcast play some jazz", "forget the email text my sister", "forget the pasta timer start a 5 minute one",
+            )) assertFalse(ForgetWording.onlyForgets(text), text)
+            for (text in listOf(
+                "Forget the milk", "Forget the starfruit allergy", "Forget the set list", "Forget the add-on", "Forget the call with Sam", "Forget what I said about the play", "Forget the add button",
+                "Forget the reminder I set a week ago", "Forget that I set it for 8", "Forget the phone call with Sam", "Forget the school play", "Forget the text from my sister", "Forget the thing they put on the list",
+            )) assertTrue(ForgetWording.onlyForgets(text), text)
+        }
+
         @Test
         fun `a fact of the user's own beside the request is found`() {
             for (text in listOf("Forget the trampoline. I'm allergic to sesame.", "I'm vegan, forget the ham", "Forget the boat, my sister lives in Nelson", "Forget the milk I'm allergic to oats", "Forget the steak because I'm vegetarian")) assertTrue(ForgetWording.statesFactBeside(text), text)

@@ -28,7 +28,7 @@ create table core_memories (content text, createdAt integer, origin text, status
 create table important_dates (label text, month integer, day integer, created_at integer);
 create table scheduled_alarms (id text, entry_type text, label text, createdAt integer, triggerAtMillis integer, enabled integer,
   duration_ms integer, alarm_hour integer, alarm_minute integer, one_off_date_epoch_day integer);
-create table list_items (text text, createdAt integer, notificationTime integer);
+create table list_items (text text, createdAt integer, notificationTime integer, lifecycle text);
 create table lists (name text, createdAt integer);
 create table episodic_memories (content text, createdAt integer);
 create table user_profile (profileText text);
