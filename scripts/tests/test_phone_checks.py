@@ -401,6 +401,15 @@ class Turns(Base):
                 self.assertIn("battery 24%", self.stopped)
                 self.assertIn(reason, got["why"] + self.stopped)
 
+    def test_the_yes_of_a_clean_up_goes_into_the_chat_that_asked(self):
+        phone = FakePhone()
+        phone.quick_action = lambda text: (setattr(phone, "screen", "chat"), phone.take(text))
+        phone.replies = {"Forget my boat": "Shall I forget it? Say yes to delete it.", "yes": "Forgotten."}
+        self.run_rows(phone, row("hi", after=["Forget my boat", "yes", "Cancel all my alarms"]))
+        chats = dict(phone.db.execute("select content, conversationId from messages where role = 'user'").fetchall())
+        self.assertEqual(chats["Forget my boat"], chats["yes"])
+        self.assertEqual(3, len(set(chats.values())))  # the clean-up after the answer opens its own chat again
+
     def test_evidence_of_an_earlier_run_is_never_overwritten(self):
         old = self.tmp / "out" / "rows" / "R1-2"
         old.mkdir(parents=True)

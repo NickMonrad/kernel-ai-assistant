@@ -330,6 +330,15 @@ object ForgetWording {
     /** The parts of [message] that ask to forget, and the others. */
     private fun parts(message: String): Pair<List<String>, List<String>> = split(message).partition { afterForget(it) != null }
 
+    /**
+     * What [message] says beside its requests to forget: "" for "forget the milk", "I'm vegan" for "forget the milk, I'm vegan". Null when it
+     * asks to forget nothing: "don't forget the milk", "remember I get tired and forget my keys". Only this part can be a fact to keep.
+     */
+    internal fun besideForget(message: String): String? {
+        val (forgets, others) = parts(message)
+        return others.joinToString(". ").takeIf { forgets.isNotEmpty() && !isHabit(message) && !isToldTo(message) }
+    }
+
     private fun split(message: String): List<String> =
         RouterLeads.stripTrailingSignOffs(RouterLeads.strip(oneSpace(message)).text).split(CLAUSE_END).map { RouterLeads.strip(it).text }.filter { it.isNotBlank() }
 

@@ -102,6 +102,39 @@ class SaveMemoryGroundingSkillTest {
         assertTrue(toolSet.saveHandledInTurn())
     }
 
+    /** Row T5 on the S21, 26 Dec: "Forget the milk" was stored as "User has asked to forget the milk." (#3179). */
+    @Test
+    fun `a request to forget never becomes a memory`() = runTest {
+        for (request in listOf("Forget the milk", "Yeah nah, forget the milk mate", "can you forget the milk please", "Forget the milk. Forget the bread too.")) {
+            for (content in listOf("User has asked to forget the milk.", "Nick wants to forget the milk", "Nick has a milk allergy", "Nick no longer needs milk")) {
+                chat("user" to "Remember that I have a milk allergy", "assistant" to "Saved.", "user" to request)
+                assertInstanceOf(SkillResult.Failure::class.java, save(content), "$request / $content")
+                toolSet.resetTurnState()
+                toolSet.setTurnConversation("chat")
+                toolSet.saveMemory(content)
+                assertFalse(toolSet.memorySavedInTurn(), "$request / $content")
+            }
+        }
+        coVerify(exactly = 0) { memory.addCoreMemory(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a fact beside a request to forget is still saved, and the request is not`() = runTest {
+        for (said in listOf("Forget the milk, I'm allergic to oats", "I'm allergic to oats. Forget the milk.", "Forget the milk and remember I'm allergic to oats")) {
+            chat("user" to "Remember that I have a milk allergy", "assistant" to "Saved.", "user" to said)
+            assertInstanceOf(SkillResult.Failure::class.java, save("User has asked to forget the milk."), said)
+            assertInstanceOf(SkillResult.Success::class.java, save("Nick is allergic to oats"), said)
+        }
+        for ((said, content) in listOf(
+            "Don't forget I'm allergic to oats" to "Nick is allergic to oats",
+            "Remember that I get tired and forget my keys" to "Nick gets tired and forgets his keys",
+            "I always forget my keys, keep that in mind" to "Nick always forgets his keys",
+        )) {
+            chat("user" to said)
+            assertInstanceOf(SkillResult.Success::class.java, save(content), said)
+        }
+    }
+
     @Test
     fun `a gate that lets the model only read, and ran nothing, leaves the fact unsaved`() {
         fun gated(ran: Set<String> = emptySet(), memories: List<String> = emptyList(), readOnly: Boolean = true) {
