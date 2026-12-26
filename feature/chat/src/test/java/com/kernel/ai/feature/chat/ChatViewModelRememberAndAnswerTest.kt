@@ -139,14 +139,14 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
     }
 
     /** Each generation runs [tools] on the real toolset, then streams [reply]. */
-    private fun model(vararg replies: String, tools: suspend () -> Unit = {}) {
+    private fun model(vararg replies: String, isClosed: Boolean = false, tools: suspend () -> Unit = {}) {
         var pass = 0
         every { inferenceEngine.generate(capture(prompts)) } answers {
             val reply = replies[minOf(pass++, replies.lastIndex)]
             flow {
                 tools()
                 emit(GenerationResult.Token(reply))
-                emit(GenerationResult.Complete(durationMs = 1L))
+                if (!isClosed) emit(GenerationResult.Complete(durationMs = 1L))
             }
         }
     }
@@ -1401,5 +1401,171 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         send("Set an alarm for 7am. Actually no. Is 8am better?")
         assertEquals("8am is a good time.", shown.last())
         verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
+    private val leakedSave = "[System: saveMemory \u2014 User likes bread that is a bit burnt.]"
+    private val leakedTorch = "[System: toggle_flashlight_on \u2014 Flashlight turned on.]"
+    private val leakedCall = "run_intent(run_intent: 'set_alarm', parameters: '{\"time\": \"14:30\"}')"
+    private val nothingChanged = "Sorry, that didn't work, and nothing was changed. Could you say it again?"
+    private val actionFailed = "I wasn't able to complete that action \u2014 please try again, or try phrasing it differently."
+
+    private val saveLine = "I haven't saved that yet. To have me keep it, say \"remember\" and then the whole thing in one message."
+
+    /**
+     * The stored reply to [said] when the model writes [replies]. With [isToolTurn] the classifier has a weak guess, as for "Maybe a light green".
+     * Typed and spoken turns end with the same words, and those are the words that are spoken.
+     */
+    private fun TestScope.replyTo(said: String, vararg replies: String, isToolTurn: Boolean = false, route: RouteResult? = null, isClosed: Boolean = false, tools: suspend () -> Unit = {}): String {
+        val guess = QuickIntentRouter.MatchedIntent("toggle_flashlight_on", emptyMap()).takeIf { isToolTurn }
+        val replied = listOf(false, true).map { voice ->
+            listOf(shown, spoken, prompts).forEach { it.clear() }
+            model(*replies, isClosed = isClosed, tools = tools)
+            send(said, voice, route ?: RouteResult.FallThrough(input = said, bestGuess = guess, bestConfidence = 0.504f))
+            for (text in shown + spoken) assertTrue(listOf("System", "intent", "Memory", "(").none { it in text }, "$said: $text")
+            if (voice) assertEquals(words(shown.last()), words(spoken.joinToString(" ")), "$said: ${replies.toList()}")
+            shown.last()
+        }
+        assertEquals(replied[0], replied[1], said)
+        return replied[0]
+    }
+
+    private fun words(text: String): String = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    @Test
+    fun `a leaked note or call goes and the good words stay, with a true line only when something was not done`() = runTest(dispatcher) {
+        val questions = listOf("What goes well with soup?", "How do alarm clocks work?", "Where is the best beach?", "Tell me a joke", "Can you explain tides?", "Thanks")
+        for ((at, said) in (listOf("I'll try a small patch first", "Maybe a light green") + questions).withIndex()) {
+            for ((turn, leak) in listOf(leakedSave, leakedTorch, leakedCall).withIndex()) {
+                val isToolTurn = (at + turn) % 2 == 0
+                val line = if (said in questions || leak == leakedSave) "" else "\n\nNothing was changed on your phone."
+                assertEquals("That suits a hallway.$line", replyTo(said, "That suits a hallway. $leak", isToolTurn = isToolTurn), "$said: $leak")
+                if (at in 1..2) assertEquals("Good idea.", replyTo(said, leak, "Good idea.", isToolTurn = isToolTurn), "$said: $leak")
+            }
+        }
+    }
+
+    @Test
+    fun `when nothing usable comes twice the failure is true, and good words beside a leaked action are never replaced`() = runTest(dispatcher) {
+        for (leak in listOf(leakedSave, leakedCall, "Sure! $leakedCall")) for (isToolTurn in listOf(false, true)) {
+            assertEquals(nothingChanged, replyTo("Maybe a light green", leak, isToolTurn = isToolTurn), leak)
+            assertEquals(actionFailed, replyTo("Turn on the torch", leak, isToolTurn = isToolTurn), leak)
+        }
+        for (said in listOf("Could you switch the torch on?", "Turn on the torch", "Set an alarm for 7", "Why don't you turn on the torch?")) for (leak in listOf(leakedTorch, leakedCall)) {
+            assertEquals("Enjoy!\n\nNothing was changed on your phone.", replyTo(said, "Enjoy! $leak", isClosed = leak == leakedTorch), "$said: $leak")
+        }
+        assertEquals("Mix one cup of flour.\n\n$saveLine", replyTo("I bake bread a lot", "Mix one cup of flour. $leakedSave", isClosed = true))
+    }
+
+    @Test
+    fun `a save that is only written as text is told, until a save runs`() = runTest(dispatcher) {
+        val note = "[System: saveMemory \u2014 User is allergic to walnuts.]"
+        for (said in listOf("I'm allergic to walnuts", "I'm allergic to nuts, is pesto ok?")) for (replies in listOf(arrayOf("$note Check the label."), arrayOf(note, "Check the label."))) {
+            assertEquals("Check the label.\n\n$saveLine", replyTo(said, *replies), said)
+        }
+        assertEquals("Check the label.", replyTo("Which foods have walnuts?", "$note Check the label."))
+        assertEquals(emptyList<String>(), contents)
+        assertEquals("Check the label.", replyTo("I'm allergic to walnuts", "$note Check the label.") { kernelAIToolSet.saveMemory("User is allergic to walnuts") })
+        assertTrue(saveLine !in replyTo("I'm allergic to walnuts", note, "{\"name\":\"save_memory\",\"arguments\":{\"content\":\"I'm allergic to walnuts\"}}"))
+    }
+
+    @Test
+    fun `a dropped save is told only when the fact is from the message, nothing ran and no number may be a code`() = runTest(dispatcher) {
+        fun note(fact: String) = "[System: saveMemory \u2014 User $fact.]"
+        for ((said, fact) in listOf("Sam is my brother" to "has a brother called Sam", "I turned 42" to "is 42", "I can't eat nuts" to "is allergic to nuts")) {
+            assertEquals("Good to know.\n\n$saveLine", replyTo(said, "Good to know. ${note(fact)}"), said)
+            assertEquals(saveLine, replyTo(said, "Got it. ${note(fact)}"), said)
+        }
+        for ((said, fact) in listOf("Dim the lounge a touch" to "likes bread", "The gate is 5591 then hash" to "has gate 5591", "The gate is five five nine one" to "has a gate",
+            "It's 7719 for the garage door" to "has a garage door", "Card ends in 4412, expiry 09/28" to "has a card", "I like it" to "likes bread")) {
+            assertEquals("Good to know.", replyTo(said, note(fact), "Good to know.").replace("$SECRET_NOT_SAVED\n\n", ""), said)
+            val twice = replyTo(said, "Got it. ${note(fact)}")
+            assertTrue(twice == nothingChanged || twice == SECRET_NOT_SAVED, "$said: $twice")
+        }
+        // After the retry for a call in text a clean answer stands alone.
+        assertEquals("Good to know.", replyTo("Sam is my brother", "save_memory(content=\"User has a brother Sam\")", "Good to know."))
+        actionsWork()
+        assertEquals("Torch on.", replyTo("Turn on the torch", note("has a torch")) { kernelAIToolSet.runIntent("toggle_flashlight_on", "{}") })
+    }
+
+    /** #3187: the line about a call comes first and once, and nothing about a save or the phone follows it. */
+    @Test
+    fun `in a danger and after it no line about a save or the phone is added`() = runTest(dispatcher) {
+        val ring = "I haven't called anyone. Ring 111 yourself."
+        val lostTrain = "I lost my train of thought there \u2014 could you say that again?"
+        val note = "[System: saveMemory \u2014 User has a dad with heart trouble.]"
+        val danger = "My dad is not breathing"
+        for (leak in listOf(note, leakedCall)) {
+            assertEquals("$ring\n\nTilt his head back.", replyTo(danger, "Tilt his head back. $leak"), leak)
+            assertEquals("$ring\n\nTilt his head back.", replyTo(danger, leak, "Tilt his head back.", isToolTurn = true), leak)
+            assertEquals(ring, replyTo(danger, "Got it. $leak"), leak)
+            assertEquals(ring, replyTo(danger, leak, isToolTurn = true), leak)
+        }
+        assertEquals("$ring\n\nTilt his head back.", replyTo(danger, "Tilt his head back. $leakedTorch", isClosed = true))
+        assertEquals("$ring\n\nTilt his head back.", replyTo(danger, "I've called an ambulance. Tilt his head back. $leakedTorch"))
+        // Words of a danger without the line about a call.
+        val quiet = "Dad takes his heart pills at night"
+        assertEquals("That is a good habit.", replyTo(quiet, "That is a good habit. $note"))
+        assertEquals("That is a good habit.", replyTo(quiet, "That is a good habit. $leakedTorch"))
+        assertEquals(lostTrain, replyTo(quiet, note))
+        assertEquals(actionFailed, replyTo(quiet, leakedCall, isToolTurn = true))
+        // The messages after a danger.
+        for (leak in listOf(note, leakedTorch)) for (words in listOf("Stay with him. ", "")) {
+            model("Tilt his head back.")
+            send(danger, route = RouteResult.FallThrough(input = danger))
+            model(words + leak)
+            chat.onInputChanged("He went to the couch by himself")
+            chat.sendMessage()
+            advanceUntilIdle()
+            val reply = shown.last()
+            assertTrue(if (words.isEmpty()) reply.endsWith(lostTrain) || reply.endsWith(actionFailed) else reply.endsWith("Stay with him."), "$leak: $reply")
+        }
+    }
+
+    @Test
+    fun `a stopped turn leaves no line for the next one`() = runTest(dispatcher) {
+        var pass = 0
+        every { inferenceEngine.generate(any()) } answers {
+            if (pass++ == 0) flow { emit(GenerationResult.Token("[System: saveMemory \u2014 User has a cat.]")); emit(GenerationResult.Complete(durationMs = 1L)) } else flow { chat.cancelGeneration(); throw CancellationException("stopped") }
+        }
+        send("I have a cat", route = RouteResult.FallThrough(input = "I have a cat"))
+        model("Lovely.")
+        chat.onInputChanged("It was a good day")
+        chat.sendMessage()
+        advanceUntilIdle()
+        assertEquals("Lovely.", shown.last())
+    }
+
+    @Test
+    fun `an action of the router is never denied, also with brackets or lines in its result`() = runTest(dispatcher) {
+        every { skillRegistry.get("play_media") } returns null
+        for (result in listOf("Playing Jazz [Live] now.", "Added:\n- milk\n- eggs")) {
+            every { skillRegistry.get("run_intent") } returns object : Skill by saveSkill {
+                override val name = "run_intent"
+                override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success(result)
+            }
+            val route = RouteResult.ClassifierMatch(MatchedIntent("play_media", mapOf("query" to "jazz")), 0.95f, needsConfirmation = false)
+            assertEquals("Enjoy!", replyTo("Some jazz would be nice", "Enjoy! $leakedTorch", route = route))
+            assertEquals(result, replyTo("Some jazz would be nice", leakedTorch, route = route))
+        }
+    }
+
+    @Test
+    fun `after a refused calendar entry a reply that was only a leak says that nothing was added`() = runTest(dispatcher) {
+        val reply = replyTo("My dentist visit is on Tuesday at 3", leakedCall) { kernelAIToolSet.runIntent("create_calendar_event", """{"title":"Dentist visit","date":"tuesday","time":"15:00"}""") }
+        assertTrue(com.kernel.ai.core.skills.CalendarEventRequest.NOT_ADDED in reply, reply)
+    }
+
+    @Test
+    fun `an action that ran keeps its confirmation, and a leak is not in the next history`() = runTest(dispatcher) {
+        actionsWork()
+        assertEquals("Torch on.", replyTo("Turn on the torch", leakedTorch, route = RouteResult.FallThrough(input = "Turn on the torch")) { kernelAIToolSet.runIntent("toggle_flashlight_on", "{}") })
+        val history = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(capture(history)) } returns Unit
+        replyTo("Maybe a light green", "Good idea. $leakedSave")
+        history.clear()
+        chat.onInputChanged("It was a good day")
+        chat.sendMessage()
+        advanceUntilIdle()
+        assertTrue("Good idea." in history.last() && "burnt" !in history.last(), history.last().takeLast(300))
     }
 }
