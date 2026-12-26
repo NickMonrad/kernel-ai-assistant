@@ -3078,6 +3078,16 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
         ),
+        // #3249: "what's the weather near me", "weather where I am": the current location, with no "in" before it.
+        IntentPattern(
+            intentName = "get_weather",
+            regex = Regex(
+                """^(?:what(?:'s|s| is)\s+the\s+weather(?:\s+like)?|how(?:'s|\s+is)\s+the\s+weather|weather(?:\s+forecast)?)\s+""" +
+                    OwnPlace.AROUND_ME + """(?:\s+(?:today|tonight|(?:right\s+)?now))?[.!?]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, _ -> emptyMap() },
+        ),
         // #2033/#2056 — tomorrow-vs-today comparisons, with or without a place and in any usual word order. The
         // tool speaks the computed sentence, so the model never restates these numbers. Sets compare=true.
         IntentPattern(
