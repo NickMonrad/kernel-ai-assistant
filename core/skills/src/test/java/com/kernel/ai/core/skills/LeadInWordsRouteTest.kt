@@ -95,6 +95,9 @@ class LeadInWordsRouteTest {
         "weather at 90 Mile Beach, 90 Mile Beach",
         "weather at Noon Creek, Noon Creek",
         "weather in 0610, 0610",
+        "weather in Taupo in the morning, Taupo",
+        "is it going to rain at 6,",
+        "uv index at noon,",
         "what's the weather in 1, 1",
     )
     fun `an hour is no weather place`(text: String, place: String?) = assertEquals(place, value(text, "get_weather", "location"))
@@ -110,6 +113,12 @@ class LeadInWordsRouteTest {
         "open up the camera, open_app, app_name, camera",
         "open Up, open_app, app_name, Up",
         "open upwork, open_app, app_name, upwork",
+        "could you play me a song, play_media, query, a song",
+        "play me something relaxing, play_media, query, something relaxing",
+        "play me Fat Freddy's Drop, play_media, query, Fat Freddy's Drop",
+        "can you open up the calculator, open_app, app_name, calculator",
+        "start up Spotify, open_app, app_name, Spotify",
+        "open up the settings app, open_app, app_name, settings",
         "call me an ambulance, make_call, contact, an ambulance",
         "call mum, make_call, contact, mum",
         "ring Mere, make_call, contact, Mere",
@@ -125,6 +134,34 @@ class LeadInWordsRouteTest {
         assertEquals(listOf("toggle_flashlight_on"), results.filterIsInstance<RouteResult.RegexMatch>().map { it.intent.intentName })
         assertEquals(1, results.count { it is RouteResult.FallThrough })
     }
+
+    /** A trip is a part of a joined request, so neither part is dropped without a word. */
+    @ParameterizedTest
+    @CsvSource(
+        "take me home and play some music, navigate_to=home, play_media=some music",
+        "drive home and turn off the lights, navigate_to=home, smart_home_off=lights",
+        "take me to Taupo and play me some jazz, navigate_to=Taupo, play_media=some jazz",
+        "turn off the lights and drive me home, smart_home_off=lights, navigate_to=home",
+        "call mum and take me to the airport, make_call=mum, navigate_to=the airport",
+        "get me directions to Taupo and turn on the torch, navigate_to=Taupo, toggle_flashlight_on=",
+    )
+    fun `a trip and another command both run`(text: String, first: String, second: String) {
+        val said = (route(text) as RouteResult.Clauses).clauses.map { (it.result as RouteResult.RegexMatch).intent }
+        assertEquals(listOf(first, second), said.map { "${it.intentName}=${it.params.values.firstOrNull().orEmpty()}" })
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "remember to lock the door and drive home, add_to_list, item, lock the door and drive home",
+        "remember I pick up the kids and drive to school, save_memory, content, I pick up the kids and drive to school",
+        "make a note wash the car and drive to work, create_note, content, wash the car and drive to work",
+        "text mum I'm on my way and take me home, send_sms, message, I'm on my way and take me home",
+        "find a cafe nearby and take me to it, find_nearby, query, cafe",
+        "take me to Pack and Save, navigate_to, destination, Pack and Save",
+        "take me to the shops and the bank, navigate_to, destination, the shops and the bank",
+    )
+    fun `a trip inside a value stays there`(text: String, intent: String, slot: String, expected: String) =
+        assertEquals(expected, value(text, intent, slot))
 
     @Test
     fun `long input stays fast`() {

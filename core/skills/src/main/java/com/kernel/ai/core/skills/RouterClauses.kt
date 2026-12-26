@@ -23,9 +23,17 @@ internal object RouterClauses {
         "(?:(?:and|but|please|just|now|also|so|then|can\\s+you|could\\s+you|would\\s+you|can\\s+i|i\\s+need\\s+to|i\\s+have\\s+to" +
             "|i\\s+want\\s+to|i'd\\s+like\\s+to)\\s+)*"
 
+    /** #3024: a trip stands as a part ("take me home and play some music"). "Drive carefully" and "get me a coffee" do not. */
+    const val TRIP_HEAD = "(?:drive(?:\\s+(?:me|us))?|(?:take|get)\\s+me|(?:get\\s+me\\s+)?directions)\\s+(?:(?:back|straight)\\s+)?(?:to(?!\\s+(?:it|them|that)\\b)|home)"
+    private val KEEPS_TRIP_RE = Regex(
+        "^$LEAD(?:(?:remember|don['’]?t\\s+forget|do\\s+not\\s+forget|make|create)\\b|(?:wake|set\\s+(?:an?|my)\\s+alarm)\\b.*\\sto\\s)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TRIP_HEAD_RE = Regex("^$LEAD$TRIP_HEAD\\b", RegexOption.IGNORE_CASE)
+
     /** A command head or a frame head, after any leads. */
     private val HEAD_RE = Regex(
-        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|close|dim|remind|remember|forget|don't|dont|do\\s+not|never|if|note|write|save|message|text)\\b",
+        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|close|dim|remind|remember|forget|don't|dont|do\\s+not|never|if|note|write|save|message|text|$TRIP_HEAD)\\b",
         RegexOption.IGNORE_CASE,
     )
 
@@ -284,6 +292,8 @@ internal object RouterClauses {
             // A sentence stop splits without a head; every other separator needs a head after it. A bare connector
             // also needs a command before it: "what do I need from Pack and Save" is one question, not two clauses.
             if (!sentenceStop && !HEAD_RE.containsMatchIn(rest)) continue
+            // "Remember to lock the door and drive home" is one thing to remember, and so are a note and what an alarm is for.
+            if (!strong && TRIP_HEAD_RE.containsMatchIn(rest) && KEEPS_TRIP_RE.containsMatchIn(s.substring(clauseStart, m.range.first))) continue
             if (!strong && !commandBefore(s.substring(clauseStart, m.range.first).trim())) continue
             if (rest.isBlank()) continue
             cuts += m.range

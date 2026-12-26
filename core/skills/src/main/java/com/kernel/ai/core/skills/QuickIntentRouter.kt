@@ -7418,7 +7418,7 @@ class QuickIntentRouter(
     private val PLAY_JOIN_HEAD =
         "dim|set|setting|cancel|cancelling|stop|stopping|delete|remove|clear|dismiss|add|create|make|start|book|schedule|" +
             "remind|text|send|call|play|turn|switch|enable|disable|save|note|write|reset|pause|end|ring|dial|message|" +
-            "email|open|navigate|wake|lock|unlock|find|check|get\\s+rid"
+            "email|open|navigate|wake|lock|unlock|find|check|get\\s+rid|${RouterClauses.TRIP_HEAD}"
 
     private val PLAY_JOINED_COMMAND_RE = Regex("""\b(?:and|then)\s+(?:then\s+)?(?:$PLAY_JOIN_HEAD)\b""", RegexOption.IGNORE_CASE)
 
