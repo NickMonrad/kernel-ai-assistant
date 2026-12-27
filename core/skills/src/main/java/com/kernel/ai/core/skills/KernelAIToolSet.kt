@@ -1247,9 +1247,9 @@ class KernelAIToolSet @Inject constructor(
         )
     }
 
-    @Tool(description = "Execute supported native Android actions such as alarms, calendar, media, navigation, contacts, and system toggles, plus list/note operations. Call run_intent directly when the action is clear. Reserving, blocking, booking or scheduling time ('keep Friday free') is create_calendar_event; date/time words alone are not. Alarms, timers, reminders and date/time queries keep their own intents. NOT for weather, system info, web search, or currency; use dedicated top-level tools.")
+    @Tool(description = "Execute supported native Android actions and list/note operations. Call run_intent directly when the action is clear. Reserving, blocking, booking or scheduling time ('keep Friday free') is create_calendar_event; date/time words alone are not. Alarms, timers, reminders and date/time queries keep their own intents. NOT for weather, system info, web search, or currency; use dedicated top-level tools.")
     fun runIntent(
-        @ToolParam(description = "The model-callable intent identifier; use its exact catalogue spelling.") intentName: String,
+        @ToolParam(description = "One exact name. Common names: ${RunIntentSkill.COMMON_INTENT_NAMES}. For any other action call load_skill('run_intent') first for the full list; never make up a name.") intentName: String,
         @ToolParam(description = "A valid JSON object encoded as a string; do not send CSV or separate fields. For get_date_diff: ${RunIntentSkill.GET_DATE_DIFF_PARAMETER_HELP}. For bulk_add_to_list, use items as one JSON array of strings and pass the requested list_name. For create_calendar_event use title, date (pass relative dates as-is like \"next friday\"), time (HH:MM 24h; a bare hour with no colon is 1 to 7 pm, 8 to 11 am, 12 noon, unless the user wrote am or pm after it), duration_minutes (integer minutes from start to end). For other intents, pass required fields directly.") parameters: String,
     ): Map<String, String> {
         val resolvedIntentName = resolveRunIntentName(intentName)

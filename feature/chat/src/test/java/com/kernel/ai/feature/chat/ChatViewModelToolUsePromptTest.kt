@@ -3,6 +3,7 @@ package com.kernel.ai.feature.chat
 import android.util.Log
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.ContextWindowManager
+import com.kernel.ai.core.inference.HALF_JANDAL_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.MINIMAL_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.GenerationResult
@@ -266,6 +267,19 @@ class ChatViewModelToolUsePromptTest {
         assertEquals(1, Regex("Reserving, blocking, booking or scheduling time").findAll(declarations).count(), declarations)
         assertEquals(1, Regex("'keep Friday free'\\) is create_calendar_event").findAll(declarations).count(), declarations)
         assertTrue(declarations.contains("create_calendar_event"), "Calendar recipe must stay in @ToolParam")
+    }
+
+    @Test
+    fun `an ordinary turn keeps its shorter fixed prompt`() {
+        // Before #2879 this text had about 8,700 characters and an ordinary first turn 2,650 native tokens. At 4.5 characters a
+        // token, the limit keeps about 500 tokens of the saving. Shorten something else before you raise it.
+        val length = HALF_JANDAL_SYSTEM_PROMPT.length + KernelAIToolSet.nativeDeclarationText().length
+        assertTrue(length <= 6_350, "The persona prompt and the tool declarations have $length characters")
+    }
+
+    @Test
+    fun `remember this without a fact asks and calls no tool`() {
+        assertTrue(MINIMAL_SYSTEM_PROMPT.contains("if there is none, call no tool and ask what to save"), MINIMAL_SYSTEM_PROMPT)
     }
 
     // #1961: E-2B (MID_RANGE) LiteRT rejected a ~3.4k-token tool-path prefill at 3072.

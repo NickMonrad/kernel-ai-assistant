@@ -328,4 +328,25 @@ class RunIntentSkillTest {
         assertTrue("Calendar: create_calendar_event" in instructions)
         assertTrue("Never claim alarm/calendar success" in instructions)
     }
+
+    @Test
+    fun `every intent name in the native declaration is a real one`() {
+        val names = RunIntentSkill.COMMON_INTENT_NAMES.split(", ")
+        assertEquals(names.size, names.toSet().size, "no name twice")
+        assertEquals(emptyList<String>(), names - RunIntentSkill.MODEL_CALLABLE_INTENTS.toSet())
+        assertTrue(KernelAIToolSet.nativeDeclarationText().contains(RunIntentSkill.COMMON_INTENT_NAMES))
+    }
+
+    @Test
+    fun `the declaration sends the model to load_skill for a name that is not listed`() {
+        val text = KernelAIToolSet.nativeDeclarationText()
+        assertTrue(text.contains("For any other action call load_skill('run_intent') first"), text)
+        assertTrue(text.contains("never make up a name"), text)
+    }
+
+    @Test
+    fun `the listed names stay a short list`() {
+        // Snake case names cost about one token per 3 characters. Every turn pays for them (#2879).
+        assertTrue(RunIntentSkill.COMMON_INTENT_NAMES.length / 3 <= 140, "${RunIntentSkill.COMMON_INTENT_NAMES.length} characters")
+    }
 }
