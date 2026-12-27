@@ -7,7 +7,9 @@ import android.content.Intent
 import android.app.NotificationManager
 import android.app.SearchManager
 import com.kernel.ai.core.permissions.CapabilityKey
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.database.Cursor
 import android.media.AudioManager
 import android.net.Uri
@@ -7948,6 +7950,248 @@ class NativeIntentHandlerTest {
             return extras
         } finally {
             unmockkConstructor(Intent::class)
+        }
+    }
+
+    /** #3301: open_app matches launchable apps (queryIntentActivities), not only packages listed in <queries>. */
+    @Nested
+    inner class OpenAppLookup {
+        private val pm = mockk<PackageManager>(relaxed = true)
+        private val launchedPackage = slot<String>()
+        private val launchedClass = slot<String>()
+
+        /** Every app on the test phone. The must-not-match rows run against all of them. */
+        private val installedApps = listOf(
+            app("com.reddit.frontpage", "Reddit"),
+            app("com.fitbit.FitbitMobile", "Fitbit"),
+            app("com.overdrive.mobile.android.libby", "Libby"),
+            app("com.dd.doordash", "DoorDash"),
+            app("com.whatsapp", "WhatsApp"),
+            app("com.linkedin.android", "LinkedIn"),
+            app("com.facebook.orca", "Messenger"),
+            app("com.microsoft.office.outlook", "Microsoft Outlook"),
+            app("com.samsung.android.dialer", "Phone"),
+            app("com.google.android.googlequicksearchbox", "Google"),
+            app("com.sec.android.app.popupcalculator", "Calculator"),
+            app("com.sec.android.app.camera", "Camera"),
+            app("com.sec.android.app.myfiles", "My Files"),
+            app("com.samsung.android.app.notes", "Samsung Notes"),
+            app("com.sec.android.app.sbrowser", "Samsung Internet"),
+            app("com.google.android.apps.youtube.music", "YouTube Music"),
+            app("com.android.settings", "Settings"),
+            app("com.google.android.gm", "Gmail"),
+            app("com.google.android.apps.maps", "Maps"),
+            app("com.google.android.calculator", "Calculator"),
+            app("com.microsoft.appmanager", "Link to Windows"),
+            app("com.android.chrome", "Chrome"),
+            app("com.android.vending", "Play Store"),
+        )
+
+        @BeforeEach
+        fun wirePackageManager() {
+            every { context.packageManager } returns pm
+            installed(*installedApps.toTypedArray())
+            mockkConstructor(Intent::class)
+            every { anyConstructed<Intent>().addCategory(any()) } answers { self as Intent }
+            every { anyConstructed<Intent>().setFlags(any()) } answers { self as Intent }
+            every {
+                anyConstructed<Intent>().setClassName(capture(launchedPackage), capture(launchedClass))
+            } answers { self as Intent }
+        }
+
+        @AfterEach
+        fun unwirePackageManager() = unmockkConstructor(Intent::class)
+
+        /** A launcher entry as queryIntentActivities returns it. */
+        private fun app(pkg: String, label: String, className: String = "$pkg.MainActivity"): ResolveInfo {
+            val activity = mockk<ActivityInfo>(relaxed = true)
+            activity.packageName = pkg
+            activity.name = className
+            val info = mockk<ResolveInfo>(relaxed = true)
+            info.activityInfo = activity
+            every { info.loadLabel(pm) } returns label
+            return info
+        }
+
+        private fun installed(vararg apps: ResolveInfo) {
+            every {
+                pm.queryIntentActivities(any<Intent>(), any<PackageManager.ResolveInfoFlags>())
+            } returns apps.toList()
+        }
+
+        private fun findLaunchIntent(appName: String, preferredPackage: String? = null): Intent? {
+            val method = NativeIntentHandler::class.java.getDeclaredMethod(
+                "findLaunchIntent",
+                String::class.java,
+                String::class.java,
+            ).apply { isAccessible = true }
+            return method.invoke(handler, appName, preferredPackage) as Intent?
+        }
+
+        @ParameterizedTest(name = "\"{0}\" does not open any installed app")
+        @ValueSource(strings = [
+            "it", "this", "that", "one", "app", "apps", "up", "me",
+            "over", "door", "link", "the link", "page", "Facebook", "mic", "X", "start over",
+        ])
+        fun `requests that name no app match nothing`(request: String) {
+            val result = handleIntent("open_app", mapOf("app_name" to request))
+
+            assertEquals(SkillResult.Failure("open_app", "Could not find app: $request"), result)
+            assertFalse(launchedClass.isCaptured)
+            verify(exactly = 0) { context.startActivity(any()) }
+        }
+
+        @ParameterizedTest(name = "\"{0}\" opens {1}")
+        @CsvSource(
+            "camera, com.sec.android.app.camera",
+            "the camera, com.sec.android.app.camera",
+            "camera app, com.sec.android.app.camera",
+            "files, com.sec.android.app.myfiles",
+            "notes, com.samsung.android.app.notes",
+            "browser, com.sec.android.app.sbrowser",
+            "music, com.google.android.apps.youtube.music",
+            "settings, com.android.settings",
+            "Gmail, com.google.android.gm",
+            "Google Maps, com.google.android.apps.maps",
+            "Link to Windows, com.microsoft.appmanager",
+            "Google Chrome, com.android.chrome",
+            "Samsung Camera, com.sec.android.app.camera",
+            "Samsung Internet, com.sec.android.app.sbrowser",
+        )
+        fun `natural requests open the matching app`(request: String, expectedPackage: String) {
+            handleIntent("open_app", mapOf("app_name" to request))
+
+            assertEquals(expectedPackage, launchedPackage.captured)
+        }
+
+        @Test
+        fun `Google Play Store opens by its package when labelled Play Store`() {
+            handleIntent("open_app", mapOf("app_name" to "Google Play Store"))
+
+            assertEquals("com.android.vending", launchedPackage.captured)
+        }
+
+        @Test
+        fun `Google Play Store opens when the label already says Google Play Store`() {
+            installed(app("com.android.vending", "Google Play Store"))
+
+            handleIntent("open_app", mapOf("app_name" to "Google Play Store"))
+
+            assertEquals("com.android.vending", launchedPackage.captured)
+        }
+
+        @Test
+        fun `a vendor word does not open an app from another vendor`() {
+            installed(app("com.example.maps", "Maps"))
+
+            assertNull(findLaunchIntent("google maps"))
+        }
+
+        @Test
+        fun `a miss reads the launcher list and each label once`() {
+            val camera = app("com.example.cam", "Camera")
+            installed(camera)
+
+            handleIntent("open_app", mapOf("app_name" to "the camera app zzz"))
+
+            verify(exactly = 1) { pm.queryIntentActivities(any<Intent>(), any<PackageManager.ResolveInfoFlags>()) }
+            verify(exactly = 1) { camera.loadLabel(pm) }
+        }
+
+        @Test
+        fun `calculator opens the Samsung calculator when only it is installed`() {
+            installed(app("com.sec.android.app.popupcalculator", "Calculator"))
+
+            handleIntent("open_app", mapOf("app_name" to "calculator"))
+
+            assertEquals("com.sec.android.app.popupcalculator", launchedPackage.captured)
+        }
+
+        @Test
+        fun `calculator opens the Google calculator when only it is installed`() {
+            installed(app("com.google.android.calculator", "Calculator"))
+
+            handleIntent("open_app", mapOf("app_name" to "calculator"))
+
+            assertEquals("com.google.android.calculator", launchedPackage.captured)
+        }
+
+        @Test
+        fun `exact label beats a partial label match`() {
+            installed(
+                app("com.example.campro", "Camera Pro"),
+                app("com.android.camera2", "Camera"),
+            )
+
+            findLaunchIntent("camera")
+
+            assertEquals("com.android.camera2", launchedPackage.captured)
+        }
+
+        @Test
+        fun `a package absent from the launcher query is never chosen`() {
+            // com.android.camera is installed but not in the launcher query, so it is not in the list at all.
+            installed(app("com.example.cam", "Camera Lite"))
+
+            findLaunchIntent("camera")
+
+            assertEquals("com.example.cam", launchedPackage.captured)
+        }
+
+        @Test
+        fun `equal rank prefers the shorter label`() {
+            installed(
+                app("com.example.long", "Camera Studio Plus"),
+                app("com.example.short", "Camera Go"),
+            )
+
+            findLaunchIntent("camera")
+
+            assertEquals("com.example.short", launchedPackage.captured)
+        }
+
+        @Test
+        fun `an exact full label beats a stripped lookup`() {
+            installed(
+                app("com.samsung.notes", "Notes"),
+                app("com.example.mynotes", "My Notes"),
+            )
+
+            handleIntent("open_app", mapOf("app_name" to "My Notes"))
+
+            assertEquals("com.example.mynotes", launchedPackage.captured)
+        }
+
+        @Test
+        fun `package end with a long key matches, a short key does not`() {
+            installed(app("com.sec.android.app.sbrowser", "Samsung Internet"))
+            assertNull(findLaunchIntent("net"))
+            assertNotNull(findLaunchIntent("browser"))
+        }
+
+        @Test
+        fun `no match gives Could not find app`() {
+            installed()
+
+            val result = handleIntent("open_app", mapOf("app_name" to "Camera"))
+
+            assertEquals(SkillResult.Failure("open_app", "Could not find app: Camera"), result)
+            verify(exactly = 0) { context.startActivity(any()) }
+        }
+
+        @Test
+        fun `empty key after normalising matches nothing`() {
+            assertNull(findLaunchIntent("!!!"))
+            assertFalse(launchedClass.isCaptured)
+        }
+
+        @Test
+        fun `preferred package still wins over a label match`() {
+            val launchIntent = mockk<Intent>(relaxed = true)
+            every { pm.getLaunchIntentForPackage("tv.plex.labs.plexamp") } returns launchIntent
+
+            assertEquals(launchIntent, findLaunchIntent("plexamp", "tv.plex.labs.plexamp"))
+            verify(exactly = 0) { pm.queryIntentActivities(any<Intent>(), any<PackageManager.ResolveInfoFlags>()) }
         }
     }
 }
