@@ -61,6 +61,10 @@ class ChatViewModelEmergencyCallTest : ChatViewModelTestFixture() {
         every { skillRegistry.get("make_call") } returns skill
     }
 
+    /** The draft that a send would use. */
+    private fun ChatViewModel.inputText(): String =
+        (ChatViewModel::class.java.getDeclaredField("_inputText").apply { isAccessible = true }.get(this) as MutableStateFlow<*>).value as String
+
     private fun send(vm: ChatViewModel, text: String) {
         vm.onInputChanged(text)
         vm.sendMessage()
@@ -135,6 +139,32 @@ class ChatViewModelEmergencyCallTest : ChatViewModelTestFixture() {
         assertEquals(listOf<String?>("111"), contacts)
         assertEquals("You: Call 111!\nJandal: Press call to ring 111.", vm.getConversationAsText())
         verify(exactly = 0) { inferenceEngine.cancelGeneration() }
+    }
+
+    @Test
+    fun `the keyboard's Send key while the model loads again sends only a call for help and keeps other text`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        ready.value = false
+
+        vm.onInputChanged("What's the capital of France?")
+        vm.sendCallForHelpWhileReloading()
+        advanceUntilIdle()
+        assertEquals("", vm.getConversationAsText())
+        assertEquals("What's the capital of France?", vm.inputText())
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+
+        vm.onInputChanged("Call 111!")
+        vm.sendCallForHelpWhileReloading()
+        advanceUntilIdle()
+        assertEquals(listOf<String?>("111"), contacts)
+
+        // The load ended just before the tap: an ordinary message.
+        ready.value = true
+        vm.onInputChanged("What's the capital of France?")
+        vm.sendCallForHelpWhileReloading()
+        advanceUntilIdle()
+        verify(exactly = 1) { inferenceEngine.generate(any()) }
     }
 
     @Test

@@ -1,4 +1,5 @@
-• "What's the weather in my location?" now uses where you are. Before, it could show a place in another country.
+• Jandal frees up memory about a minute after you leave it, so your other apps should run better. Your next question can take a little longer.
+• "What's the weather in my location?" now uses where you are.
 • "The day after tomorrow" sets reminders, alarms and events on the right day, not tomorrow.
 • Jandal's thinking stays closed until you tap it.
 • Calls for help work in more places, such as the welcome chat and while Jandal is busy. You press call.

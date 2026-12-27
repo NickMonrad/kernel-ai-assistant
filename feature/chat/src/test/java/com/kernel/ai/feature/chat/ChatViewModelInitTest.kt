@@ -1238,6 +1238,78 @@ class ChatViewModelInitTest {
     }
 
     @Test
+    fun `a released model loads again only when the chat itself stays on screen`() = runTest(dispatcher) {
+        // #3264: the "Hey Jandal" pop-up opens the app over a chat left behind. A timer needs no model.
+        val ready = MutableStateFlow(true)
+        val epoch = MutableStateFlow(0L)
+        val evictions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        stubEpochChat(mutableListOf(), ready, epoch, evictions)
+        coEvery { inferenceEngine.initialize(any()) } coAnswers { ready.value = true }
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+
+        viewModel.onScreenStopped(screenOff = false)
+        ready.value = false
+        evictions.emit(Unit)
+        advanceUntilIdle()
+        // The command passes over the chat on its way to Quick Actions.
+        viewModel.onScreenResumed()
+        advanceTimeBy(100)
+        viewModel.onScreenStopped(screenOff = false)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { inferenceEngine.initialize(any()) }
+
+        viewModel.onScreenResumed()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { inferenceEngine.initialize(any()) }
+    }
+
+    @Test
+    fun `a chat that was shown keeps its messages and draft while the model loads again`() = runTest(dispatcher) {
+        // #3264: the background release makes a reload common, and it takes 20 to 25 s for E-4B.
+        val ready = MutableStateFlow(true)
+        val epoch = MutableStateFlow(0L)
+        val evictions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        stubEpochChat(mutableListOf(), ready, epoch, evictions)
+        val loaded = CompletableDeferred<Unit>()
+        coEvery { inferenceEngine.initialize(any()) } coAnswers {
+            loaded.await()
+            ready.value = true
+            epoch.value += 1
+        }
+        val viewModel = createViewModel(SavedStateHandle())
+        val states = mutableListOf<ChatUiState>()
+        val collector = launch { viewModel.uiState.collect { states += it } }
+        advanceUntilIdle()
+        viewModel.onInputChanged("My name is Sam.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("and my dog is")
+        advanceUntilIdle()
+        val shown = states.last() as ChatUiState.Ready
+        assertFalse(shown.isReloadingModel)
+        assertEquals(2, shown.messages.size)
+        val before = states.size
+
+        ready.value = false
+        evictions.emit(Unit)
+        advanceTimeBy(CHAT_RELOAD_SETTLE_MS + 1)
+        runCurrent()
+
+        val reloading = states.last() as ChatUiState.Ready
+        assertTrue(reloading.isReloadingModel)
+        assertEquals(shown.messages, reloading.messages)
+        assertEquals("and my dog is", reloading.inputText)
+
+        loaded.complete(Unit)
+        advanceUntilIdle()
+        assertFalse((states.last() as ChatUiState.Ready).isReloadingModel)
+        assertTrue(states.drop(before).all { it is ChatUiState.Ready }, "the full-screen loader must not come back: $states")
+        verify(exactly = 1) { inferenceEngine.generate(any()) }
+        collector.cancel()
+    }
+
+    @Test
     fun `rare eviction replay keeps the list turn behind three long replies`() = runTest(dispatcher) {
         // #1703 review N4: a list turn plus three ~1200-character replies (about 2.2k conservative tokens) must survive
         // an eviction. The eviction replay is RARE (full-window budget), so the list must not drop.
@@ -2961,9 +3033,10 @@ class ChatViewModelInitTest {
 
         isReady.value = false
         runCurrent()
-        assertTrue(
-            observedStates.last() is ChatUiState.Loading,
-            "A later not-ready transition must show Loading, not the stale watchdog error",
+        assertEquals(
+            true,
+            (observedStates.last() as? ChatUiState.Ready)?.isReloadingModel,
+            "A later not-ready transition must keep the chat with the loading line, not show the stale watchdog error",
         )
         collector.cancel()
     }
