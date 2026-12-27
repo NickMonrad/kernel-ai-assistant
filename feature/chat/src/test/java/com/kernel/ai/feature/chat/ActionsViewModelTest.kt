@@ -130,6 +130,37 @@ class ActionsViewModelTest {
     }
 
     @Test
+    fun `8am the day after tomorrow in the alarm answer is its day (#3240)`() = runTest(dispatcher) {
+        val call = askThenReply("set alarm", "8am the day after tomorrow")
+        val day = java.time.LocalDate.now().plusDays(2).dayOfWeek.name.lowercase()
+        assertEquals(listOf("set_alarm", day, "8:00"), listOf("intent_name", "day", "time").map(call::get))
+    }
+
+    @Test
+    fun `the day after tomorrow at 7am in the alarm answer is its day (#3240)`() = runTest(dispatcher) {
+        val call = askThenReply("set alarm", "the day after tomorrow at 7am")
+        val day = java.time.LocalDate.now().plusDays(2).dayOfWeek.name.lowercase()
+        assertEquals(listOf("set_alarm", day, "7:00"), listOf("intent_name", "day", "time").map(call::get))
+    }
+
+    @Test
+    fun `8 the day after tomorrow in the alarm answer asks morning or evening and keeps the day (#3240)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers { runIntentSkill.takeIf { firstArg<String>() == "run_intent" } }
+        viewModel.executeAction("set alarm")
+        advanceUntilIdle()
+        viewModel.onSlotReply("8 the day after tomorrow")
+        advanceUntilIdle()
+        assertEquals("Morning or evening?", viewModel.pendingSlot.value?.request?.promptMessage)
+        assertTrue(runIntentSkill.calls.isEmpty())
+
+        viewModel.onSlotReply("morning")
+        advanceUntilIdle()
+        val day = java.time.LocalDate.now().plusDays(2).dayOfWeek.name.lowercase()
+        assertEquals(listOf(day, "08:00"), listOf("day", "time").map(runIntentSkill.calls.single().arguments::get))
+    }
+
+    @Test
     fun `a typed remember sentence drops the open Which list question and runs as save_memory (#2551)`() = runTest(dispatcher) {
         val runIntentSkill = CapturingRunIntentSkill()
         every { skillRegistry.get(any()) } answers {

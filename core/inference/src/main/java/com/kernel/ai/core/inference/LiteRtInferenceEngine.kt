@@ -1,6 +1,7 @@
 package com.kernel.ai.core.inference
 
 import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.PowerManager
@@ -1110,6 +1111,21 @@ class LiteRtInferenceEngine @Inject constructor(
      */
     private var float32MarkerWrittenThisProcess = false
 
+    /**
+     * #3264: a FLOAT32 engine survived in this process. Later loads write no marker: reloads are common since the background
+     * release, and Android killing the cached app soon after one would read as a FLOAT32 init that died.
+     */
+    @Volatile
+    private var float32ProvenThisProcess = false
+
+    /** #3264: [releaseForMemoryPressure] released an engine in this process, so a later load is a reload. */
+    @Volatile
+    private var releasedThisProcess = false
+
+    @Volatile
+    override var isLockedReload = false
+        private set
+
     /** The model currently loaded by the engine, from the resolved [initialize] config. */
     override val loadedModelPath: String? get() = chatConfig?.modelPath
 
@@ -1403,7 +1419,10 @@ class LiteRtInferenceEngine @Inject constructor(
                 // the main thread.
                 InferenceLoadingService.start(context)
                 try {
-                    withContext(LlmDispatcher) {
+                    // #3264: a started load runs to its end, even if the caller is cancelled. The native load cannot be
+                    // interrupted, so a chat closed during it used to throw away about 16 s of loading, and the next chat
+                    // started from zero. Now the next caller waits behind the mutex and finds the engine ready.
+                    withContext(LlmDispatcher + NonCancellable) {
                         closeUnreadyNativeState()
                         // GPU hardware is suspended when the screen is off; delay init until screen is on.
                         if (!waitForScreenInteractive()) {
@@ -1488,6 +1507,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
                         gpuResetCount = 0
                         nativeBroken = false
+                        isLockedReload = created.reason == EngineInitReason.LOCKED_RELOAD
                         _isReady.value = true
                         activeEngineActivation = created.activation
 
@@ -1789,6 +1809,7 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun shutdown() {
         withContext(LlmDispatcher) {
             _isReady.value = false
+            isLockedReload = false
             _isGenerating.value = false
             // #2665 MEDIUM: the survival timer and proof state belong to the engine being shut down.
             killGuardSurvivalJob?.cancel()
@@ -1823,7 +1844,7 @@ class LiteRtInferenceEngine @Inject constructor(
     override fun releaseForMemoryPressure() {
         if (!_isReady.value) return // Already unloaded — nothing to do
         if (_isGenerating.value) return // Don't interrupt active generation
-        // #2674 LOW-4: the LOW_POWER timer and onTrimMemory can both call this. Hold generationMutex across the
+        // #2674 LOW-4: the background timer and onTrimMemory can both call this. Hold generationMutex across the
         // flip, so a generation cannot start between the checks and the flip, and claim the ready flag with a
         // compare-and-set, so only one caller tears the engine down.
         if (!generationMutex.tryLock()) {
@@ -1839,6 +1860,8 @@ class LiteRtInferenceEngine @Inject constructor(
                 return
             }
             if (!_isReady.compareAndSet(true, false)) return // Another caller already claimed the release
+            releasedThisProcess = true
+            isLockedReload = false
             _isGenerating.value = false
         } finally {
             generationMutex.unlock()
@@ -1846,26 +1869,32 @@ class LiteRtInferenceEngine @Inject constructor(
         _evictionEvents.tryEmit(Unit) // Notify observers before async teardown
         _conversationEpoch.update { it + 1 }
         CoroutineScope(LlmDispatcher + SupervisorJob()).launch {
-            // #2665 MEDIUM: cancel the survival timer and reset the proof state with the engine,
-            // before the teardown suspends on the native closes.
-            killGuardSurvivalJob?.cancel()
-            // L1 (#2665): the release cancels the survival timer before the M3 proof completes.
-            // The process was healthy enough to handle the release, so a later cached-process kill
-            // is not an FP32-init kill: clear the marker but keep the back-off retries.
-            if (killGuardFloat32ProofPending) {
-                persistFloat32KillGuard(float32KillGuardOnRelease(readFloat32KillGuardState()))
+            // #3264: under initializationMutex, so a user who comes back at this moment cannot start a load between the
+            // flag above and this teardown. If a load did get in first, it closed the old engine itself
+            // (closeUnreadyNativeState), and the engine here is the new one: leave it alone.
+            initializationMutex.withLock {
+                if (_isReady.value) return@withLock
+                // #2665 MEDIUM: cancel the survival timer and reset the proof state with the engine,
+                // before the teardown suspends on the native closes.
+                killGuardSurvivalJob?.cancel()
+                // L1 (#2665): the release cancels the survival timer before the M3 proof completes.
+                // The process was healthy enough to handle the release, so a later cached-process kill
+                // is not an FP32-init kill: clear the marker but keep the back-off retries.
+                if (killGuardFloat32ProofPending) {
+                    persistFloat32KillGuard(float32KillGuardOnRelease(readFloat32KillGuardState()))
+                }
+                killGuardFloat32ProofPending = false
+                activeEngineActivation = null
+                val conv = detachConversation()
+                safeCancel(conv)
+                safeClose(conv, "conversation")
+                safeClose(engine, "engine")
+                installedConfig = null
+                engine = null
+                _activeBackend.value = null
+                chatConfig = null
+                Log.i(TAG, "Engine released due to memory pressure")
             }
-            killGuardFloat32ProofPending = false
-            activeEngineActivation = null
-            val conv = detachConversation()
-            safeCancel(conv)
-            safeClose(conv, "conversation")
-            safeClose(engine, "engine")
-            installedConfig = null
-            engine = null
-            _activeBackend.value = null
-            chatConfig = null
-            Log.i(TAG, "Engine released due to memory pressure")
         }
     }
 
@@ -3338,6 +3367,10 @@ class LiteRtInferenceEngine @Inject constructor(
         if (killGuardActive) {
             Log.w(TAG, "Previous FLOAT32 init did not reach READY — using default precision (#2665)")
         }
+        // The lock state is read here, at load time. An engine that is loaded or loading keeps its precision.
+        val lockedReload = isLockedReload(tier, hardwareProfile.totalRamBytes, releasedThisProcess) {
+            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        }
         val attempts = planEngineAttempts(
             config.backendType,
             availMem,
@@ -3345,6 +3378,7 @@ class LiteRtInferenceEngine @Inject constructor(
             float32MinAvailMem = float32MinAvailMem,
             debugOverride = debugOverride != null,
             float32PreviousInitDied = killGuardActive,
+            lockedReload = lockedReload,
         )
 
         val gpuSkipped = config.backendType != BackendType.CPU && attempts.none { it.backend == BackendType.GPU }
@@ -3421,9 +3455,10 @@ class LiteRtInferenceEngine @Inject constructor(
 
     /**
      * Marks the start of a FLOAT32 init (#2665). commit(), not apply(): the marker must reach disk
-     * before a possible lmkd kill, which leaves no exception behind.
+     * before a possible lmkd kill, which leaves no exception behind. Not written once this process has proven FLOAT32 (#3264).
      */
     private fun markFloat32InitStarted() {
+        if (float32ProvenThisProcess) return
         float32MarkerWrittenThisProcess = true
         val editor = context.getSharedPreferences(FLOAT32_KILL_GUARD_PREFS, Context.MODE_PRIVATE).edit()
         editor.putBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, true)
@@ -3452,6 +3487,7 @@ class LiteRtInferenceEngine @Inject constructor(
     private fun clearFloat32KillGuardProof() {
         if (!killGuardFloat32ProofPending) return
         killGuardFloat32ProofPending = false
+        float32ProvenThisProcess = true
         // L1: a successful FLOAT32 run resets the back-off retries with the marker.
         persistFloat32KillGuard(float32KillGuardSurvived())
     }

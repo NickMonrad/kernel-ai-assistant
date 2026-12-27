@@ -1,5 +1,7 @@
 package com.kernel.ai.core.inference
 
+import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.content.ContentResolver
 import android.content.Context
 import android.content.SharedPreferences
@@ -208,9 +210,9 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         initJob.join()
 
         assertTrue(initJob.isCancelled)
-        // M1: a cancel is not a kill, but the active guard must survive it.
+        // M1: the active guard survives a cancelled caller. The load itself ran to READY (#3264), so it counts as a clean launch.
         assertEquals(true, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED])
-        verify(exactly = 0) { editor.apply() }
+        assertEquals(1, killGuardStore[FLOAT32_KILL_GUARD_CLEAN_LAUNCHES])
     }
 
     @Test
@@ -346,6 +348,165 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
     }
 
     @Test
+    fun `a kill soon after a reload does not guard the next launch once FLOAT32 was proven in the process`() = runBlocking {
+        // #3264: reply, release in the background, return (reload), leave again, Android kills the cached app.
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
+        every { anyConstructed<Engine>().createConversation(any()) } returns conversation
+        every {
+            conversation.sendMessageAsync(any<Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        } answers { callbacks.trySend(secondArg<MessageCallback>()).getOrThrow() }
+        engine.initialize(testConfig())
+        assertEquals(true, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED])
+        val results = async { engine.generate("hello").toList() }
+        nextCallback().onDone()
+        withTimeout(5_000) { results.await() }
+
+        engine.releaseForMemoryPressure()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && getPrivateField(engine, "engine") != null) Thread.sleep(25)
+        assertEquals(null, getPrivateField(engine, "engine"), "the teardown must release the engine")
+        engine.initialize(testConfig())
+        assertTrue(engine.isReady.value)
+        assertEquals(false, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED], "the reload must not write the marker again")
+
+        // The process dies here: a new engine on the same prefs is the next launch.
+        val mark = mark()
+        val nextLaunch = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        nextLaunch.float32KillGuardSurvivalOverrideMs = 3_600_000L
+        nextLaunch.initialize(testConfig())
+        val ready = readyLineSince(mark)
+        assertTrue(ready.contains("activation=FLOAT32"), ready)
+        // Launch-kill-launch protection stays: the new process has proven nothing yet, so it writes the marker.
+        assertEquals(true, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED])
+    }
+
+    @Test
+    fun `S21 lock screen, cold start exact, locked reload at default precision, unlocked reload exact again`() = runTest {
+        var locked = true
+        s21 { locked }
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
+
+        val cold = mark()
+        engine.initialize(testConfig())
+        assertTrue(readyLineSince(cold).contains("activation=FLOAT32"), "a cold start stays exact, also on a locked phone")
+
+        // A question before any release: the loaded engine stays.
+        engine.initialize(testConfig())
+        verify(exactly = 1) { anyConstructed<Engine>().initialize() }
+
+        releaseAndAwait(engine)
+        val guard = killGuardStore.toMap()
+        val lockedReload = mark()
+        engine.initialize(testConfig())
+        val ready = readyLineSince(lockedReload)
+        assertTrue(ready.contains("activation=DEFAULT"), ready)
+        assertTrue(ready.contains("reason=LOCKED_RELOAD"), ready)
+        verify { Log.i("KernelAI", match { "activation=default reason=locked reload" in it }) }
+        assertEquals(guard, killGuardStore, "the kill guard must not change")
+        verify(exactly = 1) { editor.commit() } // the cold start only
+
+        // Unlocking keeps the engine. The next release and an unlocked reload go back to FLOAT32.
+        locked = false
+        engine.initialize(testConfig())
+        verify(exactly = 2) { anyConstructed<Engine>().initialize() }
+        releaseAndAwait(engine)
+        val unlockedReload = mark()
+        engine.initialize(testConfig())
+        assertTrue(readyLineSince(unlockedReload).contains("activation=FLOAT32"))
+    }
+
+    @Test
+    fun `isLockedReload is set before ready for a locked reload only, and cleared on release and shutdown`() = runBlocking {
+        var locked = true
+        s21 { locked }
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
+        // What a job sees at the moment the engine turns ready.
+        val atReady = mutableListOf<Boolean>()
+        val watcher = launch(Dispatchers.Unconfined) { engine.isReady.collect { if (it) atReady += engine.isLockedReload } }
+
+        engine.initialize(testConfig()) // cold start
+        releaseAndAwait(engine)
+        engine.initialize(testConfig()) // locked reload
+        assertTrue(engine.isLockedReload)
+        releaseAndAwait(engine)
+        assertEquals(false, engine.isLockedReload)
+        engine.initialize(testConfig()) // locked reload
+        engine.shutdown()
+        assertEquals(false, engine.isLockedReload)
+        locked = false
+        engine.initialize(testConfig()) // unlocked reload
+        watcher.cancel()
+
+        assertEquals(listOf(false, true, true, false), atReady)
+    }
+
+    @Test
+    fun `a default precision load for short memory is not a locked reload`() = runTest {
+        s21 { true }
+        val activityManager = mockk<ActivityManager>()
+        every { activityManager.getMemoryInfo(any()) } answers { firstArg<ActivityManager.MemoryInfo>().availMem = 3L shl 30 }
+        every { context.getSystemService(Context.ACTIVITY_SERVICE) } returns activityManager
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.initialize(testConfig())
+        releaseAndAwait(engine)
+
+        val mark = mark()
+        engine.initialize(testConfig())
+        assertTrue(readyLineSince(mark).contains("reason=MEMORY_SHORT"))
+        assertEquals(false, engine.isLockedReload)
+    }
+
+    @Test
+    fun `a locked reload leaves an active kill guard set and does not count as a clean launch`() = runTest {
+        s21 { true }
+        seedGuard()
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.initialize(testConfig()) // guarded: counts the one clean launch
+        releaseAndAwait(engine)
+        val guard = killGuardStore.toMap()
+        assertEquals(true, guard[FLOAT32_KILL_GUARD_INIT_STARTED])
+
+        val mark = mark()
+        engine.initialize(testConfig())
+        assertTrue(readyLineSince(mark).contains("reason=LOCKED_RELOAD"))
+        assertEquals(guard, killGuardStore)
+    }
+
+    @Test
+    fun `a load already running at FLOAT32 keeps its precision when the phone locks`() = runTest {
+        var locked = false
+        s21 { locked }
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
+        engine.initialize(testConfig())
+        releaseAndAwait(engine)
+
+        val entered = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        every { anyConstructed<Engine>().initialize() } answers {
+            entered.countDown()
+            finish.await()
+        }
+        val mark = mark()
+        val reload = launch { engine.initialize(testConfig()) }
+        val question = try {
+            assertTrue(withContext(Dispatchers.IO) { entered.await(5, TimeUnit.SECONDS) })
+            locked = true
+            async { engine.initialize(testConfig()) }
+        } finally {
+            finish.countDown()
+        }
+        reload.join()
+        question.await()
+
+        assertTrue(readyLineSince(mark).contains("activation=FLOAT32"))
+        verify(exactly = 2) { anyConstructed<Engine>().initialize() } // the cold start and one reload
+    }
+
+    @Test
     fun `a stale survival timer from a previous engine does not clear the new engine's marker`() = runBlocking {
         val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
         engine.float32KillGuardSurvivalOverrideMs = 100
@@ -458,6 +619,28 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         verify(exactly = 1) { editor.commit() }
         assertEquals(false, killGuardStore[FLOAT32_KILL_GUARD_INIT_STARTED])
         assertEquals(1, killGuardStore[FLOAT32_KILL_GUARD_RETRIES])
+    }
+
+    /** The S21: MID_RANGE, 8 GB, enough free memory for FLOAT32. */
+    private fun s21(locked: () -> Boolean) {
+        every { hardwareProfileDetector.profile } returns HardwareProfile(
+            tier = HardwareTier.MID_RANGE,
+            totalRamBytes = 7_550_726_144L,
+            socManufacturer = "Samsung",
+            socModel = "Exynos 2100",
+            recommendedBackend = BackendType.GPU,
+        )
+        val keyguard = mockk<KeyguardManager>()
+        every { keyguard.isKeyguardLocked } answers { locked() }
+        every { context.getSystemService(KeyguardManager::class.java) } returns keyguard
+    }
+
+    /** The teardown is fire-and-forget on LlmDispatcher; waits for it to release the engine. */
+    private fun releaseAndAwait(engine: LiteRtInferenceEngine) {
+        engine.releaseForMemoryPressure()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && getPrivateField(engine, "engine") != null) Thread.sleep(25)
+        assertEquals(null, getPrivateField(engine, "engine"), "the teardown must release the engine")
     }
 
     /** Seeds the store as if a previous launch had committed the FLOAT32 marker on version 42. */

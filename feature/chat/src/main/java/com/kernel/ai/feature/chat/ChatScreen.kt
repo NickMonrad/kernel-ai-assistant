@@ -232,6 +232,7 @@ internal fun shouldKeepChatScreenAwake(
     is ChatUiState.ModelsNotReady -> false
     is ChatUiState.Ready ->
         uiState.isLoadingModel ||
+            uiState.isReloadingModel ||
             uiState.isGenerating ||
             plannerActivity?.state == MealPlannerActivityState.WORKING ||
             voiceMode == ChatViewModel.VoiceMode.BackAndForth ||
@@ -626,6 +627,7 @@ fun ChatScreen(
                 onInputChanged = viewModel::onInputChanged,
                 onSend = viewModel::sendMessage,
                 onSendWhileGenerating = viewModel::sendCallForHelpWhileGenerating,
+                onSendWhileReloading = viewModel::sendCallForHelpWhileReloading,
                 onCancel = viewModel::cancelGeneration,
                 onResponseFeedbackVisible = viewModel::logFirstVisibleResponseFeedback,
                 onFirstThinkingTextVisible = viewModel::logFirstVisibleThinkingText,
@@ -927,6 +929,7 @@ private fun ChatContent(
     onInputChanged: (String) -> Unit,
     onSend: () -> Unit,
     onSendWhileGenerating: () -> Unit,
+    onSendWhileReloading: () -> Unit,
     onCancel: () -> Unit,
     onStopVoicePlayback: () -> Unit,
     onBack: () -> Unit,
@@ -1128,7 +1131,7 @@ private fun ChatContent(
                                 bubbleThemeAssistantColor = state.bubbleThemeAssistantColor,
                             )
                         }
-                        if (state.isLoadingModel) {
+                        if (state.isLoadingModel && !state.isReloadingModel) {
                             item(key = "model-loading-indicator") {
                                 Column(
                                     modifier = Modifier
@@ -1262,6 +1265,9 @@ private fun ChatContent(
                 }
             }
 
+            if (state.isReloadingModel) {
+                ModelReloadingNotice()
+            }
             if (!isArchived && showExternalDraftNotice) {
                 ExternalDraftNotice(onDiscard = onDiscardExternalDraft)
             }
@@ -1271,6 +1277,7 @@ private fun ChatContent(
                     textRevision = state.inputTextReplacementRevision,
                     replacementText = state.inputTextReplacementText,
                     isGenerating = state.isGenerating,
+                    isReloadingModel = state.isReloadingModel,
                     voiceCaptureState = voiceCaptureState,
                     voiceInputLevel = voiceInputLevel,
                     micHintVisible = micHintVisible,
@@ -1281,6 +1288,7 @@ private fun ChatContent(
                     onSmartReplySelected = onPlannerSmartReplySelected,
                     onSend = onSend,
                     onSendWhileGenerating = onSendWhileGenerating,
+                    onSendWhileReloading = onSendWhileReloading,
                     onCancel = onCancel,
                     onStartVoiceInput = onStartVoiceInput,
                     onStartBackAndForthVoiceInput = onStartBackAndForthVoiceInput,
@@ -1741,12 +1749,40 @@ internal fun rememberChatComposerDraft(
     return draftValue
 }
 
+/** #3264: a disabled control says why to TalkBack while the model loads again. */
+private fun Modifier.waitsForModel(reloading: Boolean): Modifier =
+    if (reloading) semantics { stateDescription = "Waiting for the model to load" } else this
+
+/** #3264: the small loading line above the composer while a chat that is already open gets its model back. */
 @Composable
-private fun InputBar(
+internal fun ModelReloadingNotice() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            .testTag("chat_model_reloading"),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PauaLoadingRing(size = 14.dp, strokeWidth = 2.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "Loading the model. You can read and type while you wait.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+internal fun InputBar(
     text: String,
     textRevision: Long,
     replacementText: String,
     isGenerating: Boolean,
+    isReloadingModel: Boolean,
     voiceCaptureState: ChatViewModel.VoiceCaptureState,
     voicePlaybackState: ChatViewModel.VoicePlaybackState,
     voiceMode: ChatViewModel.VoiceMode?,
@@ -1757,6 +1793,7 @@ private fun InputBar(
     onSmartReplySelected: (MealPlannerSuggestion) -> Unit,
     onSend: () -> Unit,
     onSendWhileGenerating: () -> Unit,
+    onSendWhileReloading: () -> Unit,
     onCancel: () -> Unit,
     onStartVoiceInput: () -> Unit,
     onStartBackAndForthVoiceInput: () -> Unit,
@@ -2001,7 +2038,7 @@ private fun InputBar(
                 ) {
                     var draftValue by rememberChatComposerDraft(text, textRevision, replacementText, onTextChanged)
                     val draftText = draftValue.text
-                    val sendEnabled = draftText.isNotBlank()
+                    val sendEnabled = draftText.isNotBlank() && !isReloadingModel
                     val showControlRow =
                         draftText.isBlank() ||
                             voiceCaptureState != ChatViewModel.VoiceCaptureState.Idle ||
@@ -2057,10 +2094,14 @@ private fun InputBar(
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Surface(
                                             onClick = onStartVoiceInput,
+                                            enabled = !isReloadingModel,
                                             shape = RoundedCornerShape(18.dp),
                                             color = MaterialTheme.colorScheme.primaryContainer,
                                             tonalElevation = 1.dp,
-                                            modifier = Modifier.testTag("chat_voice_start"),
+                                            modifier = Modifier
+                                                .testTag("chat_voice_start")
+                                                .waitsForModel(isReloadingModel)
+                                                .graphicsLayer { alpha = if (isReloadingModel) 0.38f else 1f },
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -2083,7 +2124,10 @@ private fun InputBar(
 
                                         OutlinedButton(
                                             onClick = onStartBackAndForthVoiceInput,
-                                            modifier = Modifier.testTag("chat_voice_start_loop"),
+                                            enabled = !isReloadingModel,
+                                            modifier = Modifier
+                                                .testTag("chat_voice_start_loop")
+                                                .waitsForModel(isReloadingModel),
                                         ) {
                                             Icon(
                                                 Icons.Default.Repeat,
@@ -2169,7 +2213,16 @@ private fun InputBar(
                     // Voice/TTS stop uses separate Close-icon surfaces elsewhere.
                     // Visual distinction: Stop icon + errorContainer background
                     // vs the plain Close-icon IconButtons used for voice stops.
-                    keyboardActions = KeyboardActions(onSend = { if (sendEnabled) { if (isGenerating) onSendWhileGenerating() else onSend() } }),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            when {
+                                draftText.isBlank() -> Unit
+                                isReloadingModel -> onSendWhileReloading()
+                                isGenerating -> onSendWhileGenerating()
+                                else -> onSend()
+                            }
+                        },
+                    ),
                     trailingIcon = {
                         if (isGenerating) {
                             Surface(
@@ -2189,7 +2242,10 @@ private fun InputBar(
                             }
                             } else {
                                 IconButton(
-                                    modifier = Modifier.padding(end = 10.dp),
+                                    modifier = Modifier
+                                        .padding(end = 10.dp)
+                                        .testTag("chat_send")
+                                        .waitsForModel(isReloadingModel),
                                     onClick = onSend,
                                     enabled = sendEnabled,
                                 ) {

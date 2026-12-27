@@ -325,6 +325,28 @@ class LiteRtInferenceEngineRebuildTest {
     }
 
     @Test
+    fun `a load that gets in before the teardown keeps its engine`() = runBlocking {
+        // #3264: the user comes back at the moment of the background release. The load that starts then owns the engine.
+        setReady()
+        val ready = inferenceEngine.javaClass.getDeclaredField("_isReady").apply { isAccessible = true }
+            .get(inferenceEngine) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
+        val initMutex = inferenceEngine.javaClass.getDeclaredField("initializationMutex").apply { isAccessible = true }
+            .get(inferenceEngine) as kotlinx.coroutines.sync.Mutex
+
+        initMutex.lock() // the load is running
+        inferenceEngine.releaseForMemoryPressure()
+        withContext(LlmDispatcher) { } // the teardown has started and waits for the load
+        verify(exactly = 0) { engineFake.close() }
+        ready.value = true // the load finished with a new engine
+        initMutex.unlock()
+        withContext(LlmDispatcher) { }
+        withContext(LlmDispatcher) { }
+
+        verify(exactly = 0) { engineFake.close() }
+        assertTrue(inferenceEngine.isReady.value)
+    }
+
+    @Test
     fun `a release that read ready before another caller flipped it does not tear down again (#2674 LOW-4)`() = runBlocking {
         setReady()
         @Suppress("UNCHECKED_CAST")

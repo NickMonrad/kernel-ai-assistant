@@ -168,7 +168,10 @@ Return only standalone memory sentences, one per line, with no bullets or number
          */
         data class Settled(val generated: Boolean) : Step
 
-        /** The engine could not run the one-shot (busy, not ready, service refused). The chat stays eligible. */
+        /**
+         * The engine could not run the one-shot (busy, not ready, service refused), or it is less exact right now
+         * ([InferenceEngine.isLockedReload]). The chat stays eligible.
+         */
         data object Deferred : Step
 
         /** The run timed out or failed. The chat stays eligible and counts toward [MAX_FAILED_ATTEMPTS]. */
@@ -195,6 +198,8 @@ Return only standalone memory sentences, one per line, with no bullets or number
      * Settled and failed chats go into [tried]. Deferred ones do not, so a later batch retries them.
      * [runBudget] caps the runs left for the whole catch-up (battery rule); null means no cap.
      *
+     * @param releaseDue read before each chat: true ends the batch, because the model is about to be freed (#3264). The chat
+     *   being summarised finishes first.
      * @param tried chats already tried in this catch-up. The caller keeps the same set across batches and clears it only
      *   when the gate closes.
      */
@@ -203,6 +208,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
         excludeConversationIds: Set<String> = emptySet(),
         tried: MutableSet<String> = mutableSetOf(),
         runBudget: Int? = null,
+        releaseDue: () -> Boolean = { false },
     ): CatchUpBatch = distilLock.withLock {
         val candidates = eligibleCandidates(excludeConversationIds)
         CatchUpLog.sink(sweepStartedLine(candidates.size))
@@ -211,6 +217,10 @@ Return only standalone memory sentences, one per line, with no bullets or number
         var result = CatchUpResult.CaughtUp
         for (candidate in candidates) {
             if (candidate.id in tried) continue
+            if (releaseDue()) {
+                result = CatchUpResult.ReleaseDue
+                break
+            }
             if (generated >= batchLimit) {
                 result = if (runBudget != null && generated >= runBudget) CatchUpResult.CapReached else CatchUpResult.MoreToDo
                 break
@@ -253,10 +263,16 @@ Return only standalone memory sentences, one per line, with no bullets or number
         CatchUpResult.CaughtUp -> "every chat was tried"
         CatchUpResult.MoreToDo -> "batch limit of $batchLimit runs reached"
         CatchUpResult.Deferred -> "engine busy, not ready or refused"
+        CatchUpResult.ReleaseDue -> "the model is about to be freed"
         CatchUpResult.CapReached -> "battery run cap reached for this catch-up"
     }
 
     private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?, updatedAt: Long? = null): Step {
+        // #3264: a memory is permanent and the chat is then marked done, so a wrong number would stay. Wait for exact precision.
+        if (inferenceEngine.isLockedReload) {
+            Log.i(TAG, "Episodic distillation deferred for $conversationId: engine reloaded at default precision while locked")
+            return Step.Deferred
+        }
         try {
             // Read before the messages: a forget that runs during this run makes the store discard it (#2939).
             val forgetEpochAtRead = memoryRepository.forgetEpoch()
@@ -588,7 +604,13 @@ $notes
             return Reply.Halted(Step.Failed)
         }
         return when (outcome) {
-            is OneShotOutcome.Completed -> Reply.Text(outcome.text)
+            // Read again after the call (#3264): a chat closed while a locked reload was loading passed the check in distilOne.
+            is OneShotOutcome.Completed -> if (inferenceEngine.isLockedReload) {
+                Log.i(TAG, "Episodic distillation deferred for $conversationId: summary made at default precision while locked")
+                Reply.Halted(Step.Deferred)
+            } else {
+                Reply.Text(outcome.text)
+            }
             OneShotOutcome.TimedOut -> {
                 Log.w(TAG, "Episodic distillation timed out for $conversationId")
                 recordFailure(conversationId)

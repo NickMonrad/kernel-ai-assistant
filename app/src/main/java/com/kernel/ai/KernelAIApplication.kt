@@ -61,7 +61,6 @@ import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
 import com.kernel.ai.core.voice.kokoro.KokoroChatModelState
 import com.kernel.ai.core.voice.kokoro.KokoroSetup
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
@@ -114,9 +113,6 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var episodicDistillationUseCase: EpisodicDistillationUseCase
     @Inject lateinit var thermalGovernor: ThermalGovernor
     @Inject lateinit var backgroundEngineReleaseCoordinator: BackgroundEngineReleaseCoordinator
-
-    /** True while the sweep's own generation runs. That generation is excluded from user-activity gating (#2499). */
-    private val episodicSweepRunning = MutableStateFlow(false)
 
     /** The current catch-up's tried chats and battery run count (#3069). Cleared when the sweep gate closes. */
     private val catchUp = CatchUpState()
@@ -295,7 +291,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
         // 20 s, and either the app is in the background or no chat screen is open. Heat and Battery Saver skip it. A user
         // action cancels a running sweep. The sweep's own generation does not count as user activity, so it never re-arms.
         if (shouldStartNormalBackgroundWork) {
-            val userGenerating = combine(inferenceEngine.isGenerating, episodicSweepRunning) { generating, sweeping ->
+            val userGenerating = combine(inferenceEngine.isGenerating, backgroundEngineReleaseCoordinator.catchUpRunning) { generating, sweeping ->
                 generating && !sweeping
             }
             val heatState = combine(batteryState(), thermalGovernor.tier) { battery, tier -> battery to tier }
@@ -332,16 +328,18 @@ class KernelAIApplication : Application(), Configuration.Provider {
                 charging = batteryState().map { it.charging }.distinctUntilChanged(),
                 sweep = {
                     // Batches run back to back until the catch-up is finished, with the idle pause between them (#3069).
-                    // The battery cap applies only while unplugged. episodicSweepRunning is true only inside a batch.
+                    // The battery cap applies only while unplugged. catchUpRunning is true only inside a batch.
                     val result = sweepUntilCaughtUp(
                         state = catchUp,
                         maxRuns = { if (batteryState().first().charging) null else EPISODIC_SWEEP_UNPLUGGED_RUNS },
-                        running = { episodicSweepRunning.value = it },
+                        running = { backgroundEngineReleaseCoordinator.catchUpRunning.value = it },
                     ) { runBudget ->
                         episodicDistillationUseCase.sweepBatch(
                             excludeConversationIds = EpisodicSweepActivity.openConversationIds(),
                             tried = catchUp.tried,
                             runBudget = runBudget,
+                            // #3264: the model is freed on time after the app is left. The rest waits for the next load.
+                            releaseDue = { backgroundEngineReleaseCoordinator.isReleaseDue },
                         )
                     }
                     result == CatchUpResult.CaughtUp
@@ -369,8 +367,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
             },
             loadChatModel = { chatModelLoader.ensureLoaded().toKokoroChatModelState() },
         )
-        // #2674: on LOW_POWER devices, release the inference engine promptly when the app leaves the
-        // foreground, so background anonymous RSS + swap stays under the 1 GB limit. No-op on other tiers.
+        // #2674, #3264: release the inference engine a set time after the app leaves the foreground, on every tier.
         backgroundEngineReleaseCoordinator.start()
         // Speed gate (#2370): the Sherpa speed measurement runs only while the app is in the foreground. The controller is built
         // on the first foreground change, so a process started for boot or the wake word does not build it.
@@ -395,10 +392,9 @@ class KernelAIApplication : Application(), Configuration.Provider {
      * switches to another app. Releasing here would wipe the KV cache and destroy conversation
      * context on every app switch — not a memory emergency, just a visibility change.
      *
-     * LOW_POWER background release (#2674): this path is not the only background release. On LOW_POWER
-     * devices [BackgroundEngineReleaseCoordinator] releases the engine on its own timer once the app has
-     * been backgrounded with the engine ready and idle for LOW_POWER_BACKGROUND_RELEASE_DELAY_MS. It does
-     * not wait for BACKGROUND (40+). FLAGSHIP and MID_RANGE have no timer and rely on this path alone.
+     * This path is not the only background release (#2674, #3264). [BackgroundEngineReleaseCoordinator] releases the engine
+     * on its own timer once the app has been backgrounded with the engine ready and idle, and does not wait for
+     * BACKGROUND (40+), which can come late or never.
      * Both paths call the same [InferenceEngine.releaseForMemoryPressure]. Overlap is safe: the engine claims
      * its ready flag with a compare-and-set under generationMutex (LOW-4, #2674), so only one caller tears
      * the engine down, and the other is a no-op.

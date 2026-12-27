@@ -110,6 +110,9 @@ enum class EngineInitReason {
 
     /** The previous FLOAT32 init never reached READY (a possible lmkd kill); this launch used default precision (#2665). */
     FLOAT32_PREVIOUS_INIT_DIED,
+
+    /** #3264: loaded again after a release while the phone was locked, at default precision to fit in 8 GB. */
+    LOCKED_RELOAD,
     OTHER,
 }
 
