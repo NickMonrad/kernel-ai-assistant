@@ -104,6 +104,10 @@ object EmergencyCall {
         return null
     }
 
+    /** #3127: who [text] says to call, when a call verb stands directly before an emergency number or service. */
+    fun calledTarget(text: String): String? =
+        CALL_ANYWHERE_RE.findAll(text).firstNotNullOfOrNull { target(text.substring(it.range.last + 1)) }
+
     /** The target when [text] itself starts with the emergency call. */
     fun commandAtStart(text: String): String? = CALL_RE.matchEntire(withoutLeads(text))?.let { target(it.groupValues[1]) }
 

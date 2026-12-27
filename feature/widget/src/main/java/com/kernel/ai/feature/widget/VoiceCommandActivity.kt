@@ -54,8 +54,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.collectAsState
 import android.view.HapticFeedbackConstants
 import com.kernel.ai.core.voice.MicHintPolicy
-import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
-import com.kernel.ai.core.voice.SILENCE_MESSAGES
+import com.kernel.ai.core.voice.isSilenceError
 import com.kernel.ai.core.voice.VoiceInputPreferences
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
@@ -74,13 +73,16 @@ import com.kernel.ai.core.ui.voice.VoiceErrorAction
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.memory.prefs.USE_SYSTEM_COLORS_DEFAULT
 import com.kernel.ai.core.voice.VoiceCaptureMode
+import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.stopListening
 import com.kernel.ai.core.voice.cancelListening
 import com.kernel.ai.core.voice.startListening
+import com.kernel.ai.core.voice.handOffBlocksRetry
 import com.kernel.ai.core.voice.latestNoticeFor
+import com.kernel.ai.core.voice.logRestartCue
 import com.kernel.ai.core.voice.noticesFor
 import com.kernel.ai.core.voice.VoiceRecovery
 import com.kernel.ai.core.voice.VoiceRefusal
@@ -174,7 +176,7 @@ fun lockedAnswerAccepted(requested: Boolean, token: Long): Boolean = requested &
  */
 internal fun lockedAnswerIsSilence(event: VoiceInputEvent): Boolean = when (event) {
     is VoiceInputEvent.Error ->
-        event.category == NO_SPEECH_WINDOW_EXHAUSTED || event.message in SILENCE_MESSAGES
+        isSilenceError(event.category, event.message)
     // #2865: a promoted partial that is not a yes or no is a cut-off command, so it is silence here too.
     is VoiceInputEvent.Transcript -> event.text.isBlank() ||
         (event.fromPartial && !LockedActionPolicy.isYes(event.text) && !LockedActionPolicy.isNo(event.text))
@@ -206,6 +208,13 @@ internal fun lockedAnswerSilenceReAsk(
     remainingHoldMs: Long,
 ): Boolean = lockedAnswer && !alreadyReAsked && !handedOff &&
     remainingHoldMs >= LOCKED_ANSWER_REASK_MIN_HOLD_MS && lockedAnswerIsSilence(event)
+
+/**
+ * Whether the overlay says "Sorry, I didn't catch that" and listens once more (#2070, #2241). Never for a locked answer, which has
+ * its own rule ([lockedAnswerSilenceReAsk]), and never after a hand-off that heard words ([handedOff], #2944).
+ */
+internal fun overlayMayRetry(lockedAnswer: Boolean, retryAttempted: Boolean, handedOff: Boolean): Boolean =
+    !lockedAnswer && !retryAttempted && !handedOff
 
 /** #2178: set by the assistant session when it opens the wake overlay (see JandalVoiceInteractionSession). */
 const val EXTRA_WAKE_ASSISTANT_LAUNCH = "wake_assistant_launch"
@@ -572,9 +581,9 @@ class VoiceCommandActivity : ComponentActivity() {
     }
 
     /** Start cue, played when the recognizer reports Listening (#1850), not when the overlay opens. */
-    private fun playStartCue() {
+    private fun playStartCue(ready: VoiceInputEvent.ListeningStarted) {
         // The shared 100 ms cue every capture path plays; the endpoint start guard is sized for it.
-        startListeningCuePlayer.playCue(StartListeningCueContext.FOREGROUND)
+        ready.logRestartCue(startListeningCuePlayer.playCue(StartListeningCueContext.FOREGROUND))
     }
 
     private fun startVoiceSession() {
@@ -651,9 +660,6 @@ class VoiceCommandActivity : ComponentActivity() {
                 }
             }
 
-            fun mayRetry(): Boolean =
-                !lockedAnswer && !retryAttempted && ownedCaptureSessionId?.let { voiceInputController.latestNoticeFor(it) } == null
-
             /**
              * #2700: speak the re-ask prompt, then reopen the mic — the retry the overlay already used for errors
              * (#2070/#2241), now also the locked-answer mic's one silence re-ask. [fallbackMessage] is shown if the
@@ -675,11 +681,14 @@ class VoiceCommandActivity : ComponentActivity() {
                         return@launch
                     }
                     if (retryAttempt != voiceStartAttemptId) return@launch
-                    when (val result = voiceInputController.startListening(
-                        mode = VoiceCaptureMode.AlertCommand,
-                        onSessionAdmitted = { bindCapture(it, retryAttempt) },
-                        shortAnswer = lockedAnswer,
-                    )) {
+                    // #2944: the re-ask is the request's second listen; a stall in it ends with the error.
+                    when (val result = withVoiceRetryAttempt(retry = true) {
+                        voiceInputController.startListening(
+                            mode = VoiceCaptureMode.AlertCommand,
+                            onSessionAdmitted = { bindCapture(it, retryAttempt) },
+                            shortAnswer = lockedAnswer,
+                        )
+                    }) {
                         is VoiceInputStartResult.Started -> Unit
                         is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
                             showUnavailableAndFinish(result.message, result.recovery)
@@ -718,7 +727,7 @@ class VoiceCommandActivity : ComponentActivity() {
                                 // #2700 (MED-2): a blank final transcript is silence too — re-ask once with the prompt.
                                 lockedAnswerReasked = true
                                 reAskWithPrompt("I didn't catch anything.")
-                            } else if (mayRetry()) {
+                            } else if (overlayMayRetry(lockedAnswer, retryAttempted, handedOff = voiceInputController.latestNoticeFor(event.captureSessionId) != null)) {
                                 retryAttempted = true
                                 partialText = ""
                                 ownedCaptureSessionId = null
@@ -726,11 +735,14 @@ class VoiceCommandActivity : ComponentActivity() {
                                 phase = VoiceCommandPhase.Starting
                                 Log.d(TAG, "VoiceCommandActivity: blank transcript — retrying")
                                 val retryAttempt = attemptId
-                                when (val result = voiceInputController.startListening(
-                                    mode = VoiceCaptureMode.AlertCommand,
-                                    onSessionAdmitted = { bindCapture(it, retryAttempt) },
-                                    shortAnswer = lockedAnswer,
-                                )) {
+                                // #2944: the blank-transcript retry is the request's second listen.
+                                when (val result = withVoiceRetryAttempt(retry = true) {
+                                    voiceInputController.startListening(
+                                        mode = VoiceCaptureMode.AlertCommand,
+                                        onSessionAdmitted = { bindCapture(it, retryAttempt) },
+                                        shortAnswer = lockedAnswer,
+                                    )
+                                }) {
                                     is VoiceInputStartResult.Started -> Unit
                                     is VoiceInputStartResult.Unavailable -> if (retryAttempt == voiceStartAttemptId) {
                                         showUnavailableAndFinish(result.message, result.recovery)
@@ -747,7 +759,7 @@ class VoiceCommandActivity : ComponentActivity() {
                         is VoiceInputEvent.ListeningStarted -> {
                             phase = phaseAfter(phase, event)
                             // #1850: haptic once per recognizer Listening event, not on recomposition.
-                            playStartCue()
+                            playStartCue(event)
                             window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                         }
                         is VoiceInputEvent.SpeechEnded -> phase = phaseAfter(phase, event)
@@ -769,7 +781,7 @@ class VoiceCommandActivity : ComponentActivity() {
                                 lockedAnswerReasked = true
                                 Log.d(TAG, "VoiceCommandActivity: locked-answer silence — re-asking once")
                                 reAskWithPrompt(event.message)
-                            } else if (mayRetry()) {
+                            } else if (overlayMayRetry(lockedAnswer, retryAttempted, handedOff = voiceInputController.handOffBlocksRetry(event))) {
                                 retryAttempted = true
                                 Log.d(TAG, "VoiceCommandActivity: retrying after error")
                                 reAskWithPrompt(event.message)
