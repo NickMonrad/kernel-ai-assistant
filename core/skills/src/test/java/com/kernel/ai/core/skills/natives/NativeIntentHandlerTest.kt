@@ -5250,6 +5250,16 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `calculate_arithmetic without an expression sends the model a repair hint`() {
+        listOf(emptyMap(), mapOf("expression" to " ")).forEach { params ->
+            val result = handleIntent("calculate_arithmetic", params) as SkillResult.Failure
+
+            assertTrue(result.modelHint.orEmpty().contains("open_app"), "$params: $result")
+            assertFalse(result.error.contains("open_app"), "The hint must not be the user's text: $result")
+        }
+    }
+
+    @Test
     fun `calculate_arithmetic returns deterministic direct reply`() {
         val result = handleIntent("calculate_arithmetic", mapOf("expression" to "18.5% of 240"))
 

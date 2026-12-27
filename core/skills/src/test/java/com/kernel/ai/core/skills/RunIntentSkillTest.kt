@@ -331,7 +331,7 @@ class RunIntentSkillTest {
 
     @Test
     fun `every intent name in the native declaration is a real one`() {
-        val names = RunIntentSkill.COMMON_INTENT_NAMES.split(", ")
+        val names = RunIntentSkill.COMMON_INTENT_NAMES.replace(Regex(" \\([^)]*\\)"), "").split(", ")
         assertEquals(names.size, names.toSet().size, "no name twice")
         assertEquals(emptyList<String>(), names - RunIntentSkill.MODEL_CALLABLE_INTENTS.toSet())
         assertTrue(KernelAIToolSet.nativeDeclarationText().contains(RunIntentSkill.COMMON_INTENT_NAMES))
@@ -345,8 +345,17 @@ class RunIntentSkillTest {
     }
 
     @Test
+    fun `near neighbours are told apart and a sum is not offered for an app`() {
+        val names = RunIntentSkill.COMMON_INTENT_NAMES
+        assertTrue(names.contains("toggle_hotspot (share this phone's internet)"), names)
+        assertTrue(names.contains("toggle_wifi (this phone's own connection)"), names)
+        assertTrue(names.contains("open_app (any app"), names)
+        assertTrue("calculate_arithmetic" !in names, names)
+    }
+
+    @Test
     fun `the listed names stay a short list`() {
         // Snake case names cost about one token per 3 characters. Every turn pays for them (#2879).
-        assertTrue(RunIntentSkill.COMMON_INTENT_NAMES.length / 3 <= 140, "${RunIntentSkill.COMMON_INTENT_NAMES.length} characters")
+        assertTrue(RunIntentSkill.COMMON_INTENT_NAMES.length / 3 <= 150, "${RunIntentSkill.COMMON_INTENT_NAMES.length} characters")
     }
 }
