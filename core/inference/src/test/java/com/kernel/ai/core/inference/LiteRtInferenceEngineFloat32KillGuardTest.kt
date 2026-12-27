@@ -1,5 +1,6 @@
 package com.kernel.ai.core.inference
 
+import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.content.ContentResolver
 import android.content.Context
@@ -414,6 +415,48 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         val unlockedReload = mark()
         engine.initialize(testConfig())
         assertTrue(readyLineSince(unlockedReload).contains("activation=FLOAT32"))
+    }
+
+    @Test
+    fun `isLockedReload is set before ready for a locked reload only, and cleared on release and shutdown`() = runBlocking {
+        var locked = true
+        s21 { locked }
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
+        // What a job sees at the moment the engine turns ready.
+        val atReady = mutableListOf<Boolean>()
+        val watcher = launch(Dispatchers.Unconfined) { engine.isReady.collect { if (it) atReady += engine.isLockedReload } }
+
+        engine.initialize(testConfig()) // cold start
+        releaseAndAwait(engine)
+        engine.initialize(testConfig()) // locked reload
+        assertTrue(engine.isLockedReload)
+        releaseAndAwait(engine)
+        assertEquals(false, engine.isLockedReload)
+        engine.initialize(testConfig()) // locked reload
+        engine.shutdown()
+        assertEquals(false, engine.isLockedReload)
+        locked = false
+        engine.initialize(testConfig()) // unlocked reload
+        watcher.cancel()
+
+        assertEquals(listOf(false, true, true, false), atReady)
+    }
+
+    @Test
+    fun `a default precision load for short memory is not a locked reload`() = runTest {
+        s21 { true }
+        val activityManager = mockk<ActivityManager>()
+        every { activityManager.getMemoryInfo(any()) } answers { firstArg<ActivityManager.MemoryInfo>().availMem = 3L shl 30 }
+        every { context.getSystemService(Context.ACTIVITY_SERVICE) } returns activityManager
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.initialize(testConfig())
+        releaseAndAwait(engine)
+
+        val mark = mark()
+        engine.initialize(testConfig())
+        assertTrue(readyLineSince(mark).contains("reason=MEMORY_SHORT"))
+        assertEquals(false, engine.isLockedReload)
     }
 
     @Test

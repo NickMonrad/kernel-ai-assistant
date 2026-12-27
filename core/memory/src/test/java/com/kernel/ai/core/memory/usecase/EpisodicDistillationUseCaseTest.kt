@@ -67,6 +67,7 @@ class EpisodicDistillationUseCaseTest {
         coEvery { memoryRepository.addEpisodicMemory(any(), any(), any()) } returns "mem-id"
         coEvery { conversationDao.updateLastDistilledAt(any(), any()) } just Runs
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(MAX_TOKENS)
+        every { inferenceEngine.isLockedReload } returns false
     }
 
     private fun msg(
@@ -200,6 +201,27 @@ class EpisodicDistillationUseCaseTest {
 
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
         coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a locked reload generates and marks nothing, and an exact engine distils the same chat later`() = runTest {
+        // #3264: default precision can get numbers wrong, and a memory is permanent.
+        coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
+        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        every { inferenceEngine.isLockedReload } returns true
+
+        useCase.distil(conversationId, lastDistilledAt = null) // the chat closes
+        // More often than MAX_FAILED_ATTEMPTS: a deferred run is not a failure.
+        repeat(EpisodicDistillationUseCase.MAX_FAILED_ATTEMPTS + 1) { assertEquals(0, useCase.sweepPending()) }
+        coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+
+        every { inferenceEngine.isLockedReload } returns false
+        assertEquals(1, useCase.sweepPending())
+        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        coVerify(exactly = 1) { conversationDao.updateLastDistilledAt(conversationId, any()) }
     }
 
     @Test

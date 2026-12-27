@@ -60,6 +60,13 @@ interface InferenceEngine {
     val activeBackend: StateFlow<BackendType?>
 
     /**
+     * True while the loaded engine is a reload on a locked 8 GB phone, which runs at default precision and can get numbers
+     * wrong (#3264, ADR 0022). Set before [isReady] turns true, false again on release. That trade-off covers only the
+     * answers of that time, so a job that writes earlier chats into permanent memories waits for an exact engine.
+     */
+    val isLockedReload: Boolean get() = false
+
+    /**
      * Bumped whenever the native conversation is replaced or foreign turns are written into it: engine
      * re-init after eviction, rebuilds, and one-shot generation on the shared conversation. ChatViewModel
      * compares it with the value it last saw to notice a change it did not request (H1, #1703).

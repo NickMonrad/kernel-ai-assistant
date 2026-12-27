@@ -66,6 +66,7 @@ Since #3264 the model is released about a minute after the app is left, so a "He
 - **What stays FLOAT32:** the first load of a process, also on a locked phone; a reload with the phone unlocked; phones with 10 GiB or more. An engine that is loaded or loading keeps its precision.
 - **How long:** until the next release. If the user unlocks and carries on in the chat, that chat stays at default precision until then. The next load with the phone unlocked is FLOAT32 again.
 - **Cost: numbers in those answers can be wrong.** In the #968 test default precision stored 0 of 10 numbers exactly and restated 0 of 5. This applies to what is said, and to what the model saves through a tool in that time.
+- **Not for memories of earlier chats:** summarising a chat into permanent memories waits while such an engine is loaded (`InferenceEngine.isLockedReload`). The chat stays pending, and is summarised after a later exact load. Automatic titles of notes and chats, the parsed copy of the profile, and meal plans do not wait: a title is a short label above the exact text, and the other two run only when the user asks. Any of them can still get a number wrong in that time. The wait is not used for a load at default precision because memory was short.
 - **Kill guard:** such a load neither sets the marker nor counts as a clean launch.
 
 Evidence, S21, a question from the lock screen about 72 s after leaving:

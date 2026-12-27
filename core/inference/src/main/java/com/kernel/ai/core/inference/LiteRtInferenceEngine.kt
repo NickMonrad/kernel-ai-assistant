@@ -1115,6 +1115,10 @@ class LiteRtInferenceEngine @Inject constructor(
     @Volatile
     private var releasedThisProcess = false
 
+    @Volatile
+    override var isLockedReload = false
+        private set
+
     /** The model currently loaded by the engine, from the resolved [initialize] config. */
     override val loadedModelPath: String? get() = chatConfig?.modelPath
 
@@ -1490,6 +1494,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
                         gpuResetCount = 0
                         nativeBroken = false
+                        isLockedReload = created.reason == EngineInitReason.LOCKED_RELOAD
                         _isReady.value = true
                         activeEngineActivation = created.activation
 
@@ -1783,6 +1788,7 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun shutdown() {
         withContext(LlmDispatcher) {
             _isReady.value = false
+            isLockedReload = false
             _isGenerating.value = false
             // #2665 MEDIUM: the survival timer and proof state belong to the engine being shut down.
             killGuardSurvivalJob?.cancel()
@@ -1834,6 +1840,7 @@ class LiteRtInferenceEngine @Inject constructor(
             }
             if (!_isReady.compareAndSet(true, false)) return // Another caller already claimed the release
             releasedThisProcess = true
+            isLockedReload = false
             _isGenerating.value = false
         } finally {
             generationMutex.unlock()

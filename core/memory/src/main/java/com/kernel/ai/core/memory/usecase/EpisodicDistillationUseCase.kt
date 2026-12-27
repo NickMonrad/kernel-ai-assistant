@@ -177,7 +177,10 @@ Return only standalone memory sentences, one per line, with no bullets or number
          */
         data class Settled(val generated: Boolean) : Step
 
-        /** The engine could not run the one-shot (busy, not ready, service refused). The chat stays eligible. */
+        /**
+         * The engine could not run the one-shot (busy, not ready, service refused), or it is less exact right now
+         * ([InferenceEngine.isLockedReload]). The chat stays eligible.
+         */
         data object Deferred : Step
 
         /** The run timed out or failed. The chat stays eligible and counts toward [MAX_FAILED_ATTEMPTS]. */
@@ -225,6 +228,11 @@ Return only standalone memory sentences, one per line, with no bullets or number
         }
 
     private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?): Step {
+        // #3264: a memory is permanent and the chat is then marked done, so a wrong number would stay. Wait for exact precision.
+        if (inferenceEngine.isLockedReload) {
+            Log.i(TAG, "Episodic distillation deferred for $conversationId: engine reloaded at default precision while locked")
+            return Step.Deferred
+        }
         try {
             // The interrupted-reply notice is not conversation content (#2389).
             val messages = (
