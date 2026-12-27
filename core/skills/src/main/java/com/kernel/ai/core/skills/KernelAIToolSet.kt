@@ -541,6 +541,8 @@ class KernelAIToolSet @Inject constructor(
     private val gateRefusals = java.util.concurrent.CopyOnWriteArraySet<String>()
     // #2424 — a non-load_skill skill ran successfully earlier in this turn, even if a later call was a hint.
     @Volatile private var actionExecutedThisTurn = false
+    /** A run_intent call reached its skill and did not come back as a failure: it ran, asked something, or threw halfway (#3278). */
+    @Volatile private var runIntentMayHaveRunThisTurn = false
     // #2452 — save_memory failed or was refused in this turn, so the model's own words about it cannot be trusted.
     @Volatile private var saveFailedThisTurn = false
     /** What the user may be told about the last save, when it was refused. */
@@ -653,6 +655,7 @@ class KernelAIToolSet @Inject constructor(
         terminalToolIsModelHint = false
         actionHintPending = false
         actionExecutedThisTurn = false
+        runIntentMayHaveRunThisTurn = false
         saveFailedThisTurn = false
         codeRefusedThisTurn = false
         clockSetThisTurn = false
@@ -719,6 +722,13 @@ class KernelAIToolSet @Inject constructor(
 
     /** The model searched the memory in this turn, so its answer repeats what is stored (#3050). */
     fun searchedMemoryInTurn(): Boolean = "search_memory" in turnToolNames
+
+    /**
+     * No tool did or fetched anything in this turn, except memory saves (#3278): every run_intent call was refused or failed, and no
+     * other tool was called. A call written as text is not recorded here.
+     */
+    fun nothingButSavesRanInTurn(): Boolean =
+        !runIntentMayHaveRunThisTurn && turnToolNames.all { it == "save_memory" || it == LOAD_SKILL_NAME || it == "run_intent" }
 
     /**
      * True when the last terminal result executed nothing: an unknown-intent hint (#2424) or a refused open_app
@@ -1736,8 +1746,12 @@ class KernelAIToolSet @Inject constructor(
             conversationId = turnConversationId,
             alreadyChecked = alreadyChecked,
         )
+        val hadRun = runIntentMayHaveRunThisTurn
+        // Set before the call, so that it stays set when the skill throws.
+        if (skillName == "run_intent") runIntentMayHaveRunThisTurn = true
         return try {
             val result = runBlocking { SkillOutcomeEvents.execute(skill, call) }
+            if (result is SkillResult.Failure || result is SkillResult.ParseError || result is SkillResult.UnknownSkill) runIntentMayHaveRunThisTurn = hadRun
             lastToolCapability = (result as? SkillResult.CapabilityRequired)?.capabilityKey
             lastToolUserFailure = (result as? SkillResult.Failure)?.takeUnless { it.fallThroughToModel }?.error?.takeIf { it.isNotBlank() }
             if ((result as? SkillResult.Failure)?.modelHint != null) markModelHint(result.error)

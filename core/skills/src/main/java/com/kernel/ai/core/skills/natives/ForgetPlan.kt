@@ -114,6 +114,8 @@ data class ForgetPlan(
     val newStatements: List<String> = emptyList(),
     /** The memory saved in place of the forgotten one (#3051). No later plan for this request may find it. */
     val replacement: ForgetReplacement.Saved? = null,
+    /** The messages that each of [memories] was made from, by its id (#3278). They go with it, whatever their words. */
+    val sources: Map<String, List<ForgetMessageCandidate>> = emptyMap(),
 ) {
     /** The request states a fact of its own: "I'm allergic to nuts", not "nuts" or "Nick likes". */
     val statesFact: Boolean by lazy(LazyThreadSafetyMode.NONE) {
@@ -137,10 +139,12 @@ data class ForgetPlan(
         val taken = memories.filter { if (aboutDate) dayGoes(it.id) else picked == null || it.id in picked }
         val facts = factsFor(taken).map(::textOf)
         val all = picked == null || memories.all { it.id in picked }
+        val byWords = messages.filter { goes(it.id, messageOwners) }
+        val linked = taken.flatMap { sources[it.id].orEmpty() }.map { it.copy(isLinkOnly = true) }
         return ForgetDeletion(
             dates = dates.filter { if (aboutDate) dayGoes(it.id) else all },
             memories = taken,
-            messages = messages.filter { goes(it.id, messageOwners) }.map { m ->
+            messages = (byWords + linked).distinctBy { it.id }.map { m ->
                 m.copy(saysMore = ForgetSummaryMatcher.saysMore(facts, textOf(m.sentence), name.stems, ForgetText.OTHER_PEOPLE))
             },
             summaries = summaries.filter { goes(it.id, summaryOwners) }.map { row ->
@@ -150,6 +154,21 @@ data class ForgetPlan(
             profile = ForgetProfileMatcher.sentencesSaying(
                 profile, taken.map { it.text } + listOf(query).filter { picked == null || (all && !aboutDate) }, name,
             ).map(::ForgetProfileSentence),
+        )
+    }
+
+    /** Adds the messages of [stored] that each memory was made from: [links] has their ids by memory (#3278). */
+    fun withSources(links: Map<String, List<String>>, stored: List<ForgetMessageSource>): ForgetPlan {
+        val byId = stored.associateBy { it.id }
+        return copy(
+            sources = memories.associate { memory ->
+                val words = textOf(memory.text).content - name.stems
+                memory.id to links[memory.id].orEmpty().mapNotNull(byId::get).map { m ->
+                    // The question quotes the sentence that is most like the memory.
+                    val sentence = ForgetMessageMatcher.sentences(m.content).maxByOrNull { ForgetText.similarity(textOf(it).content - name.stems, words) }
+                    ForgetMessageMatcher.candidate(m, sentence ?: m.content, wanted = words)
+                }
+            },
         )
     }
 

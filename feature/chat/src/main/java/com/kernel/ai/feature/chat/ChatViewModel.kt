@@ -7198,9 +7198,16 @@ class ChatViewModel @Inject constructor(
                                 if (savedId != null && !resultClaimReplaced && isIndexable) {
                                     indexForRag(savedId, convId, resultContent)
                                 } else {
+                                    // #3278: a save may keep only a part of what was said, and a refused or failed run_intent keeps nothing, so
+                                    // the user's own words are indexed. The reply is not.
+                                    val indexesUserMessage = !isDeviceActionExchange && (nativeToolCall != null || toolCall.skillName == "save_memory") &&
+                                        kernelAIToolSet.nothingButSavesRanInTurn() && forgetTurn == ForgetWording.Asked.NO && !isLoadSkillAbortProbeFollowUp
                                     // Device actions and safe probes are ephemeral/non-indexable.
                                     isDeviceActionExchange = true
                                     if (savedId != null) leaveOutOfIndex(savedId)
+                                    if (indexesUserMessage && savedId != null && savedUserMsgId.isNotBlank()) {
+                                        indexForRag(savedUserMsgId, convId, (turnGate?.indexText ?: text))
+                                    }
                                     if (resultClaimReplaced || !toolCall.isSuccess) keepFailedTurnIndexable(convId, text)
                                 }
                                 recordTurnContextTokens(
