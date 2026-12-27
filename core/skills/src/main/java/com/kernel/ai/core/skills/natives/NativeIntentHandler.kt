@@ -455,6 +455,12 @@ class NativeIntentHandler @Inject constructor(
             "create_note", "list_notes",
         )
 
+        /** Requests that name no app; they match nothing (#3301). */
+        private val GENERIC_APP_REQUEST_KEYS = setOf("it", "this", "that", "one", "app", "apps", "up", "me")
+
+        /** Vendor words that may start an app request, for the exact-label retry ("Google Maps" → "Maps"). */
+        private val LAUNCH_VENDOR_WORDS = setOf("google", "samsung")
+
         private val GENERIC_MEDIA_QUERY_KEYS = setOf(
             "music",
             "somemusic",
@@ -2023,7 +2029,10 @@ class NativeIntentHandler @Inject constructor(
 
     private fun openApp(params: Map<String, String>): SkillResult {
         val appName = params["app_name"] ?: return SkillResult.modelHint("open_app", "No app name provided")
-        val launchIntent = findLaunchIntent(appName)
+        // #3301: an exact full label wins first (an app really called "My Notes" must still open). Then the
+        // lookup name, with a model-written "the " / "my " prefix and " app" suffix removed.
+        val launchIntent = findLaunchIntent(appName, exactLabelOnly = true)
+            ?: findLaunchIntent(appLookupName(appName))
         return if (launchIntent != null) {
             launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
             context.startActivity(launchIntent)
@@ -2033,54 +2042,104 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
-    private fun findLaunchIntent(appName: String, preferredPackage: String? = null): Intent? {
+    /**
+     * Finds the launcher activity for [appName] (#3301). The app list comes from the MAIN/LAUNCHER query in the
+     * manifest, so a package outside that query is never a candidate. Ranks, best first:
+     * 0 exact label; 1 last package segment equals the key, or (key of 5+ characters) the package name ends with it;
+     * 2 the request's words appear as consecutive whole words in the label. Ties: shorter label, then system order.
+     * If nothing ranks and the request starts with a vendor word ("google", "samsung"), the rest is an exact label
+     * from a package whose name contains that vendor. Generic words ("it", "app") and an empty key match nothing.
+     */
+    private fun findLaunchIntent(
+        appName: String,
+        preferredPackage: String? = null,
+        exactLabelOnly: Boolean = false,
+    ): Intent? {
         val pm = context.packageManager
         preferredPackage?.let { preferred ->
             pm.getLaunchIntentForPackage(preferred)?.let { return it }
         }
         val requestedKey = normalizeAppLookupKey(appName)
-        // An empty key (no a-z0-9 characters) would match every package, so it matches nothing (#3301).
-        if (requestedKey.isEmpty()) return null
-        // #3301: Android 11+ hides packages not listed in <queries>. The MAIN/LAUNCHER query in the manifest
-        // makes every app with a launcher icon visible here, so a hidden system package cannot win.
+        if (requestedKey.isEmpty() || requestedKey in GENERIC_APP_REQUEST_KEYS) return null
+        val requestedWords = appNameWords(appName)
         val launcherIntent = Intent(Intent.ACTION_MAIN)
         launcherIntent.addCategory(Intent.CATEGORY_LAUNCHER)
-        val candidates = pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0))
-            .asSequence()
-            .filter { hasLauncherIcon(it) }
+        val apps = pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0))
             .mapIndexedNotNull { index, info ->
-                val labelKey = normalizeAppLookupKey(info.loadLabel(pm).toString())
-                val packageName = info.activityInfo?.packageName ?: return@mapIndexedNotNull null
-                val packageKey = normalizeAppLookupKey(packageName)
-                val rank = when {
-                    labelKey == requestedKey -> 0
-                    packageKey.endsWith(requestedKey) -> 1
-                    labelKey.contains(requestedKey) -> 2
-                    packageKey.contains(requestedKey) -> 3
-                    else -> return@mapIndexedNotNull null
-                }
-                AppCandidate(packageName, rank, labelKey.length, index)
+                val activity = info.activityInfo ?: return@mapIndexedNotNull null
+                val label = info.loadLabel(pm).toString()
+                LauncherApp(
+                    packageName = activity.packageName,
+                    className = activity.name,
+                    label = label,
+                    labelKey = normalizeAppLookupKey(label),
+                    labelWords = appNameWords(label),
+                    systemIndex = index,
+                )
             }
-            .sortedWith(compareBy({ it.rank }, { it.labelLength }, { it.systemIndex }))
-        // A match whose package has no launch intent is skipped; the next candidate is tried.
-        for (candidate in candidates) {
-            pm.getLaunchIntentForPackage(candidate.packageName)?.let { return it }
-        }
-        return null
+        val best = apps
+            .mapNotNull { app -> matchRank(app, requestedKey, requestedWords)?.let { app to it } }
+            .filter { !exactLabelOnly || it.second == 0 }
+            .minWithOrNull(compareBy({ it.second }, { it.first.labelKey.length }, { it.first.systemIndex }))
+        if (best != null) return launchIntentFor(best.first)
+        if (exactLabelOnly) return null
+        return vendorLabelFallback(apps, requestedWords)?.let { launchIntentFor(it) }
     }
 
-    private data class AppCandidate(
+    private data class LauncherApp(
         val packageName: String,
-        val rank: Int,
-        val labelLength: Int,
+        val className: String,
+        val label: String,
+        val labelKey: String,
+        val labelWords: List<String>,
         val systemIndex: Int,
     )
 
-    /** True when the launcher entry has an icon, so the app shows in the app list (#3301). */
-    private fun hasLauncherIcon(info: android.content.pm.ResolveInfo): Boolean =
-        info.iconResource != 0 ||
-            (info.activityInfo?.icon ?: 0) != 0 ||
-            (info.activityInfo?.applicationInfo?.icon ?: 0) != 0
+    private fun matchRank(app: LauncherApp, requestedKey: String, requestedWords: List<String>): Int? {
+        val segment = normalizeAppLookupKey(app.packageName.substringAfterLast('.'))
+        val packageKey = normalizeAppLookupKey(app.packageName)
+        return when {
+            app.labelKey == requestedKey -> 0
+            segment == requestedKey || (requestedKey.length >= 5 && packageKey.endsWith(requestedKey)) -> 1
+            containsWordSequence(app.labelWords, requestedWords) -> 2
+            else -> null
+        }
+    }
+
+    private fun vendorLabelFallback(apps: List<LauncherApp>, requestedWords: List<String>): LauncherApp? {
+        val vendor = requestedWords.firstOrNull()?.takeIf { it in LAUNCH_VENDOR_WORDS } ?: return null
+        val restKey = normalizeAppLookupKey(requestedWords.drop(1).joinToString(""))
+        if (restKey.isEmpty() || restKey in GENERIC_APP_REQUEST_KEYS) return null
+        return apps
+            .filter { it.labelKey == restKey && it.packageName.lowercase().contains(vendor) }
+            .minWithOrNull(compareBy({ it.labelKey.length }, { it.systemIndex }))
+    }
+
+    /** Opens the matched component itself, so the label that matched is the app that opens. */
+    private fun launchIntentFor(app: LauncherApp): Intent {
+        val intent = Intent(Intent.ACTION_MAIN)
+        intent.addCategory(Intent.CATEGORY_LAUNCHER)
+        intent.setClassName(app.packageName, app.className)
+        return intent
+    }
+
+    /** Lower-case words of [raw], split on anything that is not a letter or digit. */
+    private fun appNameWords(raw: String): List<String> =
+        raw.lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.isNotEmpty() }
+
+    private fun containsWordSequence(words: List<String>, sequence: List<String>): Boolean {
+        if (sequence.isEmpty() || sequence.size > words.size) return false
+        return (0..words.size - sequence.size).any { start ->
+            words.subList(start, start + sequence.size) == sequence
+        }
+    }
+
+    /** Model-written names: "the camera", "my notes", "camera app" look up as "camera", "notes", "camera". */
+    private fun appLookupName(raw: String): String =
+        raw.trim()
+            .replace(Regex("^(?i)(the|my)\\s+"), "")
+            .replace(Regex("(?i)\\s+app$"), "")
+            .trim()
 
     private fun normalizeAppLookupKey(raw: String): String {
         return raw.lowercase()
