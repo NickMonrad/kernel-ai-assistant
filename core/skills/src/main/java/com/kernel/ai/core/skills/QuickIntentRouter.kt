@@ -6253,7 +6253,7 @@ class QuickIntentRouter(
         val parts = RouterClauses.split(RouterLeads.strip(rawInput).text.trim())
         if (frameBypass() || parts.size <= 1) return routeWhole(rawInput)
         if (parts.size <= RouteResult.Clauses.MAX_CLAUSES && parts.any(::isBareRequest)) {
-            val requests = parts.filterNot { SaveThat.isGreeting(it) || RememberTurn.isThanks(it) }
+            val requests = parts.filterNot { (it.any(Char::isLetter) && SaveThat.isGreeting(it)) || RememberTurn.isThanks(it) }
             if (requests.size == 1 && isBareRequest(requests.single())) return routeWhole(requests.single())
             if (parts.all { part -> routeSingle(part).let { it is RouteResult.RegexMatch || it is RouteResult.NeedsSlot } }) return routeWhole(rawInput)
         }
