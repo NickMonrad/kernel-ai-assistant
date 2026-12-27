@@ -194,7 +194,7 @@ The rest of the build:
 
 - Ask about a photo you pick or take ([#713](https://github.com/NickMonrad/kernel-ai-assistant/issues/713)).
 - Remember pictures by what is in them ([#287](https://github.com/NickMonrad/kernel-ai-assistant/issues/287)).
-- **Then a trial:** find out whether Jandal can make and edit pictures on the phone ([#3284](https://github.com/NickMonrad/kernel-ai-assistant/issues/3284)). It ends in a decision, not a feature. The [research](https://github.com/NickMonrad/kernel-ai-assistant/issues/3280) says some top-end phones can make pictures, and editing isn't reliable yet.
+- **Then a trial:** find out whether Jandal can make and edit pictures on the phone ([#3284](https://github.com/NickMonrad/kernel-ai-assistant/issues/3284)). It ends in a decision, not a feature. The [research](research/3280-image-models.md) says some top-end phones can make pictures, and editing isn't reliable yet.
 
 **Depends on:** photo questions come first, because the trial reuses the photo picker and the way pictures show in a chat. It fits best after the newer engine in Build 18.
 
