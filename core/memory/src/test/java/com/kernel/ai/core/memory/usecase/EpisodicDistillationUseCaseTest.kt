@@ -72,6 +72,7 @@ class EpisodicDistillationUseCaseTest {
         coEvery { conversationDao.updateLastDistilledAt(any(), any()) } just Runs
         coEvery { messageDao.markDistilled(any(), any()) } just Runs
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(MAX_TOKENS)
+        every { inferenceEngine.isLockedReload } returns false
         // The store runs unless a forget ran since the read (#2939). Tests that need a forget override this.
         every { memoryRepository.forgetEpoch() } returns 0L
         coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } answers {
@@ -292,6 +293,32 @@ class EpisodicDistillationUseCaseTest {
 
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
         assertEquals(emptyList<String>(), stored)
+    }
+
+    @Test
+    fun `a locked reload generates and marks nothing, and an exact engine distils the same chat later`() = runTest {
+        // #3264: default precision can get numbers wrong, and a memory is permanent.
+        coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        every { inferenceEngine.isLockedReload } returns true
+
+        useCase.distil(conversationId, lastDistilledAt = null) // the chat closes
+        // More often than MAX_FAILED_ATTEMPTS: a deferred run is not a failure, and the chat is not tried in this catch-up.
+        val tried = mutableSetOf<String>()
+        repeat(EpisodicDistillationUseCase.MAX_FAILED_ATTEMPTS + 1) {
+            assertEquals(CatchUpBatch(generated = 0, result = CatchUpResult.Deferred, waiting = 1), useCase.sweepBatch(tried = tried))
+        }
+        assertEquals(emptySet<String>(), tried)
+        coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+        coVerify(exactly = 0) { messageDao.markDistilled(any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) }
+
+        every { inferenceEngine.isLockedReload } returns false
+        assertEquals(1, useCase.sweepBatch(tried = tried).generated)
+        assertEquals(listOf(storedSentence), stored)
+        assertTrue(distilledStamped)
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.kernel.ai.core.skills.natives.CalendarEventReplies
 import com.kernel.ai.core.skills.natives.CalendarRange
 import com.kernel.ai.core.skills.natives.resolveCalendarDateReply
 import com.kernel.ai.core.skills.natives.resolveCalendarSchedule
+import com.kernel.ai.core.skills.slot.bareAlarmTimeSchedule
 import com.kernel.ai.core.skills.slot.parseReminderSlotReply
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -219,14 +220,29 @@ class DayAfterTomorrowTest {
         assertEquals("wednesday" to "8:00", (reply as? SlotFillResult.Completed)?.params.orEmpty().let { it["day"] to it["time"] }, "$reply")
     }
 
-    /** The alarm question takes a clock only, so it may ask again, but it never sets the alarm for tomorrow. */
     @Test
     fun `the day in the answer about an alarm`() {
         val manager = SlotFillerManager(IntentContractRegistry())
         manager.startSlotFill("c", PendingSlotRequest("set_alarm", emptyMap(), SlotSpec("time", "What time?")))
-        val done = manager.onUserReply("c", "8am the day after tomorrow", now = clocks[1]) as? SlotFillResult.Completed
-        if (done != null) assertEquals("wednesday", done.params["day"], "$done")
+        val done = manager.onUserReply("c", "8am the day after tomorrow", now = clocks[1])
+        assertEquals("wednesday", (done as? SlotFillResult.Completed)?.params?.get("day"), "$done")
     }
+
+    /** A bare hour is asked, and the day is still there after the answer. */
+    @Test
+    fun `the day in the answer about an alarm with a bare hour`() {
+        val manager = SlotFillerManager(IntentContractRegistry())
+        manager.startSlotFill("c", PendingSlotRequest("set_alarm", emptyMap(), SlotSpec("time", "What time?")))
+        val asked = manager.onUserReply("c", "8 the day after tomorrow", now = clocks[1])
+        val done = if (asked is SlotFillResult.NeedsMore) manager.onUserReply("c", "morning", now = clocks[1]) else asked
+        assertEquals("wednesday", (done as? SlotFillResult.Completed)?.params?.get("day"), "$asked $done")
+    }
+
+    /** Only a whole clock answer is read, and a day that is set already stays. */
+    @ParameterizedTest
+    @CsvSource("8am the day after tomorrow or maybe later,", "8am the day after tomorrow, friday", "8am in two days,")
+    fun `an answer about an alarm that asks again`(reply: String, day: String?) =
+        assertEquals(null, bareAlarmTimeSchedule("set_alarm", "time", reply, clocks[1], if (day == null) emptyMap() else mapOf("day" to day)))
 
     /** Review of #3241: a day that belongs to the item stays there, and the reminder keeps its own time. */
     @ParameterizedTest

@@ -34,6 +34,18 @@ class ChatScreenKeepAwakeTest {
     }
 
     @Test
+    fun `keeps screen awake while an open chat gets its model back`() {
+        assertTrue(
+            shouldKeepChatScreenAwake(
+                uiState = readyState().copy(isReloadingModel = true),
+                voiceCaptureState = ChatViewModel.VoiceCaptureState.Idle,
+                voicePlaybackState = ChatViewModel.VoicePlaybackState.Idle,
+                voiceMode = null,
+            ),
+        )
+    }
+
+    @Test
     fun `keeps screen awake while response is generating or speaking`() {
         assertTrue(
             shouldKeepChatScreenAwake(

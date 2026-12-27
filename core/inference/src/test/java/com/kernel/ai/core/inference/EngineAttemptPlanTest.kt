@@ -5,9 +5,11 @@ import com.kernel.ai.core.inference.diagnostics.EngineInitReason
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -308,6 +310,36 @@ class EngineAttemptPlanTest {
         val attempts = planGpuAttempts(enoughForDefaultOnly, ActivationDataType.FLOAT32, float32PreviousInitDied = true)
 
         assertEquals(listOf("float32 memory short"), attempts.map { it.reason })
+    }
+
+    @Test
+    fun `only a reload on a locked MID_RANGE phone below 10 GiB is a locked reload`() {
+        val s21 = 7_550_726_144L
+        val tenGib = FLOAT32_MIN_TOTAL_RAM_BYTES
+        fun rule(tier: HardwareTier, ram: Long, released: Boolean, locked: Boolean) =
+            isLockedReload(tier, ram, released) { locked }
+
+        assertTrue(rule(HardwareTier.MID_RANGE, s21, released = true, locked = true))
+        assertTrue(rule(HardwareTier.MID_RANGE, tenGib - 1, released = true, locked = true))
+        assertFalse(rule(HardwareTier.MID_RANGE, tenGib, released = true, locked = true))
+        assertFalse(rule(HardwareTier.MID_RANGE, s21, released = false, locked = true), "a cold start stays exact")
+        assertFalse(rule(HardwareTier.MID_RANGE, s21, released = true, locked = false))
+        assertFalse(rule(HardwareTier.FLAGSHIP, 11_309_736L * 1024, released = true, locked = true))
+        assertFalse(rule(HardwareTier.LOW_POWER, 4L * 1024 * 1024 * 1024, released = true, locked = true))
+    }
+
+    @Test
+    fun `a locked reload plans default GPU with its own reason, before the kill guard, then CPU`() {
+        val attempts = planEngineAttempts(
+            BackendType.GPU, midGate, ActivationDataType.FLOAT32, midGate,
+            float32PreviousInitDied = true, lockedReload = true,
+        )
+        assertEquals(listOf(BackendType.GPU to null, BackendType.CPU to null), attempts.map { it.backend to it.activation })
+        assertEquals("locked reload", attempts.first().reason)
+        assertEquals(EngineInitReason.LOCKED_RELOAD, attempts.first().initReason(ramGated = false))
+        // A forced precision is a developer choice, as with the kill guard.
+        val forced = planGpuAttempts(midGate, ActivationDataType.FLOAT32, midGate, debugOverride = true, lockedReload = true)
+        assertEquals(ActivationDataType.FLOAT32, forced.first().activation)
     }
 
     @Test
