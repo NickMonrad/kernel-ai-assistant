@@ -100,11 +100,17 @@ Rules for extraction:
     /**
      * Extract structured profile from [freeText] using the on-device LLM.
      *
-     * @return Parsed [UserProfileYaml], or null if the engine is not ready or extraction fails.
+     * @return Parsed [UserProfileYaml], or null if the engine is not ready, runs at default precision for a locked or
+     *   spoken request, or extraction fails.
      */
     suspend fun extract(freeText: String): UserProfileYaml? {
         if (!inferenceEngine.isReady.value) {
             Log.d(TAG, "Profile LLM extraction skipped — engine not ready")
+            return null
+        }
+        // #3299: the copy is stored and the chat prompt prefers it, so a wrong number would stay. The regex parser copies the text.
+        if (inferenceEngine.isReducedPrecisionLoad) {
+            Log.i(TAG, "Profile LLM extraction skipped — engine loaded at default precision")
             return null
         }
         return try {

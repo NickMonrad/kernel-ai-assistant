@@ -579,6 +579,29 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
     }
 
     @Test
+    fun `the default precision flag stays set until the replacing engine is ready, and short memory does not loop`() = runTest {
+        s21 { false }
+        var availMem = 6L shl 30
+        val activityManager = mockk<ActivityManager>()
+        every { activityManager.getMemoryInfo(any()) } answers { firstArg<ActivityManager.MemoryInfo>().availMem = availMem }
+        every { context.getSystemService(Context.ACTIVITY_SERVICE) } returns activityManager
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.initialize(testConfig().copy(spokenRequest = true))
+
+        val duringLoad = mutableListOf<Boolean>()
+        every { anyConstructed<Engine>().initialize() } answers { duringLoad += engine.isReducedPrecisionLoad }
+        availMem = 3L shl 30 // FLOAT32 does not fit now
+        val typed = mark()
+        engine.initialize(testConfig())
+        assertEquals(listOf(true), duringLoad)
+        assertTrue(readyLineSince(typed).contains("reason=MEMORY_SHORT"))
+        assertEquals(false, engine.isReducedPrecisionLoad)
+
+        engine.initialize(testConfig()) // the next typed message
+        assertEquals(1, duringLoad.size, "it must not load again")
+    }
+
+    @Test
     fun `a spoken request on a phone with 12 GB or more loads at FLOAT32`() = runTest {
         val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
         val mark = mark()

@@ -66,7 +66,7 @@ Since #3264 the model is released about a minute after the app is left, so a "He
 - **What stays FLOAT32** (spoken requests changed this, see #3299 below): the first load of a process, also on a locked phone; a reload with the phone unlocked; phones with 10 GiB or more. An engine that is loaded or loading keeps its precision.
 - **How long:** until the next release, or until the user unlocks the phone and sends a typed message that the model answers (changed by #3299, see below).
 - **Cost: numbers in those answers can be wrong.** In the #968 test default precision stored 0 of 10 numbers exactly and restated 0 of 5. This applies to what is said, and to what the model saves through a tool in that time.
-- **Not for memories of earlier chats:** summarising a chat into permanent memories waits while such an engine is loaded (`InferenceEngine.isReducedPrecisionLoad`). The chat stays pending, and is summarised after a later exact load. Automatic titles of notes and chats, the parsed copy of the profile, and meal plans do not wait: a title is a short label above the exact text, and the other two run only when the user asks. Any of them can still get a number wrong in that time. The wait is not used for a load at default precision because memory was short.
+- **Not for memories of earlier chats:** summarising a chat into permanent memories waits while such an engine is loaded (`InferenceEngine.isReducedPrecisionLoad`). The chat stays pending, and is summarised after a later exact load. The parsed copy of the profile is not made by such an engine either (#3299): the regex parser makes it from the user's text. Automatic titles of notes and chats, and meal plans, do not wait: a title is a short label above the exact text, and a meal plan runs only when the user asks. Any of them can still get a number wrong in that time. The wait is not used for a load at default precision because memory was short.
 - **Kill guard:** such a load neither sets the marker nor counts as a clean launch.
 
 Evidence, S21, a question from the lock screen about 72 s after leaving:
@@ -88,7 +88,7 @@ The same kill happens with the phone unlocked. On the S21, a "Hey Jandal" questi
 - **Rule:** on the same phones (MID_RANGE below 10 GiB), a load that starts because of a spoken request runs at default precision, locked or not. That covers "Hey Jandal", the assistant button, and a voice action in Quick Actions or in a chat. The first load of a process counts too: it needs the same memory. The log says `reason=spoken request`, the READY event `SPOKEN_REQUEST`. A spoken request never loads a model again that is loaded or loading.
 - **Typed messages stay exact:** when the model has to answer a typed message and the engine was loaded by this rule or by the locked rule, it is first loaded again at FLOAT32 (`InferenceEngine.needsReloadForTypedMessage`). A running reply ends first. Sending a typed message already stopped the speech of the last answer. A typed command that needs no model does not cause a load. On a phone that is still locked the engine stays, because a load would give the same precision.
 - **Voice follow-ups** keep the loaded engine, at either precision.
-- **Summaries** wait, as for a locked reload.
+- **Summaries** wait, and the profile is parsed without the model, as for a locked reload.
 - **Not covered:** the model load for the automatic title of a note. It stays FLOAT32, also after a spoken note.
 
 Revert: remove the `SPOKEN_REQUEST_REASON` branch in `reducedPrecisionReason`.

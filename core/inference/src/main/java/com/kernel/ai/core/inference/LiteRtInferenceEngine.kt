@@ -1437,10 +1437,9 @@ class LiteRtInferenceEngine @Inject constructor(
                     withContext(LlmDispatcher + NonCancellable) {
                         if (replacesReady) {
                             // Under generationMutex, so a running reply ends first and none starts on the old engine.
-                            generationMutex.withLock {
-                                _isReady.value = false
-                                isReducedPrecisionLoad = false
-                            }
+                            // isReducedPrecisionLoad stays set until the new engine is ready: a summary that the old one
+                            // has just finished still reads it.
+                            generationMutex.withLock { _isReady.value = false }
                             Log.i(TAG, "Typed message: replacing the default precision engine (#3299)")
                         }
                         closeUnreadyNativeState()
