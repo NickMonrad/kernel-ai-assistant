@@ -221,6 +221,15 @@ class ChatViewModelToolUsePromptTest {
     }
 
     @Test
+    fun `buildToolUsePrompt sends a wanted app to open_app and an empty message to no tool`() {
+        val p = createViewModel().buildToolUsePrompt()
+        assertTrue(p.contains("use run_intent with open_app and that app_name"), p)
+        assertTrue(p.contains("never as the nearest match"), p)
+        assertTrue(p.contains("nothing to act on or to save, call no tool"), p)
+        assertTrue(p.contains("get_system_info only answers a question about the date, the time or this phone"), p)
+    }
+
+    @Test
     fun `buildToolUsePrompt requires filtered memory recall evidence`() {
         val p = createViewModel().buildToolUsePrompt().lowercase()
         assertTrue(

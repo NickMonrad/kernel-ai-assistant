@@ -37,11 +37,12 @@ class RunIntentSkill @Inject constructor(
          * per everyday action; create_calendar_event, bulk_add_to_list and get_date_diff are named in the declaration already.
          * A note in brackets tells near neighbours apart. calculate_arithmetic is left out on purpose: the smaller model took it,
          * without a sum, for a request for an app. The router takes most sums, and load_skill still lists it.
+         * open_app comes first, because that model also took the first name, then the flashlight, for a request for an app.
          */
         internal const val COMMON_INTENT_NAMES =
-            "toggle_flashlight_on, toggle_flashlight_off, toggle_wifi (this phone's own connection), " +
+            "open_app (any app, by app_name), toggle_flashlight_on, toggle_flashlight_off, toggle_wifi (this phone's own connection), " +
                 "toggle_hotspot (share this phone's internet), toggle_bluetooth, toggle_dnd_on, " +
-                "toggle_dnd_off, set_volume, set_brightness, open_app (any app, by app_name), navigate_to, find_nearby, make_call, send_sms, " +
+                "toggle_dnd_off, set_volume, set_brightness, navigate_to, find_nearby, make_call, send_sms, " +
                 "send_email, set_alarm, set_timer, add_reminder, play_media, play_media_album, pause_media, add_to_list, " +
                 "get_list_items, create_note"
 

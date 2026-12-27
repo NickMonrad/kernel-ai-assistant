@@ -2452,6 +2452,7 @@ class ChatViewModelRetryStateMachineTest {
         assertTrue(recallPrompt.contains("Memory search is already complete"))
         assertTrue(recallPrompt.contains("Do not call any tools"))
         assertFalse(recallPrompt.contains("[Tool Use]"))
+        assertFalse(recallPrompt.contains(USER_MESSAGE_LABEL))
         assertFalse(recallPrompt.contains("Pineapple Lumps"))
         assertFalse(replayedPrompts.last().contains("Pineapple Lumps"))
         coVerify(exactly = 0) { inferenceEngine.resetConversation() }
@@ -2894,6 +2895,7 @@ class ChatViewModelRetryStateMachineTest {
         val sent = prompts.last()
         assertFalse("[Context: previous exchange]" in sent, sent)
         assertTrue("[Tool Use]" in sent, sent)
+        assertTrue(sent.substringAfterLast("\n\n").startsWith(USER_MESSAGE_LABEL), "The user's words must stand apart from the rules: $sent")
         assertTrue("This is a follow-up tool turn" in sent, sent)
         assertTrue(sent.endsWith("Save that to my list"), sent)
     }

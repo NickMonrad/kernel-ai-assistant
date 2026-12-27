@@ -6159,6 +6159,7 @@ class ChatViewModel @Inject constructor(
                 if (!isToolQuery) {
                     append("[System: ${jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode, nameKnownForTurn)}]\n\n")
                 }
+                if (includeToolRules && toolUsePrompt.isNotBlank()) append(USER_MESSAGE_LABEL)
                 append((turnGate?.handOffText ?: text))
             }
             // Anaphora handling (#491): tool queries with "save that", "look it up", etc. need
