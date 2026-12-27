@@ -88,6 +88,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -1280,6 +1281,127 @@ class ChatViewModelInitTest {
         viewModel.onScreenResumed()
         advanceUntilIdle()
         coVerify(exactly = 1) { inferenceEngine.initialize(any()) }
+    }
+
+    /** #3299: an 8 GB phone. Records whether each load was for a spoken request; such an engine is replaced for typed text. */
+    private class SpokenLoads {
+        val ready = MutableStateFlow(false)
+        val epoch = MutableStateFlow(0L)
+        val evictions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val loads = mutableListOf<Boolean>()
+        val prompts = mutableListOf<String>()
+        var reduced = false
+    }
+
+    private fun stubSpokenLoads() = SpokenLoads().also { engine ->
+        stubEpochChat(engine.prompts, engine.ready, engine.epoch, engine.evictions)
+        every { inferenceEngine.needsReloadForTypedMessage } answers { engine.reduced }
+        coEvery { inferenceEngine.initialize(any()) } coAnswers {
+            engine.ready.value = false
+            delay(15_000)
+            engine.loads += firstArg<ModelConfig>().spokenRequest
+            engine.reduced = firstArg<ModelConfig>().spokenRequest
+            engine.epoch.value += 1
+            engine.ready.value = true
+        }
+        mockkObject(InferenceGenerationService.Companion)
+        every { InferenceGenerationService.isVoiceHandoffPending() } returns false
+    }
+
+    private fun TestScope.type(viewModel: ChatViewModel, text: String) {
+        viewModel.onInputChanged(text)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a chat opened for a spoken request loads for it, and a typed message then loads the exact model first`() = runTest(dispatcher) {
+        val engine = stubSpokenLoads()
+        val exactAtGenerate = mutableListOf<Boolean>()
+        every { inferenceEngine.generate(any()) } answers {
+            exactAtGenerate += engine.ready.value && !engine.reduced
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L))
+        }
+        val query = "My name is Sam."
+        val viewModel = createViewModel(SavedStateHandle(mapOf("initialQuery" to query, "speakResponse" to true)))
+        runCurrent() // the eager load starts before the query is sent
+        viewModel.submitInitialQueryIfNeeded(query, speakResponse = true)
+        advanceUntilIdle()
+        assertEquals(listOf(true), engine.loads)
+
+        val states = mutableListOf<ChatUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect { states += it } }
+        advanceUntilIdle()
+        val before = states.size
+        engine.prompts.clear()
+        type(viewModel, "Tell me a short fact about Lyon.")
+
+        assertEquals(listOf(true, false), engine.loads)
+        assertEquals(listOf(false, true), exactAtGenerate)
+        assertTrue(engine.prompts.any { query in it }, "the new engine gets the chat so far")
+        val shown = states.drop(before)
+        assertTrue(shown.all { it is ChatUiState.Ready }, "the chat stays on screen")
+        assertTrue(shown.any { (it as ChatUiState.Ready).isReloadingModel && it.messages.last().content == "Tell me a short fact about Lyon." })
+        assertFalse((states.last() as ChatUiState.Ready).isLoadingModel)
+
+        type(viewModel, "Tell me a short fact about Rome.")
+        assertEquals(listOf(true, false), engine.loads, "an exact model stays")
+    }
+
+    @Test
+    fun `a voice follow-up keeps the model, and Home during the load does not make the request typed`() = runTest(dispatcher) {
+        val engine = stubSpokenLoads()
+        val viewModel = createViewModel(SavedStateHandle(mapOf("initialQuery" to "My name is Sam.", "speakResponse" to true)))
+        runCurrent()
+        viewModel.onScreenStopped(screenOff = false)
+        viewModel.submitInitialQueryIfNeeded("My name is Sam.", speakResponse = true)
+        advanceUntilIdle()
+        assertEquals(listOf(true), engine.loads)
+
+        viewModel.submitInitialQueryIfNeeded("Tell me a short fact about Lyon.", speakResponse = true)
+        advanceUntilIdle()
+        assertEquals(listOf(true), engine.loads)
+        verify(exactly = 2) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `an eager load is for the user, unless a spoken request that is not this chat's own turn is waiting`() = runTest(dispatcher) {
+        val engine = stubSpokenLoads()
+        val viewModel = createViewModel(SavedStateHandle())
+        viewModel.onScreenResumed()
+        advanceUntilIdle()
+        type(viewModel, "Tell me a short fact about Lyon.")
+        assertEquals(listOf(false), engine.loads)
+        // A spoken turn that has ended does not colour the next load.
+        viewModel.submitInitialQueryIfNeeded("Tell me a short fact about Rome.", speakResponse = true)
+        advanceUntilIdle()
+
+        for ((waiting, own, spoken) in listOf(Triple(false, false, false), Triple(true, true, false), Triple(true, false, true))) {
+            every { InferenceGenerationService.isVoiceHandoffPending() } returns waiting
+            every { InferenceGenerationService.isVoiceHandoffLive(any()) } returns own
+            engine.ready.value = false
+            engine.loads.clear()
+            engine.evictions.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf(spoken), engine.loads, "waiting=$waiting own=$own")
+        }
+    }
+
+    @Test
+    fun `a typed message that needs no model does not load the exact one`() = runTest(dispatcher) {
+        val engine = stubSpokenLoads()
+        engine.ready.value = true
+        engine.reduced = true
+        val skill = mockk<com.kernel.ai.core.skills.Skill>(relaxed = true)
+        every { skillRegistry.get("run_intent") } returns skill
+        coEvery { skill.execute(any()) } returns com.kernel.ai.core.skills.SkillResult.DirectReply("Torch on.")
+        every { quickIntentRouter.route(any()) } returns
+            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("toggle_flashlight_on", emptyMap(), "regex"))
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        type(viewModel, "torch on")
+        assertEquals(emptyList<Boolean>(), engine.loads)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
     @Test

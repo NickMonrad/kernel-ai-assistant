@@ -38,6 +38,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -382,7 +383,7 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
     }
 
     @Test
-    fun `S21 lock screen, cold start exact, locked reload at default precision, unlocked reload exact again`() = runTest {
+    fun `S21 lock screen, cold start exact, locked reload at default precision, typed after unlock exact again`() = runTest {
         var locked = true
         s21 { locked }
         val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
@@ -407,10 +408,16 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         assertEquals(guard, killGuardStore, "the kill guard must not change")
         verify(exactly = 1) { editor.commit() } // the cold start only
 
-        // Unlocking keeps the engine. The next release and an unlocked reload go back to FLOAT32.
-        locked = false
+        // Still locked: a load now would give the same precision, so the engine stays.
+        assertEquals(false, engine.needsReloadForTypedMessage)
         engine.initialize(testConfig())
         verify(exactly = 2) { anyConstructed<Engine>().initialize() }
+        // Unlocked: a typed message replaces it (#3299). So does an unlocked reload after a release.
+        locked = false
+        assertTrue(engine.needsReloadForTypedMessage)
+        val typed = mark()
+        engine.initialize(testConfig())
+        assertTrue(readyLineSince(typed).contains("activation=FLOAT32"))
         releaseAndAwait(engine)
         val unlockedReload = mark()
         engine.initialize(testConfig())
@@ -418,24 +425,24 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
     }
 
     @Test
-    fun `isLockedReload is set before ready for a locked reload only, and cleared on release and shutdown`() = runBlocking {
+    fun `isReducedPrecisionLoad is set before ready for a locked reload only, and cleared on release and shutdown`() = runBlocking {
         var locked = true
         s21 { locked }
         val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
         engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
         // What a job sees at the moment the engine turns ready.
         val atReady = mutableListOf<Boolean>()
-        val watcher = launch(Dispatchers.Unconfined) { engine.isReady.collect { if (it) atReady += engine.isLockedReload } }
+        val watcher = launch(Dispatchers.Unconfined) { engine.isReady.collect { if (it) atReady += engine.isReducedPrecisionLoad } }
 
         engine.initialize(testConfig()) // cold start
         releaseAndAwait(engine)
         engine.initialize(testConfig()) // locked reload
-        assertTrue(engine.isLockedReload)
+        assertTrue(engine.isReducedPrecisionLoad)
         releaseAndAwait(engine)
-        assertEquals(false, engine.isLockedReload)
+        assertEquals(false, engine.isReducedPrecisionLoad)
         engine.initialize(testConfig()) // locked reload
         engine.shutdown()
-        assertEquals(false, engine.isLockedReload)
+        assertEquals(false, engine.isReducedPrecisionLoad)
         locked = false
         engine.initialize(testConfig()) // unlocked reload
         watcher.cancel()
@@ -456,7 +463,7 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         val mark = mark()
         engine.initialize(testConfig())
         assertTrue(readyLineSince(mark).contains("reason=MEMORY_SHORT"))
-        assertEquals(false, engine.isLockedReload)
+        assertEquals(false, engine.isReducedPrecisionLoad)
     }
 
     @Test
@@ -476,7 +483,7 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
     }
 
     @Test
-    fun `a load already running at FLOAT32 keeps its precision when the phone locks`() = runTest {
+    fun `a load already running at FLOAT32 keeps its precision when the phone locks or a spoken request comes`() = runTest {
         var locked = false
         s21 { locked }
         val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
@@ -495,7 +502,7 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         val question = try {
             assertTrue(withContext(Dispatchers.IO) { entered.await(5, TimeUnit.SECONDS) })
             locked = true
-            async { engine.initialize(testConfig()) }
+            async { engine.initialize(testConfig().copy(spokenRequest = true)) }
         } finally {
             finish.countDown()
         }
@@ -504,6 +511,77 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
 
         assertTrue(readyLineSince(mark).contains("activation=FLOAT32"))
         verify(exactly = 2) { anyConstructed<Engine>().initialize() } // the cold start and one reload
+    }
+
+    @Test
+    fun `S21 unlocked, spoken load at default precision, voice follow-up keeps it, typed message exact again`() = runTest {
+        s21 { false }
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
+        val spoken = testConfig().copy(spokenRequest = true)
+
+        for (release in listOf(false, true)) { // the first load of the process, then a load after a release
+            if (release) releaseAndAwait(engine)
+            val load = mark()
+            engine.initialize(spoken)
+            val ready = readyLineSince(load)
+            assertTrue(ready.contains("activation=DEFAULT") && ready.contains("reason=SPOKEN_REQUEST"), ready)
+            verify { Log.i("KernelAI", match { "activation=default reason=spoken request" in it }) }
+            assertTrue(engine.isReducedPrecisionLoad)
+
+            val followUp = mark()
+            engine.initialize(spoken)
+            assertTrue(eventsSince(followUp).none { "stage=READY" in it }, "a voice follow-up keeps the loaded model")
+
+            val old = getPrivateField(engine, "engine")
+            assertTrue(engine.needsReloadForTypedMessage)
+            val typed = mark()
+            engine.initialize(testConfig())
+            assertTrue(readyLineSince(typed).contains("activation=FLOAT32"))
+            assertTrue(getPrivateField(engine, "engine") !== old)
+            assertEquals(false, engine.isReducedPrecisionLoad)
+            assertEquals(false, engine.needsReloadForTypedMessage)
+
+            // Loaded at FLOAT32: neither a spoken request nor a typed message loads again.
+            val loaded = mark()
+            engine.initialize(spoken)
+            engine.initialize(testConfig())
+            assertTrue(eventsSince(loaded).none { "stage=READY" in it })
+        }
+    }
+
+    @Test
+    fun `a typed message waits for a running reply before it replaces the engine, and leaves a held engine alone`() = runTest {
+        s21 { false }
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.initialize(testConfig().copy(spokenRequest = true))
+        val old = getPrivateField(engine, "engine")
+
+        engine.beginEngineHold() // a meal plan between two of its calls
+        assertEquals(false, engine.needsReloadForTypedMessage)
+        engine.initialize(testConfig())
+        assertTrue(getPrivateField(engine, "engine") === old)
+        engine.endEngineHold()
+
+        val reply = getPrivateField(engine, "generationMutex") as Mutex
+        reply.lock()
+        val typed = launch(Dispatchers.IO) { engine.initialize(testConfig()) }
+        withContext(Dispatchers.IO) { Thread.sleep(300) }
+        assertTrue(engine.isReady.value, "the engine of a running reply must stay")
+        assertTrue(getPrivateField(engine, "engine") === old)
+        reply.unlock()
+        typed.join()
+        assertTrue(engine.isReady.value)
+        assertTrue(getPrivateField(engine, "engine") !== old)
+    }
+
+    @Test
+    fun `a spoken request on a phone with 12 GB or more loads at FLOAT32`() = runTest {
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        val mark = mark()
+        engine.initialize(testConfig().copy(spokenRequest = true))
+        assertTrue(readyLineSince(mark).contains("activation=FLOAT32"))
+        assertEquals(false, engine.needsReloadForTypedMessage)
     }
 
     @Test

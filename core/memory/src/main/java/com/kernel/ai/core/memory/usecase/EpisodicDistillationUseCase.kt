@@ -170,7 +170,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
 
         /**
          * The engine could not run the one-shot (busy, not ready, service refused), or it is less exact right now
-         * ([InferenceEngine.isLockedReload]). The chat stays eligible.
+         * ([InferenceEngine.isReducedPrecisionLoad]). The chat stays eligible.
          */
         data object Deferred : Step
 
@@ -269,8 +269,8 @@ Return only standalone memory sentences, one per line, with no bullets or number
 
     private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?, updatedAt: Long? = null): Step {
         // #3264: a memory is permanent and the chat is then marked done, so a wrong number would stay. Wait for exact precision.
-        if (inferenceEngine.isLockedReload) {
-            Log.i(TAG, "Episodic distillation deferred for $conversationId: engine reloaded at default precision while locked")
+        if (inferenceEngine.isReducedPrecisionLoad) {
+            Log.i(TAG, "Episodic distillation deferred for $conversationId: engine loaded at default precision for a locked or spoken request")
             return Step.Deferred
         }
         try {
@@ -605,8 +605,8 @@ $notes
         }
         return when (outcome) {
             // Read again after the call (#3264): a chat closed while a locked reload was loading passed the check in distilOne.
-            is OneShotOutcome.Completed -> if (inferenceEngine.isLockedReload) {
-                Log.i(TAG, "Episodic distillation deferred for $conversationId: summary made at default precision while locked")
+            is OneShotOutcome.Completed -> if (inferenceEngine.isReducedPrecisionLoad) {
+                Log.i(TAG, "Episodic distillation deferred for $conversationId: summary made at default precision")
                 Reply.Halted(Step.Deferred)
             } else {
                 Reply.Text(outcome.text)

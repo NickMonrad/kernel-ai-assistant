@@ -1395,6 +1395,9 @@ class ChatViewModel @Inject constructor(
     private var replySpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
     /** Voice hold of the newest chat turn, for release paths outside the turn (cancel, init failure) (#2000). */
     private var activeTurnHandoffSeq = InferenceGenerationService.NO_HANDOFF
+
+    /** #3299: the running turn answers a spoken request. False between turns, so a later reload is for the chat on screen. */
+    private var spokenTurn = false
     /**
      * This ViewModel's turns still running, by user message id. Teardown ends them in [LiveTurnRegistry]; a turn the user
      * stopped also clears its marker there (#2389).
@@ -2862,7 +2865,7 @@ class ChatViewModel @Inject constructor(
      */
     private suspend fun ensureModelForTurn(convId: String, safeRunIntentTest: Boolean, wikipediaFallbackText: String?): Boolean {
         if (refuseModelTurnForHeat(convId)) return false
-        if (inferenceEngine.isReady.value) return true
+        if (engineReadyForTurn()) return true
         initGemma4(safeModelTest = safeRunIntentTest)
         if (inferenceEngine.isReady.value) return true
         // Model still not ready (e.g. file absent) — tell the user and bail.
@@ -3416,6 +3419,7 @@ class ChatViewModel @Inject constructor(
                         thinkingEnabled = settings.showThinkingProcess,
                         speculativeDecodingEnabled = settings.speculativeDecodingEnabled,
                         toolProvider = toolProvider,
+                        spokenRequest = eagerLoadIsForSpokenRequest(),
                     ))
                     // Sync to actual clamped KV-cache size (safeTokenCount / hardware-tier cap).
                     // settings.contextWindowSize may be power-of-2 (e.g. 4096→4000) and the
@@ -3438,6 +3442,23 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
+     * #3299: the eager load of [initEngineWhenReady] runs for a spoken request, not for a user who opened the chat. That is
+     * a spoken turn in this chat, a chat opened to run a spoken query that is not submitted yet, or a hold that is not this
+     * chat's own turn: "Hey Jandal" brought the app to the front with this chat still on screen.
+     */
+    private fun eagerLoadIsForSpokenRequest(): Boolean = spokenTurn ||
+        (savedStateHandle.get<Boolean>("speakResponse") == true && !savedStateHandle.get<String>("initialQuery").isNullOrBlank() &&
+            savedStateHandle.get<String>(STATE_INITIAL_QUERY_USED) == null) ||
+        (InferenceGenerationService.isVoiceHandoffPending() && !InferenceGenerationService.isVoiceHandoffLive(activeTurnHandoffSeq))
+
+    /**
+     * True when the loaded engine can answer this turn. A typed message does not take an engine that was loaded at default
+     * precision for a spoken request or on a locked phone (#3299): [initGemma4] then loads it again at FLOAT32.
+     */
+    private fun engineReadyForTurn(): Boolean =
+        inferenceEngine.isReady.value && (spokenTurn || !inferenceEngine.needsReloadForTypedMessage)
+
+    /**
      * Lazily initialises the Gemma-4 [InferenceEngine] on the first [sendMessage] that
      * routes to the streaming path.
      *
@@ -3457,7 +3478,7 @@ class ChatViewModel @Inject constructor(
             Gemma4InitLock.mutex.withLock {
                 _modelInitializationError.value = null
                 try {
-                    if (inferenceEngine.isReady.value) {
+                    if (engineReadyForTurn()) {
                         // Same already-ready hydration as [initEngineWhenReady] (#1459): hydrate
                         // from the model the singleton engine is actually running, never
                         // re-initialise it.
@@ -3468,6 +3489,8 @@ class ChatViewModel @Inject constructor(
                         installFullSystemPrompt()
                         return
                     }
+                    // Set for a reload too (#3299): a voice submit is then refused as during any other load. The turn clears it.
+                    _isLoadingModel.value = true
                     watchdogAttempt = startModelInitializationWatchdog("initGemma4")
 
                     val preferred = downloadManager.preferredConversationModel()
@@ -3489,6 +3512,7 @@ class ChatViewModel @Inject constructor(
                         thinkingEnabled = settings.showThinkingProcess,
                         speculativeDecodingEnabled = settings.speculativeDecodingEnabled,
                         toolProvider = toolProvider,
+                        spokenRequest = spokenTurn,
                     ))
                     // Sync to actual clamped KV-cache size (safeTokenCount / hardware-tier cap).
                     inferenceEngine.resolvedMaxTokens.value.takeIf { it > 0 }?.let {
@@ -4652,7 +4676,7 @@ class ChatViewModel @Inject constructor(
         // #2673: a locked action's question or answer comes from Actions without a spoken acknowledgement to wait for.
         val lockedHoldTurn = LockedActionGate.handoffWaitingFor(normalized) || LockedActionGate.isHeldIn(conversationId)
         handoffAckMayBePlaying = voiceHandoff && spokenResponsesEnabled && !lockedHoldTurn
-        sendMessage(if (voiceHandoff) SubmitMode.Voice else SubmitMode.Text)
+        sendMessage(if (voiceHandoff) SubmitMode.Voice else SubmitMode.Text, spoken = speakResponse)
         // sendMessage releases the hold once it takes the turn's own; a query it did not accept releases it here.
         InferenceGenerationService.endVoiceHandoff(takeQuickActionHoldSeq())
     }
@@ -4809,8 +4833,13 @@ class ChatViewModel @Inject constructor(
      * [normaliseVoiceForRouting] is set only for a fresh microphone transcript (#2762). Routing then uses the same
      * normalisation as Quick Actions, with the payload rule in [VoiceCommandNormalizer.routeVoiceTranscript]. Typed
      * input, and voice hand-offs whose text Quick Actions already normalised, route as before.
+     * [spoken] is also true for a spoken request whose reply is no longer spoken because the user pressed Home (#3299).
      */
-    private fun sendMessage(submitMode: SubmitMode, normaliseVoiceForRouting: Boolean = false) {
+    private fun sendMessage(
+        submitMode: SubmitMode,
+        normaliseVoiceForRouting: Boolean = false,
+        spoken: Boolean = submitMode == SubmitMode.Voice,
+    ) {
         // A new turn drops a heat notice still waiting for its chunk (#2579, M1). A refused turn adds its own below.
         cancelThermalNotice()
         // A typed send or voice submit cancels a running episodic sweep at once (#2499).
@@ -4873,6 +4902,7 @@ class ChatViewModel @Inject constructor(
             suppressCloseDistillationForSafeProbe = true
         }
         pendingVoiceReply = submitMode == SubmitMode.Voice
+        spokenTurn = spoken
         modelTurnCalendarRequest = null
         pendingStopSpeech = ""
         pendingLeadSpeech = ""
@@ -5170,7 +5200,7 @@ class ChatViewModel @Inject constructor(
                 forgetMemoryPending?.clear()
                 // #2324: the planner is a model turn, so CRITICAL heat refuses it even when the model is loaded.
                 if (refuseModelTurnForHeat(convId)) return@launch
-                if (!inferenceEngine.isReady.value) {
+                if (!engineReadyForTurn()) {
                     initGemma4()
                     if (!inferenceEngine.isReady.value) {
                         appendAssistantMessage(convId, "Still loading the AI model, please try again in a moment.", shouldIndex = false)
@@ -7716,6 +7746,7 @@ class ChatViewModel @Inject constructor(
                 finishLoadSkillAbortProbe(loadSkillResultAborted)
             }
         }.invokeOnCompletion { cause ->
+            if (activeTurnHandoffSeq == handoffSeq) spokenTurn = false
             if (turnInFlightUserMsgId.isNotEmpty()) {
                 val endedTurn = liveTurns.remove(turnInFlightUserMsgId)
                 // A stopped or failed turn made no choice about the user's message, so only a finished turn stores one (#2988).

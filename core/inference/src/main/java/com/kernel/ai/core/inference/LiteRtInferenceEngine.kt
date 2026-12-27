@@ -1123,8 +1123,18 @@ class LiteRtInferenceEngine @Inject constructor(
     private var releasedThisProcess = false
 
     @Volatile
-    override var isLockedReload = false
+    override var isReducedPrecisionLoad = false
         private set
+
+    override val needsReloadForTypedMessage: Boolean
+        get() = isReducedPrecisionLoad && !engineHold.isHeld.value && reducedPrecisionReasonNow(spokenRequest = false) == null
+
+    /** The lock state is read here, at load time. */
+    private fun reducedPrecisionReasonNow(spokenRequest: Boolean): String? = hardwareProfileDetector.profile.let {
+        reducedPrecisionReason(it.tier, it.totalRamBytes, releasedThisProcess, spokenRequest) {
+            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        }
+    }
 
     /** The model currently loaded by the engine, from the resolved [initialize] config. */
     override val loadedModelPath: String? get() = chatConfig?.modelPath
@@ -1396,7 +1406,9 @@ class LiteRtInferenceEngine @Inject constructor(
 
     override suspend fun initialize(config: ModelConfig) {
         initializationMutex.withLock {
-            if (_isReady.value) return@withLock
+            // #3299: a typed message replaces an engine that was loaded at default precision for a spoken request.
+            val replacesReady = _isReady.value && !config.spokenRequest && needsReloadForTypedMessage
+            if (_isReady.value && !replacesReady) return@withLock
             // Re-initialising after a stuck native call is refused while the abandoned engine still holds its memory, and
             // after a second hang (#2562). The caller gets a clear error and does not load a second engine on top of it.
             if (nativeHangCount.get() >= 2) {
@@ -1423,6 +1435,14 @@ class LiteRtInferenceEngine @Inject constructor(
                     // interrupted, so a chat closed during it used to throw away about 16 s of loading, and the next chat
                     // started from zero. Now the next caller waits behind the mutex and finds the engine ready.
                     withContext(LlmDispatcher + NonCancellable) {
+                        if (replacesReady) {
+                            // Under generationMutex, so a running reply ends first and none starts on the old engine.
+                            generationMutex.withLock {
+                                _isReady.value = false
+                                isReducedPrecisionLoad = false
+                            }
+                            Log.i(TAG, "Typed message: replacing the default precision engine (#3299)")
+                        }
                         closeUnreadyNativeState()
                         // GPU hardware is suspended when the screen is off; delay init until screen is on.
                         if (!waitForScreenInteractive()) {
@@ -1507,7 +1527,8 @@ class LiteRtInferenceEngine @Inject constructor(
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
                         gpuResetCount = 0
                         nativeBroken = false
-                        isLockedReload = created.reason == EngineInitReason.LOCKED_RELOAD
+                        isReducedPrecisionLoad = created.reason == EngineInitReason.LOCKED_RELOAD ||
+                            created.reason == EngineInitReason.SPOKEN_REQUEST
                         _isReady.value = true
                         activeEngineActivation = created.activation
 
@@ -1809,7 +1830,7 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun shutdown() {
         withContext(LlmDispatcher) {
             _isReady.value = false
-            isLockedReload = false
+            isReducedPrecisionLoad = false
             _isGenerating.value = false
             // #2665 MEDIUM: the survival timer and proof state belong to the engine being shut down.
             killGuardSurvivalJob?.cancel()
@@ -1861,7 +1882,7 @@ class LiteRtInferenceEngine @Inject constructor(
             }
             if (!_isReady.compareAndSet(true, false)) return // Another caller already claimed the release
             releasedThisProcess = true
-            isLockedReload = false
+            isReducedPrecisionLoad = false
             _isGenerating.value = false
         } finally {
             generationMutex.unlock()
@@ -3367,10 +3388,6 @@ class LiteRtInferenceEngine @Inject constructor(
         if (killGuardActive) {
             Log.w(TAG, "Previous FLOAT32 init did not reach READY — using default precision (#2665)")
         }
-        // The lock state is read here, at load time. An engine that is loaded or loading keeps its precision.
-        val lockedReload = isLockedReload(tier, hardwareProfile.totalRamBytes, releasedThisProcess) {
-            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        }
         val attempts = planEngineAttempts(
             config.backendType,
             availMem,
@@ -3378,7 +3395,7 @@ class LiteRtInferenceEngine @Inject constructor(
             float32MinAvailMem = float32MinAvailMem,
             debugOverride = debugOverride != null,
             float32PreviousInitDied = killGuardActive,
-            lockedReload = lockedReload,
+            reducedPrecisionReason = reducedPrecisionReasonNow(config.spokenRequest),
         )
 
         val gpuSkipped = config.backendType != BackendType.CPU && attempts.none { it.backend == BackendType.GPU }

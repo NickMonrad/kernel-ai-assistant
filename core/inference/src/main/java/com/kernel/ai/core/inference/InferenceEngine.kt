@@ -60,11 +60,19 @@ interface InferenceEngine {
     val activeBackend: StateFlow<BackendType?>
 
     /**
-     * True while the loaded engine is a reload on a locked 8 GB phone, which runs at default precision and can get numbers
-     * wrong (#3264, ADR 0022). Set before [isReady] turns true, false again on release. That trade-off covers only the
-     * answers of that time, so a job that writes earlier chats into permanent memories waits for an exact engine.
+     * True while the loaded engine runs at default precision for a locked reload (#3264) or a spoken request (#3299) on an
+     * 8 GB phone, and can get numbers wrong (ADR 0022). Set before [isReady] turns true, false again on release. That
+     * trade-off covers only the answers of that time, so a job that writes earlier chats into permanent memories waits for
+     * an exact engine.
      */
-    val isLockedReload: Boolean get() = false
+    val isReducedPrecisionLoad: Boolean get() = false
+
+    /**
+     * True when a typed message must load the model again at FLOAT32 first (#3299): the engine [isReducedPrecisionLoad] and
+     * a load now would be exact. False on a phone that is still locked, and while a multi-call job holds the engine.
+     * [initialize] with a config that is not for a spoken request then replaces the engine, after a running reply.
+     */
+    val needsReloadForTypedMessage: Boolean get() = false
 
     /**
      * Bumped whenever the native conversation is replaced or foreign turns are written into it: engine

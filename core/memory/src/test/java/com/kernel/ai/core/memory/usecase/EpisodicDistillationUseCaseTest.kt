@@ -72,7 +72,7 @@ class EpisodicDistillationUseCaseTest {
         coEvery { conversationDao.updateLastDistilledAt(any(), any()) } just Runs
         coEvery { messageDao.markDistilled(any(), any()) } just Runs
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(MAX_TOKENS)
-        every { inferenceEngine.isLockedReload } returns false
+        every { inferenceEngine.isReducedPrecisionLoad } returns false
         // The store runs unless a forget ran since the read (#2939). Tests that need a forget override this.
         every { memoryRepository.forgetEpoch() } returns 0L
         coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } answers {
@@ -301,7 +301,7 @@ class EpisodicDistillationUseCaseTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
         coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         stubEngine(OneShotOutcome.Completed(storedSentence))
-        every { inferenceEngine.isLockedReload } returns true
+        every { inferenceEngine.isReducedPrecisionLoad } returns true
 
         useCase.distil(conversationId, lastDistilledAt = null) // the chat closes
         // More often than MAX_FAILED_ATTEMPTS: a deferred run is not a failure, and the chat is not tried in this catch-up.
@@ -315,7 +315,7 @@ class EpisodicDistillationUseCaseTest {
         coVerify(exactly = 0) { messageDao.markDistilled(any(), any()) }
         coVerify(exactly = 0) { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) }
 
-        every { inferenceEngine.isLockedReload } returns false
+        every { inferenceEngine.isReducedPrecisionLoad } returns false
         assertEquals(1, useCase.sweepBatch(tried = tried).generated)
         assertEquals(listOf(storedSentence), stored)
         assertTrue(distilledStamped)
@@ -326,7 +326,7 @@ class EpisodicDistillationUseCaseTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
         coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
         var locked = false
-        every { inferenceEngine.isLockedReload } answers { locked }
+        every { inferenceEngine.isReducedPrecisionLoad } answers { locked }
 
         // A blank answer would mark the chat as done, so it is checked too.
         for (answer in listOf(storedSentence, "")) {

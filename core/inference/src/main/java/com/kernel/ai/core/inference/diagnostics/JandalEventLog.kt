@@ -113,6 +113,9 @@ enum class EngineInitReason {
 
     /** #3264: loaded again after a release while the phone was locked, at default precision to fit in 8 GB. */
     LOCKED_RELOAD,
+
+    /** #3299: loaded for a spoken request on an 8 GB phone, at default precision to fit. */
+    SPOKEN_REQUEST,
     OTHER,
 }
 
