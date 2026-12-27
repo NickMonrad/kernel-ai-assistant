@@ -10,7 +10,7 @@ Each build has one theme and one GitHub milestone. The milestone holds the full 
 
 ## Where things stand
 
-- Version 0.1.29 is on Google Play. It is Jandal's first public release. [#1014](https://github.com/NickMonrad/kernel-ai-assistant/issues/1014) and [#2678](https://github.com/NickMonrad/kernel-ai-assistant/issues/2678) track the launch.
+- Version 0.1.30 is on Google Play. 0.1.29 was Jandal's first public release, on 26 December 2026. [#1014](https://github.com/NickMonrad/kernel-ai-assistant/issues/1014) and [#2678](https://github.com/NickMonrad/kernel-ai-assistant/issues/2678) track the launch.
 - Build 15 is being worked on now.
 - Builds 16 to 26 are planned in the order below. The order can change, and there are no release dates. The only fixed date is Google's deadline of 15 February 2027 for two items in Build 18. The lists below are goals, not what the app does today.
 
@@ -84,6 +84,16 @@ The rest of the build:
 - **Under the hood:** a first test of answers in a fixed format ([#975](https://github.com/NickMonrad/kernel-ai-assistant/issues/975)), starting after a reboot the way Google wants ([#2931](https://github.com/NickMonrad/kernel-ai-assistant/issues/2931)), and a speed-test fix ([#2903](https://github.com/NickMonrad/kernel-ai-assistant/issues/2903)).
 
 **Depends on:** the memory work in Builds 15 and 17 being finished, so we can tell which change caused what. Libraries come first, then the engine, then the models. If answers get worse, we go back to the old version.
+
+## Build 18.5 — ask about a photo
+
+[Milestone](https://github.com/NickMonrad/kernel-ai-assistant/milestone/36)
+
+> “I can show Jandal a photo and ask about it.”
+
+- Ask about a photo you pick or take ([#713](https://github.com/NickMonrad/kernel-ai-assistant/issues/713)).
+
+**Depends on:** the newer engine in Build 18. Picture support is chosen when the model loads and may need more memory, so we measure that on a phone with 8 GB first.
 
 ## Build 19 — Hey Jandal: fewer false wakes, less battery
 
@@ -190,13 +200,13 @@ The rest of the build:
 
 [Milestone](https://github.com/NickMonrad/kernel-ai-assistant/milestone/35)
 
-> “I can show Jandal a photo and ask about it.”
+> “I can find a picture again, and make a new one.”
 
-- Ask about a photo you pick or take ([#713](https://github.com/NickMonrad/kernel-ai-assistant/issues/713)).
 - Remember pictures by what is in them ([#287](https://github.com/NickMonrad/kernel-ai-assistant/issues/287)).
-- **Then a trial:** find out whether Jandal can make and edit pictures on the phone ([#3284](https://github.com/NickMonrad/kernel-ai-assistant/issues/3284)). It ends in a decision, not a feature. The [research](research/3280-image-models.md) says some top-end phones can make pictures, and editing isn't reliable yet.
+- **A first trial:** find photos on the phone from a description ([#3292](https://github.com/NickMonrad/kernel-ai-assistant/issues/3292)). Google Play may not allow it, so we check that first.
+- **A second trial:** find out whether Jandal can make and edit pictures on the phone ([#3284](https://github.com/NickMonrad/kernel-ai-assistant/issues/3284)). It ends in a decision, not a feature. The [research](research/3280-image-models.md) says some top-end phones can make pictures, and editing isn't reliable yet.
 
-**Depends on:** photo questions come first, because the trial reuses the photo picker and the way pictures show in a chat. It fits best after the newer engine in Build 18.
+**Depends on:** photo questions in Build 18.5 come first, because the rest reuses the photo picker and the way pictures show in a chat.
 
 ---
 
