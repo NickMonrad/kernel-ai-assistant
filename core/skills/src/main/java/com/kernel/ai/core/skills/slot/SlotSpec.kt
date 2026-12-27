@@ -266,7 +266,7 @@ fun parseReminderSlotReply(
     val existingDay = existingParams["day"]
     // #3240: "ring mum the day after tomorrow at 8am" is not tomorrow. "In two days" is still asked again (#2982).
     if (trimmed.contains("tomorrow", ignoreCase = true)) {
-        RequestedDay.asWeekday(trimmed, Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC))?.let { weekday ->
+        RequestedDay.asWeekday(trimmed, clockAt(now))?.let { weekday ->
             val isInItem = missingSlot !in REMINDER_SCHEDULE_SLOTS && RequestedDay.isInItem(trimmed)
             return if (isInItem) ReminderSlotReply(value = trimmed, schedule = emptyMap()) else parseReminderSlotReply(weekday, missingSlot, existingParams, now)
         }
@@ -345,6 +345,14 @@ fun bareAlarmTimeSchedule(
     existingParams: Map<String, String> = emptyMap(),
 ): Map<String, String>? {
     if (intentName != "set_alarm" || missingSlot != "time") return null
+    // #3240: "8am the day after tomorrow" keeps its day. "In two days" is still asked again (#2982).
+    // Read first: the length check below takes "the day" for a length.
+    if (message.contains("tomorrow", ignoreCase = true)) {
+        RequestedDay.asWeekday(message, clockAt(now))?.let { said ->
+            if (dayConflicts(existingParams["day"]) || !isWholeClockAnswer(said.trim().trimEnd('.', '!', '?'))) return null
+            return alarmTimeParams(said, now).takeIf { "time" in it || BARE_TIME_PARAM in it }
+        }
+    }
     // A relative time ("in 20 minutes", "half an hour") is the clock that many minutes after now, on its own day (#2982).
     // A refused length, or a relative time on a day already set, is not read here: the alarm validator asks again.
     val spoken = normalizeSpokenClock(message.trim())
@@ -742,3 +750,5 @@ private fun normalizeDateSlotReply(trimmed: String): String {
 private val DATE_SLOT_TRAILING_VALUE = Regex(
     """(?i).*(?:\b(?:is|on|for)\b)\s+((?:\d{1,2}(?:st|nd|rd|th)?(?:\s+of)?\s+[a-zA-Z]+(?:\s+\d{4})?|[a-zA-Z]+\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|today|tomorrow|tonight|(?:this|next)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|month|year)|monday|tuesday|wednesday|thursday|friday|saturday|sunday))$""",
 )
+
+private fun clockAt(now: LocalDateTime): Clock = Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC)

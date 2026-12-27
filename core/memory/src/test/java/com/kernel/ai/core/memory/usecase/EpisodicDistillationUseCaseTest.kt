@@ -72,6 +72,7 @@ class EpisodicDistillationUseCaseTest {
         coEvery { conversationDao.updateLastDistilledAt(any(), any()) } just Runs
         coEvery { messageDao.markDistilled(any(), any()) } just Runs
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(MAX_TOKENS)
+        every { inferenceEngine.isLockedReload } returns false
         // The store runs unless a forget ran since the read (#2939). Tests that need a forget override this.
         every { memoryRepository.forgetEpoch() } returns 0L
         coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } answers {
@@ -292,6 +293,59 @@ class EpisodicDistillationUseCaseTest {
 
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
         assertEquals(emptyList<String>(), stored)
+    }
+
+    @Test
+    fun `a locked reload generates and marks nothing, and an exact engine distils the same chat later`() = runTest {
+        // #3264: default precision can get numbers wrong, and a memory is permanent.
+        coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        every { inferenceEngine.isLockedReload } returns true
+
+        useCase.distil(conversationId, lastDistilledAt = null) // the chat closes
+        // More often than MAX_FAILED_ATTEMPTS: a deferred run is not a failure, and the chat is not tried in this catch-up.
+        val tried = mutableSetOf<String>()
+        repeat(EpisodicDistillationUseCase.MAX_FAILED_ATTEMPTS + 1) {
+            assertEquals(CatchUpBatch(generated = 0, result = CatchUpResult.Deferred, waiting = 1), useCase.sweepBatch(tried = tried))
+        }
+        assertEquals(emptySet<String>(), tried)
+        coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+        coVerify(exactly = 0) { messageDao.markDistilled(any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) }
+
+        every { inferenceEngine.isLockedReload } returns false
+        assertEquals(1, useCase.sweepBatch(tried = tried).generated)
+        assertEquals(listOf(storedSentence), stored)
+        assertTrue(distilledStamped)
+    }
+
+    @Test
+    fun `a chat closed while a locked reload loads stores and marks nothing, whatever the model answers`() = runTest {
+        coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        var locked = false
+        every { inferenceEngine.isLockedReload } answers { locked }
+
+        // A blank answer would mark the chat as done, so it is checked too.
+        for (answer in listOf(storedSentence, "")) {
+            locked = false // still loading when the chat closes
+            coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+                locked = true
+                OneShotOutcome.Completed(answer)
+            }
+            useCase.distil(conversationId, lastDistilledAt = null)
+        }
+        coVerify(exactly = 2) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+        coVerify(exactly = 0) { messageDao.markDistilled(any(), any()) }
+
+        locked = false
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        assertEquals(1, useCase.sweepBatch().generated)
+        assertEquals(listOf(storedSentence), stored)
     }
 
     @Test
@@ -857,6 +911,30 @@ class EpisodicDistillationUseCaseTest {
         val second = useCase.sweepBatch(tried = tried)
 
         assertEquals(1, second.generated)
+        assertTrue(pending.isEmpty())
+    }
+
+    @Test
+    fun `a due release lets the running summary finish, starts no other, and the rest runs after the next load`() = runTest {
+        val pending = (1..3).map { candidate(id = "conv-$it") }.toMutableList()
+        stubPendingChats(pending)
+        var due = false
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+            due = true // the release falls due during the first summary
+            OneShotOutcome.Completed(storedSentence)
+        }
+        val tried = mutableSetOf<String>()
+
+        val stopped = useCase.sweepBatch(tried = tried, releaseDue = { due })
+
+        assertEquals(CatchUpBatch(generated = 1, result = CatchUpResult.ReleaseDue, waiting = 2), stopped)
+        assertEquals(setOf("conv-1"), tried)
+        assertEquals(listOf("conv-2", "conv-3"), pending.map { it.id })
+        coVerify(exactly = 1) { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+
+        // The engine was freed, so the app starts a new catch-up when it is loaded and idle again.
+        assertEquals(CatchUpResult.CaughtUp, useCase.sweepBatch().result)
         assertTrue(pending.isEmpty())
     }
 

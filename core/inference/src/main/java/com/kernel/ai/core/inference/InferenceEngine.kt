@@ -60,6 +60,13 @@ interface InferenceEngine {
     val activeBackend: StateFlow<BackendType?>
 
     /**
+     * True while the loaded engine is a reload on a locked 8 GB phone, which runs at default precision and can get numbers
+     * wrong (#3264, ADR 0022). Set before [isReady] turns true, false again on release. That trade-off covers only the
+     * answers of that time, so a job that writes earlier chats into permanent memories waits for an exact engine.
+     */
+    val isLockedReload: Boolean get() = false
+
+    /**
      * Bumped whenever the native conversation is replaced or foreign turns are written into it: engine
      * re-init after eviction, rebuilds, and one-shot generation on the shared conversation. ChatViewModel
      * compares it with the value it last saw to notice a change it did not request (H1, #1703).
@@ -291,7 +298,7 @@ interface InferenceEngine {
      * This is a fire-and-forget, non-suspending call safe to invoke from the main thread.
      *
      * Two callers (#2674). The memory-pressure path above, from [android.app.Application.onTrimMemory],
-     * on every tier. And the LOW_POWER background release in the app module, which calls this on its own
+     * and the background release in the app module, both on every tier (#3264). The second calls this on its own
      * timer after the app has been backgrounded with the engine ready and idle, instead of waiting for
      * TRIM_MEMORY_BACKGROUND. Both are no-ops when the engine is not ready, is generating, or holds the
      * generation mutex. Embedding and classifier models are not released by either caller.
@@ -304,7 +311,7 @@ interface InferenceEngine {
 
     /**
      * #2692: true while a multi-call job holds the engine (see [beginEngineHold]). While held,
-     * [releaseForMemoryPressure] is a no-op, and the LOW_POWER background release waits, so the release
+     * [releaseForMemoryPressure] is a no-op, and the background release waits, so the release
      * cannot land between one job's model calls. Turns back to false when the last hold ends.
      */
     val isHeld: StateFlow<Boolean>
