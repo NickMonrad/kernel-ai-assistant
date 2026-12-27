@@ -59,6 +59,7 @@ import com.kernel.ai.core.skills.DAY_CONFLICT_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.EmergencyCall
+import com.kernel.ai.core.skills.RequestedDay
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.StoreListCatalog
@@ -567,9 +568,12 @@ class NativeIntentHandler @Inject constructor(
 
     // ── Close-match question (#2980) ─────────────────────────────────────────
 
-    /** A model-route call never supplies the choice params: they are only set by this handler's own question. */
+    /**
+     * A model-route call never supplies the choice params: they are only set by this handler's own question. Nor does it set
+     * [QuickIntentRouter.DIALLER_ONLY], which is for half-heard calls for help (#3127).
+     */
     private fun contactChoiceParams(params: Map<String, String>, route: IntentRoute): Map<String, String> =
-        if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_KEYS else params
+        if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_KEYS - QuickIntentRouter.DIALLER_ONLY else params
 
     /** The bound contact id, honoured only together with its name (review r1 H6): an id alone never dials. */
     private fun pairedChoiceId(params: Map<String, String>): String? =
@@ -2103,11 +2107,14 @@ class NativeIntentHandler @Inject constructor(
         val said = params["contact"] ?: return SkillResult.modelHint("make_call", "No contact specified")
         // #3031: before any permission or contact lookup. Only a contact with the exact name of a service comes first.
         val service = EmergencyCall.serviceIn(said)
-        val savedService = service?.let { contactNamedLikeService(it) }
+        val diallerOnly = params[QuickIntentRouter.DIALLER_ONLY] != null
+        val savedService = if (diallerOnly) null else service?.let { contactNamedLikeService(it) }
         if (savedService == null) {
             val number = EmergencyCall.numberIn(said, emergencyDialler::isEmergencyNumber) ?: service?.let { emergencyDialler.localNumber() }
             if (number != null) return emergencyDialler.open(number)
         }
+        // #3127: words that may be cut off never go on to a contact or a direct call.
+        if (diallerOnly) return SkillResult.Failure("make_call", "I couldn't tell which number to ring. Ring it yourself.")
         val contact = savedService ?: said
         if (isVoicemailTarget(contact)) {
             return openVoicemail(contact)
@@ -4949,7 +4956,12 @@ class NativeIntentHandler @Inject constructor(
         val savedDates = importantDateRepository.getAll()
         val dates = datesNamed(query, userName?.trim()?.takeIf { it.isNotBlank() }, savedDates).map(::forgetDate)
         val stored = ForgetStore(core, episodic, messages, ForgetUserName(userName), requestId, dates, savedDates.map(::forgetDate), userProfileRepository.get(), new)
-        return withContext(Dispatchers.Default) { ForgetPlanner.plan(query, stored, before) }
+        val plan = withContext(Dispatchers.Default) { ForgetPlanner.plan(query, stored, before) }
+        // As on the Memory screen, only the links of a core memory count: a chat summary is linked to its whole chat (#3278).
+        val links = plan.memories.filter { it.isCore }.associate { m ->
+            m.id to memoryRepository.memoriesToForget(listOf(m.id), emptyList()).filter { it.isCore }.flatMap { it.messageIds }
+        }
+        return withContext(Dispatchers.Default) { plan.withSources(links, messages) }
     }
 
     /** The saved dates whose label is exactly what [query] names, with "our" as "my" (#2958). Looser hits are never deleted. */
@@ -5018,10 +5030,10 @@ class NativeIntentHandler @Inject constructor(
             }
             val dates = deletion.dates.mapNotNull { importantDateRepository.findByLabel(it.label) }
             val (profileEdit, profileRest) = withContext(Dispatchers.Default) { now.profileEdit(deletion) to now.profileRest(deletion) }
-            // Read before the forget, which drops the links.
-            val sourceIds = if (deletion.messages.isEmpty()) emptySet() else memoryRepository
-                .memoriesToForget(deletion.memories.filter { it.isCore }.map { it.id }, emptyList()).flatMap { it.messageIds }.toSet()
-            val toDelete = withContext(Dispatchers.Default) { DeleteMemoriesUseCase.messagesToDelete(now, deletion, sourceIds) }
+            val sourceIds = deletion.memories.flatMap { now.sources[it.id].orEmpty() }.map { it.id }.toSet()
+            // Only what was found by its words is offered for deleting. The rest is hidden (#3278).
+            val foundByWords = deletion.copy(messages = deletion.messages.filterNot { it.isLinkOnly })
+            val toDelete = withContext(Dispatchers.Default) { DeleteMemoriesUseCase.messagesToDelete(now, foundByWords, sourceIds) }
             try {
                 memoryRepository.forgetMemoriesAndMessages(
                     coreIds = deletion.memories.filter { it.isCore }.map { it.id },
@@ -5054,7 +5066,7 @@ class NativeIntentHandler @Inject constructor(
                     datesFailed = datesFailed,
                     profileRemoved = deletion.profile,
                 ) + notSaved + ForgetMemoryReplies.CAN_UNDO +
-                    (if (LockedActionGate.isLockedNow()) "" else ForgetMemoryReplies.canDelete(toDelete.size, of = deletion.messages.size)),
+                    (if (LockedActionGate.isLockedNow()) "" else ForgetMemoryReplies.canDelete(toDelete.size, of = foundByWords.messages.size)),
             )
         } catch (e: Exception) {
             forgetMemoryPending.clear()
@@ -5976,6 +5988,8 @@ internal fun isPastCalendarDateReply(dateStr: String, clock: Clock): Boolean =
     readCalendarDateReplyUnchecked(dateStr, clock)?.date?.isBefore(LocalDate.now(clock)) == true
 
 private fun readCalendarDateReplyUnchecked(dateStr: String, clock: Clock): CalendarDateReply? {
+    // #3240: read here, so Quick Actions, the chat and the model's own call agree. "In two days" is still asked again (#2982).
+    if (dateStr.contains("tomorrow", ignoreCase = true)) RequestedDay.asWeekday(dateStr, clock)?.let { return readCalendarDateReplyUnchecked(it, clock) }
     // Trailing sentence punctuation ("Christmas at midnight.") is not part of the reply.
     val unpunctuated = dateStr.trim().trimEnd { it == '.' || it == ',' || it == '!' || it == '?' }
     val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(unpunctuated)

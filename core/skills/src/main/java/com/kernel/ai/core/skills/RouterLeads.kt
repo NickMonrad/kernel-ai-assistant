@@ -34,7 +34,11 @@ object RouterLeads {
         RegexOption.IGNORE_CASE,
     )
 
-    private val FILLER_RE = Regex("""^(?:um|ok|so|right|oh)(?:,\s*|\s+)""", RegexOption.IGNORE_CASE)
+    /** "By the way, call me Nick" tells a name. Without the lead it would be a phone call, so the lead stays and the model answers. */
+    private val FILLER_RE = Regex(
+        """^(?:um|ok|so|right|oh|by\s+the\s+way(?!,?\s+(?:(?:please|just|(?:can|could|would)\s+you)\s+)*call\s+me\b))(?:,\s*|\s+)""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /**
      * "I want to" and "I'd like to" are politeness. "I need to", "I have to" and "I've got to" are not leads: they go to

@@ -91,6 +91,7 @@ class PlaceSlotReplyTest {
         assertTrue(isHerePlaceReply("here"))
         assertTrue(isHerePlaceReply("My location"))
         assertTrue(isHerePlaceReply("where I am"))
+        assertTrue(isHerePlaceReply("near me"))
         assertFalse(isHerePlaceReply("Hereford"))
         assertFalse(isHerePlaceReply("Taupo"))
     }

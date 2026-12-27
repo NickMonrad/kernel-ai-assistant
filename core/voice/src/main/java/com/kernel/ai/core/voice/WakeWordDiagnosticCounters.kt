@@ -1,5 +1,7 @@
 package com.kernel.ai.core.voice
 
+import com.kernel.ai.core.inference.diagnostics.WakeDailyCounts
+
 /**
  * Per-detector-run counters for low-frequency wake-word diagnostics.
  *
@@ -89,3 +91,10 @@ internal data class WakeWordDiagnosticSnapshot(
         return executions.toDouble() * 3_600_000.0 / elapsedMillis
     }
 }
+
+/** The counts the daily Hey Jandal summary needs, read from these counters (#3057). */
+internal fun WakeWordDiagnosticCounters.toWakeDailyCounts(): WakeDailyCounts = WakeDailyCounts(
+    restFrames = silenceGateSkips,
+    eligibleFrames = stage2Executions + silenceGateSkips,
+    highAccepted = highConfidenceActivations,
+)

@@ -82,8 +82,9 @@ class VoiceReplyStreamTest {
         val starts = mutableListOf<Long>()
         val ends = mutableListOf<Long>()
 
-        override fun onPlaybackStarting(generation: Long, text: String) {
+        override fun onPlaybackStarting(generation: Long, text: String): Boolean {
             starts += generation
+            return true
         }
 
         override fun onPlaybackEnded(generation: Long) {

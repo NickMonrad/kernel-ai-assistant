@@ -55,6 +55,90 @@ internal sealed interface RequestedDay {
             return if (dates.isEmpty()) None else dates.singleOrNull()?.let(::One) ?: Unclear
         }
 
+        private val DAYS_AHEAD = Regex(
+            "\\b(?:the )?day after tomorrow\\b|(?<!\\bdue |\\bis |['\u2019]s )\\bin (two|three|four|five|six|[2-6]) days\\b(?:['\u2019]? time\\b)?",
+            RegexOption.IGNORE_CASE,
+        )
+        private val COUNT = listOf("two", "three", "four", "five", "six")
+
+        /**
+         * [message] with "the day after tomorrow" or "in three days" as the weekday it is, which every pattern reads (#3240). Null when
+         * there is no such day, or when the message names another day too.
+         */
+        fun asWeekday(message: String, clock: Clock): String? {
+            val said = DAYS_AHEAD.find(message) ?: return null
+            val count = said.groupValues[1].lowercase()
+            val ahead = if (count.isEmpty()) 2 else count.toIntOrNull() ?: (COUNT.indexOf(count) + 2)
+            val date = LocalDate.now(clock).plusDays(ahead.toLong())
+            val text = message.replaceRange(said.range, date.dayOfWeek.name.lowercase())
+            return text.takeIf { find(it.lowercase(), clock) == One(date) }
+        }
+
+        private val NEXT_WEEKDAY = Regex("\\bnext (?=$WEEKDAY\\b)")
+        private val ON_NUMBER = Regex("\\bon (?=\\d)")
+
+        /** Days with a fixed date. "New year" alone is New Year's Day. */
+        private val FIXED_DAYS = mapOf(
+            Regex("\\bnew year(?:['\u2019]?s)? eve\\b") to "31 december",
+            Regex("\\bnew year(?:['\u2019]?s)?(?: day)?\\b") to "1 january",
+            Regex("\\bchristmas eve\\b") to "24 december",
+            Regex("\\bchristmas day\\b") to "25 december",
+            Regex("\\bboxing day\\b") to "26 december",
+            Regex("\\bwaitangi day\\b") to "6 february",
+            Regex("\\banzac day\\b") to "25 april",
+        )
+
+        /** Past days and whole months: the calendar shows neither, so the reply asks which day. */
+        private val NOT_ONE_DAY =
+            Regex("\\byesterday\\b|\\bago\\b|\\b(?:this|the|last|past) (?:month|year)\\b|\\blast (?:week|weekend|night|$WEEKDAY)\\b")
+
+        /**
+         * The day that a question about the calendar names (#3242): "on Wednesday", "for the 3rd", "in three days". "Next Wednesday" is
+         * the same day here as when an event is added.
+         */
+        fun inQuestion(question: String, clock: Clock): RequestedDay {
+            val text = ClockRequest.normalize(question).let { asWeekday(it, clock) ?: it }
+                .replace(" for ", " on ").replace(ON_NUMBER, "on the ").replace(NEXT_WEEKDAY, "")
+                .let { FIXED_DAYS.entries.fold(it) { said, (name, date) -> said.replace(name, date) } }
+                .replace("this " + LocalDate.now(clock).dayOfWeek.name.lowercase(), "today")
+            return if (NOT_ONE_DAY.containsMatchIn(text)) Unclear else find(text, clock)
+        }
+
+        val SET_WITH = Regex("\\b(?:remind|reminder|alarm|wake)\\b", RegexOption.IGNORE_CASE)
+        private val LEADING_TIME = Regex(
+            "\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midday|midnight|hour|tonight|morning|arvo|afternoon|evening)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val CLAUSE = Regex(
+            "\\b(?:i|we|he|she|they)\\b(?=['\u2019 ])|\\b[a-z]+['\u2019](?:m|re|ll|ve|d)\\b|\\b(?:it|that|there|what|who)['\u2019]s\\b|\\b(?:is|are|isn['\u2019]t|aren['\u2019]t|can['\u2019]t|won['\u2019]t)\\b|" +
+                "\\bthat (?:the|my|our|your|his|their|there)\\b|\\b(?:tell|text|email|message|let) \\S+ (?:know )?(?:the|my|our) \\S+ \\S",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /** "Renew my licence, it expires" or "it runs out", right before the day. Not "take it upstairs", "return that dress" or "pick it up". */
+        private val IT_EXPIRES = Regex(
+            "\\b(?:it|that) (?!(?:this|as|its|always|sometimes|perhaps|bus|gas|\\w+(?:stairs|doors|wards|seas)) )[a-z]*[a-rt-z]s(?: (?!at )[a-z]+)?(?: on)? $",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /**
+         * True when the "day after tomorrow" or "in two days" of [message] belongs to what is reminded of: "at 5pm to tell mum I'm back in
+         * two days". After a time and "to", "in two days" is nearly always about the item, and "the day after tomorrow" about the reminder,
+         * unless it is "for the day after tomorrow" ("at 5pm to book a table for …").
+         */
+        fun isInItem(message: String): Boolean {
+            val day = DAYS_AHEAD.find(message) ?: return false
+            val before = message.substring(0, day.range.first)
+            val head = SET_WITH.find(before)
+            val item = if (head == null) before else before.substring(head.range.last + 1).substringAfter(" to ", "")
+            val hasLeadingTime = head != null && item.isNotEmpty() && LEADING_TIME.containsMatchIn(before.removeSuffix(item))
+            return CLAUSE.containsMatchIn(item) || IT_EXPIRES.containsMatchIn(item) || (hasLeadingTime && (day.groupValues[1].isNotEmpty() || item.endsWith("for ", ignoreCase = true)))
+        }
+
+        /** [message] with a word in place of "the day after tomorrow" that no pattern reads as a day, and the words it stands for. */
+        fun hidden(message: String): Pair<String, String>? = DAYS_AHEAD.find(message)?.let { message.replaceRange(it.range, HIDDEN) to it.value }
+        const val HIDDEN = "overmorrow"
+
         /** The different days in [message]. Null stands for one without a clear date. */
         fun dates(message: String, clock: Clock): List<LocalDate?> {
             val text = TE_REO_DAY.replace(message) { TE_REO.getValue(it.groupValues[1].ifEmpty { it.groupValues[2] }) }

@@ -120,16 +120,19 @@ internal object RememberTurn {
     fun isExplicitTakeBack(sentence: String): Boolean =
         takeBack(sentence) != null && EXPLICIT_TAKE_BACK_RE.containsMatchIn(plainText(sentence))
 
-    private val CODE_BACK_RE = Regex("^$TAKE_BACK_LEAD$DONT $SAVE_VERB (?:that|this|the|my) (?:[a-z]+ )?(?:code|pin|password)$TAKE_BACK_TAIL$")
+    private val CODE_BACK_RE = Regex("^$TAKE_BACK_LEAD$DONT $SAVE_VERB (?:that|this|the|my) (?:[a-z]+ )?(code|pin|password|number)$TAKE_BACK_TAIL$")
 
     private val CODE_WORD_RE = Regex("\\b(?:[a-z]*code|pin|password)\\b")
 
     /**
      * An [isExplicitTakeBack], or "don't save the code" after a [fact] that names a code, a PIN or a password itself. "The shared PC is in
-     * room 12, don't save my password" is about another password.
+     * room 12, don't save my password" is about another password. "Don't save the number" also fits a fact that says "number".
      */
-    fun isSaveTakeBack(sentence: String, fact: String): Boolean =
-        isExplicitTakeBack(sentence) || (CODE_BACK_RE.containsMatchIn(plainText(sentence)) && CODE_WORD_RE.containsMatchIn(plainText(fact)))
+    fun isSaveTakeBack(sentence: String, fact: String): Boolean {
+        if (isExplicitTakeBack(sentence)) return true
+        val named = CODE_BACK_RE.find(plainText(sentence))?.groupValues?.get(1) ?: return false
+        return CODE_WORD_RE.containsMatchIn(plainText(fact)) || (named == "number" && named in plainText(fact))
+    }
 
     private val BARE_DONT_RE = Regex("^(?:please )?(?:don't|dont)(?: bother| do (?:that|it))?(?:,? please)?$")
 

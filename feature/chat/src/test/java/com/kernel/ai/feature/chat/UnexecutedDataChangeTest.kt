@@ -574,6 +574,16 @@ internal class UnexecutedDataChangeTest {
         assertEquals(reply, replyWithoutUnexecutedChange(reply, userAskedForDataChange = false, toolRanThisTurn = false, forgetAsked = forgetAsked(user, null)))
 
     @Test
+    fun `a note to forget something is no forget (#3179)`() {
+        listOf(
+            "Kia ora. I have made a note to forget the starfruit allergy.", "I've made a note to forget it.", "I'll make a note to forget that.",
+            "Got it. I've taken a note to forget your boat.", "Noted to forget the boat.",
+        ).forEach { reply -> listOf("Forget the boat", "Forget the starfruit allergy").forEach { assertEquals(FORGET_LINE, shown(reply, it), reply) } }
+        val kept = "I haven't made a note to forget anything."
+        assertEquals(kept, shown(kept, "Forget the boat"))
+    }
+
+    @Test
     fun `an answer to whose is it is checked`() {
         assertEquals(FORGET_LINE, shown("Forgotten!", "Mum's", previous = com.kernel.ai.core.skills.natives.ForgetMemoryReplies.WHOSE_DAY))
     }

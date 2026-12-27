@@ -10,6 +10,7 @@ import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.datetime.DateTimeStyle
 import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.skills.HomeCountryProvider
+import com.kernel.ai.core.skills.OwnPlace
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillParameter
@@ -919,7 +920,8 @@ class GetWeatherSkill @Inject constructor(
     )
 
     override suspend fun execute(call: SkillCall): SkillResult {
-        val location = call.arguments["location"]?.trim()
+        // #3249: "my location" or "near me" is the phone's own place. Every weather call passes here, so the rule is here only.
+        val location = call.arguments["location"]?.trim()?.takeUnless(OwnPlace::matches)
         val forecastDays = call.arguments["forecast_days"]?.trim()?.toIntOrNull()?.coerceIn(1, 7) ?: 0
         val dayParam = call.arguments["day"]?.trim()?.lowercase()
         val weekendRequest = call.arguments["period"]?.trim()?.lowercase() == "weekend"

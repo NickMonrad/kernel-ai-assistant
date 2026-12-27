@@ -95,7 +95,23 @@ class VoiceCapabilitiesTest {
     }
 
     @Test
-    fun `no hand-off once speech progress was seen`() {
+    fun `no pre-speech hand-off once speech progress was seen`() {
         assertFalse(isAsr4allHandoffEligible(NATIVE_STALLED, hadSpeechProgress = true))
+    }
+
+    // #2944 owner decision (22 Dec): a stall after speech also hands off to the offline model when it is ready.
+    @Test
+    fun `a stall after speech is handed off by its own rule, not the pre-speech rule (#2944)`() {
+        assertFalse(isAsr4allHandoffEligible(NATIVE_STALLED_AFTER_SPEECH, hadSpeechProgress = true))
+        assertFalse(isAsr4allHandoffEligible(NATIVE_STALLED_AFTER_SPEECH, hadSpeechProgress = false))
+        assertTrue(isAsr4allStallAfterSpeechEligible(NATIVE_STALLED_AFTER_SPEECH))
+    }
+
+    @Test
+    fun `only the after-speech stall category uses the after-speech rule (#2944)`() {
+        assertFalse(isAsr4allStallAfterSpeechEligible(NATIVE_STALLED))
+        assertFalse(isAsr4allStallAfterSpeechEligible(NATIVE_NOT_READY))
+        assertFalse(isAsr4allStallAfterSpeechEligible(null))
+        assertFalse(isAsr4allStallAfterSpeechEligible(NO_SPEECH_WINDOW_EXHAUSTED))
     }
 }
