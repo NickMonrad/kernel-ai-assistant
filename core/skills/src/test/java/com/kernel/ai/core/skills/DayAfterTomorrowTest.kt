@@ -238,6 +238,14 @@ class DayAfterTomorrowTest {
         assertEquals("wednesday", (done as? SlotFillResult.Completed)?.params?.get("day"), "$asked $done")
     }
 
+    /** Quick Actions calls this reader directly, so the day has to be read here and not only in the chat's slot filler. */
+    @ParameterizedTest
+    @CsvSource("8am the day after tomorrow, 8:00", "The day after tomorrow at 7am., 7:00", "8 the day after tomorrow,")
+    fun `an answer about an alarm that Quick Actions reads`(reply: String, time: String?) {
+        val read = bareAlarmTimeSchedule("set_alarm", "time", reply, clocks[1])
+        assertEquals(listOf("wednesday", time, time == null), listOf(read?.get("day"), read?.get("time"), read.orEmpty().containsKey(BARE_TIME_PARAM)), "$read")
+    }
+
     /** Only a whole clock answer is read, and a day that is set already stays. */
     @ParameterizedTest
     @CsvSource("8am the day after tomorrow or maybe later,", "8am the day after tomorrow, friday", "8am in two days,")

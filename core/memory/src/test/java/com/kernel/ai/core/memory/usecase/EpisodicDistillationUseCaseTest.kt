@@ -322,6 +322,33 @@ class EpisodicDistillationUseCaseTest {
     }
 
     @Test
+    fun `a chat closed while a locked reload loads stores and marks nothing, whatever the model answers`() = runTest {
+        coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
+        var locked = false
+        every { inferenceEngine.isLockedReload } answers { locked }
+
+        // A blank answer would mark the chat as done, so it is checked too.
+        for (answer in listOf(storedSentence, "")) {
+            locked = false // still loading when the chat closes
+            coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+                locked = true
+                OneShotOutcome.Completed(answer)
+            }
+            useCase.distil(conversationId, lastDistilledAt = null)
+        }
+        coVerify(exactly = 2) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+        coVerify(exactly = 0) { messageDao.markDistilled(any(), any()) }
+
+        locked = false
+        stubEngine(OneShotOutcome.Completed(storedSentence))
+        assertEquals(1, useCase.sweepBatch().generated)
+        assertEquals(listOf(storedSentence), stored)
+    }
+
+    @Test
     fun `sweep breaks after a deferred run so later chats wait for the next window`() = runTest {
         coEvery { conversationDao.getUndistilledCandidates(any()) } returns
             listOf(candidate("conv-1"), candidate("conv-2"), candidate("conv-3"))

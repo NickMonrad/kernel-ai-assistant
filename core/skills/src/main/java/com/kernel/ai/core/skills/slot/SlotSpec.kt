@@ -345,6 +345,14 @@ fun bareAlarmTimeSchedule(
     existingParams: Map<String, String> = emptyMap(),
 ): Map<String, String>? {
     if (intentName != "set_alarm" || missingSlot != "time") return null
+    // #3240: "8am the day after tomorrow" keeps its day. "In two days" is still asked again (#2982).
+    // Read first: the length check below takes "the day" for a length.
+    if (message.contains("tomorrow", ignoreCase = true)) {
+        RequestedDay.asWeekday(message, clockAt(now))?.let { said ->
+            if (dayConflicts(existingParams["day"]) || !isWholeClockAnswer(said.trim().trimEnd('.', '!', '?'))) return null
+            return alarmTimeParams(said, now).takeIf { "time" in it || BARE_TIME_PARAM in it }
+        }
+    }
     // A relative time ("in 20 minutes", "half an hour") is the clock that many minutes after now, on its own day (#2982).
     // A refused length, or a relative time on a day already set, is not read here: the alarm validator asks again.
     val spoken = normalizeSpokenClock(message.trim())
@@ -352,13 +360,6 @@ fun bareAlarmTimeSchedule(
     relativeClockAnswer(spoken, now)?.let { relative ->
         if (dayConflicts(existingParams["day"])) return null
         return alarmClockParams(relative.clock, now) + ("day" to relative.day)
-    }
-    // #3240: "8am the day after tomorrow" keeps its day. "In two days" is still asked again (#2982).
-    if (message.contains("tomorrow", ignoreCase = true)) {
-        RequestedDay.asWeekday(message, clockAt(now))?.let { said ->
-            if (dayConflicts(existingParams["day"]) || !isWholeClockAnswer(said.trim().trimEnd('.', '!', '?'))) return null
-            return alarmTimeParams(said, now).takeIf { "time" in it || BARE_TIME_PARAM in it }
-        }
     }
     // A lone "noon", "midday", "midnight" or "twelve" is the clock it means (#2523), so it is read as that clock.
     val trimmed = message.trim().trimEnd('.', '!', '?')

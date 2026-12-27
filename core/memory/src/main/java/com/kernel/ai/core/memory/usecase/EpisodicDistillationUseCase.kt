@@ -604,7 +604,13 @@ $notes
             return Reply.Halted(Step.Failed)
         }
         return when (outcome) {
-            is OneShotOutcome.Completed -> Reply.Text(outcome.text)
+            // Read again after the call (#3264): a chat closed while a locked reload was loading passed the check in distilOne.
+            is OneShotOutcome.Completed -> if (inferenceEngine.isLockedReload) {
+                Log.i(TAG, "Episodic distillation deferred for $conversationId: summary made at default precision while locked")
+                Reply.Halted(Step.Deferred)
+            } else {
+                Reply.Text(outcome.text)
+            }
             OneShotOutcome.TimedOut -> {
                 Log.w(TAG, "Episodic distillation timed out for $conversationId")
                 recordFailure(conversationId)
