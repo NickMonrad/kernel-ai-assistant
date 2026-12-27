@@ -204,9 +204,11 @@ The rest of the build:
 
 - Remember pictures by what is in them ([#287](https://github.com/NickMonrad/kernel-ai-assistant/issues/287)).
 - **A first trial:** find photos on the phone from a description ([#3292](https://github.com/NickMonrad/kernel-ai-assistant/issues/3292)). Google Play may not allow it, so we check that first.
-- **A second trial:** find out whether Jandal can make and edit pictures on the phone ([#3284](https://github.com/NickMonrad/kernel-ai-assistant/issues/3284)). It ends in a decision, not a feature. The [research](research/3280-image-models.md) says some top-end phones can make pictures, and editing isn't reliable yet.
+- **A second trial:** find out whether Jandal can make and edit pictures on the phone ([#3284](https://github.com/NickMonrad/kernel-ai-assistant/issues/3284)). The [research](research/3280-image-models.md) says some top-end phones can make pictures, and editing isn't reliable yet.
 
-**Depends on:** photo questions in Build 18.5 come first, because the rest reuses the photo picker and the way pictures show in a chat.
+Both trials end in a decision, not a feature.
+
+**Depends on:** photo questions in Build 18.5 come first, because most of the rest reuses the photo picker and the way pictures show in a chat.
 
 ---
 
