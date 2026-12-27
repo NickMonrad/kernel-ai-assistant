@@ -6,6 +6,7 @@ import android.app.SearchManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
@@ -2038,17 +2039,48 @@ class NativeIntentHandler @Inject constructor(
             pm.getLaunchIntentForPackage(preferred)?.let { return it }
         }
         val requestedKey = normalizeAppLookupKey(appName)
-        val matchingApp = pm.getInstalledApplications(0).firstOrNull { appInfo ->
-            val labelKey = normalizeAppLookupKey(pm.getApplicationLabel(appInfo).toString())
-            val packageKey = normalizeAppLookupKey(appInfo.packageName)
-            labelKey == requestedKey || packageKey.endsWith(requestedKey)
-        } ?: pm.getInstalledApplications(0).firstOrNull { appInfo ->
-            val labelKey = normalizeAppLookupKey(pm.getApplicationLabel(appInfo).toString())
-            val packageKey = normalizeAppLookupKey(appInfo.packageName)
-            labelKey.contains(requestedKey) || packageKey.contains(requestedKey)
+        // An empty key (no a-z0-9 characters) would match every package, so it matches nothing (#3301).
+        if (requestedKey.isEmpty()) return null
+        // #3301: Android 11+ hides packages not listed in <queries>. The MAIN/LAUNCHER query in the manifest
+        // makes every app with a launcher icon visible here, so a hidden system package cannot win.
+        val launcherIntent = Intent(Intent.ACTION_MAIN)
+        launcherIntent.addCategory(Intent.CATEGORY_LAUNCHER)
+        val candidates = pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0))
+            .asSequence()
+            .filter { hasLauncherIcon(it) }
+            .mapIndexedNotNull { index, info ->
+                val labelKey = normalizeAppLookupKey(info.loadLabel(pm).toString())
+                val packageName = info.activityInfo?.packageName ?: return@mapIndexedNotNull null
+                val packageKey = normalizeAppLookupKey(packageName)
+                val rank = when {
+                    labelKey == requestedKey -> 0
+                    packageKey.endsWith(requestedKey) -> 1
+                    labelKey.contains(requestedKey) -> 2
+                    packageKey.contains(requestedKey) -> 3
+                    else -> return@mapIndexedNotNull null
+                }
+                AppCandidate(packageName, rank, labelKey.length, index)
+            }
+            .sortedWith(compareBy({ it.rank }, { it.labelLength }, { it.systemIndex }))
+        // A match whose package has no launch intent is skipped; the next candidate is tried.
+        for (candidate in candidates) {
+            pm.getLaunchIntentForPackage(candidate.packageName)?.let { return it }
         }
-        return matchingApp?.let { pm.getLaunchIntentForPackage(it.packageName) }
+        return null
     }
+
+    private data class AppCandidate(
+        val packageName: String,
+        val rank: Int,
+        val labelLength: Int,
+        val systemIndex: Int,
+    )
+
+    /** True when the launcher entry has an icon, so the app shows in the app list (#3301). */
+    private fun hasLauncherIcon(info: android.content.pm.ResolveInfo): Boolean =
+        info.iconResource != 0 ||
+            (info.activityInfo?.icon ?: 0) != 0 ||
+            (info.activityInfo?.applicationInfo?.icon ?: 0) != 0
 
     private fun normalizeAppLookupKey(raw: String): String {
         return raw.lowercase()

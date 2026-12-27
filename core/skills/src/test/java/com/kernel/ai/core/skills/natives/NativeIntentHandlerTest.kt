@@ -7,7 +7,9 @@ import android.content.Intent
 import android.app.NotificationManager
 import android.app.SearchManager
 import com.kernel.ai.core.permissions.CapabilityKey
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.database.Cursor
 import android.media.AudioManager
 import android.net.Uri
@@ -7948,6 +7950,122 @@ class NativeIntentHandlerTest {
             return extras
         } finally {
             unmockkConstructor(Intent::class)
+        }
+    }
+
+    /** #3301: open_app matches launchable apps (queryIntentActivities), not only packages listed in <queries>. */
+    @Nested
+    inner class OpenAppLookup {
+        private val pm = mockk<PackageManager>(relaxed = true)
+        private val launchIntent = mockk<Intent>(relaxed = true)
+
+        @BeforeEach
+        fun wirePackageManager() {
+            every { context.packageManager } returns pm
+        }
+
+        /** A launcher entry: [icon] 0 means the activity, application and resolve info have no icon. */
+        private fun entry(pkg: String, label: String, icon: Int = 1): ResolveInfo {
+            val activity = mockk<ActivityInfo>(relaxed = true)
+            activity.packageName = pkg
+            activity.icon = icon
+            val info = mockk<ResolveInfo>(relaxed = true)
+            info.activityInfo = activity
+            every { info.loadLabel(pm) } returns label
+            return info
+        }
+
+        private fun launcherApps(vararg entries: ResolveInfo) {
+            every {
+                pm.queryIntentActivities(any<Intent>(), any<PackageManager.ResolveInfoFlags>())
+            } returns entries.toList()
+        }
+
+        private fun findLaunchIntent(appName: String, preferredPackage: String? = null): Intent? {
+            val method = NativeIntentHandler::class.java.getDeclaredMethod(
+                "findLaunchIntent",
+                String::class.java,
+                String::class.java,
+            ).apply { isAccessible = true }
+            return method.invoke(handler, appName, preferredPackage) as Intent?
+        }
+
+        @Test
+        fun `exact label beats a partial label match`() {
+            launcherApps(
+                entry("com.example.campro", "Camera Pro"),
+                entry("com.android.camera2", "Camera"),
+            )
+            every { pm.getLaunchIntentForPackage("com.android.camera2") } returns launchIntent
+
+            assertEquals(launchIntent, findLaunchIntent("camera"))
+            verify(exactly = 0) { pm.getLaunchIntentForPackage("com.example.campro") }
+        }
+
+        @Test
+        fun `package with no launcher icon is never chosen`() {
+            launcherApps(
+                entry("com.android.camera", "Camera", icon = 0),
+                entry("com.example.cam", "Camera Lite"),
+            )
+            every { pm.getLaunchIntentForPackage("com.example.cam") } returns launchIntent
+
+            assertEquals(launchIntent, findLaunchIntent("camera"))
+            verify(exactly = 0) { pm.getLaunchIntentForPackage("com.android.camera") }
+        }
+
+        @Test
+        fun `falls through to the next candidate when a match has no launch intent`() {
+            launcherApps(
+                entry("com.android.camera", "Camera"),
+                entry("com.example.cam", "Camera Lite"),
+            )
+            every { pm.getLaunchIntentForPackage("com.android.camera") } returns null
+            every { pm.getLaunchIntentForPackage("com.example.cam") } returns launchIntent
+
+            assertEquals(launchIntent, findLaunchIntent("camera"))
+        }
+
+        @Test
+        fun `equal rank prefers the shorter label`() {
+            launcherApps(
+                entry("com.example.long", "Camera Studio Plus"),
+                entry("com.example.short", "Camera Go"),
+            )
+            every { pm.getLaunchIntentForPackage("com.example.short") } returns launchIntent
+
+            assertEquals(launchIntent, findLaunchIntent("camera"))
+            verify(exactly = 0) { pm.getLaunchIntentForPackage("com.example.long") }
+        }
+
+        @Test
+        fun `no match gives Could not find app`() {
+            launcherApps(entry("com.example.maps", "Maps"))
+
+            val result = handleIntent("open_app", mapOf("app_name" to "Camera"))
+
+            assertEquals(
+                SkillResult.Failure("open_app", "Could not find app: Camera"),
+                result,
+            )
+            verify(exactly = 0) { context.startActivity(any()) }
+        }
+
+        @Test
+        fun `empty key after normalising matches nothing`() {
+            launcherApps(entry("com.example.app", "App"))
+
+            assertNull(findLaunchIntent("!!!"))
+            verify(exactly = 0) { pm.getLaunchIntentForPackage(any()) }
+        }
+
+        @Test
+        fun `preferred package still wins over a label match`() {
+            every { pm.getLaunchIntentForPackage("tv.plex.labs.plexamp") } returns launchIntent
+            launcherApps(entry("com.example.plex", "Plexamp Lite"))
+
+            assertEquals(launchIntent, findLaunchIntent("plexamp", "tv.plex.labs.plexamp"))
+            verify(exactly = 0) { pm.queryIntentActivities(any<Intent>(), any<PackageManager.ResolveInfoFlags>()) }
         }
     }
 }
