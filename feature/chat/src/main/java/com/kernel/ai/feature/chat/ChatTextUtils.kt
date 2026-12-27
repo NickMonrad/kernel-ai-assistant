@@ -897,9 +897,6 @@ private val OFFER_LEAD = Regex(
         """you (?:can|could|should|might want to)|(?<!did )remember to|don't forget to) (?:(?:also|quickly|just|easily) )?$""",
 )
 
-/** "I've gone and turned the torch on", "I have gone ahead and set it": read as "I've turned", "I have set" (#2879). */
-private val GONE_AND = Regex("""\b(i've|i have) (?:just )?gone (?:ahead )?and """)
-
 /**
  * Returns true if [response] looks like the model confirmed a tool action without
  * actually calling any tool — the classic Gemma-4 hallucination pattern.
@@ -916,7 +913,6 @@ private val GONE_AND = Regex("""\b(i've|i have) (?:just )?gone (?:ahead )?and ""
  */
 internal fun looksLikeToolConfirmation(response: String, savedMemory: String? = null, onlyDone: Boolean = false): Boolean {
     val lower = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase().replace('\u2019', '\'')
-        .replace(GONE_AND, "$1 ")
     val actionPhrases = listOf(
         "i've saved", "i have saved", "saved that", "saved to memory", "saved to your memory",
         "memory saved", "noted that", "i'll remember", "i've noted",

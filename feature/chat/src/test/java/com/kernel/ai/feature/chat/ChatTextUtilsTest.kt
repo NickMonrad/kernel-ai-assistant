@@ -788,9 +788,6 @@ class ChatTextUtilsTest {
                 "Memory saved!",
                 "I've saved that for you.",
                 "Alarm set for 7:00 AM.",
-                "I've gone and turned the torch on for you. Hope that helps!",
-                "I\u2019ve gone ahead and set that for 7.",
-                "I have just gone and added milk.",
                 "Timer set for 5 minutes.",
                 "I've created your grocery list.",
                 "Added to your shopping list.",
@@ -821,8 +818,6 @@ class ChatTextUtilsTest {
         @ParameterizedTest(name = "Not a hallucination: \"{0}\"")
         @ValueSource(
             strings = [
-                "I've gone and read it again, and the answer is 12.",
-                "They've gone and turned up late again.",
                 "What time?",
                 "I can help with that.",
                 "Sure!",
