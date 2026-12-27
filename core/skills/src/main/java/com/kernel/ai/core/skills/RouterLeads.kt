@@ -173,6 +173,20 @@ object RouterLeads {
 
     private const val SENTENCE_PUNCTUATION = ".!?"
 
+    /** With the ellipsis character, which phones type for three dots. */
+    private const val CLOSING_PUNCTUATION = "$SENTENCE_PUNCTUATION\u2026"
+
+    /**
+     * #3295: [text] without its closing punctuation, or null when there is none to take off. A question mark after one word
+     * ("Email?") asks about the word, so it stays, unless the request had a polite start ("can you skip?").
+     */
+    fun withoutClosingPunctuation(text: String, politeQuestion: Boolean): String? {
+        val words = text.trimEnd { it in CLOSING_PUNCTUATION || it.isWhitespace() }
+        val end = text.substring(words.length)
+        if (words.isEmpty() || end.isBlank()) return null
+        return words.takeUnless { '?' in end && !politeQuestion && words.none(Char::isWhitespace) }
+    }
+
     /** An "a.m." or "p.m." keeps its full stop: that stop is part of the time. */
     private val TIME_ABBREVIATION_END_RE = Regex("""\b[ap]\.m\.$""", RegexOption.IGNORE_CASE)
 
