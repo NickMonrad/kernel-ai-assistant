@@ -69,6 +69,11 @@
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="mailto" />
         </intent>
+        <!-- #3301: "open the camera" finds any launchable app, not only the packages listed below. No permission needed. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <package android:name="com.google.android.apps.youtube.music" />
         <package android:name="tv.plex.labs.plexamp" />
         <package android:name="com.spotify.music" />
