@@ -456,10 +456,16 @@ class NativeIntentHandler @Inject constructor(
         )
 
         /** Requests that name no app; they match nothing (#3301). */
-        private val GENERIC_APP_REQUEST_KEYS = setOf("it", "this", "that", "one", "app", "apps", "up", "me")
+        private val GENERIC_APP_REQUEST_KEYS = setOf("it", "this", "that", "one", "app", "apps", "up", "me", "link")
 
-        /** Vendor words that may start an app request, for the exact-label retry ("Google Maps" → "Maps"). */
-        private val LAUNCH_VENDOR_WORDS = setOf("google", "samsung")
+        /**
+         * Vendor word that may start an app request, mapped to the package prefixes that vendor's apps use. The
+         * exact-label retry only accepts a package with one of these prefixes ("Google Maps" → "Maps").
+         */
+        private val LAUNCH_VENDOR_PACKAGE_PREFIXES = mapOf(
+            "google" to listOf("com.google.", "com.android.chrome", "com.android.vending"),
+            "samsung" to listOf("com.samsung.", "com.sec."),
+        )
 
         private val GENERIC_MEDIA_QUERY_KEYS = setOf(
             "music",
@@ -2029,11 +2035,14 @@ class NativeIntentHandler @Inject constructor(
 
     private fun openApp(params: Map<String, String>): SkillResult {
         val appName = params["app_name"] ?: return SkillResult.modelHint("open_app", "No app name provided")
-        // #3301: an exact full label wins first (an app really called "My Notes" must still open). Then the
-        // lookup name, with a model-written "the " / "my " prefix and " app" suffix removed.
-        val launchIntent = findLaunchIntent(appName, exactLabelOnly = true)
-            ?: findLaunchIntent(appLookupName(appName))
-        return if (launchIntent != null) {
+        // #3301: read the launcher list and its labels once, then use them for both tries. An exact full label
+        // comes first (an app really called "My Notes" must still open); the lookup name (model-written "the "/"my "
+        // and " app" removed) comes second.
+        val apps = launcherApps()
+        val launchApp = matchLaunchApp(apps, appName, exactLabelOnly = true)
+            ?: matchLaunchApp(apps, appLookupName(appName), exactLabelOnly = false)
+        return if (launchApp != null) {
+            val launchIntent = launchIntentFor(launchApp)
             launchIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
             context.startActivity(launchIntent)
             SkillResult.Success("Opening $appName")
@@ -2043,53 +2052,62 @@ class NativeIntentHandler @Inject constructor(
     }
 
     /**
-     * Finds the launcher activity for [appName] (#3301). The app list comes from the MAIN/LAUNCHER query in the
-     * manifest, so a package outside that query is never a candidate. Ranks, best first:
-     * 0 exact label; 1 last package segment equals the key, or (key of 5+ characters) the package name ends with it;
-     * 2 the request's words appear as consecutive whole words in the label. Ties: shorter label, then system order.
-     * If nothing ranks and the request starts with a vendor word ("google", "samsung"), the rest is an exact label
-     * from a package whose name contains that vendor. Generic words ("it", "app") and an empty key match nothing.
+     * Intent for [appName] for the media callers (#3301). [preferredPackage] is tried first. Otherwise the match
+     * ranks over the launcher list (see [matchLaunchApp]).
      */
-    private fun findLaunchIntent(
-        appName: String,
-        preferredPackage: String? = null,
-        exactLabelOnly: Boolean = false,
-    ): Intent? {
+    private fun findLaunchIntent(appName: String, preferredPackage: String? = null): Intent? {
         val pm = context.packageManager
         preferredPackage?.let { preferred ->
             pm.getLaunchIntentForPackage(preferred)?.let { return it }
         }
-        val requestedKey = normalizeAppLookupKey(appName)
-        if (requestedKey.isEmpty() || requestedKey in GENERIC_APP_REQUEST_KEYS) return null
-        val requestedWords = appNameWords(appName)
+        return matchLaunchApp(launcherApps(), appName, exactLabelOnly = false)?.let { launchIntentFor(it) }
+    }
+
+    /**
+     * The launcher activities, read once per request (#3301). The MAIN/LAUNCHER query in the manifest makes
+     * this the app list, so a package outside that query is never a candidate.
+     */
+    private fun launcherApps(): List<LauncherApp> {
+        val pm = context.packageManager
         val launcherIntent = Intent(Intent.ACTION_MAIN)
         launcherIntent.addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0))
+        return pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0))
             .mapIndexedNotNull { index, info ->
                 val activity = info.activityInfo ?: return@mapIndexedNotNull null
                 val label = info.loadLabel(pm).toString()
                 LauncherApp(
                     packageName = activity.packageName,
                     className = activity.name,
-                    label = label,
                     labelKey = normalizeAppLookupKey(label),
                     labelWords = appNameWords(label),
                     systemIndex = index,
                 )
             }
+    }
+
+    /**
+     * Ranks [apps] for [appName]. Best first: 0 exact label; 1 last package segment equals the key, or (key of 5+
+     * characters) the package name ends with it; 2 the request's words are consecutive whole words in the label.
+     * Ties: shorter label, then system order. With [exactLabelOnly], only rank 0 counts. Otherwise, if nothing
+     * ranks and the request starts with a vendor word ("google", "samsung"), the rest must be an exact label from a
+     * package with that vendor's prefix. Generic requests and an empty key match nothing.
+     */
+    private fun matchLaunchApp(apps: List<LauncherApp>, appName: String, exactLabelOnly: Boolean): LauncherApp? {
+        val requestedKey = normalizeAppLookupKey(appName)
+        if (requestedKey.isEmpty() || requestedKey in GENERIC_APP_REQUEST_KEYS) return null
+        val requestedWords = appNameWords(appName)
         val best = apps
             .mapNotNull { app -> matchRank(app, requestedKey, requestedWords)?.let { app to it } }
             .filter { !exactLabelOnly || it.second == 0 }
             .minWithOrNull(compareBy({ it.second }, { it.first.labelKey.length }, { it.first.systemIndex }))
-        if (best != null) return launchIntentFor(best.first)
+        if (best != null) return best.first
         if (exactLabelOnly) return null
-        return vendorLabelFallback(apps, requestedWords)?.let { launchIntentFor(it) }
+        return vendorLabelFallback(apps, requestedWords)
     }
 
     private data class LauncherApp(
         val packageName: String,
         val className: String,
-        val label: String,
         val labelKey: String,
         val labelWords: List<String>,
         val systemIndex: Int,
@@ -2107,11 +2125,11 @@ class NativeIntentHandler @Inject constructor(
     }
 
     private fun vendorLabelFallback(apps: List<LauncherApp>, requestedWords: List<String>): LauncherApp? {
-        val vendor = requestedWords.firstOrNull()?.takeIf { it in LAUNCH_VENDOR_WORDS } ?: return null
+        val prefixes = requestedWords.firstOrNull()?.let { LAUNCH_VENDOR_PACKAGE_PREFIXES[it] } ?: return null
         val restKey = normalizeAppLookupKey(requestedWords.drop(1).joinToString(""))
         if (restKey.isEmpty() || restKey in GENERIC_APP_REQUEST_KEYS) return null
         return apps
-            .filter { it.labelKey == restKey && it.packageName.lowercase().contains(vendor) }
+            .filter { app -> app.labelKey == restKey && prefixes.any { app.packageName.startsWith(it) } }
             .minWithOrNull(compareBy({ it.labelKey.length }, { it.systemIndex }))
     }
 

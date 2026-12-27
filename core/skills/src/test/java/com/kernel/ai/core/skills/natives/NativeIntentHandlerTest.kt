@@ -7982,6 +7982,9 @@ class NativeIntentHandlerTest {
             app("com.google.android.gm", "Gmail"),
             app("com.google.android.apps.maps", "Maps"),
             app("com.google.android.calculator", "Calculator"),
+            app("com.microsoft.appmanager", "Link to Windows"),
+            app("com.android.chrome", "Chrome"),
+            app("com.android.vending", "Play Store"),
         )
 
         @BeforeEach
@@ -8016,24 +8019,19 @@ class NativeIntentHandlerTest {
             } returns apps.toList()
         }
 
-        private fun findLaunchIntent(
-            appName: String,
-            preferredPackage: String? = null,
-            exactLabelOnly: Boolean = false,
-        ): Intent? {
+        private fun findLaunchIntent(appName: String, preferredPackage: String? = null): Intent? {
             val method = NativeIntentHandler::class.java.getDeclaredMethod(
                 "findLaunchIntent",
                 String::class.java,
                 String::class.java,
-                Boolean::class.javaPrimitiveType,
             ).apply { isAccessible = true }
-            return method.invoke(handler, appName, preferredPackage, exactLabelOnly) as Intent?
+            return method.invoke(handler, appName, preferredPackage) as Intent?
         }
 
         @ParameterizedTest(name = "\"{0}\" does not open any installed app")
         @ValueSource(strings = [
             "it", "this", "that", "one", "app", "apps", "up", "me",
-            "over", "door", "link", "page", "Facebook", "mic", "X", "start over",
+            "over", "door", "link", "the link", "page", "Facebook", "mic", "X", "start over",
         ])
         fun `requests that name no app match nothing`(request: String) {
             val result = handleIntent("open_app", mapOf("app_name" to request))
@@ -8055,11 +8053,49 @@ class NativeIntentHandlerTest {
             "settings, com.android.settings",
             "Gmail, com.google.android.gm",
             "Google Maps, com.google.android.apps.maps",
+            "Link to Windows, com.microsoft.appmanager",
+            "Google Chrome, com.android.chrome",
+            "Samsung Camera, com.sec.android.app.camera",
+            "Samsung Internet, com.sec.android.app.sbrowser",
         )
         fun `natural requests open the matching app`(request: String, expectedPackage: String) {
             handleIntent("open_app", mapOf("app_name" to request))
 
             assertEquals(expectedPackage, launchedPackage.captured)
+        }
+
+        @Test
+        fun `Google Play Store opens by its package when labelled Play Store`() {
+            handleIntent("open_app", mapOf("app_name" to "Google Play Store"))
+
+            assertEquals("com.android.vending", launchedPackage.captured)
+        }
+
+        @Test
+        fun `Google Play Store opens when the label already says Google Play Store`() {
+            installed(app("com.android.vending", "Google Play Store"))
+
+            handleIntent("open_app", mapOf("app_name" to "Google Play Store"))
+
+            assertEquals("com.android.vending", launchedPackage.captured)
+        }
+
+        @Test
+        fun `a vendor word does not open an app from another vendor`() {
+            installed(app("com.example.maps", "Maps"))
+
+            assertNull(findLaunchIntent("google maps"))
+        }
+
+        @Test
+        fun `a miss reads the launcher list and each label once`() {
+            val camera = app("com.example.cam", "Camera")
+            installed(camera)
+
+            handleIntent("open_app", mapOf("app_name" to "the camera app zzz"))
+
+            verify(exactly = 1) { pm.queryIntentActivities(any<Intent>(), any<PackageManager.ResolveInfoFlags>()) }
+            verify(exactly = 1) { camera.loadLabel(pm) }
         }
 
         @Test
