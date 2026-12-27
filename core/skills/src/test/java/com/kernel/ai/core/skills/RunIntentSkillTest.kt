@@ -349,7 +349,7 @@ class RunIntentSkillTest {
         val names = RunIntentSkill.COMMON_INTENT_NAMES
         assertTrue(names.contains("toggle_hotspot (share this phone's internet)"), names)
         assertTrue(names.contains("toggle_wifi (this phone's own connection)"), names)
-        assertTrue(names.contains("open_app (by app_name)"), names)
+        assertTrue(names.contains("open_app (any app, by app_name)"), names)
         assertTrue("calculate_arithmetic" !in names, names)
     }
 

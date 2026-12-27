@@ -1519,7 +1519,7 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
-    @Tool(description = "Convert an amount between currencies at the latest ECB rates. NOT for unit conversion (use runIntent with convert_units for that).")
+    @Tool(description = "Convert an amount between currencies at the latest ECB rates. NOT for unit conversion (run_intent convert_units).")
     fun convertCurrency(
         @ToolParam(description = "The amount to convert, as a number (e.g. '100', '50.75')") amount: String,
         @ToolParam(description = "Source currency code or full name (e.g. 'AUD', 'USD', 'Australian dollars')") fromCurrency: String,
@@ -1619,7 +1619,7 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
-    @Tool(description = "Get current date/time and device runtime info including hardware tier, available memory, battery level, and device details. ALWAYS use this for current date, time, or day queries.")
+    @Tool(description = "Get current date/time and device info: hardware tier, available memory, battery level. ALWAYS use this for current date, time, or day queries.")
     fun getSystemInfo(): Map<String, String> {
         val request = "{}"
         val arguments = if (localDiagnosticCaptureEnabled) emptyMap<String, String>() else null

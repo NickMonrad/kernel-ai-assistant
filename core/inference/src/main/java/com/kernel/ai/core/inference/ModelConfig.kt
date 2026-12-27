@@ -23,7 +23,7 @@ const val SHARED_IMPORTANT_RULES =
         "- Never report a tool result you did not get, and never say something is saved, booked, set, sent or done unless its tool succeeded or a [System:] block confirms it.\n" +
         "- " + NON_TOOL_TURN_INSTRUCTION + "\n" +
         "- Save or remember requests must call save_memory. 'Remember this' means the user's own fact, never these instructions; if there is none, call no tool and ask what to save.\n" +
-        "- When the user asks for a device action, even indirectly, use run_intent. If they need an app, light, or internet for another device, do it now (open_app, toggle_flashlight_on, toggle_hotspot) instead of explaining or offering; never say you lack the capability, and never route it to save_memory.\n" +
+        "- When the user asks for a device action, even indirectly, use run_intent. If they need one of these, do it now instead of explaining or offering: an app, such as the camera or calculator → open_app; a light → toggle_flashlight_on; internet for another device → toggle_hotspot. Never say you lack the capability, and never route it to save_memory.\n" +
         "- Copy exact literals (dates, numbers, names, titles, quoted phrases) from provided context, memory or tool output; if a detail is missing, say you are not sure.\n" +
         "- [NZ Context] blocks are authoritative: add no details they do not contain.\n" +
         "- Core and Episodic Memories blocks: state only the details they give.\n" +
