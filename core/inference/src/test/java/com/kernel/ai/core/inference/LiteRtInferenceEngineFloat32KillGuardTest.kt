@@ -566,10 +566,13 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         val reply = getPrivateField(engine, "generationMutex") as Mutex
         reply.lock()
         val typed = launch(Dispatchers.IO) { engine.initialize(testConfig()) }
-        withContext(Dispatchers.IO) { Thread.sleep(300) }
-        assertTrue(engine.isReady.value, "the engine of a running reply must stay")
-        assertTrue(getPrivateField(engine, "engine") === old)
-        reply.unlock()
+        try {
+            withContext(Dispatchers.IO) { Thread.sleep(300) }
+            assertTrue(engine.isReady.value, "the engine of a running reply must stay")
+            assertTrue(getPrivateField(engine, "engine") === old)
+        } finally {
+            reply.unlock()
+        }
         typed.join()
         assertTrue(engine.isReady.value)
         assertTrue(getPrivateField(engine, "engine") !== old)

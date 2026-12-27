@@ -3376,6 +3376,7 @@ class ChatViewModelInitTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) { inferenceEngine.initialize(any()) }
+        coVerify { inferenceEngine.initialize(match { it.spokenRequest }) } // #3299: loaded by the spoken turn itself
         assertEquals(Lifecycle.State.CREATED, lifecycleState)
     }
 
