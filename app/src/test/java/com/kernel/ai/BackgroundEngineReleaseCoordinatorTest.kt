@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -328,6 +329,92 @@ class BackgroundEngineReleaseCoordinatorTest {
         advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS)
         runCurrent()
         verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+    }
+
+    // ── The summary catch-up (#3069) never delays the release (#3264) ─────────
+
+    /** A catch-up as the app runs it: chats of [chatMs], a pause after three. Returns the number of finished chats. */
+    private fun TestScope.catchUp(h: Handle, chatMs: Long, finished: MutableList<Long>) = h.scope.launch {
+        while (true) {
+            h.coordinator.catchUpRunning.value = true
+            repeat(3) {
+                if (h.coordinator.isReleaseDue || !h.ready.value) return@repeat
+                h.generating.value = true
+                delay(chatMs)
+                h.generating.value = false
+                finished += testScheduler.currentTime
+            }
+            h.coordinator.catchUpRunning.value = false
+            delay(20_000L)
+        }
+    }
+
+    @Test
+    fun `leaving with a backlog frees the model on time, after the summary that is running`() = onLargerTiers { h ->
+        val left = testScheduler.currentTime
+        h.foreground.value = false
+        advanceTimeBy(20_000L)
+        val finished = mutableListOf<Long>()
+        catchUp(h, chatMs = 15_000L, finished)
+        // Chats end at 35, 50 and 65 s. The release is due at 60 s, so it comes at 65 s and no fourth chat starts.
+        advanceTimeBy(45_000L)
+        verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+        assertTrue(h.coordinator.isReleaseDue)
+        runCurrent()
+        verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+        advanceTimeBy(5 * BACKGROUND_RELEASE_DELAY_MS)
+        assertEquals(listOf(35_000L, 50_000L, 65_000L), finished.map { it - left })
+    }
+
+    @Test
+    fun `in a pause of the catch-up the model is freed at the delay, and with the screen off 10 s earlier`() = onLargerTiers { h ->
+        every { h.alarm.isScreenOff() } returns true
+        h.foreground.value = false
+        advanceTimeBy(20_000L)
+        catchUp(h, chatMs = 6_000L, mutableListOf()) // three chats until 38 s, then a pause until 58 s
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS - BACKGROUND_RELEASE_SCREEN_OFF_LEAD_MS - 20_000L)
+        verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+        runCurrent()
+        verify(exactly = 1) { h.engine.releaseForMemoryPressure() }
+    }
+
+    @Test
+    fun `the alarm stays set while the due release waits for a summary`() = onLargerTiers { h ->
+        h.coordinator.catchUpRunning.value = true
+        h.generating.value = true
+        h.foreground.value = false
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS + 25_000L)
+        verify(exactly = 3) { h.alarm.schedule(BACKGROUND_RELEASE_CLOSE_RECHECK_MS) }
+        verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+    }
+
+    @Test
+    fun `the user coming back while the release waits for a summary keeps the model, and the catch-up goes on`() = onLargerTiers { h ->
+        h.coordinator.catchUpRunning.value = true
+        h.generating.value = true
+        h.foreground.value = false
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS + 5_000L)
+        assertTrue(h.coordinator.isReleaseDue)
+        h.foreground.value = true
+        runCurrent()
+        assertFalse(h.coordinator.isReleaseDue)
+        h.generating.value = false
+        h.coordinator.catchUpRunning.value = false
+        advanceTimeBy(5 * BACKGROUND_RELEASE_DELAY_MS)
+        verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+    }
+
+    @Test
+    fun `a reply that takes over from the catch-up still gets the full delay after it`() = onLargerTiers { h ->
+        h.coordinator.catchUpRunning.value = true
+        h.generating.value = true
+        h.foreground.value = false
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS - 5_000L)
+        h.coordinator.catchUpRunning.value = false // cancelled by the user's question; the reply generates
+        advanceTimeBy(BACKGROUND_RELEASE_DELAY_MS)
+        verify(exactly = 0) { h.engine.releaseForMemoryPressure() }
+        h.generating.value = false
+        assertReleasedAfterFullDelay(h)
     }
 
     // ── The alarm that thaws a frozen process (#3264) ─────────────────────────

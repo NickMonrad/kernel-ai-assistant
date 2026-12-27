@@ -888,6 +888,30 @@ class EpisodicDistillationUseCaseTest {
     }
 
     @Test
+    fun `a due release lets the running summary finish, starts no other, and the rest runs after the next load`() = runTest {
+        val pending = (1..3).map { candidate(id = "conv-$it") }.toMutableList()
+        stubPendingChats(pending)
+        var due = false
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+            due = true // the release falls due during the first summary
+            OneShotOutcome.Completed(storedSentence)
+        }
+        val tried = mutableSetOf<String>()
+
+        val stopped = useCase.sweepBatch(tried = tried, releaseDue = { due })
+
+        assertEquals(CatchUpBatch(generated = 1, result = CatchUpResult.ReleaseDue, waiting = 2), stopped)
+        assertEquals(setOf("conv-1"), tried)
+        assertEquals(listOf("conv-2", "conv-3"), pending.map { it.id })
+        coVerify(exactly = 1) { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+
+        // The engine was freed, so the app starts a new catch-up when it is loaded and idle again.
+        assertEquals(CatchUpResult.CaughtUp, useCase.sweepBatch().result)
+        assertTrue(pending.isEmpty())
+    }
+
+    @Test
     fun `waiting counts failed chats still waiting and leaves out meal-planner chats`() = runTest {
         val pending = mutableListOf(candidate("conv-1"), candidate("conv-2"), candidate("meal-1"))
         stubPendingChats(pending)

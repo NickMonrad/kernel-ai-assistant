@@ -198,6 +198,8 @@ Return only standalone memory sentences, one per line, with no bullets or number
      * Settled and failed chats go into [tried]. Deferred ones do not, so a later batch retries them.
      * [runBudget] caps the runs left for the whole catch-up (battery rule); null means no cap.
      *
+     * @param releaseDue read before each chat: true ends the batch, because the model is about to be freed (#3264). The chat
+     *   being summarised finishes first.
      * @param tried chats already tried in this catch-up. The caller keeps the same set across batches and clears it only
      *   when the gate closes.
      */
@@ -206,6 +208,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
         excludeConversationIds: Set<String> = emptySet(),
         tried: MutableSet<String> = mutableSetOf(),
         runBudget: Int? = null,
+        releaseDue: () -> Boolean = { false },
     ): CatchUpBatch = distilLock.withLock {
         val candidates = eligibleCandidates(excludeConversationIds)
         CatchUpLog.sink(sweepStartedLine(candidates.size))
@@ -214,6 +217,10 @@ Return only standalone memory sentences, one per line, with no bullets or number
         var result = CatchUpResult.CaughtUp
         for (candidate in candidates) {
             if (candidate.id in tried) continue
+            if (releaseDue()) {
+                result = CatchUpResult.ReleaseDue
+                break
+            }
             if (generated >= batchLimit) {
                 result = if (runBudget != null && generated >= runBudget) CatchUpResult.CapReached else CatchUpResult.MoreToDo
                 break
@@ -256,6 +263,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
         CatchUpResult.CaughtUp -> "every chat was tried"
         CatchUpResult.MoreToDo -> "batch limit of $batchLimit runs reached"
         CatchUpResult.Deferred -> "engine busy, not ready or refused"
+        CatchUpResult.ReleaseDue -> "the model is about to be freed"
         CatchUpResult.CapReached -> "battery run cap reached for this catch-up"
     }
 
