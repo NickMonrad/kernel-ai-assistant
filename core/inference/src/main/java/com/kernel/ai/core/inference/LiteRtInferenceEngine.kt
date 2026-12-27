@@ -1032,6 +1032,7 @@ private val PROTOCOL_MARKERS_FOR_BOUNDARY = listOf(
 class LiteRtInferenceEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val hardwareProfileDetector: HardwareProfileDetector,
+    private val heyJandalSwitch: HeyJandalSwitch = HeyJandalSwitch { false },
 ) : InferenceEngine {
 
     private val _isReady = MutableStateFlow(false)
@@ -1126,12 +1127,12 @@ class LiteRtInferenceEngine @Inject constructor(
     override var isReducedPrecisionLoad = false
         private set
 
-    override val needsReloadForTypedMessage: Boolean
-        get() = isReducedPrecisionLoad && !engineHold.isHeld.value && reducedPrecisionReasonNow(spokenRequest = false) == null
+    override suspend fun needsReloadForTypedMessage(): Boolean =
+        isReducedPrecisionLoad && !engineHold.isHeld.value && reducedPrecisionReasonNow(spokenRequest = false) == null
 
-    /** The lock state is read here, at load time. */
-    private fun reducedPrecisionReasonNow(spokenRequest: Boolean): String? = hardwareProfileDetector.profile.let {
-        reducedPrecisionReason(it.tier, it.totalRamBytes, releasedThisProcess, spokenRequest) {
+    /** The lock state and the "Hey Jandal" switch are read here, at load time. */
+    private suspend fun reducedPrecisionReasonNow(spokenRequest: Boolean): String? = hardwareProfileDetector.profile.let {
+        reducedPrecisionReason(it.tier, it.totalRamBytes, releasedThisProcess, spokenRequest, heyJandalSwitch.isOn()) {
             context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         }
     }
@@ -1407,7 +1408,7 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun initialize(config: ModelConfig) {
         initializationMutex.withLock {
             // #3299: a typed message replaces an engine that was loaded at default precision for a spoken request.
-            val replacesReady = _isReady.value && !config.spokenRequest && needsReloadForTypedMessage
+            val replacesReady = _isReady.value && !config.spokenRequest && needsReloadForTypedMessage()
             if (_isReady.value && !replacesReady) return@withLock
             // Re-initialising after a stuck native call is refused while the abandoned engine still holds its memory, and
             // after a second hang (#2562). The caller gets a clear error and does not load a second engine on top of it.
@@ -1526,8 +1527,10 @@ class LiteRtInferenceEngine @Inject constructor(
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
                         gpuResetCount = 0
                         nativeBroken = false
-                        isReducedPrecisionLoad = created.reason == EngineInitReason.LOCKED_RELOAD ||
-                            created.reason == EngineInitReason.SPOKEN_REQUEST
+                        isReducedPrecisionLoad = when (created.reason) {
+                            EngineInitReason.LOCKED_RELOAD, EngineInitReason.SPOKEN_REQUEST, EngineInitReason.HEY_JANDAL_ON -> true
+                            else -> false
+                        }
                         _isReady.value = true
                         activeEngineActivation = created.activation
 

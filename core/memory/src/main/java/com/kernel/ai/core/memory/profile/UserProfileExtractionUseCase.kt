@@ -100,8 +100,8 @@ Rules for extraction:
     /**
      * Extract structured profile from [freeText] using the on-device LLM.
      *
-     * @return Parsed [UserProfileYaml], or null if the engine is not ready, runs at default precision for a locked or
-     *   spoken request, or extraction fails.
+     * @return Parsed [UserProfileYaml], or null if the engine is not ready, runs at default precision
+     *   ([InferenceEngine.isReducedPrecisionLoad]), or extraction fails.
      */
     suspend fun extract(freeText: String): UserProfileYaml? {
         if (!inferenceEngine.isReady.value) {

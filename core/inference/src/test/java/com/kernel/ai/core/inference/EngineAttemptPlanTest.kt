@@ -317,7 +317,7 @@ class EngineAttemptPlanTest {
         val s21 = 7_550_726_144L
         val tenGib = FLOAT32_MIN_TOTAL_RAM_BYTES
         fun rule(tier: HardwareTier, ram: Long, released: Boolean, locked: Boolean) =
-            reducedPrecisionReason(tier, ram, released, spokenRequest = false) { locked } == "locked reload"
+            reducedPrecisionReason(tier, ram, released, spokenRequest = false, heyJandalOn = false) { locked } == "locked reload"
 
         assertTrue(rule(HardwareTier.MID_RANGE, s21, released = true, locked = true))
         assertTrue(rule(HardwareTier.MID_RANGE, tenGib - 1, released = true, locked = true))
@@ -331,8 +331,8 @@ class EngineAttemptPlanTest {
     @Test
     fun `a load for a spoken request is at default precision on 8 GB phones only, locked or not`() {
         val s21 = 7_550_726_144L
-        fun reason(tier: HardwareTier, ram: Long, released: Boolean = true, locked: Boolean = false, spoken: Boolean = true) =
-            reducedPrecisionReason(tier, ram, released, spoken) { locked }
+        fun reason(tier: HardwareTier, ram: Long, released: Boolean = true, locked: Boolean = false, spoken: Boolean = true, heyJandal: Boolean = false) =
+            reducedPrecisionReason(tier, ram, released, spoken, heyJandal) { locked }
 
         assertEquals("spoken request", reason(HardwareTier.MID_RANGE, s21))
         assertEquals("spoken request", reason(HardwareTier.MID_RANGE, s21, released = false), "the first load of a process too")
@@ -342,6 +342,13 @@ class EngineAttemptPlanTest {
         assertEquals(null, reason(HardwareTier.MID_RANGE, FLOAT32_MIN_TOTAL_RAM_BYTES))
         assertEquals(null, reason(HardwareTier.FLAGSHIP, 11_309_736L * 1024, locked = true))
         assertEquals(null, reason(HardwareTier.LOW_POWER, 4L * 1024 * 1024 * 1024))
+        assertEquals("hey jandal on", reason(HardwareTier.MID_RANGE, s21, spoken = false, heyJandal = true))
+        assertEquals("hey jandal on", reason(HardwareTier.MID_RANGE, s21, released = false, locked = true, spoken = false, heyJandal = true))
+        assertEquals("spoken request", reason(HardwareTier.MID_RANGE, s21, heyJandal = true), "the more specific reason stays in the log")
+        assertEquals("locked reload", reason(HardwareTier.MID_RANGE, s21, locked = true, heyJandal = true))
+        assertEquals(null, reason(HardwareTier.MID_RANGE, FLOAT32_MIN_TOTAL_RAM_BYTES, heyJandal = true))
+        assertEquals(null, reason(HardwareTier.FLAGSHIP, 11_309_736L * 1024, heyJandal = true))
+        assertEquals(EngineInitReason.HEY_JANDAL_ON, EngineAttempt(BackendType.GPU, null, "hey jandal on").initReason(ramGated = false))
         assertEquals(EngineInitReason.SPOKEN_REQUEST, EngineAttempt(BackendType.GPU, null, "spoken request").initReason(ramGated = false))
     }
 

@@ -270,7 +270,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
     private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?, updatedAt: Long? = null): Step {
         // #3264: a memory is permanent and the chat is then marked done, so a wrong number would stay. Wait for exact precision.
         if (inferenceEngine.isReducedPrecisionLoad) {
-            Log.i(TAG, "Episodic distillation deferred for $conversationId: engine loaded at default precision for a locked or spoken request")
+            Log.i(TAG, "Episodic distillation deferred for $conversationId: engine loaded at default precision")
             return Step.Deferred
         }
         try {

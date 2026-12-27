@@ -52,24 +52,28 @@ internal fun float32MinAvailMemBytes(tier: HardwareTier): Long = when (tier) {
 
 internal const val LOCKED_RELOAD_REASON = "locked reload"
 internal const val SPOKEN_REQUEST_REASON = "spoken request"
+internal const val HEY_JANDAL_ON_REASON = "hey jandal on"
 
 /**
- * Why this load runs at default precision on an 8 GB phone, or null for FLOAT32 as usual (owner decisions 27 Dec 2026,
+ * Why this load runs at default precision on an 8 GB phone, or null for FLOAT32 as usual (owner decisions 27 and 28 Dec 2026,
  * ADR 0022). It covers MID_RANGE phones below [FLOAT32_MIN_TOTAL_RAM_BYTES]: FLOAT32 needs over 1 GB more, and on the S21
  * Android often killed the app before it had answered. Numbers in those answers can be wrong.
  * - The model loads again after a release while the phone is locked (#3264).
  * - The load starts for a spoken request, the first load of a process included (#3299, [ModelConfig.spokenRequest]).
+ * - "Hey Jandal" is on: every load, typed or spoken (#3299). It comes last, so the log keeps the more specific reason.
  */
 internal fun reducedPrecisionReason(
     tier: HardwareTier,
     totalRamBytes: Long,
     releasedThisProcess: Boolean,
     spokenRequest: Boolean,
+    heyJandalOn: Boolean,
     phoneLocked: () -> Boolean,
 ): String? = when {
     tier != HardwareTier.MID_RANGE || totalRamBytes >= FLOAT32_MIN_TOTAL_RAM_BYTES -> null
     releasedThisProcess && phoneLocked() -> LOCKED_RELOAD_REASON
     spokenRequest -> SPOKEN_REQUEST_REASON
+    heyJandalOn -> HEY_JANDAL_ON_REASON
     else -> null
 }
 
@@ -96,6 +100,7 @@ internal fun EngineAttempt.initReason(ramGated: Boolean): EngineInitReason = whe
     "float32 previous init died" -> EngineInitReason.FLOAT32_PREVIOUS_INIT_DIED
     LOCKED_RELOAD_REASON -> EngineInitReason.LOCKED_RELOAD
     SPOKEN_REQUEST_REASON -> EngineInitReason.SPOKEN_REQUEST
+    HEY_JANDAL_ON_REASON -> EngineInitReason.HEY_JANDAL_ON
     "default precision after float32 failure" -> EngineInitReason.RETRY_AFTER_FLOAT32_FAILURE
     "cpu fallback" -> EngineInitReason.CPU_FALLBACK
     else -> EngineInitReason.OTHER

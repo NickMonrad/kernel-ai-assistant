@@ -3453,10 +3453,11 @@ class ChatViewModel @Inject constructor(
 
     /**
      * True when the loaded engine can answer this turn. A typed message does not take an engine that was loaded at default
-     * precision for a spoken request or on a locked phone (#3299): [initGemma4] then loads it again at FLOAT32.
+     * precision for a spoken request or on a locked phone (#3299): [initGemma4] then loads it again at FLOAT32. While "Hey Jandal"
+     * is on, every load has that precision, so the engine stays.
      */
-    private fun engineReadyForTurn(): Boolean =
-        inferenceEngine.isReady.value && (spokenTurn || !inferenceEngine.needsReloadForTypedMessage)
+    private suspend fun engineReadyForTurn(): Boolean =
+        inferenceEngine.isReady.value && (spokenTurn || !inferenceEngine.needsReloadForTypedMessage())
 
     /**
      * Lazily initialises the Gemma-4 [InferenceEngine] on the first [sendMessage] that

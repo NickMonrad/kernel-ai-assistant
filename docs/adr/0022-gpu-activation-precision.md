@@ -1,12 +1,12 @@
 ---
 status: accepted
 date: 2026-12-09
-decided-by: owner, 27 Nov 2026 ("S23U/Honor-class", #2130); coordinator, 27 Nov 2026 (Qualcomm FLAGSHIP mapping, #2130); owner, 9 Dec 2026 (#2392: S23U ships E-4B, FP32, 7000 window); owner, 16 Dec 2026 (#968: FP32 on MID_RANGE GPUs, gate 3.2 GiB); owner, 27 Dec 2026 (#3264: default precision for a reload on a locked MID_RANGE phone; #3299: also for a load that a spoken request starts)
+decided-by: owner, 27 Nov 2026 ("S23U/Honor-class", #2130); coordinator, 27 Nov 2026 (Qualcomm FLAGSHIP mapping, #2130); owner, 9 Dec 2026 (#2392: S23U ships E-4B, FP32, 7000 window); owner, 16 Dec 2026 (#968: FP32 on MID_RANGE GPUs, gate 3.2 GiB); owner, 27 Dec 2026 (#3264: default precision for a reload on a locked MID_RANGE phone; #3299: also for a load that a spoken request starts); owner, 28 Dec 2026 (#3299: default precision for every load on those phones while "Hey Jandal" is on)
 ---
 
 # GPU activation precision: FP32 on Qualcomm flagships and MID_RANGE GPUs
 
-With LiteRT's default FP16 activations, Gemma garbles digits and words on the Adreno and Mali GPUs. Jandal requests FP32 activations for GPU engines on Qualcomm/QTI FLAGSHIP phones with at least 10 GiB of RAM, and on any MID_RANGE phone (16 Dec 2026, #968). Every other engine keeps the LiteRT default. One exception, since 27 Dec 2026: a MID_RANGE phone with less than 10 GiB of RAM uses the default when it loads the model again while locked (#3264), or loads it for a spoken request (#3299).
+With LiteRT's default FP16 activations, Gemma garbles digits and words on the Adreno and Mali GPUs. Jandal requests FP32 activations for GPU engines on Qualcomm/QTI FLAGSHIP phones with at least 10 GiB of RAM, and on any MID_RANGE phone (16 Dec 2026, #968). Every other engine keeps the LiteRT default. One exception, since 27 Dec 2026: a MID_RANGE phone with less than 10 GiB of RAM uses the default when it loads the model again while locked (#3264), or loads it for a spoken request (#3299). While "Hey Jandal" is on, every load on those phones uses the default (28 Dec, #3299).
 
 ## Context
 
@@ -86,12 +86,23 @@ Revert: remove the `LOCKED_RELOAD_REASON` branch in `reducedPrecisionReason`.
 The same kill happens with the phone unlocked. On the S21, a "Hey Jandal" question about 10 s after the release was cut off by Android in 8 of 8 FLOAT32 runs, 5 of them with Jandal on screen. At default precision 3 of 3 were answered in full, with the first word after about 11 s, against 17 to 19 s. The owner chose the smaller setting for spoken requests.
 
 - **Rule:** on the same phones (MID_RANGE below 10 GiB), a load that starts because of a spoken request runs at default precision, locked or not. That covers "Hey Jandal", the assistant button, and a voice action in Quick Actions or in a chat. The first load of a process counts too: it needs the same memory. The log says `reason=spoken request`, the READY event `SPOKEN_REQUEST`. A spoken request never loads a model again that is loaded or loading.
-- **Typed messages stay exact:** when the model has to answer a typed message and the engine was loaded by this rule or by the locked rule, it is first loaded again at FLOAT32 (`InferenceEngine.needsReloadForTypedMessage`). A running reply ends first. Sending a typed message already stopped the speech of the last answer. A typed command that needs no model does not cause a load. On a phone that is still locked the engine stays, because a load would give the same precision.
+- **Typed messages stay exact, with "Hey Jandal" off** (changed on 28 Dec, see below): when the model has to answer a typed message and the engine was loaded by this rule or by the locked rule, it is first loaded again at FLOAT32 (`InferenceEngine.needsReloadForTypedMessage`). A running reply ends first. Sending a typed message already stopped the speech of the last answer. A typed command that needs no model does not cause a load. On a phone that is still locked the engine stays, because a load would give the same precision.
 - **Voice follow-ups** keep the loaded engine, at either precision.
 - **Summaries** wait, and the profile is parsed without the model, as for a locked reload.
 - **Not covered:** the model load for the automatic title of a note. It stays FLOAT32, also after a spoken note.
 
 Revert: remove the `SPOKEN_REQUEST_REASON` branch in `reducedPrecisionReason`.
+
+## The 28 Dec owner decision (#3299)
+
+On the S21, going back to FLOAT32 for a typed message after a voice turn got the app closed for low memory in 2 of 2 runs. One had 3.3 GB available before the load, the other 4.2 GB, so the 3.2 GiB gate does not predict it. In the first run the first word came after 52 s, the numbers were exact, and Android closed the app 65 s later. Typed only, with 5 questions each, the app stayed open with "Hey Jandal" off at FLOAT32, and with "Hey Jandal" on at default precision, which was also faster. The owner chose default precision for all loads while "Hey Jandal" is on, knowing that numbers in answers can then be wrong.
+
+- **Rule:** on the same phones (MID_RANGE below 10 GiB), while the stored "Hey Jandal" switch is on, every load runs at default precision, typed or spoken. The switch is the user's setting (`HeyJandalSwitch`), not whether the service runs now. It is read from storage at each load. The log says `reason=hey jandal on`, the READY event `HEY_JANDAL_ON`. A locked reload or a spoken request keeps its own reason, and a load with too little memory for FLOAT32 stays `MEMORY_SHORT`.
+- **No swap** to FLOAT32 for a typed message while the switch is on. With it off, the rules above apply unchanged.
+- **Changing the switch** loads nothing. The next load follows it. After it is turned off, the next typed message that the model answers may load FLOAT32.
+- **Summaries of earlier chats and the model-made copy of the profile** are skipped for such a load too. They then run only on a load that was `MEMORY_SHORT`, as before.
+
+Revert: remove the `HEY_JANDAL_ON_REASON` branch in `reducedPrecisionReason`.
 
 ## Revert knobs
 
@@ -107,7 +118,7 @@ In `EngineAttemptPlan.kt`:
 
 ## Consequences
 
-- The S21 (Exynos 2100, Mali, 8 GB) and MID_RANGE GPUs use FLOAT32 when availMem is at least 3.2 GiB at init, except for a reload on a locked phone and a load for a spoken request below 10 GiB of RAM (27 Dec). Below that gate they run at the default precision, and digit garbling returns on those launches (visible as READY reason=MEMORY_SHORT). Adreno, MediaTek and Tensor MID_RANGE phones are unmeasured.
+- The S21 (Exynos 2100, Mali, 8 GB) and MID_RANGE GPUs use FLOAT32 when availMem is at least 3.2 GiB at init, except for a reload on a locked phone a load for a spoken request, and every load while "Hey Jandal" is on, below 10 GiB of RAM (27 and 28 Dec). Below that gate they run at the default precision, and digit garbling returns on those launches (visible as READY reason=MEMORY_SHORT). Adreno, MediaTek and Tensor MID_RANGE phones are unmeasured.
 - Inflect Micro (1024 MiB floor) may be refused more often on 8 GB phones under FP32; it falls back cleanly.
 - If MemAvailable is below 2 GiB at init, the GPU is skipped and E-4B runs on CPU. The 0.1.23 Play smoke on the S23U had 1,408 MB free and TTFT of 27 to 129 s (#2392, 10 Dec).
 - Between 2 GiB and the gate (3.2 GiB on MID_RANGE, 3.6 GiB on FLAGSHIP), a qualifying phone starts the GPU at the default precision (logged as `float32 memory short`).

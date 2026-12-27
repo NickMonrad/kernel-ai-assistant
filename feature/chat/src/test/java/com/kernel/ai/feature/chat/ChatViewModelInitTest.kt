@@ -1295,7 +1295,7 @@ class ChatViewModelInitTest {
 
     private fun stubSpokenLoads() = SpokenLoads().also { engine ->
         stubEpochChat(engine.prompts, engine.ready, engine.epoch, engine.evictions)
-        every { inferenceEngine.needsReloadForTypedMessage } answers { engine.reduced }
+        coEvery { inferenceEngine.needsReloadForTypedMessage() } answers { engine.reduced }
         coEvery { inferenceEngine.initialize(any()) } coAnswers {
             engine.ready.value = false
             delay(15_000)
