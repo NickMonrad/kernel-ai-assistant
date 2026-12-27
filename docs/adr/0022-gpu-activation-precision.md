@@ -1,12 +1,12 @@
 ---
 status: accepted
 date: 2026-12-09
-decided-by: owner, 27 Nov 2026 ("S23U/Honor-class", #2130); coordinator, 27 Nov 2026 (Qualcomm FLAGSHIP mapping, #2130); owner, 9 Dec 2026 (#2392: S23U ships E-4B, FP32, 7000 window); owner, 16 Dec 2026 (#968: FP32 on MID_RANGE GPUs, gate 3.2 GiB)
+decided-by: owner, 27 Nov 2026 ("S23U/Honor-class", #2130); coordinator, 27 Nov 2026 (Qualcomm FLAGSHIP mapping, #2130); owner, 9 Dec 2026 (#2392: S23U ships E-4B, FP32, 7000 window); owner, 16 Dec 2026 (#968: FP32 on MID_RANGE GPUs, gate 3.2 GiB); owner, 27 Dec 2026 (#3264: default precision for a reload on a locked MID_RANGE phone)
 ---
 
 # GPU activation precision: FP32 on Qualcomm flagships and MID_RANGE GPUs
 
-With LiteRT's default FP16 activations, Gemma garbles digits and words on the Adreno and Mali GPUs. Jandal requests FP32 activations for GPU engines on Qualcomm/QTI FLAGSHIP phones with at least 10 GiB of RAM, and on any MID_RANGE phone (16 Dec 2026, #968). Every other engine keeps the LiteRT default.
+With LiteRT's default FP16 activations, Gemma garbles digits and words on the Adreno and Mali GPUs. Jandal requests FP32 activations for GPU engines on Qualcomm/QTI FLAGSHIP phones with at least 10 GiB of RAM, and on any MID_RANGE phone (16 Dec 2026, #968). Every other engine keeps the LiteRT default. One exception, since 27 Dec 2026: a MID_RANGE phone that loads the model again while it is locked uses the default (#3264).
 
 ## Context
 
@@ -58,6 +58,28 @@ Option C: exact saves are tracked separately in #2636, and FP32 applies to S21-c
 
 lmkd can SIGKILL the process during or soon after a FLOAT32 engine init. A SIGKILL leaves no exception, so nothing is persisted and the next launch would try FLOAT32 again; on a tight-memory phone that can become a launch → kill → launch loop. The engine now commits a "float32 init started" marker to SharedPreferences before a FLOAT32 attempt. READY alone is not proof of survival — the kill can land soon after it — so the marker clears on the first completed generation while the engine runs FLOAT32, or 60 s after READY, whichever comes first; if the process dies before then, the next launch is guarded. If the marker is still set at the next init, `planGpuAttempts` plans default precision only (READY reason `FLOAT32_PREVIOUS_INIT_DIED`). A guarded launch counts at most one clean launch per process; an app update clears the guard (the marker stores the versionCode). The clean launches needed before FLOAT32 is retried double with each guard clear (3, 6, 12, capped at 24), and a successful FLOAT32 run resets that back-off. The debug precision override (#2641) wins over the guard. A handled FLOAT32 failure that falls back to default precision leaves the marker set — accepted as conservative: the next launch stays guarded until the guard clears, because a handled failure and a kill are indistinguishable from the marker alone.
 
+## The 27 Dec owner decision (#3264)
+
+Since #3264 the model is released about a minute after the app is left, so a "Hey Jandal" question on a locked phone often has to load it again. On the S21 (8 GB, E-2B) Android then killed the app in most FLOAT32 tries, before or during the answer. The owner chose the smaller setting on the lock screen: an answer that arrives, with numbers that can be wrong, over an exact answer that often never comes.
+
+- **Rule:** a load runs at default precision when the process has released an engine before, the tier is MID_RANGE with less than `FLOAT32_MIN_TOTAL_RAM_BYTES` (10 GiB), and the lock screen is showing at that moment (`isLockedReload` in EngineAttemptPlan.kt). The log says `reason=locked reload`, the READY event `LOCKED_RELOAD`.
+- **What stays FLOAT32:** the first load of a process, also on a locked phone; a reload with the phone unlocked; phones with 10 GiB or more. An engine that is loaded or loading keeps its precision.
+- **How long:** until the next release. If the user unlocks and carries on in the chat, that chat stays at default precision until then. The next load with the phone unlocked is FLOAT32 again.
+- **Cost: numbers in those answers can be wrong.** In the #968 test default precision stored 0 of 10 numbers exactly and restated 0 of 5. This applies to what is said, and to what the model saves through a tool in that time.
+- **Kill guard:** such a load neither sets the marker nor counts as a clean launch.
+
+Evidence, S21, a question from the lock screen about 72 s after leaving:
+
+| App | Precision | Answered |
+|---|---|---|
+| With the release (#3264) | default | 5 of 5 |
+| With the release (#3264) | FLOAT32 | 3 of 8 |
+| 0.1.29, no release | FLOAT32 | 0 of 4, all killed by lmkd |
+
+The first word also came about 10 s sooner at default precision (TTFT about 13 s, against 20 to 27 s). FLOAT32 took over 1 GB more memory. The app's priority does not help: it was also killed at `oom_score_adj` 0. A higher availMem gate does not help either: killed tries had 3.5 to 3.7 GB free at load, and so did two that answered.
+
+Revert: remove the `lockedReload` argument in `createEngineWithFallback`.
+
 ## Revert knobs
 
 In `BackendType.kt`:
@@ -72,7 +94,7 @@ In `EngineAttemptPlan.kt`:
 
 ## Consequences
 
-- The S21 (Exynos 2100, Mali, 8 GB) and MID_RANGE GPUs use FLOAT32 when availMem is at least 3.2 GiB at init. Below that gate they run at the default precision, and digit garbling returns on those launches (visible as READY reason=MEMORY_SHORT). Adreno, MediaTek and Tensor MID_RANGE phones are unmeasured.
+- The S21 (Exynos 2100, Mali, 8 GB) and MID_RANGE GPUs use FLOAT32 when availMem is at least 3.2 GiB at init, except for a reload on a locked phone (27 Dec). Below that gate they run at the default precision, and digit garbling returns on those launches (visible as READY reason=MEMORY_SHORT). Adreno, MediaTek and Tensor MID_RANGE phones are unmeasured.
 - Inflect Micro (1024 MiB floor) may be refused more often on 8 GB phones under FP32; it falls back cleanly.
 - If MemAvailable is below 2 GiB at init, the GPU is skipped and E-4B runs on CPU. The 0.1.23 Play smoke on the S23U had 1,408 MB free and TTFT of 27 to 129 s (#2392, 10 Dec).
 - Between 2 GiB and the gate (3.2 GiB on MID_RANGE, 3.6 GiB on FLAGSHIP), a qualifying phone starts the GPU at the default precision (logged as `float32 memory short`).

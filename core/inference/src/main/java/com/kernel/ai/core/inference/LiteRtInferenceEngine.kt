@@ -1,6 +1,7 @@
 package com.kernel.ai.core.inference
 
 import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.PowerManager
@@ -1110,6 +1111,10 @@ class LiteRtInferenceEngine @Inject constructor(
     @Volatile
     private var float32ProvenThisProcess = false
 
+    /** #3264: [releaseForMemoryPressure] released an engine in this process, so a later load is a reload. */
+    @Volatile
+    private var releasedThisProcess = false
+
     /** The model currently loaded by the engine, from the resolved [initialize] config. */
     override val loadedModelPath: String? get() = chatConfig?.modelPath
 
@@ -1828,6 +1833,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 return
             }
             if (!_isReady.compareAndSet(true, false)) return // Another caller already claimed the release
+            releasedThisProcess = true
             _isGenerating.value = false
         } finally {
             generationMutex.unlock()
@@ -3305,6 +3311,10 @@ class LiteRtInferenceEngine @Inject constructor(
         if (killGuardActive) {
             Log.w(TAG, "Previous FLOAT32 init did not reach READY — using default precision (#2665)")
         }
+        // The lock state is read here, at load time. An engine that is loaded or loading keeps its precision.
+        val lockedReload = isLockedReload(tier, hardwareProfile.totalRamBytes, releasedThisProcess) {
+            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        }
         val attempts = planEngineAttempts(
             config.backendType,
             availMem,
@@ -3312,6 +3322,7 @@ class LiteRtInferenceEngine @Inject constructor(
             float32MinAvailMem = float32MinAvailMem,
             debugOverride = debugOverride != null,
             float32PreviousInitDied = killGuardActive,
+            lockedReload = lockedReload,
         )
 
         val gpuSkipped = config.backendType != BackendType.CPU && attempts.none { it.backend == BackendType.GPU }
