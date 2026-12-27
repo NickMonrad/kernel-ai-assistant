@@ -86,6 +86,7 @@ import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.speakRetryPrompt
+import com.kernel.ai.core.voice.withFreeTextAnswer
 import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
 import com.kernel.ai.core.voice.isRetryPromptEcho
@@ -177,11 +178,13 @@ class ActionsViewModel @Inject constructor(
     private val savedNameCheck: com.kernel.ai.core.skills.natives.SavedNameCheck,
     private val kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp,
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
+    private val heardCallForHelpGate: com.kernel.ai.core.voice.HeardCallForHelpGate = com.kernel.ai.core.voice.HeardCallForHelpGate(),
 ) : ViewModel() {
 
     init {
         // #2285: the te reo greeting matcher stays off while a slot or did-you-mean question is pending.
         greetingMatchGate.register(this) { _pendingSlot.value != null || pendingPlaceQuestion != null }
+        heardCallForHelpGate.register(this) { heard, sessionId -> sessionId == actionsVoiceSessionId && cutCallForHelp(heard) != null }
     }
 
     // ── Action history ──────────────────────────────────────────────────────
@@ -2615,6 +2618,7 @@ class ActionsViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         greetingMatchGate.unregister(this)
+        heardCallForHelpGate.unregister(this)
         endAnswerSpeechHold()
         // QuickIntentRouter is a @Singleton — no cleanup needed here.
         // startListeningCuePlayer is also a @Singleton that intentionally outlives this ViewModel
@@ -3154,14 +3158,17 @@ class ActionsViewModel @Inject constructor(
             }
 
 
+    /** #3127: the call to run when the words of a failed capture are a call for help. The capture then goes no further (#2877). */
+    private fun cutCallForHelp(heard: String): QuickIntentRouter.MatchedIntent? =
+        quickIntentRouter.emergencyCallInCutWords(heard, answerTo = _pendingSlot.value?.request?.missingSlot?.name)
+
     /**
      * #3127: the recogniser failed after it had recognised [heard]. A command goes into the Quick Action sheet for the user
      * to check and send; it never runs by itself, because the words may be cut off. The exception is an explicit call for help
      * ("call 111"): it opens the dialler, never a contact or a direct call. Returns false for the answer to a question, which is asked again as before.
      */
     private fun handleHeardText(mode: VoiceCaptureMode, heard: String): Boolean {
-        val openSlot = _pendingSlot.value?.request?.missingSlot?.name
-        quickIntentRouter.emergencyCallInCutWords(heard, answerTo = openSlot)?.let { call ->
+        cutCallForHelp(heard)?.let { call ->
             _voiceCaptureState.value = VoiceCaptureState.Processing(mode, heard)
             executeActionInternal(heard, InputMode.Voice, replayOfPlaceQuestion = false, cutCall = call)
             return true
@@ -3366,11 +3373,16 @@ class ActionsViewModel @Inject constructor(
                 (_pendingSlot.value?.request?.misses ?: 0) > 0 || (pendingPlaceQuestion?.misses ?: 0) > 0
             else -> false
         }
+        // #2877: the answer is the user's own words, so a partial that was still growing never stands in for it.
+        val isFreeText = mode == VoiceCaptureMode.SlotReply &&
+            _pendingSlot.value?.request?.let { isFreeTextAnswer(it.intentName, it.missingSlot.name) } == true
         actionsVoiceStartJob = viewModelScope.launch {
             when (
                 val result = withVoiceRetryAttempt(isRetry) {
-                    voiceInputController.startListening(controllerMode) { sessionId ->
-                        bindActionsVoiceSession(sessionId, mode, attemptId)
+                    withFreeTextAnswer(isFreeText) {
+                        voiceInputController.startListening(controllerMode) { sessionId ->
+                            bindActionsVoiceSession(sessionId, mode, attemptId)
+                        }
                     }
                 }
             ) {

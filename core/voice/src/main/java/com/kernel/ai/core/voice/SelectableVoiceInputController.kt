@@ -208,6 +208,7 @@ class SelectableVoiceInputController @Inject constructor(
     private val androidNativeRecognitionSupport: AndroidNativeRecognitionSupport,
     private val sttGlossary: SttGlossary,
     private val greetingMatchGate: GreetingMatchGate = GreetingMatchGate(),
+    private val heardCallForHelpGate: HeardCallForHelpGate = HeardCallForHelpGate(),
 ) : VoiceInputController, VoiceCaptureAdmissionController {
 
     private val activeController = MutableStateFlow<VoiceInputController>(sherpaOnnxVoiceInputController)
@@ -1134,6 +1135,13 @@ class SelectableVoiceInputController @Inject constructor(
         else -> event
     }
 
+    /** The words of a stall go on only when they are a call for help. Any other stall is asked again as before (#2877, #2944). */
+    private fun keepStallWordsForHelpOnly(event: VoiceInputEvent): VoiceInputEvent {
+        if (event !is VoiceInputEvent.Error || event.category != NATIVE_STALLED_AFTER_SPEECH) return event
+        val help = event.heardText?.let { runCatching { heardCallForHelpGate.isCallForHelp(it, event.captureSessionId) }.getOrDefault(false) }
+        return if (help == true) event else event.copy(heardText = null)
+    }
+
     private fun correctSttText(text: String, matchGreetings: Boolean): String = runCatching {
         val glossed = sttGlossary.apply(text)
         if (matchGreetings) TeReoSoundMatcher.correct(glossed) else glossed
@@ -1148,7 +1156,7 @@ class SelectableVoiceInputController @Inject constructor(
      * event is still delivered, so a terminal Error or ListeningStopped is never dropped.
      */
     private suspend fun route(controller: VoiceInputController, incoming: VoiceInputEvent) {
-        val event = withSttGlossary(incoming)
+        val event = keepStallWordsForHelpOnly(withSttGlossary(incoming))
         // #2027: mic arbitration sees lifecycle events from every controller, including one replaced by a
         // hand-off, so a replaced native session still gets its ListeningStopped.
         if (event is VoiceInputEvent.ListeningRequested ||
@@ -1316,7 +1324,9 @@ class SelectableVoiceInputController @Inject constructor(
             openGeneration == generation.get() &&
             error.captureSessionId == expectedNativeSessionId &&
             facts.sessionId == error.captureSessionId &&
-            (isAsr4allHandoffEligible(error.category, facts.speechProgress) || isAsr4allStallAfterSpeechEligible(error.category))
+            (isAsr4allHandoffEligible(error.category, facts.speechProgress) || isAsr4allStallAfterSpeechEligible(error.category)) &&
+            // #2877: these words are a call for help (see keepStallWordsForHelpOnly). The screen gets the error and opens the dialler.
+            error.heardText == null
     }
 
     /**

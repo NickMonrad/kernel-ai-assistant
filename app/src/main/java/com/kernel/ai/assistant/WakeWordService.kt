@@ -71,6 +71,8 @@ import com.kernel.ai.feature.widget.EXTRA_WAKE_HELD
 import com.kernel.ai.feature.widget.EXTRA_WAKE_TOKEN
 import java.io.File
 import com.kernel.ai.feature.widget.VoiceCommandActivity
+import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.voice.HeardCallForHelpGate
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -267,6 +269,8 @@ internal class WakeAttemptCollectionException(
  * returned in [WakeAttemptOutcome.NoTranscript.errorMessage] instead, so the session shows it
  * only when no retry follows.
  *
+ * [cutCallCommand] gives the command for a call for help in words that may be cut off, or null (#2877).
+ *
  * Throws [WakeAttemptCollectionException] when event collection fails,
  * distinguishing pre-readiness from post-readiness failures.
  * Does NOT convert [CancellationException].
@@ -280,6 +284,7 @@ internal suspend fun runWakeAttempt(
     onWakeEvent: (VoiceInputEvent) -> Unit = {},
     onCaptureReady: () -> Unit = {},
     onCaptureStarted: (Long) -> Unit = {},
+    cutCallCommand: (String) -> String? = { null },
 ): WakeAttemptOutcome = coroutineScope {
     val attemptEvents = Channel<VoiceInputEvent>(Channel.BUFFERED)
     val collectorJob = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -399,7 +404,9 @@ internal suspend fun runWakeAttempt(
                 else -> startupEvent
             }
 
+            // #2877: a call for help in the words of a failed capture is used like a transcript, so it is not asked for twice.
             val text = (terminalEvent as? VoiceInputEvent.Transcript)?.text
+                ?: (terminalEvent as? VoiceInputEvent.Error)?.heardText?.let(cutCallCommand)
             if (!text.isNullOrBlank()) {
                 journal.record(
                     AcousticEventType.STT_FINAL,
@@ -575,6 +582,7 @@ internal suspend fun runWakeCommandHandoff(
     onWakeEvent: (VoiceInputEvent) -> Unit = {},
     onCaptureReady: () -> Unit = {},
     onCaptureStarted: (Long) -> Unit = {},
+    cutCallCommand: (String) -> String? = { null },
     isCancelled: () -> Boolean = { false },
     onCaptureEnded: (Long, WakeCaptureOutcome) -> Unit = { id, outcome -> WakeDailyMeterHolder.captureEnded(id, outcome) },
 ): WakeCommandHandoffResult {
@@ -609,6 +617,7 @@ internal suspend fun runWakeCommandHandoff(
                 onWakeEvent = onWakeEvent,
                 onCaptureReady = onCaptureReady,
                 onCaptureStarted = onCaptureStarted,
+                cutCallCommand = cutCallCommand,
             )
         }
 
@@ -670,6 +679,7 @@ internal suspend fun runWakeOverlayHandoff(
     capturePermitted: () -> Boolean,
     openOverlay: (token: Long) -> Unit,
     onCaptureStarted: (Long) -> Unit = {},
+    cutCallCommand: (String) -> String? = { null },
 ): Unit = coroutineScope {
     val token = WakeOverlayChannel.begin()
     var overlayRequested = false
@@ -689,6 +699,7 @@ internal suspend fun runWakeOverlayHandoff(
             capturePermitted = capturePermitted,
             onWakeEvent = WakeOverlayChannel::onEvent,
             onCaptureStarted = onCaptureStarted,
+            cutCallCommand = cutCallCommand,
             onCaptureReady = {
                 if (!overlayRequested) {
                     overlayRequested = true
@@ -864,6 +875,11 @@ class WakeWordService : Service() {
     @Inject lateinit var cuePlayer: StartListeningCuePlayer
     @Inject lateinit var modelDownloadManager: ModelDownloadManager
     @Inject lateinit var wakeWordPreferences: WakeWordPreferences
+    @Inject lateinit var heardCallForHelpGate: HeardCallForHelpGate
+    /** Lazy: the router is built only when a capture fails after words (#2877). */
+    @Inject lateinit var quickIntentRouter: dagger.Lazy<QuickIntentRouter>
+    /** The latest wake capture; the call-for-help check answers for no other (#2877). */
+    @Volatile private var wakeCaptureId = 0L
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var eventCollectorJob: Job? = null
 
@@ -1005,6 +1021,9 @@ class WakeWordService : Service() {
         super.onCreate()
         createNotificationChannel()
         instance = WeakReference(this)
+        heardCallForHelpGate.register(this) { heard, sessionId ->
+            sessionId == wakeCaptureId && quickIntentRouter.get().cutCallCommand(heard) != null
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -1158,6 +1177,7 @@ class WakeWordService : Service() {
     override fun onDestroy() {
         serviceDestroyed = true
         instance = null
+        heardCallForHelpGate.unregister(this)
         JandalEvents.record("service", "wake_word", "outcome" to LifecycleOutcome.STOPPED)
         cameraMonitorJob = null
         recorderMonitorJob = null
@@ -1366,7 +1386,11 @@ class WakeWordService : Service() {
                     // #1502: a camera-driven yield must not be undone by the session's retry.
                     capturePermitted = { !isWakeCaptureSuspended },
                     openOverlay = ::showWakeOverlay,
-                    onCaptureStarted = { handoffCaptureIds += it },
+                    onCaptureStarted = {
+                        handoffCaptureIds += it
+                        wakeCaptureId = it
+                    },
+                    cutCallCommand = { quickIntentRouter.get().cutCallCommand(it) },
                 )
             } catch (e: CancellationException) {
                 isHandlingDetection = false

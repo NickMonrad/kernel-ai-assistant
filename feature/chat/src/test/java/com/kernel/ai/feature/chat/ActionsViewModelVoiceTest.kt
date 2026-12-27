@@ -126,6 +126,8 @@ class ActionsViewModelVoiceTest {
 
     private lateinit var viewModel: ActionsViewModel
 
+    private val heardCallForHelpGate = com.kernel.ai.core.voice.HeardCallForHelpGate()
+
     @BeforeEach
     fun setUp() {
         Dispatchers.setMain(dispatcher)
@@ -175,6 +177,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            heardCallForHelpGate = heardCallForHelpGate,
             kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
                 savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
@@ -4593,6 +4596,75 @@ class ActionsViewModelVoiceTest {
         assertEquals(listOf(false), retryFlags)
     }
 
+    // #2877: the first ask and every re-ask of a free-text question are marked; the shared cap ends the question.
+    @Test
+    fun `an unfinished free-text answer is re-asked twice, then the question ends (#2877)`() =
+        runTest(dispatcher) {
+            every { quickIntentRouter.route("send a message to Bob") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+                intent = QuickIntentRouter.MatchedIntent(intentName = "send_sms", params = mapOf("contact" to "Bob")),
+                missingSlot = SlotSpec(name = "message", promptTemplate = "What would you like to say to {contact}?"),
+            )
+            val marks = mutableListOf<Boolean>()
+            coEvery { voiceInputController.startListening(VoiceCaptureMode.SlotReply) } coAnswers {
+                marks += kotlin.coroutines.coroutineContext[com.kernel.ai.core.voice.FreeTextAnswer] != null
+                VoiceInputStartResult.Started(1L)
+            }
+            val reask = "Sorry, I didn't catch that. What would you like to say to Bob?"
+
+            viewModel.executeAction("send a message to Bob", InputMode.Voice)
+            advanceTimeBy(200)
+            viewModel.startVoiceSlotReply()
+            runCurrent()
+            repeat(3) { miss ->
+                voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
+                runCurrent()
+                voiceInputEvents.emit(
+                    VoiceInputEvent.Error(
+                        VoiceCaptureMode.SlotReply,
+                        "Android speech recognition stopped responding before it returned a result.",
+                        captureSessionId = 1L,
+                        category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH,
+                        heardText = "I am running",
+                    ),
+                )
+                runCurrent()
+                if (miss < 2) {
+                    voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(reask))
+                    runCurrent()
+                    voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+                    advanceUntilIdle()
+                }
+            }
+            advanceUntilIdle()
+
+            assertEquals(listOf(true, true, true), marks)
+            coVerify(exactly = 2) { voiceOutputController.speak(match { it.text == reask }) }
+            coVerify(exactly = 1) {
+                quickActionDao.insert(match<QuickActionEntity> { it.resultText == com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY })
+            }
+            assertEquals(null, viewModel.pendingSlot.value)
+        }
+
+    @Test
+    fun `a contact question is not marked as free text (#2877)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("send a message") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "send_sms", params = emptyMap()),
+            missingSlot = SlotSpec(name = "contact", promptTemplate = "Who do you want to send a message to?"),
+        )
+        val marks = mutableListOf<Boolean>()
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.SlotReply) } coAnswers {
+            marks += kotlin.coroutines.coroutineContext[com.kernel.ai.core.voice.FreeTextAnswer] != null
+            VoiceInputStartResult.Started(1L)
+        }
+
+        viewModel.executeAction("send a message", InputMode.Voice)
+        advanceTimeBy(200)
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+
+        assertEquals(listOf(false), marks)
+    }
+
     @Test
     fun `slot silence re-ask start is marked as the retry, the first slot start is not (#2944)`() = runTest(dispatcher) {
         every { quickIntentRouter.route("send a message to Bob") } returns
@@ -7081,13 +7153,70 @@ class ActionsViewModelVoiceTest {
         assertEquals(1, viewModel.pendingSlot.value?.request?.misses)
     }
 
-    /** The strict router check found [call] in "call the police"; the wide check would match it too. */
-    private fun cutCallForHelp(): Skill {
-        val call = QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "the police", QuickIntentRouter.DIALLER_ONLY to "true"))
-        every { quickIntentRouter.emergencyCallInCutWords("call the police", any()) } returns call
-        every { quickIntentRouter.isEmergencyCall("call the police", any()) } returns true
-        every { quickIntentRouter.route("call the police") } returns
-            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "the police")))
+    // #2877: a stalled command. The selector leaves the words on the error only when they are a call for help.
+    @Test
+    fun `a call for help in a stalled command opens the dialler once and the mic stays closed (#2877)`() = runTest(dispatcher) {
+        val skill = cutCallForHelp("call 111", "111")
+        viewModel.startVoiceCommand()
+        runCurrent()
+        assertTrue(heardCallForHelpGate.isCallForHelp("call 111", 1L))
+        assertFalse(heardCallForHelpGate.isCallForHelp("call mum", 1L))
+
+        voiceInputEvents.emit(noMatchAfter("call 111").copy(category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH))
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Command, 1L))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { skill.execute(any()) }
+        coVerify(exactly = 1) { skill.execute(match { it.arguments == mapOf("contact" to "111", "dialler_only" to "true") }) }
+        coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+    }
+
+    // #2877: "call 111" to the reminder question, then a stall. The gate stops the hand-off, and the screen opens the dialler.
+    @Test
+    fun `a call for help in an unfinished free-text answer opens the dialler and saves nothing (#2877)`() = runTest(dispatcher) {
+        val skill = cutCallForHelp("call 111", "111")
+        every { quickIntentRouter.route("add a reminder") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "add_reminder", params = emptyMap()),
+            missingSlot = SlotSpec("item", "What would you like me to remind you about?"),
+        )
+        viewModel.executeAction("add a reminder", InputMode.Text)
+        advanceUntilIdle()
+        assertFalse(heardCallForHelpGate.isCallForHelp("call 111", 1L), "no capture of this screen is open")
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+
+        assertTrue(heardCallForHelpGate.isCallForHelp("call 111", 1L))
+        assertFalse(heardCallForHelpGate.isCallForHelp("call 111", 2L), "another screen's capture")
+        assertFalse(heardCallForHelpGate.isCallForHelp("Check the test", 1L))
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.SlotReply,
+                message = "Android speech recognition stopped responding before it returned a result.",
+                captureSessionId = 1L,
+                category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH,
+                heardText = "call 111",
+            ),
+        )
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { quickIntentRouter.emergencyCallInCutWords("call 111", "item") }
+        coVerify(exactly = 1) { skill.execute(any()) }
+        coVerify(exactly = 1) { skill.execute(match { it.arguments == mapOf("contact" to "111", "dialler_only" to "true") }) }
+        verify(exactly = 0) { skillRegistry.get(match { it != "make_call" }) }
+        assertEquals(null, viewModel.pendingSlot.value)
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+
+        invokeOnCleared(viewModel)
+        assertFalse(heardCallForHelpGate.isCallForHelp("call 111", 1L))
+    }
+
+    /** The strict router check found a call in [heard]; the wide check would match it too. */
+    private fun cutCallForHelp(heard: String = "call the police", target: String = "the police"): Skill {
+        val call = QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to target, QuickIntentRouter.DIALLER_ONLY to "true"))
+        every { quickIntentRouter.emergencyCallInCutWords(heard, any()) } returns call
+        every { quickIntentRouter.isEmergencyCall(heard, any()) } returns true
+        every { quickIntentRouter.route(heard) } returns
+            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to target)))
         val skill = mockk<Skill>()
         every { skillRegistry.get("make_call") } returns skill
         every { skill.name } returns "make_call"

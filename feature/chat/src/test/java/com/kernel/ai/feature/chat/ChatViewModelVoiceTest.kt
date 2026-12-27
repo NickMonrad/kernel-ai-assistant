@@ -3181,6 +3181,170 @@ class ChatViewModelVoiceTest {
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
+    // #2877: the words of an unfinished free-text answer are neither saved nor put in the text box; the question is asked again.
+    @Test
+    fun `an unfinished free-text answer re-asks the question and saves nothing (#2877)`() = runTest(dispatcher) {
+        val question = PendingSlotRequest(
+            intentName = "add_reminder",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "item", promptTemplate = "What would you like me to remind you about?"),
+        )
+        stubPendingSlotForEcho(question, VoiceCaptureMode.SlotReply)
+        val marks = mutableListOf<Boolean>()
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.SlotReply) } coAnswers {
+            marks += kotlin.coroutines.coroutineContext[com.kernel.ai.core.voice.FreeTextAnswer] != null
+            VoiceInputStartResult.Started(1L)
+        }
+
+        val viewModel = createViewModel()
+        val ui = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.SlotReply,
+                message = "Android speech recognition stopped responding before it returned a result.",
+                captureSessionId = 1L,
+                category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH,
+                heardText = "Check the test",
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            voiceOutputController.speak(
+                match { it.text == "Sorry, I didn't catch that. What would you like me to remind you about?" },
+            )
+        }
+        assertEquals(listOf(true, true), marks)
+        assertEquals("", inputTextOf(viewModel))
+        verify(exactly = 0) { slotFillerManager.onUserReply(any(), any(), any(), any()) }
+        ui.cancel()
+    }
+
+    // #2877: a stalled command. The selector leaves the words on the error only when they are a call for help.
+    @Test
+    fun `a call for help in a stalled command opens the dialler once and the mic stays closed (#2877)`() = runTest(dispatcher) {
+        every { quickIntentRouter.emergencyCallInCutWords("call 111", any()) } returns
+            QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "111", QuickIntentRouter.DIALLER_ONLY to "true"))
+        every { quickIntentRouter.route("call 111") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "111")))
+        val calls = mutableListOf<Map<String, String>>()
+        val skill = mockk<Skill>()
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } coAnswers {
+            calls += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Press call to ring 111.")
+        }
+        every { skillRegistry.get("make_call") } returns skill
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        assertTrue(heardCallForHelpGate.isCallForHelp("call 111", 1L))
+        assertFalse(heardCallForHelpGate.isCallForHelp("call mum", 1L))
+
+        voiceInputEvents.emit(noMatchAfter("call 111").copy(category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH))
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Dictation, 1L))
+        advanceUntilIdle()
+
+        assertEquals(listOf(mapOf("contact" to "111", "dialler_only" to "true")), calls)
+        coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+    }
+
+    // #2877: "call 111" to the reminder question, then a stall. The gate stops the hand-off, and the screen opens the dialler.
+    @Test
+    fun `a call for help in an unfinished free-text answer opens the dialler and saves nothing (#2877)`() = runTest(dispatcher) {
+        stubPendingSlotForEcho(
+            PendingSlotRequest(
+                intentName = "add_reminder",
+                existingParams = emptyMap(),
+                missingSlot = SlotSpec(name = "item", promptTemplate = "What would you like me to remind you about?"),
+            ),
+            VoiceCaptureMode.SlotReply,
+        )
+        every { quickIntentRouter.emergencyCallInCutWords("call 111", "item") } returns
+            QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "111", QuickIntentRouter.DIALLER_ONLY to "true"))
+        every { quickIntentRouter.route("call 111") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("make_call", mapOf("contact" to "111")))
+        val calls = mutableListOf<Map<String, String>>()
+        val skill = mockk<Skill>()
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } coAnswers {
+            calls += firstArg<SkillCall>().arguments
+            SkillResult.DirectReply("Press call to ring 111.")
+        }
+        every { skillRegistry.get("make_call") } returns skill
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        assertFalse(heardCallForHelpGate.isCallForHelp("call 111", 1L), "no capture of this screen is open")
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        assertTrue(heardCallForHelpGate.isCallForHelp("call 111", 1L))
+        assertFalse(heardCallForHelpGate.isCallForHelp("call 111", 2L), "another screen's capture")
+        assertFalse(heardCallForHelpGate.isCallForHelp("Check the test", 1L))
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.SlotReply,
+                message = "Android speech recognition stopped responding before it returned a result.",
+                captureSessionId = 1L,
+                category = com.kernel.ai.core.voice.NATIVE_STALLED_AFTER_SPEECH,
+                heardText = "call 111",
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf(mapOf("contact" to "111", "dialler_only" to "true")), calls)
+        verify(exactly = 0) { slotFillerManager.onUserReply(any(), any(), any(), any()) }
+        verify(exactly = 0) { slotFillerManager.onMissedReply(any()) }
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+
+        androidx.lifecycle.ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+        assertFalse(heardCallForHelpGate.isCallForHelp("call 111", 1L))
+    }
+
+    // #2877: an unfinished answer hands over to the offline recogniser; when that hears nothing, the question is asked aloud again.
+    @Test
+    fun `a free-text question is re-asked when the offline recogniser then hears nothing (#2877)`() = runTest(dispatcher) {
+        stubPendingSlotForEcho(
+            PendingSlotRequest(
+                intentName = "add_reminder",
+                existingParams = emptyMap(),
+                missingSlot = SlotSpec(name = "item", promptTemplate = "What would you like me to remind you about?"),
+            ),
+            VoiceCaptureMode.SlotReply,
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        voiceInputNotices.emit(VoiceNotice(1L, "Android speech stopped responding."))
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.SlotReply,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            voiceOutputController.speak(
+                match { it.text == "Sorry, I didn't catch that. What would you like me to remind you about?" },
+            )
+        }
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+    }
+
     @Test
     fun `a send_email body reply is never an echo, so the words reach the slot (#2526)`() = runTest(dispatcher) {
         val bodyQuestion = PendingSlotRequest(
@@ -4358,6 +4522,7 @@ class ChatViewModelVoiceTest {
     gatedModelStatusRepository = gatedModelStatusRepository,
     startListeningCuePlayer = startListeningCuePlayer,
     voiceInputPreferences = voiceInputPreferences,
+    heardCallForHelpGate = heardCallForHelpGate,
     kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
     mealPlanSessionRepository = mealPlanSessionRepository,
     mealPlannerCoordinator = mealPlannerCoordinator,
@@ -4365,6 +4530,7 @@ class ChatViewModelVoiceTest {
         savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
 )
 
+    private val heardCallForHelpGate = com.kernel.ai.core.voice.HeardCallForHelpGate()
     private val heatStatus = MutableStateFlow(0)
     private val heatGovernorForDrain = com.kernel.ai.core.inference.thermal.ThermalGovernor(
         source = object : com.kernel.ai.core.inference.thermal.ThermalStatusSource {

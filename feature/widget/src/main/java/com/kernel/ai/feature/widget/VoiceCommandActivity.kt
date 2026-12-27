@@ -253,6 +253,8 @@ class VoiceCommandActivity : ComponentActivity() {
     @Inject lateinit var chatPreferences: ChatPreferences
     @Inject lateinit var voiceOutputController: VoiceOutputController
     @Inject lateinit var voiceOutputPreferences: VoiceOutputPreferences
+    @Inject lateinit var heardCallForHelpGate: com.kernel.ai.core.voice.HeardCallForHelpGate
+    @Inject lateinit var quickIntentRouter: dagger.Lazy<com.kernel.ai.core.skills.QuickIntentRouter>
 
     private val speechStopKeys by lazy {
         com.kernel.ai.core.voice.SpeechStopKeyTracker(speechStopCoordinator::requestStop)
@@ -312,6 +314,9 @@ class VoiceCommandActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this, wakeBackCallback)
+        heardCallForHelpGate.register(this) { heard, sessionId ->
+            sessionId == ownedCaptureSessionId && quickIntentRouter.get().cutCallCommand(heard) != null
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         if (handleHeldTranscriptIntent(intent)) return
@@ -772,6 +777,16 @@ class VoiceCommandActivity : ComponentActivity() {
                         is VoiceInputEvent.Error -> {
                             phase = phaseAfter(phase, event)
                             Log.w(TAG, "VoiceCommandActivity: voice error — ${event.message}")
+                            // #2877: a call for help in the words goes on like a transcript, so it is not asked for twice.
+                            val helpCommand = event.heardText?.let { quickIntentRouter.get().cutCallCommand(it) }
+                            if (helpCommand != null) {
+                                if (!isFinishing) {
+                                    lockedAnswerRouted = true
+                                    navigator.navigateToActions(this@VoiceCommandActivity, helpCommand, isVoice = true)
+                                    finish()
+                                }
+                                return@collect
+                            }
                             // #2700: the locked-answer mic re-asks once after silence; a second silence cancels the hold.
                             val handedOff = ownedCaptureSessionId?.let { voiceInputController.latestNoticeFor(it) } != null
                             val reAsk = lockedAnswerSilenceReAsk(
@@ -860,6 +875,7 @@ class VoiceCommandActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        heardCallForHelpGate.unregister(this)
         val ownerSessionId = ownedCaptureSessionId
         ownedCaptureSessionId = null
         voiceStartAttemptId++

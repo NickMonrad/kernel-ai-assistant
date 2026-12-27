@@ -100,13 +100,14 @@ class SelectableVoiceInputHandoffTest {
         Dispatchers.resetMain()
     }
 
-    private fun controller() = SelectableVoiceInputController(
+    private fun controller(heardCallForHelpGate: HeardCallForHelpGate = HeardCallForHelpGate()) = SelectableVoiceInputController(
         voiceInputPreferences = voiceInputPreferences,
         nativeAndroidVoiceInputController = native,
         sherpaOnnxVoiceInputController = sherpa,
         asr4allVoiceInputController = asr4all,
         androidNativeRecognitionSupport = recognitionSupport,
         sttGlossary = SttGlossary.fromJson("""{"entries":[]}"""),
+        heardCallForHelpGate = heardCallForHelpGate,
     )
 
     private fun TestScope.eventsOf(c: SelectableVoiceInputController): MutableList<VoiceInputEvent> {
@@ -313,6 +314,89 @@ class SelectableVoiceInputHandoffTest {
         coVerify(exactly = 1) { asr4all.startListening(mode, any(), any()) }
         assertEquals(listOf(VoiceNotice(1L, ASR4ALL_STALL_NOTICE)), notices)
         assertFalse(seen.contains(afterSpeechStall(1L)))
+    }
+
+    /** One capture that stalls after [heard]: the errors the screen gets, and how often the offline recogniser starts. */
+    private suspend fun TestScope.stallAfter(heard: String?, gate: HeardCallForHelpGate, offlineStarts: Int): List<VoiceInputEvent> {
+        asr4allStartsAs(2L)
+        val c = controller(gate)
+        val seen = eventsOf(c)
+        c.startListening(mode)
+        nativeEvents.emit(VoiceInputEvent.SpeechDetected(mode, 1L))
+        nativeEvents.emit(afterSpeechStall(1L).copy(heardText = heard))
+        advanceUntilIdle()
+        coVerify(exactly = offlineStarts) { asr4all.startListening(any(), any(), any()) }
+        return seen.filterIsInstance<VoiceInputEvent.Error>()
+    }
+
+    private val callForHelp = { heard: String, sessionId: Long -> heard == "call 111" && sessionId == 1L }
+
+    @Test
+    fun `a call for help in the words of a stall goes to the screen and not to the offline recogniser (#2877)`() = runTest(dispatcher) {
+        val gate = HeardCallForHelpGate().apply { register("screen", callForHelp) }
+
+        assertEquals(listOf(afterSpeechStall(1L).copy(heardText = "call 111")), stallAfter("call 111", gate, offlineStarts = 0))
+    }
+
+    @Test
+    fun `other words of a stall still go on with the offline recogniser (#2877)`() = runTest(dispatcher) {
+        val gate = HeardCallForHelpGate().apply { register("screen", callForHelp) }
+
+        assertEquals(emptyList<VoiceInputEvent>(), stallAfter("Check the test", gate, offlineStarts = 1))
+    }
+
+    @Test
+    fun `without the offline model only a call for help keeps its words (#2877)`() = runTest(dispatcher) {
+        coEvery { asr4all.isAvailable() } returns false
+        val gate = HeardCallForHelpGate().apply { register("screen", callForHelp) }
+
+        assertEquals(listOf(afterSpeechStall(1L).copy(heardText = "call 111")), stallAfter("call 111", gate, offlineStarts = 0))
+        assertEquals(listOf(afterSpeechStall(1L)), stallAfter("call mum", gate, offlineStarts = 0))
+    }
+
+    @Test
+    fun `error 7 keeps its words, whatever they are (#2877, #3127)`() = runTest(dispatcher) {
+        val c = controller()
+        val seen = eventsOf(c)
+        val noMatch = VoiceInputEvent.Error(mode, SILENCE_MESSAGE_NATIVE_NO_MATCH, captureSessionId = 1L, heardText = "call mum")
+        c.startListening(mode)
+        nativeEvents.emit(noMatch)
+        advanceUntilIdle()
+
+        assertTrue(seen.contains(noMatch))
+    }
+
+    @Test
+    fun `a stall without words does not ask the gate (#2877)`() = runTest(dispatcher) {
+        val gate = HeardCallForHelpGate().apply { register("screen") { _, _ -> true } }
+
+        assertEquals(emptyList<VoiceInputEvent>(), stallAfter(null, gate, offlineStarts = 1))
+    }
+
+    @Test
+    fun `without a screen that is still there the hand-off goes on (#2877)`() = runTest(dispatcher) {
+        val gate = HeardCallForHelpGate().apply {
+            register("screen", callForHelp)
+            unregister("screen")
+        }
+
+        assertEquals(emptyList<VoiceInputEvent>(), stallAfter("call 111", gate, offlineStarts = 1))
+    }
+
+    @Test
+    fun `the free-text mark reaches the native capture through the selector (#2877)`() = runTest(dispatcher) {
+        val marks = mutableListOf<Boolean>()
+        coEvery { native.startListening(any(), any(), any(), any()) } coAnswers {
+            marks += kotlin.coroutines.coroutineContext[FreeTextAnswer] != null
+            thirdArg<(Long) -> Unit>().invoke(1L)
+            VoiceInputStartResult.Started(1L)
+        }
+        val c = controller()
+
+        withFreeTextAnswer(freeText = true) { c.startListening(VoiceCaptureMode.SlotReply) }
+        withFreeTextAnswer(freeText = false) { c.startListening(VoiceCaptureMode.SlotReply) }
+
+        assertEquals(listOf(true, false), marks)
     }
 
     @Test
