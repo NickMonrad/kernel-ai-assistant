@@ -30,6 +30,7 @@ import com.kernel.ai.core.skills.intent.IntentContract
 import com.kernel.ai.core.skills.intent.IntentKind
 import com.kernel.ai.core.skills.intent.IntentRiskLevel
 import com.kernel.ai.core.skills.intent.SpokenDayOrdinals
+import com.kernel.ai.core.skills.natives.SaveThat
 /** Written-out tens words and tens-plus-unit compounds ("sixty", "forty five", "forty-five") for set_timer. */
 internal const val WRITTEN_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
 internal const val WRITTEN_UNITS = "one|two|three|four|five|six|seven|eight|nine"
@@ -1080,6 +1081,8 @@ class QuickIntentRouter(
          * closing punctuation of the sentence, because speech recognition adds a full stop. See [tryMatchPatterns].
          */
         val bareRequest: Boolean = false,
+        /** #3295 — skipped beside other words, as a bare request with a full stop is. See [routeNow]. */
+        val onlyAlone: Boolean = false,
     )
 
     private val patterns: List<IntentPattern> = listOf(
@@ -1579,6 +1582,23 @@ class QuickIntentRouter(
                 ),
             ),
             bareRequest = true,
+        ),
+        // "set me an alarm" / "set up an alarm" / "set another alarm" → the same question
+        IntentPattern(
+            intentName = "set_alarm",
+            regex = Regex(
+                """^(?:set\s+up|(?:set|create|make)(?:\s+me)?)\s+(?:an?\s+|another\s+)?(?:new\s+)?alarm$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, _ -> emptyMap() },
+            requiredSlots = mapOf(
+                "time" to com.kernel.ai.core.skills.slot.SlotSpec(
+                    name = "time",
+                    promptTemplate = "What time would you like the alarm set for?",
+                ),
+            ),
+            bareRequest = true,
+            onlyAlone = true,
         ),
 
         // ── Cancel Alarm ──
@@ -5958,8 +5978,10 @@ class QuickIntentRouter(
         wholeInputOnly: Boolean = false,
         politeQuestion: Boolean = false,
     ): RouteResult? {
-        val unpunctuated = RouterLeads.withoutClosingPunctuation(typed, politeQuestion)
+        val isAlone = besideOtherWords.get() != true
+        val unpunctuated = if (!isAlone) null else RouterLeads.withoutClosingPunctuation(typed, politeQuestion)
         for (pattern in candidates) {
+            if (pattern.onlyAlone && !isAlone) continue
             val asTyped = pattern.regex.find(typed)
             // #3295 — in the pattern's own turn, so "Make a list." asks for the name before a later pattern takes "a" as the name.
             val match = asTyped ?: unpunctuated?.takeIf { pattern.bareRequest }?.let { pattern.regex.matchEntire(it) } ?: continue
@@ -6220,8 +6242,40 @@ class QuickIntentRouter(
 
     private val laterAction by lazy { LaterAction(intentContractRegistry ?: defaultContractRegistry, ::routeNow) }
 
-    /** [route] without the #2703 step: a command runs whatever condition stands beside it. */
+    /**
+     * [route] without the #2703 step: a command runs whatever condition stands beside it.
+     *
+     * #3295: beside other words ("I need to be up at 6. Set an alarm.") a bare request is not read without its full stop, so the
+     * model gets the whole message and can use those words. It is when every part is a request, and when the only other part is a
+     * greeting or thanks, which is set aside.
+     */
     private fun routeNow(rawInput: String): RouteResult {
+        val parts = RouterClauses.split(RouterLeads.strip(rawInput).text.trim())
+        if (frameBypass() || parts.size <= 1) return routeWhole(rawInput)
+        if (parts.size <= RouteResult.Clauses.MAX_CLAUSES && parts.any(::isBareRequest)) {
+            val requests = parts.filterNot { SaveThat.isGreeting(it) || RememberTurn.isThanks(it) }
+            if (requests.size == 1 && isBareRequest(requests.single())) return routeWhole(requests.single())
+            if (parts.all { part -> routeSingle(part).let { it is RouteResult.RegexMatch || it is RouteResult.NeedsSlot } }) return routeWhole(rawInput)
+        }
+        val outer = besideOtherWords.get()
+        besideOtherWords.set(true)
+        return try {
+            routeWhole(rawInput)
+        } finally {
+            if (outer == null) besideOtherWords.remove() else besideOtherWords.set(outer)
+        }
+    }
+
+    /** #3295: true while a message is read whose other words the model needs. See [routeNow]. */
+    private val besideOtherWords = ThreadLocal<Boolean>()
+
+    private fun isBareRequest(part: String): Boolean {
+        val lead = RouterLeads.strip(part)
+        val request = RouterLeads.withoutClosingPunctuation(lead.text, lead.politeQuestion) ?: lead.text.trim()
+        return patterns.any { it.bareRequest && it.regex.matches(request) }
+    }
+
+    private fun routeWhole(rawInput: String): RouteResult {
         if (frameBypass()) return routeMessage(rawInput)
         // #2960: only words that name the forget. A bare "undo" is read by the chat, which knows what it follows.
         if (ForgetUndoWords.isExplicit(rawInput)) return RouteResult.RegexMatch(MatchedIntent(intentName = "undo_forget", params = emptyMap(), source = "regex"))

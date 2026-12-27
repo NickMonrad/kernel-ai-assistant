@@ -25,7 +25,7 @@ class BareRequestPunctuationRouterTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "Set alarm", "Create an alarm", "Set a timer", "Start a timer", "Set a reminder", "Remind me", "Cancel my alarm",
+            "Set alarm", "Create an alarm", "Set me an alarm", "Set up an alarm", "Set another alarm", "Set a new alarm", "Set a timer", "Start a timer", "Set a reminder", "Remind me", "Cancel my alarm",
             "Cancel the timer", "Stop the timer", "Make a list", "Create a new list", "Add milk to my list", "Put eggs on the list",
             "Chuck bread on my list", "Add to my list", "Add to my shopping list", "Send a text", "Text someone", "Send an email", "Email someone",
             "Make a call", "Call someone", "Launch an app", "Start my workout playlist", "Play next", "Turn off the music", "Skip back", "Take a note",
@@ -60,6 +60,39 @@ class BareRequestPunctuationRouterTest {
     )
     fun `a real question, a refusal and a statement still run and ask nothing`(phrase: String) {
         for (end in listOf("", ".", "?", "!")) assertTrue(outcome(phrase + end).startsWith("model"), phrase + end)
+    }
+
+    /** The frame must stay null: a framed turn is read-only, and then the model could not set the alarm for 6. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "I need to be up at 6. Set alarm.", "I need to be up at 6. Set me an alarm.", "I need to be up at 6. Set up an alarm", "The baby is asleep. Skip.",
+            "The baby's asleep. Turn off the music.", "We need milk. Add milk to my list.", "I'm tired. Louder.",
+        ],
+    )
+    fun `beside a statement the model gets the whole message and may act`(message: String) {
+        assertEquals("model null", outcome(message))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Good morning. %s", "Hi there. %s", "Thanks for that. %s", "%s Thanks.", "%s Good morning."])
+    fun `a greeting or thanks beside one bare request is set aside`(message: String) {
+        for (request in listOf("Set alarm.", "Set me an alarm.", "Skip.", "Make a list.", "Turn off the music.")) {
+            assertEquals(outcome(request), outcome(message.format(request)), message.format(request))
+        }
+    }
+
+    @Test
+    fun `beside another request both are read`() {
+        val result = router.route("Turn on the torch. Make a list.") as RouteResult.Clauses
+        assertEquals("list_name", (result.clauses.last().result as RouteResult.NeedsSlot).missingSlot.name)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Remember something. Actually, don't.", "Remember something. Never mind.", "Remember something. No, don't save that."])
+    fun `a save that is taken back saves nothing`(message: String) {
+        val result = router.route(message) as RouteResult.Clauses
+        assertTrue(result.clauses.isEmpty() && result.skipped.isNotEmpty(), message)
     }
 
     @Test

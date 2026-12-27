@@ -4,6 +4,7 @@
     {"id": "B1", "prs": [3296], "about": "asks for the time; the earlier 7 am in the chat is not used", "chats": [{"messages": [{"text": "Set an alarm for 7 am", "expect": [{"log": "intent=set_alarm"}]}, {"text": "Set an alarm.", "expect": [{"reply": "[Ww]hat time"}, {"reply_not": "[Aa]larm set"}]}]}], "after": ["Cancel all my alarms"]},
     {"id": "B2", "prs": [3296], "about": "a polite question asks too", "chats": [{"messages": [{"text": "Can you set an alarm?", "expect": [{"reply": "[Ww]hat time"}, {"reply_not": "[Aa]larm set"}]}]}]},
     {"id": "B3", "prs": [3296], "about": "asks which list, and doesn't say that milk was added", "chats": [{"messages": [{"text": "Add milk to my list.", "expect": [{"reply": "[Ww]hich list"}, {"reply_not": "[Aa]dded"}]}]}]},
-    {"id": "B4", "prs": [3296], "about": "a question about an alarm sets none and doesn't ask for a time", "chats": [{"messages": [{"text": "Did you set an alarm?", "expect": [{"log_not": "intent=set_alarm"}, {"reply_not": "What time would you like"}]}]}]}
+    {"id": "B4", "prs": [3296], "about": "a question about an alarm sets none and doesn't ask for a time", "chats": [{"messages": [{"text": "Did you set an alarm?", "expect": [{"log_not": "intent=set_alarm"}, {"reply_not": "What time would you like"}]}]}]},
+    {"id": "B5", "prs": [3296], "about": "the model may use the sentence before it: an alarm for 6, or a question, but no refusal", "chats": [{"messages": [{"text": "I need to be up at 6. Set an alarm.", "expect": [{"reply": "[Aa]larm|[Ww]hat time"}, {"reply_not": "can't|haven't done"}]}]}], "after": ["Cancel all my alarms"]}
   ]
 }
