@@ -4404,7 +4404,7 @@ class NativeIntentHandler @Inject constructor(
 
     private fun calculateArithmetic(params: Map<String, String>): SkillResult {
         val expression = params["expression"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.modelHint("calculate_arithmetic", "calculate_arithmetic needs an expression, and the user gave no sum. If they want an app, call run_intent with open_app and app_name; otherwise ask what to work out.")
+            ?: return SkillResult.modelHint("calculate_arithmetic", "calculate_arithmetic needs an expression. If the user gave a sum, call again with expression. If they want an app, call run_intent with open_app and app_name. Otherwise ask what to work out.")
 
         return try {
             val result = ArithmeticExpressionEvaluator.evaluate(expression)

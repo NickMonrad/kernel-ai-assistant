@@ -57,7 +57,8 @@ class ModelConfigTest {
     @Test
     fun `every prompt variant keeps the device action, save and literal-copy rules`() {
         variants.forEach { (name, prompt) ->
-            assertTrue(prompt.contains("perform a device action"), "Variant '$name' missing device action rule")
+            assertTrue(prompt.contains("asks for a device action, even indirectly, use run_intent"), "Variant '$name' missing device action rule")
+            assertTrue(prompt.contains("internet for another device, do it now (open_app, toggle_flashlight_on, toggle_hotspot)"), "Variant '$name' missing hinted actions")
             assertTrue(prompt.contains("use run_intent"), "Variant '$name' missing run_intent rule")
             assertTrue(prompt.contains("Save or remember requests must call save_memory"), "Variant '$name' missing save_memory rule")
             assertTrue(prompt.contains("Copy exact literals"), "Variant '$name' missing literal rule")

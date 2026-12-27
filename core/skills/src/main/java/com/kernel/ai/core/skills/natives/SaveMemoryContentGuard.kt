@@ -11,6 +11,13 @@ private val SAVE_MEMORY_UNRESOLVED_RE = Regex(
     """^(?:this|that|it|these|those|them)\b|\b(?:this|that|it|these|those|them)\s+is\s+important\b""",
     RegexOption.IGNORE_CASE,
 )
+
+/** The whole text only points at something: "Hold on to that for me", "Keep that information". It has no fact to save (#2879). */
+private val SAVE_MEMORY_POINTER_RE = Regex(
+    """^(?:please\s+)?(?:hold|hang|keep)\s+(?:on\s+to\s+|onto\s+)?""" +
+        """(?:(?:this|that|these|those)(?:\s+(?:information|info))?|it|them)(?:\s+for\s+me)?(?:\s+please)?\s*[.!?]*$""",
+    RegexOption.IGNORE_CASE,
+)
 private val SAVE_MEMORY_SHORT_RECIPE_RE = Regex(
     """^(?:(?:the|this|that)\s+)?(?:[\p{L}\d'’.-]+\s+){0,2}recipe(?:\s+to\s+memory)?$""",
     RegexOption.IGNORE_CASE,
@@ -26,7 +33,7 @@ internal fun clarificationPromptForSaveMemory(rawContent: String, userName: Stri
     if (SAVE_MEMORY_META_RE.containsMatchIn(lower)) {
         return "What would you like me to remember?"
     }
-    if (SAVE_MEMORY_UNRESOLVED_RE.containsMatchIn(lower)) {
+    if (SAVE_MEMORY_UNRESOLVED_RE.containsMatchIn(lower) || SAVE_MEMORY_POINTER_RE.matches(lower)) {
         return "What would you like me to remember?"
     }
 

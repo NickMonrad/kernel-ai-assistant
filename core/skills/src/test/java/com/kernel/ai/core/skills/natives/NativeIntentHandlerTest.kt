@@ -5250,11 +5250,21 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `a part of the day without a time leaves the event without one, so the declaration has the model choose it`() {
+        // 2026-12-28 is a Monday.
+        val clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-28T00:00:00Z"), java.time.ZoneOffset.UTC)
+        assertEquals(java.time.LocalDate.of(2026, 12, 29) to null, resolveCalendarSchedule("Tuesday morning", null, clock))
+        assertEquals(java.time.LocalDate.of(2026, 12, 29) to "09:00", resolveCalendarSchedule("Tuesday morning", "09:00", clock))
+        assertTrue(com.kernel.ai.core.skills.KernelAIToolSet.nativeDeclarationText().contains("A day and a part of the day are enough: choose time and duration, don't ask."))
+    }
+
+    @Test
     fun `calculate_arithmetic without an expression sends the model a repair hint`() {
         listOf(emptyMap(), mapOf("expression" to " ")).forEach { params ->
             val result = handleIntent("calculate_arithmetic", params) as SkillResult.Failure
 
             assertTrue(result.modelHint.orEmpty().contains("open_app"), "$params: $result")
+            assertTrue(result.modelHint.orEmpty().contains("If the user gave a sum, call again with expression"), "$params: $result")
             assertFalse(result.error.contains("open_app"), "The hint must not be the user's text: $result")
         }
     }
