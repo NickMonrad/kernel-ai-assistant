@@ -98,18 +98,22 @@ Rules for extraction:
     }
 
     /**
+     * #3299: the loaded model runs at default precision ([InferenceEngine.isReducedPrecisionLoad]), so [extract] does not ask
+     * it. A wrong number in the copy would stay, because the copy is stored and the chat prompt prefers it.
+     */
+    val isSkippedForPrecision: Boolean get() = inferenceEngine.isReady.value && inferenceEngine.isReducedPrecisionLoad
+
+    /**
      * Extract structured profile from [freeText] using the on-device LLM.
      *
-     * @return Parsed [UserProfileYaml], or null if the engine is not ready, runs at default precision
-     *   ([InferenceEngine.isReducedPrecisionLoad]), or extraction fails.
+     * @return Parsed [UserProfileYaml], or null if the engine is not ready, [isSkippedForPrecision], or extraction fails.
      */
     suspend fun extract(freeText: String): UserProfileYaml? {
         if (!inferenceEngine.isReady.value) {
             Log.d(TAG, "Profile LLM extraction skipped — engine not ready")
             return null
         }
-        // #3299: the copy is stored and the chat prompt prefers it, so a wrong number would stay. The regex parser copies the text.
-        if (inferenceEngine.isReducedPrecisionLoad) {
+        if (isSkippedForPrecision) {
             Log.i(TAG, "Profile LLM extraction skipped — engine loaded at default precision")
             return null
         }
