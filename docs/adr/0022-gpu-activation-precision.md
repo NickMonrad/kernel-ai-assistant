@@ -66,7 +66,7 @@ Since #3264 the model is released about a minute after the app is left, so a "He
 - **What stays FLOAT32** (spoken requests changed this, see #3299 below): the first load of a process, also on a locked phone; a reload with the phone unlocked; phones with 10 GiB or more. An engine that is loaded or loading keeps its precision.
 - **How long:** until the next release, or until the user unlocks the phone and sends a typed message that the model answers (changed by #3299, see below).
 - **Cost: numbers in those answers can be wrong.** In the #968 test default precision stored 0 of 10 numbers exactly and restated 0 of 5. This applies to what is said, and to what the model saves through a tool in that time.
-- **Not for memories of earlier chats:** summarising a chat into permanent memories waits while such an engine is loaded (`InferenceEngine.isReducedPrecisionLoad`). The chat stays pending, and is summarised after a later exact load. The parsed copy of the profile is not made by such an engine either (#3299): the regex parser makes it from the user's text. Automatic titles of notes and chats, and meal plans, do not wait: a title is a short label above the exact text, and a meal plan runs only when the user asks. Any of them can still get a number wrong in that time. The wait is not used for a load at default precision because memory was short.
+- **Memories of earlier chats:** at first, summarising a chat into permanent memories waited for an exact load. Since 28 Dec it runs, with a check of the numbers (see "Stored text" below). Automatic titles of notes and chats, and meal plans, are not checked: a title is a short label above the exact text, and a meal plan runs only when the user asks. Any of them can still get a number wrong in that time.
 - **Kill guard:** such a load neither sets the marker nor counts as a clean launch.
 
 Evidence, S21, a question from the lock screen about 72 s after leaving:
@@ -88,7 +88,7 @@ The same kill happens with the phone unlocked. On the S21, a "Hey Jandal" questi
 - **Rule:** on the same phones (MID_RANGE below 10 GiB), a load that starts because of a spoken request runs at default precision, locked or not. That covers "Hey Jandal", the assistant button, and a voice action in Quick Actions or in a chat. The first load of a process counts too: it needs the same memory. The log says `reason=spoken request`, the READY event `SPOKEN_REQUEST`. A spoken request never loads a model again that is loaded or loading.
 - **Typed messages stay exact, with "Hey Jandal" off** (changed on 28 Dec, see below): when the model has to answer a typed message and the engine was loaded by this rule or by the locked rule, it is first loaded again at FLOAT32 (`InferenceEngine.needsReloadForTypedMessage`). A running reply ends first. Sending a typed message already stopped the speech of the last answer. A typed command that needs no model does not cause a load. On a phone that is still locked the engine stays, because a load would give the same precision.
 - **Voice follow-ups** keep the loaded engine, at either precision.
-- **Summaries** wait, and the profile is parsed without the model, as for a locked reload.
+- **Summaries and the profile:** see "Stored text" below.
 - **Not covered:** the model load for the automatic title of a note. It stays FLOAT32, also after a spoken note.
 
 Revert: remove the `SPOKEN_REQUEST_REASON` branch in `reducedPrecisionReason`.
@@ -100,9 +100,17 @@ On the S21, going back to FLOAT32 for a typed message after a voice turn got the
 - **Rule:** on the same phones (MID_RANGE below 10 GiB), while the stored "Hey Jandal" switch is on, every load runs at default precision, typed or spoken. The switch is the user's setting (`HeyJandalSwitch`), not whether the service runs now. It is read from storage at each load. The log says `reason=hey jandal on`, the READY event `HEY_JANDAL_ON`. A locked reload or a spoken request keeps its own reason, and a load with too little memory for FLOAT32 stays `MEMORY_SHORT`.
 - **No swap** to FLOAT32 for a typed message while the switch is on. With it off, the rules above apply unchanged.
 - **Changing the switch** loads nothing. The next load follows it. After it is turned off, the next typed message that the model answers may load FLOAT32.
-- **Summaries of earlier chats and the model-made copy of the profile** are skipped for such a load too. They then run only on a load that was `MEMORY_SHORT`, as before.
 
 Revert: remove the `HEY_JANDAL_ON_REASON` branch in `reducedPrecisionReason`.
+
+### Stored text at default precision
+
+The first rule (#3264) made summaries wait for an exact load. With "Hey Jandal" on, the next load is at default precision too, so they would never run. This replaces that rule:
+
+- **Summaries of earlier chats** run at every precision. If the model ran at default precision on a phone that otherwise uses FLOAT32 (`InferenceEngine.canGetNumbersWrong`: the three rules above, `MEMORY_SHORT`, and a FLOAT32 load that failed or died), a summary sentence is dropped when it has a number that is not in the user's own messages it was made from. Numbers are compared by value: "4,827" and "4827", "two" and "2". In doubt the sentence is dropped (`SummaryNumbers`). If no sentence is left, the chat counts as done and nothing is stored, as for any summary without a usable sentence.
+- **What the check cannot see:** a wrong number that the user wrote elsewhere in the same chat, or a wrong word.
+- **At FLOAT32** nothing is checked. Phones that always run at default precision are not checked either, as before.
+- **The user's profile:** the model does not make the structured copy when `isReducedPrecisionLoad` is true, and no regex copy is stored in its place, because that can drop part of a sentence. The chat prompt then uses the user's own text, with the same length limit. The next save with an exact model makes the copy again. After a `MEMORY_SHORT` load the model still makes the copy, as before.
 
 ## Revert knobs
 
@@ -118,7 +126,7 @@ In `EngineAttemptPlan.kt`:
 
 ## Consequences
 
-- The S21 (Exynos 2100, Mali, 8 GB) and MID_RANGE GPUs use FLOAT32 when availMem is at least 3.2 GiB at init, except for a reload on a locked phone a load for a spoken request, and every load while "Hey Jandal" is on, below 10 GiB of RAM (27 and 28 Dec). Below that gate they run at the default precision, and digit garbling returns on those launches (visible as READY reason=MEMORY_SHORT). Adreno, MediaTek and Tensor MID_RANGE phones are unmeasured.
+- The S21 (Exynos 2100, Mali, 8 GB) and MID_RANGE GPUs use FLOAT32 when availMem is at least 3.2 GiB at init, except for a reload on a locked phone, a load for a spoken request, and every load while "Hey Jandal" is on, below 10 GiB of RAM (27 and 28 Dec). Below that gate they run at the default precision, and digit garbling returns on those launches (visible as READY reason=MEMORY_SHORT). Adreno, MediaTek and Tensor MID_RANGE phones are unmeasured.
 - Inflect Micro (1024 MiB floor) may be refused more often on 8 GB phones under FP32; it falls back cleanly.
 - If MemAvailable is below 2 GiB at init, the GPU is skipped and E-4B runs on CPU. The 0.1.23 Play smoke on the S23U had 1,408 MB free and TTFT of 27 to 129 s (#2392, 10 Dec).
 - Between 2 GiB and the gate (3.2 GiB on MID_RANGE, 3.6 GiB on FLAGSHIP), a qualifying phone starts the GPU at the default precision (logged as `float32 memory short`).

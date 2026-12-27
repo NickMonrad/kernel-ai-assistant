@@ -1123,9 +1123,22 @@ class LiteRtInferenceEngine @Inject constructor(
     @Volatile
     private var releasedThisProcess = false
 
+    /** Why the loaded engine has its precision, null without an engine. Set before [isReady] turns true. */
     @Volatile
-    override var isReducedPrecisionLoad = false
-        private set
+    private var loadReason: EngineInitReason? = null
+
+    override val isReducedPrecisionLoad: Boolean
+        get() = when (loadReason) {
+            EngineInitReason.LOCKED_RELOAD, EngineInitReason.SPOKEN_REQUEST, EngineInitReason.HEY_JANDAL_ON -> true
+            else -> false
+        }
+
+    override val canGetNumbersWrong: Boolean
+        get() = isReducedPrecisionLoad || when (loadReason) {
+            EngineInitReason.MEMORY_SHORT, EngineInitReason.FLOAT32_PREVIOUS_INIT_DIED,
+            EngineInitReason.RETRY_AFTER_FLOAT32_FAILURE -> true
+            else -> false
+        }
 
     override suspend fun needsReloadForTypedMessage(): Boolean =
         isReducedPrecisionLoad && !engineHold.isHeld.value && reducedPrecisionReasonNow(spokenRequest = false) == null
@@ -1438,7 +1451,7 @@ class LiteRtInferenceEngine @Inject constructor(
                     withContext(LlmDispatcher + NonCancellable) {
                         if (replacesReady) {
                             // Under generationMutex, so a running reply ends first and none starts on the old engine.
-                            // isReducedPrecisionLoad stays set until the new engine is ready: a summary that the old one
+                            // loadReason stays set until the new engine is ready: a summary that the old one
                             // has just finished still reads it.
                             generationMutex.withLock { _isReady.value = false }
                             Log.i(TAG, "Typed message: replacing the default precision engine (#3299)")
@@ -1527,10 +1540,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
                         gpuResetCount = 0
                         nativeBroken = false
-                        isReducedPrecisionLoad = when (created.reason) {
-                            EngineInitReason.LOCKED_RELOAD, EngineInitReason.SPOKEN_REQUEST, EngineInitReason.HEY_JANDAL_ON -> true
-                            else -> false
-                        }
+                        loadReason = created.reason
                         _isReady.value = true
                         activeEngineActivation = created.activation
 
@@ -1832,7 +1842,7 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun shutdown() {
         withContext(LlmDispatcher) {
             _isReady.value = false
-            isReducedPrecisionLoad = false
+            loadReason = null
             _isGenerating.value = false
             // #2665 MEDIUM: the survival timer and proof state belong to the engine being shut down.
             killGuardSurvivalJob?.cancel()
@@ -1884,7 +1894,7 @@ class LiteRtInferenceEngine @Inject constructor(
             }
             if (!_isReady.compareAndSet(true, false)) return // Another caller already claimed the release
             releasedThisProcess = true
-            isReducedPrecisionLoad = false
+            loadReason = null
             _isGenerating.value = false
         } finally {
             generationMutex.unlock()

@@ -157,6 +157,12 @@ Return only standalone memory sentences, one per line, with no bullets or number
     /** One distillation at a time: the chat-close run and the sweep share the engine (#2499). */
     private val distilLock = Mutex()
 
+    /**
+     * #3299: a call of the current run was answered by an engine that can get numbers wrong
+     * ([InferenceEngine.canGetNumbersWrong]). Only used under [distilLock].
+     */
+    private var checkNumbers = false
+
     /** Failed runs per conversation id, this process only. Reaching [MAX_FAILED_ATTEMPTS] skips the chat until restart. */
     private val failedRuns = ConcurrentHashMap<String, Int>()
 
@@ -169,8 +175,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
         data class Settled(val generated: Boolean) : Step
 
         /**
-         * The engine could not run the one-shot (busy, not ready, service refused), or it is less exact right now
-         * ([InferenceEngine.isReducedPrecisionLoad]). The chat stays eligible.
+         * The engine could not run the one-shot (busy, not ready, service refused). The chat stays eligible.
          */
         data object Deferred : Step
 
@@ -268,11 +273,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
     }
 
     private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?, updatedAt: Long? = null): Step {
-        // #3264: a memory is permanent and the chat is then marked done, so a wrong number would stay. Wait for exact precision.
-        if (inferenceEngine.isReducedPrecisionLoad) {
-            Log.i(TAG, "Episodic distillation deferred for $conversationId: engine loaded at default precision")
-            return Step.Deferred
-        }
+        checkNumbers = false
         try {
             // Read before the messages: a forget that runs during this run makes the store discard it (#2939).
             val forgetEpochAtRead = memoryRepository.forgetEpoch()
@@ -367,6 +368,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
                     }
                     grounded
                 }
+                .let { if (checkNumbers) dropUnknownNumbers(it, userTurns) else it }
 
             if (sentences.isEmpty()) {
                 Log.w(TAG, "Episodic distillation: no sentences parsed for $conversationId")
@@ -594,9 +596,12 @@ $notes
 
     /** One isolated one-shot call, with the engine outcome mapped to a [Reply]. */
     private suspend fun askOnce(conversationId: String, prompt: String, systemPrompt: String): Reply {
+        // Read before and after the call: the engine may be loading before it, or be released after it.
+        if (inferenceEngine.canGetNumbersWrong) checkNumbers = true
         val outcome = withTimeoutOrNull(ONE_SHOT_TIMEOUT_MS) {
             inferenceEngine.generateOnceOutcome(prompt, systemPrompt = systemPrompt, thinkingEnabled = false)
         }
+        if (inferenceEngine.canGetNumbersWrong) checkNumbers = true
         if (outcome == null) {
             // Nothing is dropped: the chat stays eligible, and the run counts toward MAX_FAILED_ATTEMPTS.
             Log.w(TAG, "Episodic distillation call exceeded ${ONE_SHOT_TIMEOUT_MS / 1000}s for $conversationId")
@@ -604,13 +609,7 @@ $notes
             return Reply.Halted(Step.Failed)
         }
         return when (outcome) {
-            // Read again after the call (#3264): a chat closed while a locked reload was loading passed the check in distilOne.
-            is OneShotOutcome.Completed -> if (inferenceEngine.isReducedPrecisionLoad) {
-                Log.i(TAG, "Episodic distillation deferred for $conversationId: summary made at default precision")
-                Reply.Halted(Step.Deferred)
-            } else {
-                Reply.Text(outcome.text)
-            }
+            is OneShotOutcome.Completed -> Reply.Text(outcome.text)
             OneShotOutcome.TimedOut -> {
                 Log.w(TAG, "Episodic distillation timed out for $conversationId")
                 recordFailure(conversationId)
@@ -635,6 +634,16 @@ $notes
 
     private fun recordFailure(conversationId: String) {
         failedRuns.merge(conversationId, 1, Int::plus)
+    }
+
+    /** A memory is permanent, so a sentence with a number that the user did not write in [userTurns] is not stored (#3299). */
+    private fun dropUnknownNumbers(sentences: List<String>, userTurns: List<MessageEntity>): List<String> {
+        val known = userTurns.flatMapTo(mutableSetOf()) { SummaryNumbers.inText(it.content) }
+        val kept = sentences.filter { known.containsAll(SummaryNumbers.inText(it)) }
+        if (kept.size < sentences.size) {
+            Log.i(TAG, "Episodic distillation dropped ${sentences.size - kept.size} sentences with a number that is not in the chat")
+        }
+        return kept
     }
 
     private fun tokenize(text: String): Set<String> =

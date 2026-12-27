@@ -437,14 +437,15 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         engine.initialize(testConfig()) // cold start
         releaseAndAwait(engine)
         engine.initialize(testConfig()) // locked reload
-        assertTrue(engine.isReducedPrecisionLoad)
+        assertTrue(engine.isReducedPrecisionLoad && engine.canGetNumbersWrong)
         releaseAndAwait(engine)
-        assertEquals(false, engine.isReducedPrecisionLoad)
+        assertEquals(false, engine.isReducedPrecisionLoad || engine.canGetNumbersWrong)
         engine.initialize(testConfig()) // locked reload
         engine.shutdown()
         assertEquals(false, engine.isReducedPrecisionLoad)
         locked = false
         engine.initialize(testConfig()) // unlocked reload
+        assertEquals(false, engine.canGetNumbersWrong)
         watcher.cancel()
 
         assertEquals(listOf(false, true, true, false), atReady)
@@ -464,6 +465,7 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         engine.initialize(testConfig())
         assertTrue(readyLineSince(mark).contains("reason=MEMORY_SHORT"))
         assertEquals(false, engine.isReducedPrecisionLoad)
+        assertTrue(engine.canGetNumbersWrong) // summaries are checked then too
     }
 
     @Test
