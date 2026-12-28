@@ -31,6 +31,8 @@ android {
 dependencies {
     implementation(project(":core:inference"))
     implementation(project(":core:memory"))
+    // The production chat-summary filters (#2922, #2981) live here; the eval uses the same ones as the app.
+    implementation(project(":core:skills"))
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     implementation(libs.hilt.android)

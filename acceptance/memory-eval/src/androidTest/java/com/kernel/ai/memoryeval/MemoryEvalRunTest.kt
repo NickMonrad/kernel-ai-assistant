@@ -14,6 +14,8 @@ import com.kernel.ai.core.inference.ModelConfig
 import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.localFile
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
+import com.kernel.ai.core.skills.natives.StoredRequestTurns
+import com.kernel.ai.core.skills.natives.UnaskedSecretsFilter
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -80,6 +82,8 @@ class MemoryEvalRunTest {
                     inferenceEngine = engine,
                     embeddingEngine = app.embeddingEngine(),
                     mealPlanSessionRepository = app.mealPlanSessionRepository(),
+                    summaryFilter = UnaskedSecretsFilter(),
+                    requestOnlyTurns = StoredRequestTurns(),
                 ),
                 engine = engine,
                 embedding = app.embeddingEngine(),

@@ -12,7 +12,10 @@ import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
+import com.kernel.ai.core.skills.natives.StoredRequestTurns
+import com.kernel.ai.core.skills.natives.UnaskedSecretsFilter
 import io.mockk.coEvery
+import io.mockk.coJustRun
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -45,7 +48,12 @@ class ScenarioRunnerTest {
     }
     private val messageDao = mockk<MessageDao> {
         coEvery { insert(any()) } answers { messages += firstArg<MessageEntity>() }
+        coJustRun { markDistilled(any(), any()) }
         coEvery { getByConversation(any()) } answers { messages.filter { it.conversationId == firstArg<String>() } }
+        coEvery { getModelFacingByConversation(any()) } answers { messages.filter { it.conversationId == firstArg<String>() } }
+        coEvery { getModelFacingByConversationSince(any(), any()) } answers {
+            messages.filter { it.conversationId == firstArg<String>() && it.timestamp > secondArg<Long>() }
+        }
     }
     private val episodicDao = mockk<EpisodicMemoryDao> { coEvery { getAll() } answers { stored.toList() } }
     private val memories = mockk<MemoryRepository>(relaxed = true) {
@@ -55,9 +63,22 @@ class ScenarioRunnerTest {
             stored += EpisodicMemoryEntity(id = id, conversationId = firstArg(), content = secondArg(), createdAt = 0)
             id
         }
+        // Production stores a run's memories and stamps the chat in one transaction (#1828, #2939).
+        coEvery { storeDistillation(any(), any(), any(), any(), any()) } answers {
+            val chatId = firstArg<String>()
+            @Suppress("UNCHECKED_CAST")
+            (arg<List<Pair<String, FloatArray>>>(3)).forEach { (content, _) ->
+                stored += EpisodicMemoryEntity(id = "m${stored.size}", conversationId = chatId, content = content, createdAt = 0)
+            }
+            chats.computeIfPresent(chatId) { _, chat -> chat.copy(lastDistilledAt = arg<Long>(4)) }
+            true
+        }
     }
     private val embedding = mockk<EmbeddingEngine> { coEvery { embedDocument(any()) } returns FloatArray(3) }
-    private val conversations = mockk<ConversationRepository> { every { observeConversations() } returns flowOf(emptyList()) }
+    private val conversations = mockk<ConversationRepository> {
+        every { observeConversations() } returns flowOf(emptyList())
+        coJustRun { deleteOrphanEpisodicMemories() }
+    }
 
     private fun runnerWith(vararg outcomes: OneShotOutcome): Pair<ScenarioRunner, InferenceEngine> {
         val real = mockk<InferenceEngine>(relaxed = true) {
@@ -67,7 +88,10 @@ class ScenarioRunnerTest {
         var clock = 0L
         val engine = RecordingEngine(real) { clock.also { clock += 500 } }
         val runner = ScenarioRunner(
-            EpisodicDistillationUseCase(messageDao, conversationDao, memories, engine, embedding, mockk()),
+            EpisodicDistillationUseCase(
+                messageDao, conversationDao, memories, engine, embedding, mockk(),
+                summaryFilter = UnaskedSecretsFilter(), requestOnlyTurns = StoredRequestTurns(),
+            ),
             engine, embedding, conversationDao, messageDao, episodicDao, conversations, memories,
             wallClockMs = { 1_800_000_000_000 }, elapsedMs = { clock },
         )

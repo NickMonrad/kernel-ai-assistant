@@ -53,8 +53,9 @@ class ScenarioRunner(
     /** Empties chats and memories. Only ever runs in this app's own database. */
     suspend fun clear() {
         conversations.observeConversations().first().forEach { conversations.deleteConversation(it) }
-        memories.clearEpisodicMemories()
-        memories.getAllCoreMemories().forEach { memories.deleteCoreMemory(it.id) }
+        // Deleting a chat removes its episodic memories and their vectors; the orphan pass catches any left over.
+        conversations.deleteOrphanEpisodicMemories()
+        memories.getAllCoreMemories().map { it.source }.distinct().forEach { memories.deleteAllCoreMemoriesBySource(it) }
     }
 
     private suspend fun rows(): List<MemoryRow> =
