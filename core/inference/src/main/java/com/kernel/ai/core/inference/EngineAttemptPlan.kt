@@ -50,19 +50,32 @@ internal fun float32MinAvailMemBytes(tier: HardwareTier): Long = when (tier) {
     else -> FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES
 }
 
+internal const val LOCKED_RELOAD_REASON = "locked reload"
+internal const val SPOKEN_REQUEST_REASON = "spoken request"
+internal const val HEY_JANDAL_ON_REASON = "hey jandal on"
+
 /**
- * True when this load runs at default precision because the phone is locked (#3264, owner decision 27 Dec 2026, ADR 0022):
- * a MID_RANGE phone below [FLOAT32_MIN_TOTAL_RAM_BYTES] that loads the model again after a release. FLOAT32 needs over 1 GB
- * more, and on the S21 Android often killed the app before it had answered. Numbers in those answers can be wrong.
- * The first load of a process, and a load with the phone unlocked, keep FLOAT32.
+ * Why this load runs at default precision on an 8 GB phone, or null for FLOAT32 as usual (owner decisions 27 and 28 Dec 2026,
+ * ADR 0022). It covers MID_RANGE phones below [FLOAT32_MIN_TOTAL_RAM_BYTES]: FLOAT32 needs over 1 GB more, and on the S21
+ * Android often killed the app before it had answered. Numbers in those answers can be wrong.
+ * - The model loads again after a release while the phone is locked (#3264).
+ * - The load starts for a spoken request, the first load of a process included (#3299, [ModelConfig.spokenRequest]).
+ * - "Hey Jandal" is on: every load, typed or spoken (#3299). It comes last, so the log keeps the more specific reason.
  */
-internal fun isLockedReload(
+internal fun reducedPrecisionReason(
     tier: HardwareTier,
     totalRamBytes: Long,
     releasedThisProcess: Boolean,
+    spokenRequest: Boolean,
+    heyJandalOn: Boolean,
     phoneLocked: () -> Boolean,
-): Boolean = releasedThisProcess && tier == HardwareTier.MID_RANGE &&
-    totalRamBytes < FLOAT32_MIN_TOTAL_RAM_BYTES && phoneLocked()
+): String? = when {
+    tier != HardwareTier.MID_RANGE || totalRamBytes >= FLOAT32_MIN_TOTAL_RAM_BYTES -> null
+    releasedThisProcess && phoneLocked() -> LOCKED_RELOAD_REASON
+    spokenRequest -> SPOKEN_REQUEST_REASON
+    heyJandalOn -> HEY_JANDAL_ON_REASON
+    else -> null
+}
 
 /**
  * One engine-init attempt. [activation] null means the LiteRT default precision. [reason] is logged
@@ -85,7 +98,9 @@ internal fun EngineAttempt.initReason(ramGated: Boolean): EngineInitReason = whe
     "default precision" -> if (ramGated) EngineInitReason.RAM_GATE else EngineInitReason.NORMAL
     "float32 memory short" -> EngineInitReason.MEMORY_SHORT
     "float32 previous init died" -> EngineInitReason.FLOAT32_PREVIOUS_INIT_DIED
-    "locked reload" -> EngineInitReason.LOCKED_RELOAD
+    LOCKED_RELOAD_REASON -> EngineInitReason.LOCKED_RELOAD
+    SPOKEN_REQUEST_REASON -> EngineInitReason.SPOKEN_REQUEST
+    HEY_JANDAL_ON_REASON -> EngineInitReason.HEY_JANDAL_ON
     "default precision after float32 failure" -> EngineInitReason.RETRY_AFTER_FLOAT32_FAILURE
     "cpu fallback" -> EngineInitReason.CPU_FALLBACK
     else -> EngineInitReason.OTHER
@@ -103,12 +118,12 @@ internal fun planEngineAttempts(
     float32MinAvailMem: Long = FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES,
     debugOverride: Boolean = false,
     float32PreviousInitDied: Boolean = false,
-    lockedReload: Boolean = false,
+    reducedPrecisionReason: String? = null,
 ): List<EngineAttempt> {
     if (requested == BackendType.CPU) return listOf(EngineAttempt(BackendType.CPU, null, "requested"))
     val cpu = EngineAttempt(BackendType.CPU, null, "cpu fallback")
     val gpu = planGpuAttempts(
-        availMem, gpuPreferred, float32MinAvailMem, debugOverride, float32PreviousInitDied, lockedReload,
+        availMem, gpuPreferred, float32MinAvailMem, debugOverride, float32PreviousInitDied, reducedPrecisionReason,
     )
     // Below the absolute floor GPU is skipped, and NPU is skipped with it (unchanged behaviour).
     if (gpu.isEmpty()) return listOf(cpu)
@@ -133,7 +148,7 @@ internal fun planEngineAttempts(
  * memory-short anyway, so the memory-short reason wins and the guarded launch does not count
  * toward the clean-launch retry (L-a).
  *
- * [lockedReload] (see [isLockedReload]) plans default precision only (reason "locked reload"). It comes before the kill
+ * [reducedPrecisionReason] (see the function of that name) plans default precision only, with that reason. It comes before the kill
  * guard, so such a load does not count toward the clean-launch retry either. The debug override wins over it.
  */
 internal fun planGpuAttempts(
@@ -142,7 +157,7 @@ internal fun planGpuAttempts(
     float32MinAvailMem: Long = FLOAT32_MIN_AVAIL_FLAGSHIP_BYTES,
     debugOverride: Boolean = false,
     float32PreviousInitDied: Boolean = false,
-    lockedReload: Boolean = false,
+    reducedPrecisionReason: String? = null,
 ): List<EngineAttempt> {
     if (availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES) return emptyList()
     if (gpuPreferred == null) {
@@ -151,8 +166,8 @@ internal fun planGpuAttempts(
     if (!debugOverride && availMem < float32MinAvailMem) {
         return listOf(EngineAttempt(BackendType.GPU, null, "float32 memory short"))
     }
-    if (!debugOverride && lockedReload) {
-        return listOf(EngineAttempt(BackendType.GPU, null, "locked reload"))
+    if (!debugOverride && reducedPrecisionReason != null) {
+        return listOf(EngineAttempt(BackendType.GPU, null, reducedPrecisionReason))
     }
     if (!debugOverride && float32PreviousInitDied) {
         return listOf(EngineAttempt(BackendType.GPU, null, "float32 previous init died"))

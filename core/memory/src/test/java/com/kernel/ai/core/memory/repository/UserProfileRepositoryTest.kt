@@ -33,6 +33,7 @@ class UserProfileRepositoryTest {
 
     @BeforeEach
     fun setUp() {
+        every { extractionUseCase.isSkippedForPrecision } returns false
         val entityFlow = MutableStateFlow<UserProfileEntity?>(null)
 
         every { dao.observe() } returns entityFlow
@@ -162,5 +163,75 @@ class UserProfileRepositoryTest {
         coEvery { extractionUseCase.extract(any()) } returns null
         repository.save("I like tea.")
         assertEquals("I like tea.", lastUpserted?.profileText)
+    }
+
+    /** #3299: what [UserProfileExtractionUseCase] does while the model runs at default precision. */
+    private fun modelIsAtDefaultPrecision(isTrue: Boolean, copy: UserProfileYaml? = null) {
+        every { extractionUseCase.isSkippedForPrecision } returns isTrue
+        coEvery { extractionUseCase.extract(any()) } returns copy
+    }
+
+    @Test
+    fun `at default precision the text is kept word for word, with no structure, and the name is still found`() = runTest {
+        modelIsAtDefaultPrecision(true)
+        val names = mapOf(
+            "I'm 42, my kids are 7 and 9" to null,
+            "My name is Sam and my kids are 7 and 9." to "Sam",
+            "I'm Sam, a nurse in Hamilton, and I'm allergic to nuts." to "Sam",
+        )
+        for ((text, name) in names) {
+            repository.saveRaw(text)
+            assertNull(repository.getStructured(), text)
+            repository.save(text)
+            assertEquals(text, repository.get())
+            assertNull(repository.getStructured(), text)
+            assertEquals(name, repository.getName(), text)
+        }
+    }
+
+    @Test
+    fun `a long profile at default precision keeps its first characters up to the limit`() = runTest {
+        modelIsAtDefaultPrecision(true)
+        val text = "My name is Sam and my kids are 7 and 9. " + "I like jazz and long walks. ".repeat(100)
+
+        repository.save(text)
+
+        assertEquals(text.take(repository.maxLength), repository.get())
+        assertNull(repository.getStructured())
+        assertEquals("Sam", repository.getName())
+    }
+
+    @Test
+    fun `saving again at default precision drops the old structure, and a later exact save makes a new one`() = runTest {
+        val old = UserProfileYaml(name = "Sam", facts = listOf("kids are 7 and 9"))
+        modelIsAtDefaultPrecision(false, old)
+        repository.save("My name is Sam and my kids are 7 and 9.")
+        assertEquals(old, repository.getStructured())
+
+        // The raw save alone: the caller can be cancelled before the full save ends.
+        val newText = "My name is Sam and my kids are 8 and 10."
+        modelIsAtDefaultPrecision(true)
+        repository.saveRaw(newText)
+        assertNull(repository.getStructured())
+        repository.save(newText)
+        assertNull(repository.getStructured())
+        assertEquals(newText, repository.get())
+
+        val new = UserProfileYaml(name = "Sam", facts = listOf("kids are 8 and 10"))
+        modelIsAtDefaultPrecision(false, new)
+        repository.save(newText)
+        assertEquals(new, repository.getStructured())
+    }
+
+    @Test
+    fun `a forget during a save at default precision leaves the rest of the text and no structure`() = runTest {
+        modelIsAtDefaultPrecision(true)
+        coEvery { extractionUseCase.extract(any()) } coAnswers {
+            ProfileRemovals.add(ProfileText.sentences("I like tea. I like jazz.").take(1))
+            null
+        }
+        repository.save("I like tea. I like jazz.")
+        assertEquals("I like jazz.", repository.get())
+        assertNull(repository.getStructured())
     }
 }

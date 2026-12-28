@@ -2,6 +2,7 @@ package com.kernel.ai.core.memory.profile
 
 import com.kernel.ai.core.inference.InferenceEngine
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -29,6 +30,7 @@ class UserProfileExtractionUseCaseTest {
     @BeforeEach
     fun setUp() {
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.isReducedPrecisionLoad } returns false
         useCase = UserProfileExtractionUseCase(inferenceEngine)
     }
 
@@ -37,6 +39,19 @@ class UserProfileExtractionUseCaseTest {
         every { inferenceEngine.isReady } returns MutableStateFlow(false)
         val result = useCase.extract("hello")
         assertEquals(null, result)
+    }
+
+    @Test
+    fun `extract does not ask a model loaded at default precision, and asks an exact one`() = runTest {
+        // #3299: its copy of the numbers would be stored, and the chat prompt prefers that copy.
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns ""
+        every { inferenceEngine.isReducedPrecisionLoad } returns true
+        assertEquals(null, useCase.extract("I'm 42, my kids are 7 and 9"))
+        coVerify(exactly = 0) { inferenceEngine.generateOnce(any(), any(), any(), any()) }
+
+        every { inferenceEngine.isReducedPrecisionLoad } returns false
+        useCase.extract("I'm 42, my kids are 7 and 9")
+        coVerify(exactly = 1) { inferenceEngine.generateOnce(any(), any(), any(), any()) }
     }
 
     @Test

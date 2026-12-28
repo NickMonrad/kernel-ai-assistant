@@ -72,7 +72,7 @@ class EpisodicDistillationUseCaseTest {
         coEvery { conversationDao.updateLastDistilledAt(any(), any()) } just Runs
         coEvery { messageDao.markDistilled(any(), any()) } just Runs
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(MAX_TOKENS)
-        every { inferenceEngine.isLockedReload } returns false
+        every { inferenceEngine.canGetNumbersWrong } returns false
         // The store runs unless a forget ran since the read (#2939). Tests that need a forget override this.
         every { memoryRepository.forgetEpoch() } returns 0L
         coEvery { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) } answers {
@@ -295,57 +295,84 @@ class EpisodicDistillationUseCaseTest {
         assertEquals(emptyList<String>(), stored)
     }
 
+    /** #3299: a chat with numbers in the user's own messages, and one that only the assistant wrote. */
+    private fun numbersTranscript() = listOf(
+        msg("n1", "user", "My daughter Mia is 7 and the car cost 4,827 dollars."),
+        msg("n2", "assistant", "Mia could join the hiking club for 60 dollars."),
+        msg("n3", "user", "I have two dogs and a garden."),
+        msg("n4", "assistant", "Lovely."),
+    )
+
     @Test
-    fun `a locked reload generates and marks nothing, and an exact engine distils the same chat later`() = runTest {
-        // #3264: default precision can get numbers wrong, and a memory is permanent.
-        coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
-        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
-        stubEngine(OneShotOutcome.Completed(storedSentence))
-        every { inferenceEngine.isLockedReload } returns true
+    fun `at default precision a sentence with a number that the user did not write is not stored`() = runTest {
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns numbersTranscript()
+        every { inferenceEngine.canGetNumbersWrong } returns true
+        val right = listOf(
+            "The user's daughter Mia is seven years old.",
+            "The user's car cost $4827 in dollars.",
+            "The user has 2 dogs and a garden.",
+            "The user has a daughter called Mia.",
+        )
+        val wrong = listOf(
+            "The user's daughter Mia is 1 years old.",
+            "The user's car cost 827 dollars.",
+            "The user has three dogs and a garden.",
+            "The user's daughter Mia is 7 and has 60 dollars.",
+        )
+        stubEngine(OneShotOutcome.Completed(right.zip(wrong) { a, b -> "$a\n$b" }.joinToString("\n")))
 
-        useCase.distil(conversationId, lastDistilledAt = null) // the chat closes
-        // More often than MAX_FAILED_ATTEMPTS: a deferred run is not a failure, and the chat is not tried in this catch-up.
-        val tried = mutableSetOf<String>()
-        repeat(EpisodicDistillationUseCase.MAX_FAILED_ATTEMPTS + 1) {
-            assertEquals(CatchUpBatch(generated = 0, result = CatchUpResult.Deferred, waiting = 1), useCase.sweepBatch(tried = tried))
-        }
-        assertEquals(emptySet<String>(), tried)
-        coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
-        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
-        coVerify(exactly = 0) { messageDao.markDistilled(any(), any()) }
-        coVerify(exactly = 0) { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) }
+        useCase.distil(conversationId, lastDistilledAt = null)
 
-        every { inferenceEngine.isLockedReload } returns false
-        assertEquals(1, useCase.sweepBatch(tried = tried).generated)
-        assertEquals(listOf(storedSentence), stored)
+        assertEquals(right, stored)
         assertTrue(distilledStamped)
     }
 
     @Test
-    fun `a chat closed while a locked reload loads stores and marks nothing, whatever the model answers`() = runTest {
-        coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
-        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns mixedTranscript()
-        var locked = false
-        every { inferenceEngine.isLockedReload } answers { locked }
+    fun `an exact engine stores the same sentences as before, without the number check`() = runTest {
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns numbersTranscript()
+        stubEngine(OneShotOutcome.Completed("The user's car cost 827 dollars."))
+        useCase.distil(conversationId, lastDistilledAt = null)
+        assertEquals(listOf("The user's car cost 827 dollars."), stored)
+    }
 
-        // A blank answer would mark the chat as done, so it is checked too.
-        for (answer in listOf(storedSentence, "")) {
-            locked = false // still loading when the chat closes
+    @Test
+    fun `a chat whose sentences are all dropped is done and is not tried again`() = runTest {
+        var done = false
+        coEvery { conversationDao.getUndistilledCandidates(any()) } answers { if (done) emptyList() else listOf(candidate()) }
+        coEvery { conversationDao.updateLastDistilledAt(any(), any()) } answers { done = true }
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns numbersTranscript()
+        every { inferenceEngine.canGetNumbersWrong } returns true
+        stubEngine(OneShotOutcome.Completed("The user's car cost 827 dollars."))
+
+        assertEquals(CatchUpBatch(generated = 1, result = CatchUpResult.CaughtUp, waiting = 0), useCase.sweepBatch())
+        assertEquals(0, useCase.sweepBatch().generated)
+
+        assertEquals(emptyList<String>(), stored)
+        coVerify(exactly = 1) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { messageDao.markDistilled(listOf("n1", "n2", "n3", "n4"), any()) }
+        coVerify(exactly = 0) { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `the check also runs if the model was still loading before the call, or is released after it`() = runTest {
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns numbersTranscript()
+        var wrong = false
+        every { inferenceEngine.canGetNumbersWrong } answers { wrong }
+        for (before in listOf(false, true)) {
+            wrong = before
             coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
-                locked = true
-                OneShotOutcome.Completed(answer)
+                wrong = !before
+                OneShotOutcome.Completed("The user's car cost 827 dollars.")
             }
             useCase.distil(conversationId, lastDistilledAt = null)
         }
-        coVerify(exactly = 2) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
-        coVerify(exactly = 0) { memoryRepository.storeDistillation(any(), any(), any(), any(), any()) }
-        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
-        coVerify(exactly = 0) { messageDao.markDistilled(any(), any()) }
+        assertEquals(emptyList<String>(), stored)
 
-        locked = false
-        stubEngine(OneShotOutcome.Completed(storedSentence))
-        assertEquals(1, useCase.sweepBatch().generated)
-        assertEquals(listOf(storedSentence), stored)
+        // The next run starts clean: an exact engine is not checked.
+        wrong = false
+        stubEngine(OneShotOutcome.Completed("The user's car cost 827 dollars."))
+        useCase.distil(conversationId, lastDistilledAt = null)
+        assertEquals(1, stored.size)
     }
 
     @Test

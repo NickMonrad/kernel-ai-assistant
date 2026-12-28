@@ -1,12 +1,12 @@
 ---
 status: accepted
 date: 2026-12-09
-decided-by: owner, 27 Nov 2026 ("S23U/Honor-class", #2130); coordinator, 27 Nov 2026 (Qualcomm FLAGSHIP mapping, #2130); owner, 9 Dec 2026 (#2392: S23U ships E-4B, FP32, 7000 window); owner, 16 Dec 2026 (#968: FP32 on MID_RANGE GPUs, gate 3.2 GiB); owner, 27 Dec 2026 (#3264: default precision for a reload on a locked MID_RANGE phone)
+decided-by: owner, 27 Nov 2026 ("S23U/Honor-class", #2130); coordinator, 27 Nov 2026 (Qualcomm FLAGSHIP mapping, #2130); owner, 9 Dec 2026 (#2392: S23U ships E-4B, FP32, 7000 window); owner, 16 Dec 2026 (#968: FP32 on MID_RANGE GPUs, gate 3.2 GiB); owner, 27 Dec 2026 (#3264: default precision for a reload on a locked MID_RANGE phone; #3299: also for a load that a spoken request starts); owner, 28 Dec 2026 (#3299: default precision for every load on those phones while "Hey Jandal" is on); owner, 28 Dec 2026 (#3299: a loaded model is not replaced for a typed message)
 ---
 
 # GPU activation precision: FP32 on Qualcomm flagships and MID_RANGE GPUs
 
-With LiteRT's default FP16 activations, Gemma garbles digits and words on the Adreno and Mali GPUs. Jandal requests FP32 activations for GPU engines on Qualcomm/QTI FLAGSHIP phones with at least 10 GiB of RAM, and on any MID_RANGE phone (16 Dec 2026, #968). Every other engine keeps the LiteRT default. One exception, since 27 Dec 2026: a MID_RANGE phone that loads the model again while it is locked uses the default (#3264).
+With LiteRT's default FP16 activations, Gemma garbles digits and words on the Adreno and Mali GPUs. Jandal requests FP32 activations for GPU engines on Qualcomm/QTI FLAGSHIP phones with at least 10 GiB of RAM, and on any MID_RANGE phone (16 Dec 2026, #968). Every other engine keeps the LiteRT default. One exception, since 27 Dec 2026: a MID_RANGE phone with less than 10 GiB of RAM uses the default when it loads the model again while locked (#3264), or loads it for a spoken request (#3299). While "Hey Jandal" is on, every load on those phones uses the default (28 Dec, #3299).
 
 ## Context
 
@@ -62,11 +62,11 @@ lmkd can SIGKILL the process during or soon after a FLOAT32 engine init. A SIGKI
 
 Since #3264 the model is released about a minute after the app is left, so a "Hey Jandal" question on a locked phone often has to load it again. On the S21 (8 GB, E-2B) Android then killed the app in most FLOAT32 tries, before or during the answer. The owner chose the smaller setting on the lock screen: an answer that arrives, with numbers that can be wrong, over an exact answer that often never comes.
 
-- **Rule:** a load runs at default precision when the process has released an engine before, the tier is MID_RANGE with less than `FLOAT32_MIN_TOTAL_RAM_BYTES` (10 GiB), and the lock screen is showing at that moment (`isLockedReload` in EngineAttemptPlan.kt). The log says `reason=locked reload`, the READY event `LOCKED_RELOAD`.
-- **What stays FLOAT32:** the first load of a process, also on a locked phone; a reload with the phone unlocked; phones with 10 GiB or more. An engine that is loaded or loading keeps its precision.
-- **How long:** until the next release. If the user unlocks and carries on in the chat, that chat stays at default precision until then. The next load with the phone unlocked is FLOAT32 again.
+- **Rule:** a load runs at default precision when the process has released an engine before, the tier is MID_RANGE with less than `FLOAT32_MIN_TOTAL_RAM_BYTES` (10 GiB), and the lock screen is showing at that moment (`reducedPrecisionReason` in EngineAttemptPlan.kt). The log says `reason=locked reload`, the READY event `LOCKED_RELOAD`.
+- **What stays FLOAT32** (spoken requests changed this, see #3299 below): the first load of a process, also on a locked phone; a reload with the phone unlocked; phones with 10 GiB or more. An engine that is loaded or loading keeps its precision.
+- **How long:** until the next release. Unlocking or typing does not change it.
 - **Cost: numbers in those answers can be wrong.** In the #968 test default precision stored 0 of 10 numbers exactly and restated 0 of 5. This applies to what is said, and to what the model saves through a tool in that time.
-- **Not for memories of earlier chats:** summarising a chat into permanent memories waits while such an engine is loaded (`InferenceEngine.isLockedReload`). The chat stays pending, and is summarised after a later exact load. Automatic titles of notes and chats, the parsed copy of the profile, and meal plans do not wait: a title is a short label above the exact text, and the other two run only when the user asks. Any of them can still get a number wrong in that time. The wait is not used for a load at default precision because memory was short.
+- **Memories of earlier chats:** at first, summarising a chat into permanent memories waited for an exact load. Since 28 Dec it runs, with a check of the numbers (see "Stored text" below). Automatic titles of notes and chats, and meal plans, are not checked: a title is a short label above the exact text, and a meal plan runs only when the user asks. Any of them can still get a number wrong in that time.
 - **Kill guard:** such a load neither sets the marker nor counts as a clean launch.
 
 Evidence, S21, a question from the lock screen about 72 s after leaving:
@@ -79,7 +79,39 @@ Evidence, S21, a question from the lock screen about 72 s after leaving:
 
 The first word also came about 10 s sooner at default precision (TTFT about 13 s, against 20 to 27 s). FLOAT32 took over 1 GB more memory. The app's priority does not help: it was also killed at `oom_score_adj` 0. A higher availMem gate does not help either: killed tries had 3.5 to 3.7 GB free at load, and so did two that answered.
 
-Revert: remove the `lockedReload` argument in `createEngineWithFallback`.
+Revert: remove the `LOCKED_RELOAD_REASON` branch in `reducedPrecisionReason`.
+
+## The second 27 Dec owner decision (#3299)
+
+The same kill happens with the phone unlocked. On the S21, a "Hey Jandal" question about 10 s after the release was cut off by Android in 8 of 8 FLOAT32 runs, 5 of them with Jandal on screen. At default precision 3 of 3 were answered in full, with the first word after about 11 s, against 17 to 19 s. The owner chose the smaller setting for spoken requests.
+
+- **Rule:** on the same phones (MID_RANGE below 10 GiB), a load that starts because of a spoken request runs at default precision, locked or not. That covers "Hey Jandal", the assistant button, and a voice action in Quick Actions or in a chat. The first load of a process counts too: it needs the same memory. The log says `reason=spoken request`, the READY event `SPOKEN_REQUEST`. A spoken request never loads a model again that is loaded or loading.
+- **An engine that was loaded this way stays until its release.** Typed messages use it too, so their numbers can be wrong. The next load follows the usual rules: with "Hey Jandal" off, a typed first question loads FLOAT32. Loading the model again at FLOAT32 for a typed message was tried and removed (see 28 Dec).
+- **Voice follow-ups** keep the loaded engine, at either precision.
+- **Summaries and the profile:** see "Stored text" below.
+- **Not covered:** the model load for the automatic title of a note. It stays FLOAT32, also after a spoken note.
+
+Revert: remove the `SPOKEN_REQUEST_REASON` branch in `reducedPrecisionReason`.
+
+## The 28 Dec owner decision (#3299)
+
+An earlier version of #3299 loaded the model again at FLOAT32 for a typed message after a voice turn. This was tested on the S21. With FLOAT32 really loaded after a voice turn, Android closed the app in 3 of 3 runs: two were the mid-chat load (one with Hey Jandal on, one off), and one was a fresh load after a release with it on. The mid-chat load with "Hey Jandal" on had 3.3 GB available before it. Its first word came after 52 s, the numbers were exact, and Android closed the app 65 s after the answer. The fresh load had 4.2 GB available, and the app was closed in the middle of the reply. So the 3.2 GiB gate does not predict it. Typed only, with 5 questions each, the app stayed open with "Hey Jandal" off at FLOAT32 (app 7147, confirmed by its engine line: `activation=FLOAT32 reason=float32`), and with "Hey Jandal" on at default precision, which was also faster. The owner chose default precision for all loads while "Hey Jandal" is on, knowing that numbers in answers can then be wrong.
+
+With "Hey Jandal" off, the mid-chat load was tried 3 times. In the one run that really loaded FLOAT32, Android closed the app for low memory at `oom_score_adj` 0, before the first word. The other two stayed open because the kill guard kept default precision, and one of them fell back to the CPU, with the first word after 60 s. So this load is removed: no typed message replaces a loaded engine.
+
+- **Rule:** on the same phones (MID_RANGE below 10 GiB), while the stored "Hey Jandal" switch is on, every load runs at default precision, typed or spoken. The switch is the user's setting (`HeyJandalSwitch`), not whether the service runs now. It is read from storage at each load. The log says `reason=hey jandal on`, the READY event `HEY_JANDAL_ON`. A locked reload or a spoken request keeps its own reason, and a load with too little memory for FLOAT32 stays `MEMORY_SHORT`.
+- **Changing the switch** loads nothing. It takes effect at the next load, after the release.
+
+Revert: remove the `HEY_JANDAL_ON_REASON` branch in `reducedPrecisionReason`.
+
+### Stored text at default precision
+
+The first rule (#3264) made summaries wait for an exact load. With "Hey Jandal" on, the next load is at default precision too, so they would never run. This replaces that rule:
+
+- **Summaries of earlier chats** run at every precision. If the model ran at default precision on a phone that otherwise uses FLOAT32 (`InferenceEngine.canGetNumbersWrong`: the three rules above, `MEMORY_SHORT`, and a FLOAT32 load that failed or died), a summary sentence is dropped when it has a number that is not in the user's own messages it was made from. Numbers are compared by value: "4,827" and "4827", "two" and "2". In doubt the sentence is dropped (`SummaryNumbers`). If no sentence is left, the chat counts as done and nothing is stored, as for any summary without a usable sentence.
+- **What the check cannot see:** a wrong number that the user wrote elsewhere in the same chat, or a wrong word.
+- **At FLOAT32** nothing is checked. Phones that always run at default precision are not checked either, as before.
+- **The user's profile:** the model does not make the structured copy when `isReducedPrecisionLoad` is true, and no regex copy is stored in its place, because that can drop part of a sentence. The chat prompt then uses the user's own text, with the same length limit. The next save with an exact model makes the copy again. After a `MEMORY_SHORT` load the model still makes the copy, as before.
 
 ## Revert knobs
 
@@ -95,7 +127,7 @@ In `EngineAttemptPlan.kt`:
 
 ## Consequences
 
-- The S21 (Exynos 2100, Mali, 8 GB) and MID_RANGE GPUs use FLOAT32 when availMem is at least 3.2 GiB at init, except for a reload on a locked phone (27 Dec). Below that gate they run at the default precision, and digit garbling returns on those launches (visible as READY reason=MEMORY_SHORT). Adreno, MediaTek and Tensor MID_RANGE phones are unmeasured.
+- The S21 (Exynos 2100, Mali, 8 GB) and MID_RANGE GPUs use FLOAT32 when availMem is at least 3.2 GiB at init, except for a reload on a locked phone, a load for a spoken request, and every load while "Hey Jandal" is on, below 10 GiB of RAM (27 and 28 Dec). Below that gate they run at the default precision, and digit garbling returns on those launches (visible as READY reason=MEMORY_SHORT). Adreno, MediaTek and Tensor MID_RANGE phones are unmeasured.
 - Inflect Micro (1024 MiB floor) may be refused more often on 8 GB phones under FP32; it falls back cleanly.
 - If MemAvailable is below 2 GiB at init, the GPU is skipped and E-4B runs on CPU. The 0.1.23 Play smoke on the S23U had 1,408 MB free and TTFT of 27 to 129 s (#2392, 10 Dec).
 - Between 2 GiB and the gate (3.2 GiB on MID_RANGE, 3.6 GiB on FLAGSHIP), a qualifying phone starts the GPU at the default precision (logged as `float32 memory short`).

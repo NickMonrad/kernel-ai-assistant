@@ -1032,6 +1032,7 @@ private val PROTOCOL_MARKERS_FOR_BOUNDARY = listOf(
 class LiteRtInferenceEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val hardwareProfileDetector: HardwareProfileDetector,
+    private val heyJandalSwitch: HeyJandalSwitch = HeyJandalSwitch { false },
 ) : InferenceEngine {
 
     private val _isReady = MutableStateFlow(false)
@@ -1122,9 +1123,22 @@ class LiteRtInferenceEngine @Inject constructor(
     @Volatile
     private var releasedThisProcess = false
 
+    /** Why the loaded engine has its precision, null without an engine. Set before [isReady] turns true. */
     @Volatile
-    override var isLockedReload = false
-        private set
+    private var loadReason: EngineInitReason? = null
+
+    override val isReducedPrecisionLoad: Boolean
+        get() = when (loadReason) {
+            EngineInitReason.LOCKED_RELOAD, EngineInitReason.SPOKEN_REQUEST, EngineInitReason.HEY_JANDAL_ON -> true
+            else -> false
+        }
+
+    override val canGetNumbersWrong: Boolean
+        get() = isReducedPrecisionLoad || when (loadReason) {
+            EngineInitReason.MEMORY_SHORT, EngineInitReason.FLOAT32_PREVIOUS_INIT_DIED,
+            EngineInitReason.RETRY_AFTER_FLOAT32_FAILURE -> true
+            else -> false
+        }
 
     /** The model currently loaded by the engine, from the resolved [initialize] config. */
     override val loadedModelPath: String? get() = chatConfig?.modelPath
@@ -1507,7 +1521,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
                         gpuResetCount = 0
                         nativeBroken = false
-                        isLockedReload = created.reason == EngineInitReason.LOCKED_RELOAD
+                        loadReason = created.reason
                         _isReady.value = true
                         activeEngineActivation = created.activation
 
@@ -1809,7 +1823,7 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun shutdown() {
         withContext(LlmDispatcher) {
             _isReady.value = false
-            isLockedReload = false
+            loadReason = null
             _isGenerating.value = false
             // #2665 MEDIUM: the survival timer and proof state belong to the engine being shut down.
             killGuardSurvivalJob?.cancel()
@@ -1861,7 +1875,7 @@ class LiteRtInferenceEngine @Inject constructor(
             }
             if (!_isReady.compareAndSet(true, false)) return // Another caller already claimed the release
             releasedThisProcess = true
-            isLockedReload = false
+            loadReason = null
             _isGenerating.value = false
         } finally {
             generationMutex.unlock()
@@ -3367,10 +3381,10 @@ class LiteRtInferenceEngine @Inject constructor(
         if (killGuardActive) {
             Log.w(TAG, "Previous FLOAT32 init did not reach READY — using default precision (#2665)")
         }
-        // The lock state is read here, at load time. An engine that is loaded or loading keeps its precision.
-        val lockedReload = isLockedReload(tier, hardwareProfile.totalRamBytes, releasedThisProcess) {
-            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        }
+        // The lock state and the "Hey Jandal" switch are read here, at load time. An engine that is loaded or loading keeps its precision.
+        val reducedPrecisionReason = reducedPrecisionReason(
+            tier, hardwareProfile.totalRamBytes, releasedThisProcess, config.spokenRequest, heyJandalSwitch.isOn(),
+        ) { context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }
         val attempts = planEngineAttempts(
             config.backendType,
             availMem,
@@ -3378,7 +3392,7 @@ class LiteRtInferenceEngine @Inject constructor(
             float32MinAvailMem = float32MinAvailMem,
             debugOverride = debugOverride != null,
             float32PreviousInitDied = killGuardActive,
-            lockedReload = lockedReload,
+            reducedPrecisionReason = reducedPrecisionReason,
         )
 
         val gpuSkipped = config.backendType != BackendType.CPU && attempts.none { it.backend == BackendType.GPU }
