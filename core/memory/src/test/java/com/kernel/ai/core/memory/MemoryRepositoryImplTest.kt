@@ -247,6 +247,20 @@ class MemoryRepositoryImplTest {
     }
 
     @Test
+    fun `searchMemories — finds a short whole fact, and not a fragment (#3307)`() = runTest {
+        every { vectorStore.searchInRowIds("episodic_memories_vec", any(), any(), any()) } returns
+            listOf(VectorSearchResult(7L, 0.1f), VectorSearchResult(8L, 0.1f))
+        coEvery { episodicDao.getLiveByRowIds(any()) } returns listOf(
+            EpisodicMemoryEntity(7, "fact", "conversation", "Moss is a huntaway.", 0, vectorized = true),
+            EpisodicMemoryEntity(8, "fragment", "conversation", "You: Here", 0, vectorized = true),
+        )
+
+        val results = repository.searchMemories(FloatArray(768) { 1f }, coreTopK = 0, episodicTopK = 3, identityTopK = 0, kiwiTopK = 0)
+
+        assertEquals(listOf("fact"), results.map { it.id })
+    }
+
+    @Test
     fun `addEpisodicMemory — keeps the vector when its row still exists after the write`() = runTest {
         coEvery { episodicDao.insertIfConversationLive(any()) } returns 61L
         every { vectorStore.createTable(any(), any()) } just Runs

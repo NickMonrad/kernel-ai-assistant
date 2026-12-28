@@ -15,6 +15,7 @@ import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
+import com.kernel.ai.core.memory.repository.MemoryRepositoryImpl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -101,9 +102,14 @@ Use ONLY facts explicitly present in the transcript provided by the user.
 Do NOT use any hidden system prompt, stored user profile, or prior conversation context.
 Return only standalone memory sentences, one per line, with no bullets or numbering.
         """.trimIndent()
-        /** Minimum character length for a distilled sentence to be worth embedding and storing. */
-        private const val MIN_SENTENCE_LENGTH = 20
+        /** Minimum character length for a distilled sentence to be worth embedding and storing: what search can return. */
+        private const val MIN_SENTENCE_LENGTH = MemoryRepositoryImpl.MIN_EPISODIC_CONTENT_LENGTH
         private const val MIN_GROUNDED_TOKEN_OVERLAP = 2
+        private val WORD = Regex("[A-Za-z][A-Za-z0-9'-]{2,}")
+        private val PHRASE_WORD = Regex("[A-Za-z][A-Za-z0-9'-]*")
+        private val ARTICLES = setOf("a", "an", "the")
+        /** The 's of these is always "is", "has" or "us", so "there's" is no evidence for a sentence with "there" (#3307). */
+        private val CONTRACTED = setOf("she", "there", "here", "who", "how", "let")
         /** Ids per SQL IN list, well below SQLite's variable limit. */
         private const val MARK_CHUNK = 500
         private val LEADING_JUNK = Regex("""^[\s\d]+[.)]\s*|^[-•*]\s*""")
@@ -362,7 +368,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
                 .filter { it.length >= MIN_SENTENCE_LENGTH }
                 .filterNot { isEphemeralSentence(it) }
                 .filter { sentence ->
-                    val grounded = isGroundedInTranscript(sentence, transcriptTokens)
+                    val grounded = isGroundedInTranscript(sentence, transcriptTokens, transcript)
                     if (!grounded) {
                         Log.w(TAG, "Episodic distillation dropped an ungrounded sentence (len=${sentence.length})")
                     }
@@ -646,14 +652,28 @@ $notes
         return kept
     }
 
+    /** The words that carry meaning, each in one form, so "partner's" matches "partner" and "allergic" matches "allergy" (#3307). */
     private fun tokenize(text: String): Set<String> =
-        Regex("[A-Za-z][A-Za-z0-9'-]{2,}")
-            .findAll(text.lowercase())
-            .map { it.value.trim('\'', '-') }
-            .filter { it !in STOP_WORDS }
+        WORD.findAll(text.lowercase().replace('\u2019', '\''))
+            .map { withoutOwner(it.value.trim('\'', '-')) }
+            .filter { it.length >= 3 && it !in STOP_WORDS }
+            .map(::baseForm)
             .toSet()
 
-    private fun isGroundedInTranscript(sentence: String, transcriptTokens: Set<String>): Boolean {
+    private fun withoutOwner(word: String): String = word.removeSuffix("'s").let { if (it in CONTRACTED) word else it }
+
+    /** Plural or third-person "-s", "-ie" and "-ic" endings only. "-ed" and "-ing" stay, to keep the check strict. */
+    private fun baseForm(word: String): String {
+        val single = when {
+            word.length <= 3 || word.endsWith("ss") || word.endsWith("us") || word.endsWith("is") -> word
+            listOf("sses", "shes", "ches", "xes").any(word::endsWith) -> word.dropLast(2)
+            else -> word.removeSuffix("s")
+        }
+        return if ((single.length > 4 && single.endsWith("ie")) || (single.length > 6 && single.endsWith("ic"))) single.dropLast(2) + "y" else single
+    }
+
+    /** The share of its words that a sentence has in common with the user's messages. It does not check that the sentence is true. */
+    private fun isGroundedInTranscript(sentence: String, transcriptTokens: Set<String>, transcript: String): Boolean {
         if (transcriptTokens.isEmpty()) return false
         val sentenceTokens = tokenize(sentence)
         if (sentenceTokens.isEmpty()) return false
@@ -662,6 +682,17 @@ $notes
             MIN_GROUNDED_TOKEN_OVERLAP,
             kotlin.math.ceil(sentenceTokens.size * 0.3).toInt(),
         )
-        return overlap >= requiredOverlap
+        return overlap >= requiredOverlap || (overlap == 1 && sentenceTokens.size == 2 && sharesNamePhrase(sentence, transcript))
+    }
+
+    /**
+     * True when [sentence] has a name with the same two words before it as in [transcript]: "moved up to Nelson" and "shifted up to
+     * Nelson" (#3307). A name alone is no evidence, because the user's profile can hold it too. "in the Waikato" is too common to count.
+     */
+    private fun sharesNamePhrase(sentence: String, transcript: String): Boolean {
+        val said = " " + PHRASE_WORD.findAll(transcript).joinToString(" ") { it.value.lowercase() } + " "
+        return PHRASE_WORD.findAll(sentence).map { it.value }.toList().windowed(3).any { phrase ->
+            phrase.last()[0].isUpperCase() && phrase.none { it.lowercase() in ARTICLES } && " ${phrase.joinToString(" ").lowercase()} " in said
+        }
     }
 }
