@@ -20,6 +20,7 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "NativeVoiceInput"
 private const val ON_DEVICE_READY_TIMEOUT_MS = 1_500L
@@ -43,6 +45,13 @@ internal const val ON_DEVICE_READY_TIMEOUT_NO_FALLBACK_MS = 5_000L
 /** #2030: the platform recognizer has no retry, so a session it never makes ready ends with an error after this long. */
 internal const val PLATFORM_READY_TIMEOUT_MS = 5_000L
 private const val SESSION_RESULT_TIMEOUT_MS = 6_000L
+
+/**
+ * #2944: how long a recognizer that stalled after speech gets to answer once it is told to finish. On the S23U a final
+ * result came 0.05 to 0.22 s after the cancel. Only a request that has already stalled waits, and an empty answer or an
+ * error ends the wait at once.
+ */
+internal const val STALLED_RESULT_WAIT_MS = 500L
 
 /**
  * Settle delay between destroying a dead recognizer and creating its replacement in
@@ -962,6 +971,9 @@ class NativeAndroidVoiceInputController @Inject constructor(
                 (lastPartialRepeated || !this@NativeAndroidVoiceInputController.activeFreeText)
         private var sessionWatchdogJob: Job? = null
 
+        /** #2944: set while a stalled recognizer is asked for its result; completed when it answers without words. */
+        private var stalledResultWait: CompletableDeferred<Unit>? = null
+
         /**
          * #2865: ends a session that stalled or hit no-match after a partial by delivering that partial as the
          * final transcript, the same way [onResults] does. The caller cancels its own timers first.
@@ -994,7 +1006,25 @@ class NativeAndroidVoiceInputController @Inject constructor(
             return true
         }
 
+        /**
+         * #2944: tells the stalled recognizer to finish, and waits up to [STALLED_RESULT_WAIT_MS] for its result before the
+         * session moves on to another recognizer. A result with words ends the session in [onResults], which cancels this
+         * wait. Nobody else listens yet, so one request can't get two results. After a partial there is no wait: a call for
+         * help must act at once, and a short answer uses the partial (#2865, #2877). A free-text answer doesn't wait either,
+         * because finishing early can cut off its last words.
+         */
+        private suspend fun awaitStalledResult() {
+            if (!heardSpeech || sawPartialTranscript || this@NativeAndroidVoiceInputController.activeFreeText) return
+            val answeredWithoutWords = CompletableDeferred<Unit>()
+            stalledResultWait = answeredWithoutWords
+            Log.i(TAG, "STT_STALL asking for the result: sessionId=$sessionId mode=$mode backend=$backend")
+            runCatching { speechRecognizer?.stopListening() }
+            withTimeoutOrNull(STALLED_RESULT_WAIT_MS) { answeredWithoutWords.await() }
+            stalledResultWait = null
+        }
+
         private fun resetSessionWatchdog() {
+            if (stalledResultWait != null) return
             sessionWatchdogJob?.cancel()
             sessionWatchdogJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main.immediate).launch {
                 delay(
@@ -1004,6 +1034,9 @@ class NativeAndroidVoiceInputController @Inject constructor(
                         sessionResultTimeoutMs(mode, hasSpeechProgress = heardSpeech || sawPartialTranscript)
                     }
                 )
+                if (sessionCompleted || activeSessionId != sessionId) return@launch
+                if (suppressSupersededWork()) return@launch
+                awaitStalledResult()
                 if (sessionCompleted || activeSessionId != sessionId) return@launch
                 if (suppressSupersededWork()) return@launch
                 if (
@@ -1152,6 +1185,9 @@ class NativeAndroidVoiceInputController @Inject constructor(
 
         override fun onEndOfSpeech() {
             if (sessionCompleted || activeSessionId != sessionId) return
+            // #2944: our own request to finish ends the speech. If no words follow, another recognizer may listen without
+            // a new readiness event, so the screens must not go to "Processing".
+            if (stalledResultWait != null) return
             _events.tryEmit(VoiceInputEvent.SpeechEnded(mode, sessionId))
             // #2944 debug switch: the forced "after" stall fires once SpeechEnded has reached the screens, so
             // "Processing" shows before the stall error.
@@ -1165,6 +1201,11 @@ class NativeAndroidVoiceInputController @Inject constructor(
             if (sessionCompleted || activeSessionId != sessionId || debugSilentAfterPartial()) return
             if (suppressSupersededWork()) return
             JandalEvents.record("voice", "stt_error", "code" to error)
+            stalledResultWait?.let { wait ->
+                Log.i(TAG, "STT_STALL no result, error=$error: sessionId=$sessionId")
+                wait.complete(Unit)
+                return
+            }
             if (
                 shouldRetryWithPlatformAfterRecognitionError(
                     backend = backend,
@@ -1278,6 +1319,13 @@ class NativeAndroidVoiceInputController @Inject constructor(
                 return
             }
             JandalEvents.record("voice", "stt_result", "chars" to transcript.length, "blank" to transcript.isBlank())
+            stalledResultWait?.let { wait ->
+                Log.i(TAG, "STT_STALL late result, chars=${transcript.length}: sessionId=$sessionId")
+                if (transcript.isBlank()) {
+                    wait.complete(Unit)
+                    return
+                }
+            }
             sessionCompleted = true
             cancelStartupFallback()
             cancelSessionWatchdog()

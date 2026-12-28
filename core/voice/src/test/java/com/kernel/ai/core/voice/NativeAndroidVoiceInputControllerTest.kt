@@ -1202,6 +1202,153 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
         collector.cancel()
     }
 
+    /**
+     * #2944: a capture whose recognizer reports speech and then stalls. [answer] is what the recognizer does [answerAfterMs]
+     * after Jandal asks it to finish.
+     */
+    private fun kotlinx.coroutines.test.TestScope.stalledCapture(
+        mode: VoiceCaptureMode = VoiceCaptureMode.Command,
+        platformFallback: Boolean = false,
+        freeText: Boolean = false,
+        answerAfterMs: Long = 220L,
+        beforeStall: RecognitionListener.() -> Unit = {},
+        answer: RecognitionListener.() -> Unit = {},
+    ): StalledCapture {
+        val recognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        val capture = StalledCapture(recognizer, mutableListOf())
+        every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns recognizer
+        every { recognizer.setRecognitionListener(capture(listener)) } just runs
+        every { recognizer.stopListening() } answers {
+            if (capture.askedAtMs == null) {
+                capture.askedAtMs = currentTime
+                launch {
+                    delay(answerAfterMs)
+                    listener.captured.answer()
+                }
+            }
+        }
+        backgroundScope.launch { controller.events.collect { capture.events += currentTime to it } }
+        runCurrent()
+        launch { withFreeTextAnswer(freeText) { controller.startListening(mode, allowPlatformFallback = platformFallback) } }
+        runCurrent()
+        listener.captured.onReadyForSpeech(null)
+        listener.captured.onBeginningOfSpeech()
+        listener.captured.beforeStall()
+        runCurrent()
+        return capture
+    }
+
+    private class StalledCapture(val recognizer: SpeechRecognizer, val events: MutableList<Pair<Long, VoiceInputEvent>>) {
+        var askedAtMs: Long? = null
+        val transcripts get() = events.map { it.second }.filterIsInstance<VoiceInputEvent.Transcript>().map { it.text }
+        val errors get() = events.filter { it.second is VoiceInputEvent.Error }
+        val stops get() = events.count { it.second is VoiceInputEvent.ListeningStopped }
+    }
+
+    @Test
+    fun `#2944 a result that a stalled recognizer gives when told to finish is used, once`() = runTest {
+        for (mode in listOf(VoiceCaptureMode.Command, VoiceCaptureMode.SlotReply)) {
+            val stalled = stalledCapture(mode) {
+                onEndOfSpeech()
+                onResults(partialBundle("What time is it"))
+                onResults(partialBundle("What time is it"))
+            }
+            advanceTimeBy(60_000)
+
+            assertEquals(listOf("What time is it"), stalled.transcripts, "$mode")
+            assertTrue(stalled.errors.isEmpty(), "$mode")
+            assertEquals(1, stalled.stops, "$mode")
+        }
+    }
+
+    @Test
+    fun `#2944 a late result keeps the capture from moving to the platform recognizer`() = runTest {
+        val stalled = stalledCapture(platformFallback = true) { onResults(partialBundle("What time is it")) }
+        advanceTimeBy(60_000)
+
+        assertEquals(listOf("What time is it"), stalled.transcripts)
+        verify(exactly = 0) { recognitionSupport.createPlatformSpeechRecognizer() }
+    }
+
+    @Test
+    fun `#2944 an empty late result or an error ends the wait at once with the stall error`() = runTest {
+        val answers = listOf<RecognitionListener.() -> Unit>(
+            { onResults(partialBundle("")) },
+            { onError(SpeechRecognizer.ERROR_NO_MATCH) },
+        )
+        for (answer in answers) {
+            val stalled = stalledCapture(answerAfterMs = 50, answer = answer)
+            advanceTimeBy(60_000)
+
+            val (atMs, error) = stalled.errors.single()
+            assertEquals(NATIVE_STALLED_AFTER_SPEECH, (error as VoiceInputEvent.Error).category)
+            assertEquals(50L, atMs - stalled.askedAtMs!!)
+            assertTrue(stalled.transcripts.isEmpty())
+            assertEquals(1, stalled.stops)
+        }
+    }
+
+    @Test
+    fun `#2944 without words the platform recognizer takes over and the screens never see an end of speech`() = runTest {
+        val platform = mockk<SpeechRecognizer>(relaxed = true)
+        every { recognitionSupport.createPlatformSpeechRecognizer() } returns platform
+        val stalled = stalledCapture(platformFallback = true) {
+            onEndOfSpeech()
+            onError(SpeechRecognizer.ERROR_NO_MATCH)
+        }
+        advanceTimeBy(6_300)
+
+        verify(exactly = 1) { platform.startListening(any()) }
+        assertTrue(stalled.errors.isEmpty())
+        assertTrue(stalled.events.none { it.second is VoiceInputEvent.SpeechEnded })
+        controller.stopListening()
+    }
+
+    @Test
+    fun `#2944 a recognizer that stays silent holds the stall up by the wait only, and a later result is ignored`() = runTest {
+        val stalled = stalledCapture(answerAfterMs = STALLED_RESULT_WAIT_MS + 1) { onResults(partialBundle("What time is it")) }
+        advanceTimeBy(60_000)
+
+        assertEquals(STALLED_RESULT_WAIT_MS, stalled.errors.single().first - stalled.askedAtMs!!)
+        assertTrue(stalled.transcripts.isEmpty())
+        assertEquals(1, stalled.stops)
+    }
+
+    @Test
+    fun `#2944 a stall after a partial does not wait, so a call for help acts at once`() = runTest {
+        val stalled = stalledCapture(VoiceCaptureMode.AlertCommand, beforeStall = { onPartialResults(partialBundle("Call 111")) })
+        val spokenAtMs = currentTime
+        advanceTimeBy(60_000)
+
+        val (atMs, error) = stalled.errors.single()
+        assertEquals(6_000L, atMs - spokenAtMs)
+        assertEquals("Call 111", (error as VoiceInputEvent.Error).heardText)
+    }
+
+    @Test
+    fun `#2944 a free-text answer does not take a late result, because finishing early can cut it off`() = runTest {
+        val stalled = stalledCapture(VoiceCaptureMode.SlotReply, freeText = true) { onResults(partialBundle("Feed the")) }
+        advanceTimeBy(60_000)
+
+        assertTrue(stalled.transcripts.isEmpty())
+        assertEquals(1, stalled.errors.size)
+    }
+
+    @Test
+    fun `#2944 a request cancelled during the wait takes no late result into the next one`() = runTest {
+        val first = stalledCapture { onResults(partialBundle("What time is it")) }
+        advanceTimeBy(6_100)
+        assertTrue(first.askedAtMs != null)
+        every { recognitionSupport.createOnDeviceSpeechRecognizer() } returns mockk(relaxed = true)
+        launch { controller.startListening(VoiceCaptureMode.Command, allowPlatformFallback = false) }
+        advanceTimeBy(1_000)
+
+        assertTrue(first.transcripts.isEmpty())
+        assertTrue(first.errors.isEmpty())
+        advanceTimeBy(60_000)
+    }
+
     @Test
     fun `#2865 a dictation partial then error 7 still reports no-match`() = runTest {
         val onDeviceRecognizer = mockk<SpeechRecognizer>(relaxed = true)
