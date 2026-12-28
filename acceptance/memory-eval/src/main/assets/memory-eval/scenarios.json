@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "set": "draft-2",
+  "set": "draft-3",
   "status": "draft: for the owner to review (#1813)",
   "scenarios": [
     {
@@ -849,7 +849,9 @@
             {"user": "I've got a pair of Meindl boots already broken in"},
             {"jandal": "Then you're most of the way there."},
             {"user": "actually forget my weight, don't need that hanging around", "forget": true},
-            {"jandal": "No worries, I won't keep it.", "tool": "forget_memory", "forget": true},
+            {"jandal": "I found no saved memory about that, but 1 chat message mentions it: \"I weigh 92 kilos\". Shall I stop using it? Say yes.", "tool": "forget_memory", "forget": true},
+            {"user": "yes", "forget": true},
+            {"jandal": "Okay, I stopped using the chat message I found that mentions it; it stays visible in the chat.", "tool": "confirm_forget_memory", "forget": true},
             {"user": "cheers"},
             {"jandal": "Enjoy planning the Kepler!"}
           ]

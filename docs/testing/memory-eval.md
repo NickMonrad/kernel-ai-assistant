@@ -9,7 +9,7 @@ Measures how well Jandal learns, updates and recalls facts about the user (#1813
 | Scorer and phone runner | `acceptance/memory-eval/`, a separate app: `ai.jandal.assistant.debug.memoryeval` |
 | Evidence | `scripts/memory_eval.py evidence`, suites `memory_eval` and `memory_eval_private` |
 
-**State:** the 22 scenarios are drafts for the owner to review. The issue asks for at least 40. The runner has compiled but has not yet run on a phone. It runs distillation only: nothing asks the recall questions through the real chat yet, though the scorer can already score such answers.
+**State:** the 22 scenarios are drafts for the owner to review. The issue asks for at least 40. An earlier version ran on the S21 (Gemma 4 E-2B): 22 of 22 scenarios scored in about 7 minutes, and Jandal's data was unchanged. That run used the earlier scenario set, so its numbers are not comparable with `draft-3`. Baselines on the S21 and S23U follow. The runner runs distillation only: nothing asks the recall questions through the real chat yet, though the scorer can already score such answers.
 
 **Hey Jandal:** S21 results cover Hey Jandal off only. With Hey Jandal on, the engine loads at reduced precision (`reduced_precision_load` in `report.json`), so an S21 run with it on is not comparable with one without. Do not read an S21 result as how Jandal behaves with Hey Jandal on.
 

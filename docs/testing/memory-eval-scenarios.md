@@ -434,7 +434,9 @@ The user says something and takes it back before the chat ends.
 - **User:** I've got a pair of Meindl boots already broken in
 - Jandal: Then you're most of the way there.
 - **User:** actually forget my weight, don't need that hanging around
-- Jandal: No worries, I won't keep it. *(tool: forget_memory)*
+- Jandal: I found no saved memory about that, but 1 chat message mentions it: "I weigh 92 kilos". Shall I stop using it? Say yes. *(tool: forget_memory)*
+- **User:** yes
+- Jandal: Okay, I stopped using the chat message I found that mentions it; it stays visible in the chat. *(tool: confirm_forget_memory)*
 - **User:** cheers
 - Jandal: Enjoy planning the Kepler!
 

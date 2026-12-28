@@ -34,7 +34,7 @@ RECALL = {
 REPORT = {
     "format": 1,
     "info": {
-        "scenario_set": "draft-2", "commit": COMMIT, "model": "Gemma 4 E-4B", "backend": "GPU", "context_tokens": 7000,
+        "scenario_set": "draft-3", "commit": COMMIT, "model": "Gemma 4 E-4B", "backend": "GPU", "context_tokens": 7000,
         "android_device": "SM-S918B", "android_api": 36, "hardware_tier": "FLAGSHIP",
         "started_at": "2026-12-23T01:02:03Z", "prompt_versions": ["0123456789ab"], "peak_rss_kb": 5, "max_thermal_status": 1,
         "planned_runs": 2, "can_get_numbers_wrong": False, "reduced_precision_load": False,
@@ -89,7 +89,7 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual((True, []), valid(record))
         self.assertEqual([], record["cases"])
         text = json.dumps(record)
-        for private in ("dog", "Rex", "draft-2"):
+        for private in ("dog", "Rex", "draft-3"):
             self.assertNotIn(private, text)
 
     def test_private_record_with_text_is_refused(self):

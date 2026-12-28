@@ -124,8 +124,8 @@ class ScenarioRunnerTest {
             .scenarios.first { it.id == "forget-in-same-chat" }
         val (runner, _) = runnerWith(OneShotOutcome.Completed(""))
         runner.run(forget, repeat = 1)
-        // The two forget-flow turns (the request and its reply) are commands; nothing else is.
-        coVerify(exactly = 1) { conversations.markForgetCommand(match { it.size == 2 }) }
+        // The forget-flow turns are commands: the request, the app's question, the yes and the confirmation. Nothing else is.
+        coVerify(exactly = 1) { conversations.markForgetCommand(match { it.size == 4 }) }
         // The fact stated in this chat is the one source. Nothing is deleted: no memory exists yet and the runner runs no forget.
         coVerify(exactly = 1) {
             memories.forgetMemoriesAndMessages(
