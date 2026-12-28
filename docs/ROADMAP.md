@@ -1,6 +1,6 @@
 # Jandal AI roadmap
 
-> **Last updated:** 2026-12-27
+> **Last updated:** 2026-12-29
 
 This page says what we plan to build next, in what order, and what is already done. Got an idea? [Open an issue](https://github.com/NickMonrad/kernel-ai-assistant/issues/new).
 
@@ -24,7 +24,7 @@ Each build has one theme and one GitHub milestone. The milestone holds the full 
 
 - **Forgetting that works.** A forgotten fact also goes from old messages ([#2939](https://github.com/NickMonrad/kernel-ai-assistant/issues/2939)), Jandal's own replies ([#3050](https://github.com/NickMonrad/kernel-ai-assistant/issues/3050)) and your profile ([#3009](https://github.com/NickMonrad/kernel-ai-assistant/issues/3009)). You see what will be hidden and can undo it ([#2960](https://github.com/NickMonrad/kernel-ai-assistant/issues/2960)).
 - **Safer saving.** Codes, PINs and passwords are saved only when you ask ([#2981](https://github.com/NickMonrad/kernel-ai-assistant/issues/2981)). Jandal checks before it keeps a memory the model wrote after reading outside text ([#2452](https://github.com/NickMonrad/kernel-ai-assistant/issues/2452)).
-- **Long chats.** Jandal keeps the most recent turns that fit its window and leaves older ones out of what the model sees. They stay in the chat, and search brings back the relevant ones. Exact recall is not guaranteed ([#2875](https://github.com/NickMonrad/kernel-ai-assistant/issues/2875)). Chat summaries were considered and dropped ([#1594](https://github.com/NickMonrad/kernel-ai-assistant/issues/1594), 29 Dec 2026). See [ADR-0025](adr/0025-chat-context-sliding-window-then-compaction.md).
+- **Long chats.** Jandal keeps the most recent turns that fit its window and leaves older ones out of what the model sees. They stay in the chat, and same-chat search can bring back relevant ones. Exact recall is not guaranteed ([#2875](https://github.com/NickMonrad/kernel-ai-assistant/issues/2875)). Summarising older turns inside a long chat was considered and dropped ([#1594](https://github.com/NickMonrad/kernel-ai-assistant/issues/1594), 29 Dec 2026). Memories made from past chats stay. See [ADR-0025](adr/0025-chat-context-sliding-window-then-compaction.md).
 - **Calls to the right person.** Jandal asks first when a name is only similar ([#2980](https://github.com/NickMonrad/kernel-ai-assistant/issues/2980), [#2975](https://github.com/NickMonrad/kernel-ai-assistant/issues/2975)). A call for help joined to another command isn't lost ([#3064](https://github.com/NickMonrad/kernel-ai-assistant/issues/3064), [#2990](https://github.com/NickMonrad/kernel-ai-assistant/issues/2990)).
 - **Times and answers.** "In 20 minutes" and "half 5" are read correctly ([#2982](https://github.com/NickMonrad/kernel-ai-assistant/issues/2982), [#2999](https://github.com/NickMonrad/kernel-ai-assistant/issues/2999)).
 - **Under the hood:** the new way memories are stored ([#1828](https://github.com/NickMonrad/kernel-ai-assistant/issues/1828)), a memory test suite ([#1813](https://github.com/NickMonrad/kernel-ai-assistant/issues/1813)) and pinned model downloads ([#3023](https://github.com/NickMonrad/kernel-ai-assistant/issues/3023)).

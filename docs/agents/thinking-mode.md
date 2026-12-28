@@ -25,7 +25,7 @@ The blank-response and overflow retries call `generateWithoutThinking(finalRetry
 
 **One decision for the cap and the delimiters.** `thinkingCapState(debugOverride)` in `ThinkingTokenPlan.kt` returns `capped = THINKING_CAP_VERIFIED || debugOverride`. The ViewModel applies CAPPED only when `capped` is true. The engine registers the real delimiters only when `capped` is true. Both read the same function, so they cannot disagree. A test checks the flag and the delimiters for every combination.
 
-**Production runs CAPPED as OFF.** `THINKING_CAP_VERIFIED = false`. The log line is `thinking_plan choice=CAPPED applied=OFF`. Flipping the constant turns on the cap and the real delimiters together, so it is only done after the phone run in #3021 passes.
+**Production runs CAPPED as OFF.** `THINKING_CAP_VERIFIED = false`. The log line is `thinking_plan choice=CAPPED applied=OFF`. Flipping the constant would turn on the cap and the real delimiters together. Don't flip it: the owner decided on 29 Dec 2026 that the cap stays off (#2884).
 
 **Delimiters.** LiteRT-LM 0.19.1 takes the budget's delimiters from the conversation's first `Channel` (read from the source, not measured). Production registers `Channel("thought", "<|think|>", "<|/think|>")`, which do not match Gemma-4's real thought block (`<|channel>thought` … `<channel|>`). From the source, the native cap therefore never engages on production. Reading the source also suggests thoughts may stay in the KV cache; that is not measured. Tracked in #3033.
 
