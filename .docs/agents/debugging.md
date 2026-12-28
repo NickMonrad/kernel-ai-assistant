@@ -77,7 +77,7 @@ adb logcat -s KernelAI -v time
 
 ## Synthetic chat seeder (#2878, debug build only)
 
-Fills a test phone with fictional chats, so the long-chat recall run (#2878) can be tested with many other chats present. That is where the #2875 bug shows: message search takes the top hits across all chats, then filters to the current one. Seeded messages go through the production path (`ConversationRepository.addMessage`, then `RagRepository.indexMessage`), so their embeddings are real. Nothing writes vector rows by hand.
+Fills a test phone with fictional chats, so the long-chat recall run (#2878) can be tested with many other chats present. That is where the #2875 bug showed (fixed in #2976): message search took the top hits across all chats, then filtered to the current one. Seeded messages go through the production path (`ConversationRepository.addMessage`, then `RagRepository.indexMessage`), so their embeddings are real. Nothing writes vector rows by hand.
 
 Receiver: `com.kernel.ai.debug.seed.DebugChatSeedReceiver` (DUMP-gated, explicit component). Use `-n` as below.
 

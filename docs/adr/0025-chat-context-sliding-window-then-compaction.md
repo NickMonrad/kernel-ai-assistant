@@ -6,6 +6,8 @@ decided-by: owner, on #1594 (comment 7879320643), from the design in PR #2874
 
 # Chat context: a lean sliding window now, then idle-time compaction with provenance
 
+**Status update, 29 Dec 2026:** phase 2 is dropped. Compaction (#2881 to #2883) is not being built, and the thinking budget (#2884) stays off. In-chat summaries were considered and dropped (#1594). Phase 1 (the lean window, #2875, #2879, #2880) stands.
+
 A long chat on a 7,000-token window resets every 4–6 turns and then keeps only 2–3 turns, because the fixed prompt
 takes about 2,500 tokens and the replay over-counts prose. Build 15 fixes this in two phases. Phase 1 shrinks the
 fixed prompt, costs replay in real tokens and fixes same-chat retrieval. Phase 2 adds a continuation summary made by
