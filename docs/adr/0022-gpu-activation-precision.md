@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-12-09
-decided-by: owner, 27 Nov 2026 ("S23U/Honor-class", #2130); coordinator, 27 Nov 2026 (Qualcomm FLAGSHIP mapping, #2130); owner, 9 Dec 2026 (#2392: S23U ships E-4B, FP32, 7000 window); owner, 16 Dec 2026 (#968: FP32 on MID_RANGE GPUs, gate 3.2 GiB); owner, 27 Dec 2026 (#3264: default precision for a reload on a locked MID_RANGE phone; #3299: also for a load that a spoken request starts); owner, 28 Dec 2026 (#3299: default precision for every load on those phones while "Hey Jandal" is on); coordinator, 28 Dec 2026 (#3299: a loaded model is not replaced for a typed message)
+decided-by: owner, 27 Nov 2026 ("S23U/Honor-class", #2130); coordinator, 27 Nov 2026 (Qualcomm FLAGSHIP mapping, #2130); owner, 9 Dec 2026 (#2392: S23U ships E-4B, FP32, 7000 window); owner, 16 Dec 2026 (#968: FP32 on MID_RANGE GPUs, gate 3.2 GiB); owner, 27 Dec 2026 (#3264: default precision for a reload on a locked MID_RANGE phone; #3299: also for a load that a spoken request starts); owner, 28 Dec 2026 (#3299: default precision for every load on those phones while "Hey Jandal" is on); owner, 28 Dec 2026 (#3299: a loaded model is not replaced for a typed message)
 ---
 
 # GPU activation precision: FP32 on Qualcomm flagships and MID_RANGE GPUs
