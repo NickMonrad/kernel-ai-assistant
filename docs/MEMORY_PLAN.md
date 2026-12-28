@@ -15,7 +15,7 @@
 
 ```mermaid
 flowchart TD
-    A["Your messages<br/>kept until you delete the chat"] -->|"after a chat: the model picks out facts, code checks them"| B["Chat memories<br/>short facts, with date and source"]
+    A["Your messages<br/>kept until their chat is deleted"] -->|"after a chat: the model picks out facts, code checks them"| B["Chat memories<br/>short facts, with date and source"]
     A -->|"remember that ..."| C["Core memories<br/>lasting facts"]
     B -->|"worth keeping?"| S["Suggestions<br/>keep, replace or dismiss"]
     P["Profile, setup, import<br/>you check the list first"] --> C
@@ -29,8 +29,8 @@ flowchart TD
 
 | Layer | What it holds | Who may change it |
 |---|---|---|
-| Messages | Everything said. The safety net when the model missed a fact. | Only you: delete the chat, or "forget". |
-| Chat memories | Short facts from one chat. | Jandal adds them. Later it may replace one, with undo. They go when the chat is deleted. |
+| Messages | Everything said. The safety net when the model missed a fact. | You: delete the chat, or "forget". If you archive a chat, Jandal deletes it after 7 days, unless you pick another time, or never, in Chat preferences. |
+| Chat memories | Short facts from one chat. | Jandal adds them. Later it may replace one, with undo. They go when their chat is deleted, archived chats included. |
 | Core memories | Facts that should last. Your profile is the ones you typed there. | You decide. Jandal only suggests. |
 
 **Labels.** Each fact gets **who** it is about (me, or one short word you used, such as partner, sister or Moss) and a **type**: home, job, person, pet, allergy, food, name or other. A type only groups facts. It never means there can be just one. Phone numbers are not memories: they belong in your contacts.
@@ -39,9 +39,9 @@ flowchart TD
 
 **Two steps at most:** a fact to its message, a fact to the one that replaced it, or a person to their facts. These are plain joins in Room.
 
-**Replacing.** An old fact is replaced only when your own words say something ended ("moved", "left", "not any more"). Code finds facts with the same who and type, and the model answers one question: is this the one that ended? Only a clear yes replaces. Otherwise both stay, so two homes, jobs or partners are fine. Being newer is not enough. A replaced fact is kept, out of normal answers, and can be brought back.
+**Replacing.** An old fact is replaced only when your own words say something ended ("moved", "left", "not any more"). Code finds facts with the same who and type, and the model answers one question: is this the one that ended? Only a clear yes replaces. Otherwise both stay, so two homes, jobs or partners are fine. Being newer is not enough. A fact with no clear type is "other", and Jandal never replaces it by itself; you still can, from the memory list. A replaced fact is kept, out of normal answers, and can be brought back.
 
-**Finding.** Vectors find similar meaning, words find names, and who and type find facts about one person. Room keeps only facts in use. If nothing is close enough, the model is shown nothing. Your name, how you like answers and your own allergies are always there. Everything else comes only when it fits the question.
+**Finding.** Vectors find similar meaning, words find names, and who and type find facts about one person. Room filters out facts not in use. If nothing is close enough, the model is shown nothing. Your name, how you like answers and your own allergies are always there. Everything else comes only when it fits the question.
 
 **Profile, setup and import** share one path. You write, say or paste something, the model splits it into facts, and you check the list. What you keep becomes core memories, marked with where they came from. The text isn't kept as a second copy. An old profile works as it does now until you have checked its list.
 
@@ -50,7 +50,7 @@ flowchart TD
 ## 3. Principles
 
 1. Memories come only from your own words, something Jandal said that you confirmed, or a list you checked. Never web pages, email or tool results.
-2. Nothing is deleted unless you do it. Old chat memories are archived, not removed.
+2. Jandal deletes no memory because of its age. Old chat memories are set aside, not removed. The one automatic deletion is a chat you archived: it goes after the time you set, with its chat memories. Core memories stay.
 3. Unsure keeps both.
 4. You decide about lasting facts. If you didn't ask Jandal to keep something, it asks first. "Remember that …" saves at once.
 5. Codes, PINs and passwords are saved only when you ask, and never from an import.
@@ -79,8 +79,8 @@ Numbers are for one run of the 22 [test chats](testing/memory-eval.md): S23U (E-
 | 12 | Import from another assistant | 17: [#3317](https://github.com/NickMonrad/kernel-ai-assistant/issues/3317) | You don't start from nothing | A made-up 40-line list comes in with no wrong person. Orders and codes in it are ignored |
 | 13 | The meal planner uses saved allergies and code checks the recipes | 25: [#3314](https://github.com/NickMonrad/kernel-ai-assistant/issues/3314) | It asks "is that still right?", then sticks to it | **A recipe with a food you avoid is made again before you see it** |
 
-- Step 8 needs only step 2, so it can run beside steps 3 to 7. Its ranking by mentions waits for step 6.
-- **If step 5 fails,** the labels the model would add are left out. Tidying then only suggests, and steps 9, 10 and 13 need another look.
+- Step 8 needs only step 2, so it can run beside steps 3 to 7. Three parts wait: search by who and type for the labels, and ranking by mentions and "where did I live before?" for step 6.
+- **If step 5 fails,** the labels the model would add are left out. Tidying then only suggests, and steps 9 to 13 need another look (11 and 12 because they build on 10).
 - **Database:** one small migration after step 5 passes: three empty columns on both memory tables (who, type, who they are to you), and tables for undo and suggestions. It rebuilds no vectors.
 - **Beside these steps:** asking and forgetting get better ([#3084](https://github.com/NickMonrad/kernel-ai-assistant/issues/3084) and [#3114](https://github.com/NickMonrad/kernel-ai-assistant/issues/3114) in Build 16, [#3312](https://github.com/NickMonrad/kernel-ai-assistant/issues/3312) in Build 17). Later come a safe copy ([#1532](https://github.com/NickMonrad/kernel-ai-assistant/issues/1532)), temporary chats and encryption ([#1814](https://github.com/NickMonrad/kernel-ai-assistant/issues/1814), [#1816](https://github.com/NickMonrad/kernel-ai-assistant/issues/1816)). The word index is one more copy of your words, so forgetting, backup and encryption must cover it.
 

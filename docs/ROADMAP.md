@@ -229,7 +229,7 @@ We want these, but they have no build and no order. They sit in the [Tech Debt &
 
 - A llama.cpp backend. LiteRT-LM stays the engine for chat ([ADR-0004](adr/0004-resident-gemma-on-litert-lm.md)).
 - Google Home ([#312](https://github.com/NickMonrad/kernel-ai-assistant/issues/312)) and Donetick ([#314](https://github.com/NickMonrad/kernel-ai-assistant/issues/314)).
-- The first "dreaming" design, with light, REM and deep sleep stages and automatic pruning. [#1817](https://github.com/NickMonrad/kernel-ai-assistant/issues/1817) replaces it, and [#1831](https://github.com/NickMonrad/kernel-ai-assistant/issues/1831) replaces the self-healing profile ([#47](https://github.com/NickMonrad/kernel-ai-assistant/issues/47)).
+- The first "dreaming" design, with light, REM and deep sleep stages and automatic pruning. [MEMORY_PLAN.md](MEMORY_PLAN.md) replaces it, and [#1831](https://github.com/NickMonrad/kernel-ai-assistant/issues/1831) replaces the self-healing profile ([#47](https://github.com/NickMonrad/kernel-ai-assistant/issues/47)).
 
 ---
 
