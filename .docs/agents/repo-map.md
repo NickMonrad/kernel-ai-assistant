@@ -33,6 +33,7 @@ Load this when navigating unfamiliar modules.
 | Path | Purpose |
 |------|---------|
 | `acceptance/boot-restore/`, `acceptance/timer-cancel/` | Device acceptance tests |
+| `acceptance/memory-eval/` | Memory evaluation app, scenarios and scorer ([docs](../../docs/testing/memory-eval.md)) |
 
 ### Feature modules
 | Path | Purpose |

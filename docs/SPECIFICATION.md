@@ -61,6 +61,7 @@ The assistant is built on a **Brain–Memory–Action** triad, orchestrated cent
 ```
 :app                      Entry point, Hilt DI, navigation, splash screen, Application lifecycle
 :acceptance:boot-restore  Instrumented acceptance harness for boot-completed restore
+:acceptance:memory-eval  Memory evaluation harness: scenarios, scorer and phone runner
 :acceptance:timer-cancel  Instrumented acceptance harness for timer cancellation
 :core:inference           LiteRT inference engine, KernelModel catalogue, LlmDispatcher, hardware tier detection, inference services
 :core:memory              Room-canonical memory, sqlite-vec cosine indexes, Arctic Embed M v1.5 RAG
