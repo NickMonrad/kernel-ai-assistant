@@ -96,6 +96,8 @@ enum class CatchUpResult {
     MoreToDo,
     /** The engine was busy, not ready or refused a run. The next batch follows after the idle pause. */
     Deferred,
+    /** The app was left and the model is about to be freed (#3264). The rest waits until the model is loaded and idle again. */
+    ReleaseDue,
     /** The battery run cap for this catch-up was reached and untried chats remain. The catch-up stays owed (#3069). */
     CapReached,
 }
@@ -124,7 +126,7 @@ fun capStoppedLine(cap: Int, waiting: Int): String =
 
 /**
  * Runs catch-up batches back to back until a batch returns [CatchUpResult.CaughtUp] or [CatchUpResult.CapReached] (#3069).
- * After a [CatchUpResult.MoreToDo] or [CatchUpResult.Deferred] batch the loop waits [pauseMs] of idle.
+ * After any other result the loop waits [pauseMs] of idle.
  *
  * [running] is true only while a batch runs, so the pauses do not count as the sweep's own generation.
  * [maxRuns] is read before each batch: null means no cap, otherwise the catch-up stops once [state] has counted that many
@@ -156,7 +158,7 @@ suspend fun sweepUntilCaughtUp(
                 CatchUpLog.sink(capStoppedLine(cap ?: 0, result.waiting))
                 return CatchUpResult.CapReached
             }
-            CatchUpResult.MoreToDo, CatchUpResult.Deferred -> delay(pauseMs)
+            CatchUpResult.MoreToDo, CatchUpResult.Deferred, CatchUpResult.ReleaseDue -> delay(pauseMs)
         }
     }
 }

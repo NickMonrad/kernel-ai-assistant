@@ -131,7 +131,8 @@ class ChatViewModelIndexExclusionTest : ChatViewModelTestFixture() {
 
     @Test
     fun `a failed tool keeps the user's words indexable`() = runTest(dispatcher) {
-        failedTool("save_memory")
+        // A failed save or run_intent indexes them at once: see ChatViewModelSaveTurnIndexTest (#3278).
+        failedTool("get_weather")
         ask("My locker number is 14B, please remember it", fallThrough)
 
         assertOnlyReplyLeftOut()

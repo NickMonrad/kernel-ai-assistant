@@ -19,6 +19,7 @@ import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.entity.UserProfileEntity
 import com.kernel.ai.core.memory.profile.ProfileText
 import com.kernel.ai.core.memory.profile.UserProfileYaml
+import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.VectorSearchResult
 import com.kernel.ai.core.memory.vector.VectorStore
@@ -86,6 +87,8 @@ class ForgetUndoTest {
     fun tearDown() {
         ForgetUndo.clear()
         ForgetUndo.checkMs = 5_000L
+        // The index check reads the database in the background. Closing it meanwhile crashes the test process in native code.
+        runBlocking { index.joinBackground() }
         unmockkStatic("androidx.room.RoomDatabaseKt")
         db.close()
     }
@@ -209,6 +212,41 @@ class ForgetUndoTest {
         memory.undoForget()
 
         assertFalse(memory.storeDistillation("chat", listOf("m3"), atRead, listOf("The user likes tea." to floatArrayOf()), 5L))
+    }
+
+    /** #3278: chat now indexes the message of a turn that saved a memory. The memory is only a part of what the message says. */
+    @Test
+    fun `the message behind a partly saved memory is searched until a forget, and again after its undo`() = runBlocking {
+        val engine = mockk<EmbeddingEngine> {
+            coEvery { embedDocument(any()) } returns FloatArray(EmbeddingIndexMigration.DIMENSIONS)
+            coEvery { embedQuery(any()) } returns FloatArray(EmbeddingIndexMigration.DIMENSIONS)
+        }
+        val rag = RagRepository(
+            embeddingEngine = engine, vectorStore = vectors, messageDao = db.messageDao(), embeddingDao = db.messageEmbeddingDao(),
+            memoryRepository = memory, episodicMemoryDao = db.episodicMemoryDao(), indexMigration = index, jandalPersona = mockk(relaxed = true),
+        )
+        val said = "The spare key cabinet at the depot uses the code 4821. The handover is next month."
+        db.conversationDao().insert(ConversationEntity(id = "depot", title = "Depot", createdAt = 1L, updatedAt = 1L))
+        val id = conversations.addMessage("depot", "user", said)
+        rag.indexMessage(id, "depot", said)
+        val part = memory.addCoreMemory("The handover is next month", "user", floatArrayOf(), sourceMessageIds = listOf(id))
+        suspend fun isFound() = "4821" in rag.getRelevantContext("the code for the spare key cabinet", "depot", maxTokens = 1000)
+        assertTrue(isFound())
+
+        // The forget is offered the message, and takes it with the memory that names it as its source.
+        assertTrue(id in memory.messagesForForgetMatching(excludeMessageId = null).map { it.id })
+        val sources = memory.memoriesToForget(listOf(part), emptyList()).flatMap { it.messageIds }
+        assertEquals(listOf(id), sources)
+        memory.forgetMemoriesAndMessages(listOf(part), emptyList(), sources, undo = note())
+
+        assertFalse(isFound())
+        rag.indexMessage(id, "depot", said)
+        assertFalse(isFound())
+        assertNull(db.messageEmbeddingDao().getRowIdForMessage(id))
+
+        assertEquals(1, memory.undoForget()!!.messages)
+        index.joinBackground()
+        assertTrue(isFound())
     }
 
     // ── What ends the undo ────────────────────────────────────────────────────────────────────────────────────────────
@@ -596,7 +634,8 @@ class ForgetUndoTest {
         override fun upsert(tableName: String, rowId: Long, embedding: FloatArray) { table(tableName) += rowId }
         override fun delete(tableName: String, rowId: Long) { table(tableName) -= rowId }
         override fun search(tableName: String, query: FloatArray, k: Int) = emptyList<VectorSearchResult>()
-        override fun searchInRowIds(tableName: String, query: FloatArray, k: Int, rowIds: List<Long>) = emptyList<VectorSearchResult>()
+        override fun searchInRowIds(tableName: String, query: FloatArray, k: Int, rowIds: List<Long>) =
+            rowIds.filter { it in table(tableName) }.take(k).map { VectorSearchResult(it, 0.1f) }
         override fun dropTable(tableName: String) { tables.remove(tableName) }
         override fun hasTable(tableName: String) = tables.containsKey(tableName)
         override fun rowIds(tableName: String): Set<Long> = table(tableName).toSet()

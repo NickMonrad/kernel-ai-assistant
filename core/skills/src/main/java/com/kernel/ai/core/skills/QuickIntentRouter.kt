@@ -30,6 +30,7 @@ import com.kernel.ai.core.skills.intent.IntentContract
 import com.kernel.ai.core.skills.intent.IntentKind
 import com.kernel.ai.core.skills.intent.IntentRiskLevel
 import com.kernel.ai.core.skills.intent.SpokenDayOrdinals
+import com.kernel.ai.core.skills.natives.SaveThat
 /** Written-out tens words and tens-plus-unit compounds ("sixty", "forty five", "forty-five") for set_timer. */
 internal const val WRITTEN_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
 internal const val WRITTEN_UNITS = "one|two|three|four|five|six|seven|eight|nine"
@@ -1075,6 +1076,13 @@ class QuickIntentRouter(
          * non-match. The "weather on <date>" pattern uses it so "on Christmas Day" never becomes a place.
          */
         val reject: (MatchResult) -> Boolean = { false },
+        /**
+         * #3295 — the pattern is a whole request that ends at its last word ("set an alarm", "skip"). It is also read without the
+         * closing punctuation of the sentence, because speech recognition adds a full stop. See [tryMatchPatterns].
+         */
+        val bareRequest: Boolean = false,
+        /** #3295 — skipped beside other words, as a bare request with a full stop is. See [routeNow]. */
+        val onlyAlone: Boolean = false,
     )
 
     private val patterns: List<IntentPattern> = listOf(
@@ -1195,6 +1203,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
+            bareRequest = true,
         ),
         // Pattern: "turn/switch off the torch" — verb + off + object
         IntentPattern(
@@ -1464,6 +1473,7 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
             requiredSlots = slotContract("add_reminder"),
+            bareRequest = true,
         ),
         // Imperative reminder requests without a schedule — retain the task and start slot-filling.
         IntentPattern(
@@ -1571,6 +1581,24 @@ class QuickIntentRouter(
                     promptTemplate = "What time would you like the alarm set for?",
                 ),
             ),
+            bareRequest = true,
+        ),
+        // "set me an alarm" / "set up an alarm" / "set another alarm" → the same question
+        IntentPattern(
+            intentName = "set_alarm",
+            regex = Regex(
+                """^(?:set\s+up|(?:set|create|make)(?:\s+me)?)\s+(?:an?\s+|another\s+)?(?:new\s+)?alarm$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, _ -> emptyMap() },
+            requiredSlots = mapOf(
+                "time" to com.kernel.ai.core.skills.slot.SlotSpec(
+                    name = "time",
+                    promptTemplate = "What time would you like the alarm set for?",
+                ),
+            ),
+            bareRequest = true,
+            onlyAlone = true,
         ),
 
         // ── Cancel Alarm ──
@@ -1853,6 +1881,7 @@ class QuickIntentRouter(
                     promptTemplate = "How long would you like the timer for?",
                 ),
             ),
+            bareRequest = true,
         ),
 
 
@@ -2049,6 +2078,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
+            bareRequest = true,
         ),
         IntentPattern(
             intentName = "toggle_dnd_on",
@@ -2057,6 +2087,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
+            bareRequest = true,
         ),
         // Verbless "quiet mode off" / "silent mode on" (#2279 review). The verb rules below need turn/switch/enable/put,
         // so these wordings fell through or matched the ON rule. Anchored so they cannot match inside a longer utterance.
@@ -2204,6 +2235,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
+            bareRequest = true,
         ),
 
         // ── Battery ──
@@ -2257,6 +2289,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
+            bareRequest = true,
         ),
         // "running low on battery" — bare form; conversational "am I running low?" → fallthrough to classifier
         IntentPattern(
@@ -3525,6 +3558,7 @@ class QuickIntentRouter(
                 val isUp = input.contains(Regex("(?:louder|unmute)", RegexOption.IGNORE_CASE))
                 mapOf("direction" to if (isUp) "up" else "down")
             },
+            bareRequest = true,
         ),
         // "set volume to 50%" / "volume at 80" / "set volume to 50 percent"
         IntentPattern(
@@ -3684,6 +3718,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> mapOf("state" to "on") },
+            bareRequest = true,
         ),
 
         // ── Media (most specific first) ──
@@ -3801,6 +3836,7 @@ class QuickIntentRouter(
                     promptTemplate = "Which app would you like to open?",
                 ),
             ),
+            bareRequest = true,
         ),
         // "start my X playlist" / "play the X album [by Y]" — media, not an app launch (#2292).
         // Declared before the generic open_app rule below, which would otherwise capture "start ...".
@@ -3815,6 +3851,7 @@ class QuickIntentRouter(
                 c in setOf("a", "an", "my", "the", "our") || PLAYLIST_NON_NAME_RE.containsMatchIn(c)
             },
             paramExtractor = { match, _ -> mapOf("playlist" to match.groupValues[1].trim()) },
+            bareRequest = true,
         ),
         // "play the White Album": the album title is "White Album", not "White" (#2292).
         IntentPattern(
@@ -4129,6 +4166,7 @@ class QuickIntentRouter(
                 """(?i)\bplay\s+(?:the\s+)?(?:next|following)\s+(?:one|song|track|video|episode)\b|^play\s+next$""",
             ),
             paramExtractor = { _, _ -> emptyMap() },
+            bareRequest = true,
         ),
         // "play the previous one/track/song" — must be before generic play_media
         IntentPattern(
@@ -4195,6 +4233,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
+            bareRequest = true,
         ),
         // next_track — skip/next [song/track/one]
         IntentPattern(
@@ -4220,6 +4259,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
+            bareRequest = true,
         ),
         // previous_track — previous/back [song/track/one], last [song/track].
         // Bare "last one" is a list ordinal ("And the last one?" after a list, #2406), not a track change.
@@ -4239,6 +4279,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
+            bareRequest = true,
         ),
         IntentPattern(
             intentName = "previous_track",
@@ -4419,6 +4460,7 @@ class QuickIntentRouter(
                     promptTemplate = "What are you looking for?",
                 ),
             ),
+            bareRequest = true,
         ),
         // "I'm looking for a cafe" — assumed nearby. Marked isFallback so non-location queries
         // like "I'm looking for my car keys" can fall through to the classifier / E4B first.
@@ -4459,6 +4501,7 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
             requiredSlots = slotContract("make_call"),
+            bareRequest = true,
         ),
         IntentPattern(
             intentName = "make_call",
@@ -4505,6 +4548,7 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
             requiredSlots = slotContract("send_sms"),
+            bareRequest = true,
         ),
         // "send a text to John saying hello" / "text John hey" / "sms John meet at 5"
         IntentPattern(
@@ -4547,6 +4591,7 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
             requiredSlots = slotContract("send_email"),
+            bareRequest = true,
         ),
         // "send an email to John about meeting" / "email John with body Please review"
         IntentPattern(
@@ -5034,6 +5079,7 @@ class QuickIntentRouter(
                 if (item != null) mapOf("item" to item) else emptyMap()
             },
             requiredSlots = slotContract("add_to_list"),
+            bareRequest = true,
         ),
         // "add milk to the list named shopping" / "add eggs to my list called groceries"
         // The explicit name marker distinguishes the target list from the item text.
@@ -5093,6 +5139,7 @@ class QuickIntentRouter(
                 if (item != null) mapOf("item" to item) else emptyMap()
             },
             requiredSlots = slotContract("add_to_list"),
+            bareRequest = true,
         ),
         // "chuck milk on the shopping list" / "stick eggs on my grocery list" — NZ/AU/UK informal verbs
         IntentPattern(
@@ -5122,6 +5169,7 @@ class QuickIntentRouter(
                 if (listName.isNotBlank()) listNameWithDescriptor(listName, match.groupValues[2]) else emptyMap()
             },
             requiredSlots = slotContract("add_to_list"),
+            bareRequest = true,
         ),
         // #2488 — "here is my list: apples, bread, eggs" / "here is my shopping list: milk, eggs" / "my grocery list is milk, eggs
         // and bread" are dictated items for a list, never a memory. No list named → ask which list (list_name slot).
@@ -5159,6 +5207,7 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
             requiredSlots = slotContract("create_list"),
+            bareRequest = true,
         ),
         // "create a list called groceries" / "make a new list called holiday packing" / "add a list called shopping"
         // Must come BEFORE generic create_list to prevent lazy (.+?) capturing "a" or "new"
@@ -5270,6 +5319,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
+            bareRequest = true,
         ),
         IntentPattern(
             intentName = "save_important_date",
@@ -5460,6 +5510,7 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
             requiredSlots = slotContract("save_memory"),
+            bareRequest = true,
         ),
         // Pattern: "save to memory that X" / "save to memory: X" / "save that X"
         // NOTE: "save this/it to memory" is intentionally excluded — "this" and "it" are
@@ -5539,6 +5590,7 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
             requiredSlots = slotContract("create_note"),
+            bareRequest = true,
         ),
         // Pattern: "make a note that X" / "take a note that X" / "save a note that X" / "make a note X"
         IntentPattern(
@@ -5562,6 +5614,7 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
             requiredSlots = slotContract("create_note"),
+            bareRequest = true,
         ),
         // Pattern: "create a note about/for/: X" / "add a note about X" / "new note: X"
         IntentPattern(
@@ -5611,6 +5664,7 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
             requiredSlots = slotContract("create_note"),
+            bareRequest = true,
         ),
         // Bare "voice memo" / "add a voice memo" / "create a voice memo" — no content → slot-fill
         IntentPattern(
@@ -5621,6 +5675,7 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
             requiredSlots = slotContract("create_note"),
+            bareRequest = true,
         ),
         // Bare "save/make/take/add a voice memo" — no content → slot-fill
         IntentPattern(
@@ -5631,6 +5686,7 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
             requiredSlots = slotContract("create_note"),
+            bareRequest = true,
         ),
         // Pattern: "voice memo: X" / "save a voice memo about X" (with content)
         IntentPattern(
@@ -5656,6 +5712,7 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
             requiredSlots = slotContract("create_note"),
+            bareRequest = true,
         ),
         // Pattern: "save/make a memo: X" / "take a memo about X" / "note to self: X"
         IntentPattern(
@@ -5915,13 +5972,20 @@ class QuickIntentRouter(
     }
 
     private fun tryMatchPatterns(
-        trimmed: String,
+        typed: String,
         candidates: List<IntentPattern>,
         routeInput: String,
         wholeInputOnly: Boolean = false,
+        politeQuestion: Boolean = false,
     ): RouteResult? {
+        val isAlone = besideOtherWords.get() != true
+        val unpunctuated = if (!isAlone) null else RouterLeads.withoutClosingPunctuation(typed, politeQuestion)
         for (pattern in candidates) {
-            val match = pattern.regex.find(trimmed) ?: continue
+            if (pattern.onlyAlone && !isAlone) continue
+            val asTyped = pattern.regex.find(typed)
+            // #3295 — in the pattern's own turn, so "Make a list." asks for the name before a later pattern takes "a" as the name.
+            val match = asTyped ?: unpunctuated?.takeIf { pattern.bareRequest }?.let { pattern.regex.matchEntire(it) } ?: continue
+            val trimmed = if (asTyped != null) typed else unpunctuated.orEmpty()
             // #2455 — on a long input the match must be the whole command: it starts at the first character and ends at
             // the last, so a command word inside pasted prose cannot claim the input.
             if (wholeInputOnly && (match.range.first != 0 || match.range.last != trimmed.length - 1)) continue
@@ -6178,8 +6242,40 @@ class QuickIntentRouter(
 
     private val laterAction by lazy { LaterAction(intentContractRegistry ?: defaultContractRegistry, ::routeNow) }
 
-    /** [route] without the #2703 step: a command runs whatever condition stands beside it. */
+    /**
+     * [route] without the #2703 step: a command runs whatever condition stands beside it.
+     *
+     * #3295: beside other words ("I need to be up at 6. Set an alarm.") a bare request is not read without its full stop, so the
+     * model gets the whole message and can use those words. It is when every part is a request, and when the only other part is a
+     * greeting or thanks, which is set aside.
+     */
     private fun routeNow(rawInput: String): RouteResult {
+        val parts = RouterClauses.split(RouterLeads.strip(rawInput).text.trim())
+        if (frameBypass() || parts.size <= 1) return routeWhole(rawInput)
+        if (parts.size <= RouteResult.Clauses.MAX_CLAUSES && parts.any(::isBareRequest)) {
+            val requests = parts.filterNot { (it.any(Char::isLetter) && SaveThat.isGreeting(it)) || RememberTurn.isThanks(it) }
+            if (requests.size == 1 && isBareRequest(requests.single())) return routeWhole(requests.single())
+            if (parts.all { part -> routeSingle(part).let { it is RouteResult.RegexMatch || it is RouteResult.NeedsSlot } }) return routeWhole(rawInput)
+        }
+        val outer = besideOtherWords.get()
+        besideOtherWords.set(true)
+        return try {
+            routeWhole(rawInput)
+        } finally {
+            if (outer == null) besideOtherWords.remove() else besideOtherWords.set(outer)
+        }
+    }
+
+    /** #3295: true while a message is read whose other words the model needs. See [routeNow]. */
+    private val besideOtherWords = ThreadLocal<Boolean>()
+
+    private fun isBareRequest(part: String): Boolean {
+        val lead = RouterLeads.strip(part)
+        val request = RouterLeads.withoutClosingPunctuation(lead.text, lead.politeQuestion) ?: lead.text.trim()
+        return patterns.any { it.bareRequest && it.regex.matches(request) }
+    }
+
+    private fun routeWhole(rawInput: String): RouteResult {
         if (frameBypass()) return routeMessage(rawInput)
         // #2960: only words that name the forget. A bare "undo" is read by the chat, which knows what it follows.
         if (ForgetUndoWords.isExplicit(rawInput)) return RouteResult.RegexMatch(MatchedIntent(intentName = "undo_forget", params = emptyMap(), source = "regex"))
@@ -6868,6 +6964,26 @@ class QuickIntentRouter(
             is RouteResult.RegexMatch -> isEmergencyCall(routed.intent)
             else -> false
         }
+    }
+
+    /**
+     * #3127: the call to run when speech recognition failed after [text], so the words may be cut off. Stricter than
+     * [isEmergencyCall]: a call verb must stand before the number or service. A bare "111" or "emergency" can be the start of an
+     * ordinary sentence. The call carries [DIALLER_ONLY], so it opens the dialler and never reaches a saved contact.
+     */
+    fun emergencyCallInCutWords(text: String, answerTo: String? = null): MatchedIntent? {
+        val target = EmergencyCall.calledTarget(text) ?: return null
+        if (!isEmergencyCall(text, answerTo)) return null
+        return MatchedIntent(intentName = "make_call", params = mapOf("contact" to target, DIALLER_ONLY to "true"), source = "regex")
+    }
+
+    /**
+     * #2877: [emergencyCallInCutWords] as a command, for the wake word and the voice pop-up: they hand on text, not a [MatchedIntent].
+     * It names the number and nothing else, and a call to an emergency number only opens the dialler. "Call the police" as text could
+     * reach a contact who is saved with that name.
+     */
+    fun cutCallCommand(text: String): String? = emergencyCallInCutWords(text)?.params?.get("contact")?.let {
+        "call ${EmergencyCall.numberIn(it) ?: EmergencyCall.localNumber()}"
     }
 
     private val DICTATED_NAME_SLOTS = setOf("item", "title", "label")
@@ -8522,8 +8638,8 @@ class QuickIntentRouter(
                 !(remindCancel && it.intentName in REMIND_CANCEL_BLOCKED_INTENTS)
         }
 
-        tryMatchPatterns(fractionNormalized, specificPatterns, trimmed, wholeInputOnly = longInput)?.let { return it }
-        tryMatchPatterns(fractionNormalized, fallbackPatterns, trimmed)?.let { return it }
+        tryMatchPatterns(fractionNormalized, specificPatterns, trimmed, wholeInputOnly = longInput, politeQuestion = leadStripped.politeQuestion)?.let { return it }
+        tryMatchPatterns(fractionNormalized, fallbackPatterns, trimmed, politeQuestion = leadStripped.politeQuestion)?.let { return it }
         // #2582 — a remind-me about stopping an alarm or timer that no reminder pattern took goes to the model, unclassified.
         if (remindCancel) return RouteResult.FallThrough(input = trimmed)
         // #2850 — a bare "add <item>" that names no list is held as a framed fall-through, before the classifier: the classifier
@@ -8793,6 +8909,9 @@ class QuickIntentRouter(
     // ── Parameter parsing helpers ─────────────────────────────────────────────
 
     companion object {
+        /** make_call parameter: open the dialler for an emergency number, or fail. No contact lookup and no direct call (#3127). */
+        const val DIALLER_ONLY = "dialler_only"
+
         internal fun isEmergencyCall(intent: MatchedIntent): Boolean =
             intent.intentName == "make_call" && intent.params["contact"]?.let { EmergencyCall.target(it) } != null
 

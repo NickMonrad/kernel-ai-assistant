@@ -121,6 +121,14 @@ class FallbackVoiceOutputController @Inject constructor(
                     }
                 }
 
+                // A refused reply never reports SpeakingStarted. Marking it started here lets its stop clear the volume-key
+                // acceptance (#2372).
+                VoiceOutputEvent.SpeakingRefused -> if (isActive || controller === speechOwner) {
+                    speechOwner = controller
+                    startedAccept = acceptCount
+                    forwardedEvents.tryEmit(event)
+                }
+
                 // A notice, not speech: it changes no ownership, so it is passed on only from the active engine (#2522).
                 VoiceOutputEvent.KokoroMemoryFallback -> if (isActive) forwardedEvents.tryEmit(event)
             }
@@ -812,11 +820,15 @@ class FallbackVoiceOutputController @Inject constructor(
                 return@launch
             }
             var started = false
+            var refused = false
             controllerEvents.first { event ->
                 if (event is VoiceOutputEvent.SpeakingStarted) started = true
-                started && event is VoiceOutputEvent.SpeakingStopped
+                if (!started && event is VoiceOutputEvent.SpeakingRefused) refused = true
+                refused || (started && event is VoiceOutputEvent.SpeakingStopped)
             }
-            end(spoken = true, reason = SpeakEndReason.COMPLETED)
+            // A refused reply played nothing: it ends now, without waiting for a start that will not come (#2372).
+            if (refused) end(spoken = false, reason = SpeakEndReason.STOPPED)
+            else end(spoken = true, reason = SpeakEndReason.COMPLETED)
         }
 
         override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult {

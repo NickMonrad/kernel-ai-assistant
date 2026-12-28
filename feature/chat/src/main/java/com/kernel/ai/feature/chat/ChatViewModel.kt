@@ -159,6 +159,8 @@ import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputEngine
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.speakRetryPrompt
+import com.kernel.ai.core.voice.withFreeTextAnswer
+import com.kernel.ai.core.voice.withVoiceRetryAttempt
 import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
 import com.kernel.ai.core.voice.isRetryPromptEcho
 import com.kernel.ai.core.voice.slotSkipsEchoGuard
@@ -187,6 +189,7 @@ import com.kernel.ai.core.voice.recoveryFor
 import com.kernel.ai.core.voice.startListening
 import com.kernel.ai.core.voice.stopListening
 import com.kernel.ai.core.voice.cancelListening
+import com.kernel.ai.core.voice.handOffBlocksRetry
 import com.kernel.ai.core.voice.latestNoticeFor
 import com.kernel.ai.core.voice.noticesFor
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -225,6 +228,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -314,6 +318,12 @@ internal fun calendarPermissionsGranted(results: Map<String, Boolean>): Boolean 
     results.isNotEmpty() && results.values.all { it }
 
 /**
+ * #3264: how long a chat must be on screen before a released model loads again. A command from the "Hey Jandal" pop-up opens
+ * the app on this chat for under 0.1 s on the way to another screen.
+ */
+internal const val CHAT_RELOAD_SETTLE_MS = 500L
+
+/**
  * Suspends until the process is eligible to start foreground services.
  *
  * Lifecycle callbacks are delivered on the main thread. Re-check after registering the observer
@@ -386,6 +396,7 @@ class ChatViewModel @Inject constructor(
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences,
     private val kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp,
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
+    private val heardCallForHelpGate: com.kernel.ai.core.voice.HeardCallForHelpGate = com.kernel.ai.core.voice.HeardCallForHelpGate(),
     private val thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
     private val clockRepository: com.kernel.ai.core.memory.clock.ClockRepository? = null,
 ) : ViewModel() {
@@ -401,6 +412,7 @@ class ChatViewModel @Inject constructor(
         greetingMatchGate.register(this) {
             conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null || pendingPlaceDidYouMean != null
         }
+        heardCallForHelpGate.register(this) { heard, sessionId -> sessionId == chatVoiceSessionId && cutCallForHelp(heard) != null }
         // #2324: at CRITICAL heat any generation ends at once. The engine is cancelled for every generation (title, profile and
         // sweep included). The chat side (reset, notice) runs only for this chat's live turn. combine also catches a generation
         // that starts while the tier is already CRITICAL.
@@ -1392,6 +1404,8 @@ class ChatViewModel @Inject constructor(
     private var pendingQuickActionHoldSeq = InferenceGenerationService.NO_HANDOFF
     /** Set when a spoken reply is a slot question: a one-shot mic reopens once it has played (#2083). */
     private var reopenMicAfterSpeech = false
+    /** Set by [VoiceOutputEvent.SpeakingRefused]; read and cleared by the stop that ends that reply (#2372). */
+    private var speechRefused = false
     /** Set by a stop while generating; the re-arm waits for generation to complete (SF2). */
     private var rearmBackAndForthAfterGeneration = false
 
@@ -1415,6 +1429,9 @@ class ChatViewModel @Inject constructor(
      * path may reopen the mic (back-and-forth re-arm). Mirrors ActionsViewModel.backgroundPaused (#1918).
      */
     private var backgroundPaused = false
+
+    /** #3264: false from the chat screen's ON_STOP until its next ON_RESUME. */
+    private val chatOnScreen = MutableStateFlow(true)
 
     /** #2673: the reply now speaking is a held locked action's question; its end opens the lock-screen answer mic. */
     private var answerMicAfterSpeech = false
@@ -1591,6 +1608,9 @@ class ChatViewModel @Inject constructor(
             gatedModels.zip(array.asList()) { model, status -> model to status }
                 .toMap()
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    /** #3264: this chat was on screen with a ready model once. A later reload then keeps it there instead of [ChatUiState.Loading]. */
+    private var chatShown = false
+
     /** Base uiState without visual prefs (9-input combine). */
     private val baseUiState: StateFlow<ChatUiState> = combine(
         engineState,
@@ -1651,8 +1671,8 @@ class ChatViewModel @Inject constructor(
             !archived && modelInitializationError != null &&
                 (!engine.isReady || !engine.conversationInitialized) ->
                 ChatUiState.ModelInitializationFailed(modelInitializationError)
-            !archived && (!engine.isReady || !engine.conversationInitialized) -> ChatUiState.Loading
             !engine.conversationInitialized -> ChatUiState.Loading
+            !archived && !engine.isReady && !chatShown -> ChatUiState.Loading
             else -> ChatUiState.Ready(
                 conversationId = conversationId ?: "",
                 conversationTitle = input.conversationTitle,
@@ -1665,6 +1685,7 @@ class ChatViewModel @Inject constructor(
                 error = input.error,
                 errorRecovery = input.errorRecovery,
                 isLoadingModel = engine.isLoadingModel,
+                isReloadingModel = !archived && !engine.isReady,
                 isPreparingResponse = engine.isPreparingResponse,
                 showThinkingProcess = showThinking,
                 modelCapabilities = activeModel?.capabilities,
@@ -1682,7 +1703,7 @@ class ChatViewModel @Inject constructor(
                 wallpaperType = "none",
                 wallpaperColor = null,
                 wallpaperImageUri = null,
-            )
+            ).also { chatShown = true }
         }
     }.stateIn(
         scope = viewModelScope,
@@ -1810,11 +1831,14 @@ class ChatViewModel @Inject constructor(
                         awaitingVoicePlaybackCompletion = false
                         pendingVoiceReply = false
                         voicePresynthesis.discard()
+                        val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
+                        val heard = event.heardText?.takeUnless { echoedPrompt != null && isRetryPromptEcho(it, echoedPrompt) }
+                        if (heard != null && handleHeardText(heard)) return@collect
                         // #790: Retry before surfacing the error to the user. #1853: not after
                         // an asr4all hand-off; a retry would start the failing native recognizer again.
                         val handedOff = chatVoiceSessionId?.let { voiceInputController.latestNoticeFor(it) } != null
-                        onSilentChatCapture(event.message, handedOff)
+                        onSilentChatCapture(event.message, handedOff, retryBlocked = voiceInputController.handOffBlocksRetry(event))
                     }
                     is VoiceInputEvent.ListeningStopped -> {
                         if (!isChatMicEvent(event.mode) || !ownsCommandVoiceCapture(event.captureSessionId)) return@collect
@@ -1857,6 +1881,7 @@ class ChatViewModel @Inject constructor(
                     ) {
                         _events.emit(UiEvent.KokoroMemoryFallbackNotice)
                     }
+                    VoiceOutputEvent.SpeakingRefused -> speechRefused = true
                     is VoiceOutputEvent.SpeakingStarted -> {
                         // The dropped hold's stop is emitted before the next reply's start (SpeakingStopGate), so its
                         // flag is spent here; a later stop belongs to this reply.
@@ -1871,6 +1896,9 @@ class ChatViewModel @Inject constructor(
                         _voicePlaybackState.value = VoicePlaybackState.Speaking(confirmedSpeechText ?: event.text)
                     }
                     VoiceOutputEvent.SpeakingStopped -> {
+                        // Audio focus was refused for this session: nothing here reopens the mic (#2372).
+                        val refused = speechRefused
+                        speechRefused = false
                         if (voicePresynthesis.consumeStaleStop()) {
                             // A dropped streamed hold reports its stop late. A reply that is already speaking keeps its state.
                             if (!awaitingVoicePlaybackCompletion) {
@@ -1910,6 +1938,12 @@ class ChatViewModel @Inject constructor(
                         if (!shouldHandleCompletion) return@collect
                         _voiceCaptureState.value = VoiceCaptureState.Idle
                         when {
+                            // The question may not have been heard (focus was refused): voice mode ends, the mic stays closed,
+                            // and the text stays on screen. On a locked phone the held action's lapse still runs (#2372).
+                            refused -> {
+                                _voiceMode.value = null
+                                if (answerMicForHold) scheduleLockedAnswerLapse()
+                            }
                             // #2673: on a locked phone the chat's own mic cannot open, so the lock-screen overlay asks once.
                             answerMicForHold && LockedActionGate.isHeldIn(conversationId) && LockedActionGate.isLockedNow() -> {
                                 _voiceMode.value = null
@@ -1997,7 +2031,10 @@ class ChatViewModel @Inject constructor(
                         cont.invokeOnCancellation { lifecycle.removeObserver(observer) }
                     }
                 }
-                Log.i("ChatViewModel", "App opened by user — re-initializing engine after eviction")
+                // #3264: the "Hey Jandal" pop-up also counts as the app being open. Only the chat itself, on screen, needs its
+                // model back: a load behind a timer request blocks the GPU, and with it the screen and the answer, for 6 s.
+                chatOnScreen.mapLatest { shown -> if (shown) delay(CHAT_RELOAD_SETTLE_MS); shown }.first { it }
+                Log.i("ChatViewModel", "Chat opened by user — re-initializing engine after eviction")
                 initEngineWhenReady()
             }
         }
@@ -3951,6 +3988,11 @@ class ChatViewModel @Inject constructor(
         placeDidYouMeanPending = pendingPlaceDidYouMean != null,
     )
 
+    /** #2877: whether this mic press answers a question with the user's own words; see [isFreeTextAnswer]. */
+    private fun chatCaptureFreeText(): Boolean =
+        conversationId?.let { slotFillerManager.pendingRequestFor(it) }
+            ?.let { isFreeTextAnswer(it.intentName, it.missingSlot.name) } == true
+
     /** #2865: whether this mic press answers a spoken yes/no confirm; see [chatCaptureShortAnswerFor]. */
     private fun chatCaptureShortAnswer(): Boolean = chatCaptureShortAnswerFor(
         pendingSlot = conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot?.name,
@@ -4014,6 +4056,7 @@ class ChatViewModel @Inject constructor(
     private fun launchChatVoiceAttempt(
         attemptId: Long,
         reason: String,
+        retry: Boolean = false,
         beforeStart: suspend () -> String? = { null },
     ) {
         chatVoiceStartJob = viewModelScope.launch {
@@ -4030,12 +4073,17 @@ class ChatViewModel @Inject constructor(
                 return@launch
             }
             if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceCapture start reason=$reason attempt=$attemptId")
+            // #2944: a retry (the request's second listen) never hands a stall to the offline model.
             when (
-                val result = voiceInputController.startListening(
-                    mode = chatCaptureMode(),
-                    onSessionAdmitted = { sessionId -> bindChatVoiceSession(sessionId, attemptId) },
-                    shortAnswer = chatCaptureShortAnswer(),
-                )
+                val result = withVoiceRetryAttempt(retry) {
+                    withFreeTextAnswer(chatCaptureFreeText()) {
+                        voiceInputController.startListening(
+                            mode = chatCaptureMode(),
+                            onSessionAdmitted = { sessionId -> bindChatVoiceSession(sessionId, attemptId) },
+                            shortAnswer = chatCaptureShortAnswer(),
+                        )
+                    }
+                }
             ) {
                 is VoiceInputStartResult.Started -> {
                     if (attemptId == chatVoiceAttemptId &&
@@ -4063,7 +4111,7 @@ class ChatViewModel @Inject constructor(
     private fun retryChatVoice(retry: String, errorMessage: String, reason: String, echoGuard: Boolean = true) {
         val attemptId = beginChatVoiceAttempt()
         _voiceCaptureState.value = VoiceCaptureState.Preparing
-        launchChatVoiceAttempt(attemptId, reason = reason) {
+        launchChatVoiceAttempt(attemptId, reason = reason, retry = true) {
             _error.value = null
             // #2070: speak the re-prompt, then reopen the mic. Off when spoken responses are off.
             // #2241: the mic reopens only after the re-prompt has started and stopped. A re-prompt
@@ -4093,11 +4141,42 @@ class ChatViewModel @Inject constructor(
         onSilentChatCapture(ECHO_CAPTURE_MESSAGE, handedOff = false)
     }
 
+    private fun openSlotName(): String? = conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot?.name
+
+    /** #3127: the call to run when the words of a failed capture are a call for help. The capture then goes no further (#2877). */
+    private fun cutCallForHelp(heard: String): QuickIntentRouter.MatchedIntent? =
+        quickIntentRouter.emergencyCallInCutWords(heard, answerTo = openSlotName())
+
+    /**
+     * #3127: the recogniser failed after it had recognised [heard]. The words go into the text box for the user to check and
+     * send; they never run by themselves, because they may be cut off. The exception is an explicit call for help ("call 111"):
+     * it opens the dialler, never a contact or a direct call. Returns false when a question is open or the box already holds a draft: the usual re-ask follows.
+     */
+    private fun handleHeardText(heard: String): Boolean {
+        val openSlot = openSlotName()
+        val cutCall = cutCallForHelp(heard)
+        if (cutCall != null && emergencyCallEndsTurn(heard, SubmitMode.Voice, cutCall)) {
+            chatVoiceAwaitingFinal = false
+            return true
+        }
+        if (openSlot != null || _inputText.value.isNotBlank()) return false
+        Log.d(TAG, "ChatViewModel: no match after a partial, text kept for the user (len=${heard.length})")
+        _voiceMode.value = null
+        _voiceCaptureState.value = VoiceCaptureState.Idle
+        replaceInputText(heard)
+        _error.value = HEARD_TEXT_NOTICE
+        if (spokenResponsesEnabled) {
+            viewModelScope.launch { voiceOutputController.speak(VoiceSpeakRequest(HEARD_TEXT_NOTICE)) }
+        }
+        return true
+    }
+
     /**
      * A capture that heard nothing usable on the chat mic: the silent re-prompt of an open question (#2413), the command
-     * re-prompt (#2070), or the error. [message] is the error shown when nothing re-prompts.
+     * re-prompt (#2070), or the error. [message] is the error shown when nothing re-prompts. [retryBlocked] is false after
+     * a hand-off in which the offline model heard nothing (#2944); a held action still never re-asks after any hand-off.
      */
-    private fun onSilentChatCapture(message: String, handedOff: Boolean) {
+    private fun onSilentChatCapture(message: String, handedOff: Boolean, retryBlocked: Boolean = handedOff) {
         // #2837: silence on a held HIGH action's question re-asks once, as a slot question does, then cancels with the
         // cancel text. A hand-off capture never re-asks (it would restart the failing recognizer, #1853).
         // A hold that lapsed during the capture counts as held here: its second silence cancels too (no re-ask after it).
@@ -4128,7 +4207,7 @@ class ChatViewModel @Inject constructor(
         if (BuildConfig.DEBUG) {
             Log.d(TAG, "ChatVoiceError handedOff=$handedOff slotPending=${slotId != null} placePending=${pendingPlaceDidYouMean != null}")
         }
-        if ((slotId != null || pendingPlaceDidYouMean != null) && !handedOff) {
+        if ((slotId != null || pendingPlaceDidYouMean != null) && !retryBlocked) {
             // #2508: free-text message bodies are never echo-guarded; the user dictates them.
             val echoGuard = slotId == null || !slotSkipsEchoGuard(slotFillerManager.pendingRequestFor(slotId)?.missingSlot?.name.orEmpty())
             val reprompt = if (slotId != null) silentSlotMiss(slotId) else silentPlaceMiss()
@@ -4144,7 +4223,7 @@ class ChatViewModel @Inject constructor(
             }
             return
         }
-        if (chatCommandVoiceRetryCount < COMMAND_MAX_VOICE_RETRIES && !handedOff) {
+        if (chatCommandVoiceRetryCount < COMMAND_MAX_VOICE_RETRIES && !retryBlocked) {
             chatCommandVoiceRetryCount++
             Log.d(TAG, "ChatViewModel: voice error — silent retry $chatCommandVoiceRetryCount/$COMMAND_MAX_VOICE_RETRIES")
             retryChatVoice("Sorry, I didn't catch that. Please try again.", message, reason = "commandRetry")
@@ -4618,30 +4697,47 @@ class ChatViewModel @Inject constructor(
         if (!inferenceEngine.isGenerating.value) sendMessage() else emergencyCallEndsTurn(_inputText.value.trim(), SubmitMode.Text)
     }
 
+    /** Send from the keyboard while the model loads again (#3264): only a call for help goes out, the draft stays for the rest. */
+    fun sendCallForHelpWhileReloading() {
+        // The load can end just before the tap: then this is an ordinary send.
+        if (inferenceEngine.isReady.value) {
+            sendMessage()
+        } else {
+            emergencyCallEndsTurn(_inputText.value.trim(), SubmitMode.Text, modelReloading = true)
+        }
+    }
+
     /**
      * #3126: a call for help never waits for the profile, the model or a reset. In the intro chat, while the model loads or answers,
      * and for a command that comes with a reset, this opens the phone app through the make_call path and returns true. Every other
      * turn returns false and routes as before. A running answer goes on (without speech). The intro question stays open, and a due
-     * reset is left for the next message.
+     * reset is left for the next message. [cutCall] is a call in words that may be cut off (#3127): it always runs here, as it is.
      */
-    private fun emergencyCallEndsTurn(text: String, submitMode: SubmitMode): Boolean {
-        val busy = inferenceEngine.isGenerating.value || _isLoadingModel.value || _isPreparingResponse.value
-        if (!busy && !pendingIntro && !needsConversationReset) return false
+    private fun emergencyCallEndsTurn(
+        text: String,
+        submitMode: SubmitMode,
+        cutCall: QuickIntentRouter.MatchedIntent? = null,
+        modelReloading: Boolean = false,
+    ): Boolean {
+        val busy = modelReloading || inferenceEngine.isGenerating.value || _isLoadingModel.value || _isPreparingResponse.value
+        if (cutCall == null && !busy && !pendingIntro && !needsConversationReset) return false
         val convId = conversationId ?: return false
         // A due reset drops the open question before routing, so the words are not an answer to it.
         val openSlot = if (needsConversationReset) null else slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name
-        if (!quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)) return false
+        if (cutCall == null && !quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)) return false
         val routed = quickIntentRouter.route(text)
-        val call = ((routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed as? QuickIntentRouter.RouteResult.RegexMatch)
-            ?.intent ?: return false
+        val call = cutCall
+            ?: ((routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed as? QuickIntentRouter.RouteResult.RegexMatch)?.intent
+            ?: return false
         // #3064: what the reply adds about the other parts of the words, which do not run.
         val note = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
         fun noted(reply: String) = listOfNotNull(reply, note).joinToString(" ")
 
         stopVoicePlayback(leaveHandoffAck = true)
         suppressVoiceOutputForCurrentResponse = false
-        if (busy) _voiceMode.value = null
-        replaceInputText("")
+        if (busy || cutCall != null) _voiceMode.value = null
+        // A cut call was never in the text box, so a draft there stays.
+        if (cutCall == null) replaceInputText("") else _voiceCaptureState.value = VoiceCaptureState.Idle
         // As in a normal turn, a call for help ends an open question and a held action, so a later "yes" runs nothing old.
         dropQuestionsForEmergencyCall(convId)
         pendingPlaceDidYouMean = null
@@ -7198,9 +7294,16 @@ class ChatViewModel @Inject constructor(
                                 if (savedId != null && !resultClaimReplaced && isIndexable) {
                                     indexForRag(savedId, convId, resultContent)
                                 } else {
+                                    // #3278: a save may keep only a part of what was said, and a refused or failed run_intent keeps nothing, so
+                                    // the user's own words are indexed. The reply is not.
+                                    val indexesUserMessage = !isDeviceActionExchange && (nativeToolCall != null || toolCall.skillName == "save_memory") &&
+                                        kernelAIToolSet.nothingButSavesRanInTurn() && forgetTurn == ForgetWording.Asked.NO && !isLoadSkillAbortProbeFollowUp
                                     // Device actions and safe probes are ephemeral/non-indexable.
                                     isDeviceActionExchange = true
                                     if (savedId != null) leaveOutOfIndex(savedId)
+                                    if (indexesUserMessage && savedId != null && savedUserMsgId.isNotBlank()) {
+                                        indexForRag(savedUserMsgId, convId, (turnGate?.indexText ?: text))
+                                    }
                                     if (resultClaimReplaced || !toolCall.isSuccess) keepFailedTurnIndexable(convId, text)
                                 }
                                 recordTurnContextTokens(
@@ -7722,6 +7825,7 @@ class ChatViewModel @Inject constructor(
      */
     fun onScreenStopped(screenOff: Boolean) {
         backgroundPaused = true
+        chatOnScreen.value = false
         if (screenOff) {
             // Screen off: a reply still generating is spoken when it completes, and speech keeps playing.
             // Only the mic closes; pendingVoiceReply and awaitingVoicePlaybackCompletion stay set (#1927).
@@ -7743,6 +7847,7 @@ class ChatViewModel @Inject constructor(
     /** Chat screen ON_RESUME (#1927): automatic mic paths may run again. */
     fun onScreenResumed() {
         backgroundPaused = false
+        chatOnScreen.value = true
         stoppedByHome = false
     }
 
@@ -8107,6 +8212,7 @@ class ChatViewModel @Inject constructor(
         Log.d(TAG, "ChatViewModel: onCleared speaking=${_isSpeakingResponse.value}")
         EpisodicSweepActivity.chatClosed(this)
         greetingMatchGate.unregister(this)
+        heardCallForHelpGate.unregister(this)
         voicePresynthesis.discard()
         awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null
@@ -9594,6 +9700,19 @@ private fun formatBytes(bytes: Long): String = when {
 internal val TIMER_REPLY_SLOTS: Set<String> = setOf("time", "time_of_day", "duration", "duration_seconds")
 
 /**
+ * #2877: slots whose reply is saved or sent as the user's own words: reminder, note, memory and list-item text, a message, an
+ * email subject or body, a title or a label. Names to look up (a contact, a list, an app, a place) and times are not here.
+ */
+private val FREE_TEXT_SLOTS: Set<String> = setOf("item", "content", "message", "body", "subject", "title", "label")
+
+/**
+ * #2877: whether the reply to [slotName] of [intentName] is the user's own words, so a cut-off reply would be saved or sent
+ * cut off. Removing an important date names a saved one, so its label is a short answer.
+ */
+internal fun isFreeTextAnswer(intentName: String, slotName: String?): Boolean =
+    slotName in FREE_TEXT_SLOTS && intentName != "remove_important_date"
+
+/**
  * The capture mode for a chat mic press (#2167). A pending timer or duration slot is Command, a free-text slot is
  * SlotReply, a pending "did you mean" yes/no is Command, and any other press is a Dictation.
  */
@@ -9611,6 +9730,9 @@ internal fun chatCaptureModeFor(pendingSlot: String?, placeDidYouMeanPending: Bo
  */
 /** #2865: the error a promoted partial reports when it does not answer the open yes/no confirm. */
 internal const val PARTIAL_NOT_ANSWER_MESSAGE = "Android speech recognition stopped before returning a result."
+
+/** #3127: said and shown when the words heard before the recogniser failed are put in the text box. */
+internal const val HEARD_TEXT_NOTICE = "I may have missed part of that. Check it, then send it."
 
 /** #2865: openers a cut-off command starts with. Alone they are never an answer to a place question. */
 private val PARTIAL_BARE_OPENERS = setOf("please", "ok", "okay", "sure")

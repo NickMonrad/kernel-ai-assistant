@@ -29,6 +29,8 @@ sealed interface ChatUiState {
         /** The fix for [error] when it is a voice refusal with an action (#2049); null otherwise. */
         val errorRecovery: VoiceRecovery? = null,
         val isLoadingModel: Boolean = false,
+        /** #3264: the model was released in the background and loads again. The chat stays readable; sending waits. */
+        val isReloadingModel: Boolean = false,
         /** True while a submitted message is being routed or prepared for generation. */
         val isPreparingResponse: Boolean = false,
         /** Whether to show the model's thinking process tokens in the chat UI. */

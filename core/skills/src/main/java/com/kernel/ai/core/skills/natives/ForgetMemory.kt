@@ -481,6 +481,8 @@ data class ForgetMessageCandidate(
     val statedMemories: Set<Int> = emptySet(),
     /** "user" or "assistant". */
     val role: String = "user",
+    /** Not found by its words: a memory that goes was made from it (#3278). It is hidden, and never offered for deleting. */
+    val isLinkOnly: Boolean = false,
 )
 
 /**

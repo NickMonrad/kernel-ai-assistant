@@ -17,6 +17,7 @@ import com.kernel.ai.core.inference.thermal.thermalLogFields
 import com.kernel.ai.core.voice.AudioTrackVoicePcmSink
 import com.kernel.ai.core.voice.PronunciationLexicon
 import com.kernel.ai.core.voice.SpeakingStopGate
+import com.kernel.ai.core.voice.VoiceOutputAudioFocus
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputPreferences
@@ -134,7 +135,10 @@ class KokoroVoiceOutputController internal constructor(
             threads = threads,
         )
     }
-    @Volatile private var audioFocusRequest: AudioFocusRequest? = null
+    /** Audio focus for speech; a refused request plays nothing (#2372). */
+    private val audioFocus by lazy { VoiceOutputAudioFocus({ audioManager }, TAG, "Kokoro") }
+    /** The reply whose audio focus was refused; its end is reported as SpeakingStopped (#2372). */
+    @Volatile private var refusedGeneration = NO_GENERATION
     @Volatile private var latestTiming: KokoroReplyTiming? = null
     @Volatile private var latestGeneration = -1L
     private val speakingStopGate = SpeakingStopGate { eventsFlow.tryEmit(it) }
@@ -357,7 +361,7 @@ class KokoroVoiceOutputController internal constructor(
         playbackGeneration.incrementAndGet()
         activeReply.getAndSet(null)?.abort()
         sink.silenceActive()
-        releaseAudioFocus()
+        audioFocus.release()
     }
 
     /**
@@ -603,46 +607,29 @@ class KokoroVoiceOutputController internal constructor(
         return VoiceOutputResult.Unavailable("$message: ${error.message}")
     }
 
-    private fun requestAudioFocus() {
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
-            .setAcceptsDelayedFocusGain(false)
-            .setWillPauseWhenDucked(false)
-            .setOnAudioFocusChangeListener { }
-            .build()
-        audioFocusRequest = request
-        val result = audioManager.requestAudioFocus(request)
-        if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            Log.i(TAG, "Kokoro audio focus request: granted")
-        } else {
-            // Playback proceeds either way (#2328); the warning keeps a denied focus visible in logcat.
-            Log.w(TAG, "Kokoro audio focus request not granted: ${audioFocusResultName(result)}")
-        }
-    }
-
-    private fun releaseAudioFocus() {
-        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        audioFocusRequest = null
-    }
-
     private inner class ControllerHooks : VoiceReplyHooks {
-        override fun onPlaybackStarting(generation: Long, text: String) {
+        override fun onPlaybackStarting(generation: Long, text: String): Boolean {
+            if (!audioFocus.request()) {
+                refusedGeneration = generation
+                return false
+            }
             if (generation == latestGeneration) latestTiming?.playbackStarting()
-            requestAudioFocus()
             VoiceOutputTrace.speakingStarted("kokoro", text)
             VoiceOutputTrace.logSpeakingStarted("kokoro", text.length)
             speakingStopGate.markStarted(generation, VoiceOutputEvent.SpeakingStarted(text))
+            return true
         }
 
         override fun onPlaybackEnded(generation: Long) {
             // Once per reply, on every exit path including stop(). The gate pairs the stop with this reply's
             // SpeakingStarted, so a stale unwind cannot end a newer reply's speech.
-            if (playbackGeneration.get() == generation) releaseAudioFocus()
+            if (playbackGeneration.get() == generation) audioFocus.release()
+            if (refusedGeneration == generation) {
+                refusedGeneration = NO_GENERATION
+                // A refused reply that was not stopped ends with SpeakingStopped, as a played one does (#2372).
+                if (playbackGeneration.get() == generation) speakingStopGate.endRefused()
+                return
+            }
             if (speakingStopGate.claimStopped(generation)) VoiceOutputTrace.logSpeakingStopped("kokoro")
         }
     }
@@ -650,13 +637,8 @@ class KokoroVoiceOutputController internal constructor(
     private companion object {
         const val TAG = "KernelAI"
         const val PRIME_TEXT = "Hello."
-
-        fun audioFocusResultName(result: Int): String = when (result) {
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> "granted"
-            AudioManager.AUDIOFOCUS_REQUEST_FAILED -> "failed"
-            AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> "delayed"
-            else -> "unknown($result)"
-        }
+        /** Matches no playback generation, which start at 0 and only count up (#2372). */
+        const val NO_GENERATION = -1L
     }
 }
 

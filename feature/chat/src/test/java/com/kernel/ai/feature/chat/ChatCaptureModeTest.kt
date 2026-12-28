@@ -46,6 +46,29 @@ class ChatCaptureModeTest {
         assertTrue(mode.allowsTimerMishearRules)
     }
 
+    // #2877: every slot question of the contracts, split by whether the answer is saved or sent as the user's own words.
+    @Test
+    fun `#2877 free text is what is saved or sent in the user's own words, every other slot stays a short answer`() {
+        val registry = com.kernel.ai.core.skills.intent.IntentContractRegistry()
+        val freeText = registry.knownIntentNames.flatMap { intent ->
+            val contract = registry.get(intent)!!
+            (contract.requiredSlots + contract.optionalSlots).keys
+                .filter { isFreeTextAnswer(contract.intentName, it) }
+                .map { "${contract.intentName}.$it" }
+        }.toSet()
+        assertEquals(
+            setOf(
+                "send_sms.message", "send_email.subject", "send_email.body",
+                "create_calendar_event.title", "add_reminder.item", "save_important_date.label",
+                "set_timer.label", "add_to_list.item", "save_memory.content", "create_note.content",
+            ),
+            freeText,
+        )
+        for (slot in listOf("contact", "contact_choice", "list_name", "time", "duration", "date", "location", null)) {
+            assertFalse(isFreeTextAnswer("send_sms", slot), "$slot")
+        }
+    }
+
     @Test
     fun `#2865 each spoken yes or no confirm kind is a short answer`() {
         assertTrue(chatCaptureShortAnswerFor(null, placeDidYouMeanPending = true, confirmationPending = false, lockedHoldIn = false), "place")

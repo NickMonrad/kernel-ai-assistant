@@ -104,6 +104,10 @@ object EmergencyCall {
         return null
     }
 
+    /** #3127: who [text] says to call, when a call verb stands directly before an emergency number or service. */
+    fun calledTarget(text: String): String? =
+        CALL_OR_CONTACT_RE.findAll(text).firstNotNullOfOrNull { target(text.substring(it.range.last + 1)) }
+
     /** The target when [text] itself starts with the emergency call. */
     fun commandAtStart(text: String): String? = CALL_RE.matchEntire(withoutLeads(text))?.let { target(it.groupValues[1]) }
 
@@ -581,6 +585,7 @@ object EmergencyCall {
     )
     private val CALL_RE = Regex("""^(?:$CALL|contact)\s+(.+)$""", CASE)
     private val CALL_ANYWHERE_RE = Regex("""(?<![\w'’])$CALL\s+""", CASE)
+    private val CALL_OR_CONTACT_RE = Regex("""(?<![\w'’])(?:$CALL|contact)\s+""", CASE)
     private val GIVE_A_CALL_RE = Regex("""(?<![\w'’])give\s+((?:(?!\bgive\b).)+?)\s+an?\s+(?:call|ring|bell|buzz)\b(.*)$""", CASE)
     private val MAY_CALL_RE = Regex("""\b(?:give|call|calling|ring|ringing|dial|dialling|dialing|phone|phoning|contact|need|get|send)\b""", CASE)
 
