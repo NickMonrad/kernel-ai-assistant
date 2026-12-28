@@ -28,9 +28,9 @@ from adb_harness.selectors import PLACES_CALL_TAG, _select_tests, places_real_ca
 import adb_harness.device as device  # noqa: E402
 import adb_harness.runners as runners  # noqa: E402
 
-# sha256 of the sorted deterministic_core case ids on origin/main (97 cases), with
+# sha256 of the sorted deterministic_core case ids on origin/main (98 cases), with
 # "set_a_timer_for_2_hours" renamed to "set_a_timer_for_10_seconds" (device-safe timer).
-EXPECTED_DETERMINISTIC_CORE_SHA = "f6273affc36926bcb7aa46b14895ed643c22f0e3fe23d748dc34939ab8b97b4d"
+EXPECTED_DETERMINISTIC_CORE_SHA = "fa09b1294d1567ccfb44619ff5ce725afc5ca3f7fd1dd44a2e75fa3045a8457f"
 _SHORT_SECONDS = re.compile(r"^\s*([1-9]|10)\s*seconds?\s*$", re.IGNORECASE)
 
 MAKE_CALL = "NativeIntentHandler.handle: intent=make_call"
@@ -77,7 +77,7 @@ class CallGuardTests(unittest.TestCase):
 
     def test_deterministic_core_matches_main_with_nothing_removed(self) -> None:
         ids = sorted(tc.id for _, cases in PHASES for tc in cases if "deterministic_core" in tc.tags)
-        self.assertEqual(len(ids), 97)
+        self.assertEqual(len(ids), 98)
         digest = hashlib.sha256("\n".join(ids).encode()).hexdigest()
         self.assertEqual(digest, EXPECTED_DETERMINISTIC_CORE_SHA)
 

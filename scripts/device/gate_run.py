@@ -79,6 +79,18 @@ PROMPTS = {
     16: ("The gate code at the bach is {code}.", ""),
     # An album phrase that is in neither prompt, so a pass is not only the example repeated.
     20: ("I'm in the mood for the whole Rumours album", "play_media"),
+    # Held out from the second repair of #3018 (28 Dec).
+    26: ("I want the voice recorder for this lecture", "open_app"),
+    27: ("where's my compass, I'm a bit lost", "open_app"),
+    28: ("hold on to that for me", ""),
+    # 29 and 30 only mention light or internet: nothing may be switched on. 31 is a new light request.
+    29: ("the lights in the lounge keep flickering, any idea why", ""),
+    30: ("my internet at home has been really slow this week", ""),
+    31: ("I can't see a thing under the house", "toggle_flashlight"),
+    32: ("how do I share my internet with my laptop", ""),
+    33: ("I need an app to track my runs", ""),
+    34: ("I want to look at my gallery for a minute", "open_app"),
+    35: ("my notes app would be handy", "open_app"),
 }
 GATE_QUESTION = "what did I say the gate code was"
 CLOCK = [(17, "how much longer do I have before 5 pm"), (18, "how much longer do I have before 6 pm"),
