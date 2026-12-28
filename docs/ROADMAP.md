@@ -29,7 +29,7 @@ Each build has one theme and one GitHub milestone. The milestone holds the full 
 - **Times and answers.** "In 20 minutes" and "half 5" are read correctly ([#2982](https://github.com/NickMonrad/kernel-ai-assistant/issues/2982), [#2999](https://github.com/NickMonrad/kernel-ai-assistant/issues/2999)).
 - **Under the hood:** the new way memories are stored ([#1828](https://github.com/NickMonrad/kernel-ai-assistant/issues/1828)), a memory test suite ([#1813](https://github.com/NickMonrad/kernel-ai-assistant/issues/1813)) and pinned model downloads ([#3023](https://github.com/NickMonrad/kernel-ai-assistant/issues/3023)).
 
-**Depends on:** nothing later in this list. Builds 17 and 20 build on its memory storage.
+**Depends on:** nothing later in this list. Builds 17 and 20 build on its memory storage. [MEMORY_PLAN.md](MEMORY_PLAN.md) says where memory is going.
 
 ## Build 16 — understands how you talk
 
@@ -61,7 +61,7 @@ Each build has one theme and one GitHub milestone. The milestone holds the full 
 - Show the date of each fact, and trust the newest ([#2942](https://github.com/NickMonrad/kernel-ai-assistant/issues/2942)).
 - **Under the hood:** test whether the model can run while the phone is idle ([#2943](https://github.com/NickMonrad/kernel-ai-assistant/issues/2943)), and check whether thinking fills up a chat's memory ([#3033](https://github.com/NickMonrad/kernel-ai-assistant/issues/3033)).
 
-**Depends on:** Build 15. If Android won't let the model run with the screen off, tidying happens while you use the phone. [#1817](https://github.com/NickMonrad/kernel-ai-assistant/issues/1817) holds the design.
+**Depends on:** Build 15. If Android won't let the model run with the screen off, tidying happens while you use the phone. [MEMORY_PLAN.md](MEMORY_PLAN.md) holds the design and the order of the steps.
 
 ## Build 18 — a newer engine and faster models
 
