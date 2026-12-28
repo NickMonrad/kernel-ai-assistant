@@ -15,6 +15,8 @@ The blank-response and overflow retries call `generateWithoutThinking(finalRetry
 
 ## Thinking cap near the context limit (#2884)
 
+**Status, 29 Dec 2026: the cap stays off.** Owner decision; #2884 is closed as not planned. In 40-message chats on the S23U the cap did not improve recall, and the first word on thinking turns came after 31 to 41 s instead of 16 to 17 s. Release builds never apply it. The code below is still in the app, for device tests only.
+
 `chooseThinkingPlan` (`ThinkingTokenPlan.kt`) picks one of three choices per pass from the window headroom (`promptFitHeadroom`) and the blank-response retry only. The user's thinking setting is not an input: the engine applies it, as on dev.
 
 - **ON**: headroom at or above 2,048. Thinking is on, with no budget.

@@ -1,5 +1,7 @@
 # #1594: chat context on the phone — review and design (design note)
 
+**Status, 29 Dec 2026: phase 2 (compaction, #2881 to #2883) is dropped, and so is the thinking cap (#2884). Chat summaries are not being built; unlimited chat length is not a goal.** Phase 1 (#2875, #2879, #2880) stays. The sections below are the design as it stood on 20 Dec 2026. They are kept as the record of what was considered.
+
 Status: design note; the owner decided the open questions on 20 Dec 2026 ([#1594 comment](https://github.com/NickMonrad/kernel-ai-assistant/issues/1594#issuecomment-7879320643)).
 The decision is recorded in [ADR-0025](../adr/0025-chat-context-sliding-window-then-compaction.md). No code changes.
 Refs #1594, #2419, #2409, #2410, #2417, #2555, #2407, #2875. PR #2872 (merged) corrected the "recursive summarisation,
