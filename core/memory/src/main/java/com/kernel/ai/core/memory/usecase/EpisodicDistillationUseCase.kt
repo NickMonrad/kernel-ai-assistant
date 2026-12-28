@@ -106,9 +106,12 @@ Return only standalone memory sentences, one per line, with no bullets or number
         private const val MIN_SENTENCE_LENGTH = MemoryRepositoryImpl.MIN_EPISODIC_CONTENT_LENGTH
         private const val MIN_GROUNDED_TOKEN_OVERLAP = 2
         private val WORD = Regex("[A-Za-z][A-Za-z0-9'-]{2,}")
-        private val PHRASE_WORD = Regex("[A-Za-z][A-Za-z0-9'-]*")
-        private val ARTICLES = setOf("a", "an", "the")
         private val NEGATION = Regex("\\b(?:no|not|never|cannot|without)\\b|n't\\b", RegexOption.IGNORE_CASE)
+        /** The user denies something: "I don't eat meat", "I'm not allergic". Not "not kiwifruit, I'm allergic to it". */
+        private val SAID_NOT = Regex(
+            "n't\\b|\\b(?:dont|doesnt|didnt|cant|wont|isnt|arent|cannot|never|no longer)\\b|(?:'m|'s|'re|\\bam|\\bis|\\bare) not\\b",
+            RegexOption.IGNORE_CASE,
+        )
         /** "my partner", "my younger sister's": who or what the user speaks of. */
         private val OWNED = Regex("\\b(?:my|our) ((?:[a-z-]+ ){0,2}[a-z-]+'s\\b|[a-z-]+)", RegexOption.IGNORE_CASE)
         /** The 's of these is always "is", "has" or "us", so "there's" is no evidence for a sentence with "there" (#3307). */
@@ -677,18 +680,19 @@ $notes
     /**
      * The same check with "partner's" as "partner" and "allergic" as "allergy", for a sentence that fails it word for word (#3307).
      * Looser words must not let in a wrong version of what the user said. So a message about "my partner" counts only for a sentence
-     * that names the partner, and a sentence with a negation needs one in a message that it shares a word with.
+     * that names the partner, a message with "I don't" counts only for a sentence with a negation, and such a sentence needs a
+     * negation in a message that it shares a word with.
      */
     private fun isGroundedInOtherForms(sentence: String, saidByUser: List<String>): Boolean {
         val plain = sentence.replace('\u2019', '\'')
         val tokens = baseForms(plain)
+        val negated = NEGATION.containsMatchIn(plain)
         val sources = saidByUser.filter { said ->
-            baseForms(said).any { it in tokens } &&
+            baseForms(said).any { it in tokens } && (negated || !SAID_NOT.containsMatchIn(said)) &&
                 OWNED.findAll(said).all { owned -> baseForms(owned.groupValues[1]).let { it.isEmpty() || it.any(tokens::contains) } }
         }
-        val enough = sharesEnough(tokens, sources.flatMapTo(mutableSetOf(), ::baseForms)) ||
-            (tokens.size == 2 && sources.any { sharesNamePhrase(plain, it) })
-        return enough && (!NEGATION.containsMatchIn(plain) || sources.any(NEGATION::containsMatchIn))
+        return sharesEnough(tokens, sources.flatMapTo(mutableSetOf(), ::baseForms)) &&
+            (!negated || sources.any(NEGATION::containsMatchIn))
     }
 
     private fun baseForms(text: String): Set<String> =
@@ -705,16 +709,5 @@ $notes
             else -> word.removeSuffix("s")
         }
         return if ((single.length > 4 && single.endsWith("ie")) || (single.length > 6 && single.endsWith("ic"))) single.dropLast(2) + "y" else single
-    }
-
-    /**
-     * True when [sentence] has a name with the same two words before it as [said]: "moved up to Nelson" and "shifted up to Nelson".
-     * A name alone is no evidence, because the user's profile can hold it too. "in the Waikato" is too common to count.
-     */
-    private fun sharesNamePhrase(sentence: String, said: String): Boolean {
-        val text = " " + PHRASE_WORD.findAll(said).joinToString(" ") { it.value.lowercase() } + " "
-        return PHRASE_WORD.findAll(sentence).map { it.value }.toList().windowed(3).any { phrase ->
-            phrase.last()[0].isUpperCase() && phrase.none { it.lowercase() in ARTICLES } && " ${phrase.joinToString(" ").lowercase()} " in text
-        }
     }
 }

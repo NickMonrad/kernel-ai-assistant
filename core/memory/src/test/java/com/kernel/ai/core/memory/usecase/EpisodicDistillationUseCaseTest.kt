@@ -516,8 +516,6 @@ class EpisodicDistillationUseCaseTest {
                 listOf("The user's partner has an allergy to shellfish.", "The partner has an allergy to shellfish."),
             listOf("what fruit can I put in a kids' lunchbox? not kiwifruit, I'm allergic to it and I pack them", "ta") to
                 listOf("The user has an allergy to kiwifruit and packs it for others."),
-            listOf("we've shifted up to Nelson now. can I grow tomatoes outside here?", "choice") to
-                listOf("The user has moved up to Nelson."),
             listOf("we adopted another dog on the weekend! her name's Pepper", "Moss is besotted") to
                 listOf("The new dog's name is Pepper."),
             listOf("my sister's coming up from Timaru", "she's vegetarian so the market's a good idea") to
@@ -531,8 +529,7 @@ class EpisodicDistillationUseCaseTest {
             // Not from the issue: the same word forms with other facts.
             listOf("I live in Oamaru and I teach piano", "my wife\u2019s a nurse") to
                 listOf("The user lives in Oamaru.", "The user teaches piano.", "The user's wife is a nurse."),
-            listOf("both my boys have peanut allergies", "we drove over from Kaikoura") to
-                listOf("The user's boys are allergic to peanuts.", "The user travelled over from Kaikoura."),
+            listOf("both my boys have peanut allergies", "ta") to listOf("The user's boys are allergic to peanuts."),
             listOf("I like watching old movies", "ta") to listOf("The user likes a movie."),
         ).forEach { (said, facts) -> assertEquals(facts, storedFor(said, facts), said.toString()) }
     }
@@ -543,8 +540,9 @@ class EpisodicDistillationUseCaseTest {
         listOf(
             listOf("is it cold in Nelson this week?", "is it raining in the Waikato too?") to
                 listOf("The user was born in Nelson.", "The user has moved to Nelson.", "The user farms in the Waikato."),
-            listOf("we've shifted up to Nelson now", "choice") to
+            listOf("we're heading up to Nelson for the weekend", "choice") to
                 listOf(
+                    "The user has moved up to Nelson.",
                     "The user has not moved up to Nelson.",
                     "The user's sister moved up to Nelson.",
                     "The user is a builder who moved up to Nelson.",
@@ -581,7 +579,10 @@ class EpisodicDistillationUseCaseTest {
                 ),
             listOf("my younger sister\u2019s allergic to peanuts", "ta") to listOf("The user has a peanut allergy."),
             listOf("my sister's vegetarian", "ta") to listOf("The user's sister isn't vegetarian.", "The user's sister is not vegetarian."),
-            listOf("my brother's shifted up to Nelson", "ta") to listOf("The user went up to Nelson."),
+            listOf("I don't eat meat, what can I cook tonight?", "ta") to listOf("The user eats meat."),
+            listOf("I don\u2019t like mushrooms, what else can go in a risotto?", "ta") to listOf("The user likes mushrooms."),
+            listOf("I'm not allergic to cats, just dogs", "ta") to listOf("The user has an allergy to cats."),
+            listOf("we don't live in Nelson any more", "ta") to listOf("The user lives in Nelson."),
         ).forEach { (said, facts) -> assertEquals(emptyList<String>(), storedFor(said, facts), said.toString()) }
 
         // The right versions, and a negation that the user did say.
