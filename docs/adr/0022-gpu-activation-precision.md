@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-12-09
-decided-by: owner, 27 Nov 2026 ("S23U/Honor-class", #2130); coordinator, 27 Nov 2026 (Qualcomm FLAGSHIP mapping, #2130); owner, 9 Dec 2026 (#2392: S23U ships E-4B, FP32, 7000 window); owner, 16 Dec 2026 (#968: FP32 on MID_RANGE GPUs, gate 3.2 GiB); owner, 27 Dec 2026 (#3264: default precision for a reload on a locked MID_RANGE phone; #3299: also for a load that a spoken request starts); owner, 28 Dec 2026 (#3299: default precision for every load on those phones while "Hey Jandal" is on)
+decided-by: owner, 27 Nov 2026 ("S23U/Honor-class", #2130); coordinator, 27 Nov 2026 (Qualcomm FLAGSHIP mapping, #2130); owner, 9 Dec 2026 (#2392: S23U ships E-4B, FP32, 7000 window); owner, 16 Dec 2026 (#968: FP32 on MID_RANGE GPUs, gate 3.2 GiB); owner, 27 Dec 2026 (#3264: default precision for a reload on a locked MID_RANGE phone; #3299: also for a load that a spoken request starts); owner, 28 Dec 2026 (#3299: default precision for every load on those phones while "Hey Jandal" is on); coordinator, 28 Dec 2026 (#3299: a loaded model is not replaced for a typed message)
 ---
 
 # GPU activation precision: FP32 on Qualcomm flagships and MID_RANGE GPUs
@@ -64,7 +64,7 @@ Since #3264 the model is released about a minute after the app is left, so a "He
 
 - **Rule:** a load runs at default precision when the process has released an engine before, the tier is MID_RANGE with less than `FLOAT32_MIN_TOTAL_RAM_BYTES` (10 GiB), and the lock screen is showing at that moment (`reducedPrecisionReason` in EngineAttemptPlan.kt). The log says `reason=locked reload`, the READY event `LOCKED_RELOAD`.
 - **What stays FLOAT32** (spoken requests changed this, see #3299 below): the first load of a process, also on a locked phone; a reload with the phone unlocked; phones with 10 GiB or more. An engine that is loaded or loading keeps its precision.
-- **How long:** until the next release, or until the user unlocks the phone and sends a typed message that the model answers (changed by #3299, see below).
+- **How long:** until the next release. Unlocking or typing does not change it.
 - **Cost: numbers in those answers can be wrong.** In the #968 test default precision stored 0 of 10 numbers exactly and restated 0 of 5. This applies to what is said, and to what the model saves through a tool in that time.
 - **Memories of earlier chats:** at first, summarising a chat into permanent memories waited for an exact load. Since 28 Dec it runs, with a check of the numbers (see "Stored text" below). Automatic titles of notes and chats, and meal plans, are not checked: a title is a short label above the exact text, and a meal plan runs only when the user asks. Any of them can still get a number wrong in that time.
 - **Kill guard:** such a load neither sets the marker nor counts as a clean launch.
@@ -86,7 +86,7 @@ Revert: remove the `LOCKED_RELOAD_REASON` branch in `reducedPrecisionReason`.
 The same kill happens with the phone unlocked. On the S21, a "Hey Jandal" question about 10 s after the release was cut off by Android in 8 of 8 FLOAT32 runs, 5 of them with Jandal on screen. At default precision 3 of 3 were answered in full, with the first word after about 11 s, against 17 to 19 s. The owner chose the smaller setting for spoken requests.
 
 - **Rule:** on the same phones (MID_RANGE below 10 GiB), a load that starts because of a spoken request runs at default precision, locked or not. That covers "Hey Jandal", the assistant button, and a voice action in Quick Actions or in a chat. The first load of a process counts too: it needs the same memory. The log says `reason=spoken request`, the READY event `SPOKEN_REQUEST`. A spoken request never loads a model again that is loaded or loading.
-- **Typed messages stay exact, with "Hey Jandal" off** (changed on 28 Dec, see below): when the model has to answer a typed message and the engine was loaded by this rule or by the locked rule, it is first loaded again at FLOAT32 (`InferenceEngine.needsReloadForTypedMessage`). A running reply ends first. Sending a typed message already stopped the speech of the last answer. A typed command that needs no model does not cause a load. On a phone that is still locked the engine stays, because a load would give the same precision.
+- **An engine that was loaded this way stays until its release.** Typed messages use it too, so their numbers can be wrong. The next load follows the usual rules: with "Hey Jandal" off, a typed first question loads FLOAT32. Loading the model again at FLOAT32 for a typed message was tried and removed (see 28 Dec).
 - **Voice follow-ups** keep the loaded engine, at either precision.
 - **Summaries and the profile:** see "Stored text" below.
 - **Not covered:** the model load for the automatic title of a note. It stays FLOAT32, also after a spoken note.
@@ -95,11 +95,12 @@ Revert: remove the `SPOKEN_REQUEST_REASON` branch in `reducedPrecisionReason`.
 
 ## The 28 Dec owner decision (#3299)
 
-On the S21, going back to FLOAT32 for a typed message after a voice turn got the app closed for low memory in 2 of 2 runs. One had 3.3 GB available before the load, the other 4.2 GB, so the 3.2 GiB gate does not predict it. In the first run the first word came after 52 s, the numbers were exact, and Android closed the app 65 s later. Typed only, with 5 questions each, the app stayed open with "Hey Jandal" off at FLOAT32, and with "Hey Jandal" on at default precision, which was also faster. The owner chose default precision for all loads while "Hey Jandal" is on, knowing that numbers in answers can then be wrong.
+An earlier version of #3299 loaded the model again at FLOAT32 for a typed message after a voice turn. On the S21, with "Hey Jandal" on, that got the app closed for low memory in 2 of 2 runs. One had 3.3 GB available before the load, the other 4.2 GB, so the 3.2 GiB gate does not predict it. In the first run the first word came after 52 s, the numbers were exact, and Android closed the app 65 s later. Typed only, with 5 questions each, the app stayed open with "Hey Jandal" off at FLOAT32, and with "Hey Jandal" on at default precision, which was also faster. The owner chose default precision for all loads while "Hey Jandal" is on, knowing that numbers in answers can then be wrong.
+
+With "Hey Jandal" off, the same load was tried 3 times later that day. In the one run that really loaded FLOAT32, Android closed the app for low memory at `oom_score_adj` 0, before the first word. The other two stayed open because the kill guard kept default precision, and one of them fell back to the CPU, with the first word after 60 s. So this load is removed: no typed message replaces a loaded engine.
 
 - **Rule:** on the same phones (MID_RANGE below 10 GiB), while the stored "Hey Jandal" switch is on, every load runs at default precision, typed or spoken. The switch is the user's setting (`HeyJandalSwitch`), not whether the service runs now. It is read from storage at each load. The log says `reason=hey jandal on`, the READY event `HEY_JANDAL_ON`. A locked reload or a spoken request keeps its own reason, and a load with too little memory for FLOAT32 stays `MEMORY_SHORT`.
-- **No swap** to FLOAT32 for a typed message while the switch is on. With it off, the rules above apply unchanged.
-- **Changing the switch** loads nothing. The next load follows it. After it is turned off, the next typed message that the model answers may load FLOAT32.
+- **Changing the switch** loads nothing. It takes effect at the next load, after the release.
 
 Revert: remove the `HEY_JANDAL_ON_REASON` branch in `reducedPrecisionReason`.
 

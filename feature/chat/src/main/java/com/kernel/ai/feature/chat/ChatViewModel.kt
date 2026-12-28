@@ -2865,7 +2865,7 @@ class ChatViewModel @Inject constructor(
      */
     private suspend fun ensureModelForTurn(convId: String, safeRunIntentTest: Boolean, wikipediaFallbackText: String?): Boolean {
         if (refuseModelTurnForHeat(convId)) return false
-        if (engineReadyForTurn()) return true
+        if (inferenceEngine.isReady.value) return true
         initGemma4(safeModelTest = safeRunIntentTest)
         if (inferenceEngine.isReady.value) return true
         // Model still not ready (e.g. file absent) — tell the user and bail.
@@ -3452,14 +3452,6 @@ class ChatViewModel @Inject constructor(
         (InferenceGenerationService.isVoiceHandoffPending() && !InferenceGenerationService.isVoiceHandoffLive(activeTurnHandoffSeq))
 
     /**
-     * True when the loaded engine can answer this turn. A typed message does not take an engine that was loaded at default
-     * precision for a spoken request or on a locked phone (#3299): [initGemma4] then loads it again at FLOAT32. While "Hey Jandal"
-     * is on, every load has that precision, so the engine stays.
-     */
-    private suspend fun engineReadyForTurn(): Boolean =
-        inferenceEngine.isReady.value && (spokenTurn || !inferenceEngine.needsReloadForTypedMessage())
-
-    /**
      * Lazily initialises the Gemma-4 [InferenceEngine] on the first [sendMessage] that
      * routes to the streaming path.
      *
@@ -3479,7 +3471,7 @@ class ChatViewModel @Inject constructor(
             Gemma4InitLock.mutex.withLock {
                 _modelInitializationError.value = null
                 try {
-                    if (engineReadyForTurn()) {
+                    if (inferenceEngine.isReady.value) {
                         // Same already-ready hydration as [initEngineWhenReady] (#1459): hydrate
                         // from the model the singleton engine is actually running, never
                         // re-initialise it.
@@ -3490,8 +3482,6 @@ class ChatViewModel @Inject constructor(
                         installFullSystemPrompt()
                         return
                     }
-                    // Set for a reload too (#3299): a voice submit is then refused as during any other load. The turn clears it.
-                    _isLoadingModel.value = true
                     watchdogAttempt = startModelInitializationWatchdog("initGemma4")
 
                     val preferred = downloadManager.preferredConversationModel()
@@ -5201,7 +5191,7 @@ class ChatViewModel @Inject constructor(
                 forgetMemoryPending?.clear()
                 // #2324: the planner is a model turn, so CRITICAL heat refuses it even when the model is loaded.
                 if (refuseModelTurnForHeat(convId)) return@launch
-                if (!engineReadyForTurn()) {
+                if (!inferenceEngine.isReady.value) {
                     initGemma4()
                     if (!inferenceEngine.isReady.value) {
                         appendAssistantMessage(convId, "Still loading the AI model, please try again in a moment.", shouldIndex = false)

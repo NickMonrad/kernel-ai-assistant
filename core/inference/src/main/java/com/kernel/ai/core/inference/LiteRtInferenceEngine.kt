@@ -1140,16 +1140,6 @@ class LiteRtInferenceEngine @Inject constructor(
             else -> false
         }
 
-    override suspend fun needsReloadForTypedMessage(): Boolean =
-        isReducedPrecisionLoad && !engineHold.isHeld.value && reducedPrecisionReasonNow(spokenRequest = false) == null
-
-    /** The lock state and the "Hey Jandal" switch are read here, at load time. */
-    private suspend fun reducedPrecisionReasonNow(spokenRequest: Boolean): String? = hardwareProfileDetector.profile.let {
-        reducedPrecisionReason(it.tier, it.totalRamBytes, releasedThisProcess, spokenRequest, heyJandalSwitch.isOn()) {
-            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        }
-    }
-
     /** The model currently loaded by the engine, from the resolved [initialize] config. */
     override val loadedModelPath: String? get() = chatConfig?.modelPath
 
@@ -1420,9 +1410,7 @@ class LiteRtInferenceEngine @Inject constructor(
 
     override suspend fun initialize(config: ModelConfig) {
         initializationMutex.withLock {
-            // #3299: a typed message replaces an engine that was loaded at default precision for a spoken request.
-            val replacesReady = _isReady.value && !config.spokenRequest && needsReloadForTypedMessage()
-            if (_isReady.value && !replacesReady) return@withLock
+            if (_isReady.value) return@withLock
             // Re-initialising after a stuck native call is refused while the abandoned engine still holds its memory, and
             // after a second hang (#2562). The caller gets a clear error and does not load a second engine on top of it.
             if (nativeHangCount.get() >= 2) {
@@ -1449,13 +1437,6 @@ class LiteRtInferenceEngine @Inject constructor(
                     // interrupted, so a chat closed during it used to throw away about 16 s of loading, and the next chat
                     // started from zero. Now the next caller waits behind the mutex and finds the engine ready.
                     withContext(LlmDispatcher + NonCancellable) {
-                        if (replacesReady) {
-                            // Under generationMutex, so a running reply ends first and none starts on the old engine.
-                            // loadReason stays set until the new engine is ready: a summary that the old one
-                            // has just finished still reads it.
-                            generationMutex.withLock { _isReady.value = false }
-                            Log.i(TAG, "Typed message: replacing the default precision engine (#3299)")
-                        }
                         closeUnreadyNativeState()
                         // GPU hardware is suspended when the screen is off; delay init until screen is on.
                         if (!waitForScreenInteractive()) {
@@ -3400,6 +3381,10 @@ class LiteRtInferenceEngine @Inject constructor(
         if (killGuardActive) {
             Log.w(TAG, "Previous FLOAT32 init did not reach READY — using default precision (#2665)")
         }
+        // The lock state and the "Hey Jandal" switch are read here, at load time. An engine that is loaded or loading keeps its precision.
+        val reducedPrecisionReason = reducedPrecisionReason(
+            tier, hardwareProfile.totalRamBytes, releasedThisProcess, config.spokenRequest, heyJandalSwitch.isOn(),
+        ) { context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }
         val attempts = planEngineAttempts(
             config.backendType,
             availMem,
@@ -3407,7 +3392,7 @@ class LiteRtInferenceEngine @Inject constructor(
             float32MinAvailMem = float32MinAvailMem,
             debugOverride = debugOverride != null,
             float32PreviousInitDied = killGuardActive,
-            reducedPrecisionReason = reducedPrecisionReasonNow(config.spokenRequest),
+            reducedPrecisionReason = reducedPrecisionReason,
         )
 
         val gpuSkipped = config.backendType != BackendType.CPU && attempts.none { it.backend == BackendType.GPU }
