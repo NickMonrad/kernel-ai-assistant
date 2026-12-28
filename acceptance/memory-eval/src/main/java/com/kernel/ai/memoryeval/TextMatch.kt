@@ -218,6 +218,8 @@ class Evidence(texts: List<String>, extra: List<String> = emptyList()) {
             "enjoy", "enjoys", "prefer", "prefers", "interested", "interest", "mentioned", "expressed", "wants", "want",
             "plans", "planning", "located", "named", "called", "person", "someone", "own", "owns", "does", "did", "been",
             "being", "will", "would", "can", "some", "any", "than", "then",
+            // Words a fact about a date or a job is reported with, whatever the date or job: "the start date for the new position".
+            "date", "new", "position", "job", "starts", "starting",
         )
     }
 }

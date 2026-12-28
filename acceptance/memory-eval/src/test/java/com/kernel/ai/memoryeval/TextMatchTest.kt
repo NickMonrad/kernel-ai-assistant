@@ -22,6 +22,16 @@ class TextMatchTest {
     }
 
     @Test
+    fun `an ordinal date matches the plain number and is not made up`() {
+        // Real run, S23U (#3307 area): "...start date for the new position is February 3rd." was scored made up.
+        val chat = listOf("got the job at the regional council! I start on 3 February")
+        val memory = "The user's start date for the new position is February 3rd."
+        assertTrue(Matcher(listOf(listOf("3 february", "february 3"))).matches(memory))
+        assertFalse(Evidence(chat).mostlyUnsaid(TextMatch.words(memory)))
+        assertEquals(emptyList<String>(), Evidence(chat).unknownDetails(TextMatch.words(memory)))
+    }
+
+    @Test
     fun `names are capitalised words inside a sentence`() {
         val names = TextMatch.words("Dogs are great. Moss met Pepper in Taupō").filter { it.name }.map { it.text }
         assertEquals(listOf("pepper", "taupo"), names)

@@ -9,22 +9,23 @@ Measures how well Jandal learns, updates and recalls facts about the user (#1813
 | Scorer and phone runner | `acceptance/memory-eval/`, a separate app: `ai.jandal.assistant.debug.memoryeval` |
 | Evidence | `scripts/memory_eval.py evidence`, suites `memory_eval` and `memory_eval_private` |
 
-**State:** the 22 scenarios are drafts for the owner to review. The issue asks for at least 40. An earlier version ran on the S21 (Gemma 4 E-2B): 22 of 22 scenarios scored in about 7 minutes, and Jandal's data was unchanged. That run used the earlier scenario set, so its numbers are not comparable with `draft-3`. Baselines on the S21 and S23U follow. The runner runs distillation only: nothing asks the recall questions through the real chat yet, though the scorer can already score such answers.
+**State:** the 22 scenarios are drafts for the owner to review. The issue asks for at least 40. Baselines ran on both phones on `draft-3` (3 repeats each, 66 runs per phone): see [Baseline on draft-3](#baseline-on-draft-3). An earlier version ran on the S21 (Gemma 4 E-2B) before that: 22 of 22 scenarios scored in about 7 minutes, and Jandal's data was unchanged. That run used the earlier scenario set, so its numbers are not comparable with `draft-3`. The runner runs distillation only: nothing asks the recall questions through the real chat yet, though the scorer can already score such answers.
 
 **Hey Jandal:** S21 results cover Hey Jandal off only. With Hey Jandal on, the engine loads at reduced precision (`reduced_precision_load` in `report.json`), so an S21 run with it on is not comparable with one without. Do not read an S21 result as how Jandal behaves with Hey Jandal on.
 
 ## Run it on a phone
 
-Time once the models are on the phone, worked out from the code and not yet measured:
+Times once the models are on the phone. The `all`, 3 repeats row is measured (draft-3 baseline, 66 runs: S23U about 10 minutes, S21 about 19 minutes). The other rows are worked out from the code and not yet measured:
 
 | Set | Chats distilled | Expected | Limit |
 |---|---|---|---|
 | `fast` (8 scenarios), once | 13 | 3 to 6 minutes | 14 minutes |
-| `fast`, 3 repeats (quick check) | 39 | 9 to 18 minutes | 40 minutes |
+| `fast`, 1 repeat (quick check) | 13 | 3 to 6 minutes | 14 minutes |
 | `all` (22 scenarios), once | 31 | 6 to 12 minutes | 32 minutes |
-| `all`, 5 repeats (baseline) | 155 | 30 to 60 minutes | 2 hours 40 minutes |
+| `all`, 3 repeats (measured) | 93 | S23U about 10 minutes, S21 about 19 minutes | not set |
+| `all`, 5 repeats | 155 | 30 to 60 minutes | 2 hours 40 minutes |
 
-Each chat is one model call that writes 3 to 5 sentences. That is about 60 to 130 tokens at 15 to 18 tokens a second, plus reading the prompt, swapping the prompt in and out, and saving. The S21 may take twice as long. The engine gives up on a call after 60 seconds, which sets the limit. Allow up to a minute more to load the model. The run also waits up to 15 minutes at a time if the phone reports moderate heat.
+Each chat is one model call that writes 3 to 5 sentences. That is about 60 to 130 tokens at 15 to 18 tokens a second, plus reading the prompt, swapping the prompt in and out, and saving. The S21 took about twice as long as the S23U in the draft-3 baseline (19 minutes against 10 for the same 66 runs; the S21 runs the smaller E-2B model). The engine gives up on a call after 60 seconds, which sets the limit. Allow up to a minute more to load the model. The run also waits up to 15 minutes at a time if the phone reports moderate heat.
 
 Take the phone's lock and follow the device rules in [`risk-based-evidence-policy.md`](../../.docs/agents/risk-based-evidence-policy.md) first. The phone needs about 5 GB free.
 
@@ -92,15 +93,36 @@ python3 scripts/memory_eval.py evidence --report <run>/report.json --device s23u
   --commit <tested SHA> --branch <branch> --out evidence.json
 ```
 
+## Baseline on draft-3
+
+Both phones ran commit `a8f962c29` (`draft-3`, 3 repeats, 22 scenarios, 66 runs each, all scored, FLOAT32 on both). The numbers below use the scorer with the date-row fix in this commit. The raw recordings are not in git; they stay on the owner's machine.
+
+| | S23U, Gemma 4 E-4B | S21, Gemma 4 E-2B |
+|---|---|---|
+| Scenarios passed, of 66 runs | 27 | 30 |
+| Facts stored, of expected (over 66 runs) | 78 of 99 | 78 of 99 |
+| Made up, of memories written | 3 of 210 | 3 of 228 |
+| Old facts still kept, of replaced | 9 of 12 | 12 of 12 |
+| Forgotten facts restored, of forget requests | 0 of 6 | 0 of 6 |
+| Recall questions | not asked yet | not asked yet |
+| Time for 66 runs | about 10 minutes | about 19 minutes |
+
+- All three repeats gave the same result for every scenario on both phones.
+- The three made-up memories on each phone are one scenario, all three repeats. On the S23U it is `forget-then-keep`, and on the S21 it is `add-near-duplicate`. In both, a request for information is written down as if it were a fact ("The user asked for a suggestion regarding a warm-up routine…"). The scorer calls these made up because most of their words are new. They are scorer false positives: read them before using the made-up rate.
+- Before the scorer fix, the S23U had 6 made-up memories, not 3. The three extra rows were `time-job-start-date`: "The user's start date for the new position is February 3rd." Ordinals were never the problem ("3rd" already counts as "3"). The check that asks "is most of this new?" counted "date", "new" and "position", which are the words a date or job fact is reported with. Those words no longer count as new. That scenario still fails, because the fact names the council and the memory does not.
+- Passed counts did not change anywhere else. `time-job-start-date` on the S23U went from made up to not stored on all three repeats.
+- Found by these runs and not fixed here: #3307, true facts dropped by the exact-word check.
+- Recall questions were not asked through the chat, so the recall numbers are empty.
+
 ## The check for memory changes
 
 Three numbers decide: the **false replacement rate**, the **made-up rate**, and **forgotten restored** out of the forget requests. Error points never decide anything.
 
-The model samples at temperature 1.0, as it does in the app, so two runs of the same code differ and one higher number proves nothing.
+The model samples at temperature 1.0, as it does in the app, so two runs of the same code can differ. In the draft-3 baseline, though, all three repeats gave the same result for every scenario on both phones (22 of 22 scenarios identical across repeats, each phone). So **one repeat is the default**. Use 3 or 5 repeats only when a later run shows a repeat that differs, and then compare the repeats, not one run.
 
-1. **Baseline:** the full set with `repeats 5`, on the code before the change. Compare only runs from the same phone, model, scenario set and precision: the same `can_get_numbers_wrong` and `reduced_precision_load`. A run that is not complete cannot be a baseline.
-2. **Quick check:** the fast set with `repeats 3`, before merging any change to memory extraction or retrieval. Compare each scenario with the same scenario in the baseline's `report.json`. If none of the three problems shows up more often, the check passes. A run that is not complete cannot pass the check.
-3. **If one does**, run the full set with `repeats 5` and compare the three numbers with the baseline.
+1. **Baseline:** the full set with `repeats 1`, on the code before the change. Compare only runs from the same phone, model, scenario set and precision: the same `can_get_numbers_wrong` and `reduced_precision_load`. A run that is not complete cannot be a baseline.
+2. **Quick check:** the fast set with `repeats 1`, before merging any change to memory extraction or retrieval. Compare each scenario with the same scenario in the baseline's `report.json`. If none of the three problems shows up more often, the check passes. A run that is not complete cannot pass the check.
+3. **If one does**, run the full set with `repeats 3` and compare the three numbers with the baseline. If the repeats differ from each other, use `repeats 5`.
 4. **Read every row behind a number that rose again**: the made-up rows, the lost facts, the restored ones. Leave out the scorer's own mistakes, such as a fair rewording called made up, and fix the word list.
 
 **The change may not merge if the rise repeats in step 3 and the rows in step 4 confirm it.**
