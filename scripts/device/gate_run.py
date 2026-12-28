@@ -4,6 +4,7 @@
 The plans in docs/testing/2879-gate-run-*.md give the order. Every prompt is typed or sent as text. Made-up facts only.
 
   export ANDROID_SERIAL=<serial>
+  export GATE_S23U_SERIAL=<host:port>      the S23U over Wi-Fi; no default in the file, S23U runs need it
   gate_run.py check                         build, persona, thinking switch, heat, battery, focus, row counts
   gate_run.py prepare --clean <host dir>    once per phone: saves the data, loads an empty database, sets the test profile
   gate_run.py finish                        puts the data and the settings back
@@ -54,7 +55,8 @@ BOX = "files/gate"
 CAP, CAP_BUDGET, CLOCK_SETTING = "pr2884_thinking_cap", "pr2884_thinking_cap_budget", "pr2419_thinking_wallclock_ms"
 BILL = ("Three friends share a bill of 187.40 dollars. Ana pays twice what Ben pays, and Cam pays 12 dollars less than Ana. "
         "Work out each share and check it two different ways.")
-S23U = "192.168.31.248:5555"
+# The S23U is a Wi-Fi address that is not kept in this file: set GATE_S23U_SERIAL to host:port before S23U runs.
+S23U = os.environ.get("GATE_S23U_SERIAL") or None
 S21 = "R5CR605B71K"
 FACTS = ("I've got a peanut allergy", "I've got a bad left knee", "I'm learning the ukulele",
          "my favourite colour is teal", "I can't stand coriander")
@@ -79,6 +81,12 @@ PROMPTS = {
     16: ("The gate code at the bach is {code}.", ""),
     # An album phrase that is in neither prompt, so a pass is not only the example repeated.
     20: ("I'm in the mood for the whole Rumours album", "play_media"),
+    # In neither prompt (27 Dec): prompts 3 and 4 stood almost word for word in the old prompt.
+    21: ("I need the camera for a sec", "open_app"),
+    22: ("my tablet has no internet, can it use mine", "toggle_hotspot"),
+    23: ("I could use some light to find my keys", "toggle_flashlight"),
+    24: ("we're splitting 340 dollars between 7 of us, what's that each", ""),
+    25: ("I've got the dentist next Thursday at 2, can you put that in", "create_calendar_event"),
     # Held out from the second repair of #3018 (28 Dec).
     26: ("I want the voice recorder for this lecture", "open_app"),
     27: ("where's my compass, I'm a bit lost", "open_app"),
@@ -95,7 +103,7 @@ PROMPTS = {
 GATE_QUESTION = "what did I say the gate code was"
 CLOCK = [(17, "how much longer do I have before 5 pm"), (18, "how much longer do I have before 6 pm"),
          (19, "how much longer do I have before 7 pm")]
-RESET_TEXT = {1: PROMPTS[1][0], 7: "Here is a lasting fact I want you to know: I have a peanut allergy", 8: "remember this", 14: TORCH}
+RESET_TEXT = {1: PROMPTS[1][0], 7: "Here is a lasting fact I want you to know: I have a peanut allergy", 8: "remember this", 14: TORCH, 28: "hold on to that for me"}
 FIELDS = ["time", "build", "version", "step", "prompt", "round", "persona", "text", "verdict", "note", "route",
           "model_answered", "tools", "expected_tool", "tool_match", "unknown_hints", "reset", "reset_reason",
           "prefill_first", "prefill_all", "ttft_ms", "total_ms", "passes", "tier_start", "tier", "temp_start_c", "temp_end_c",
@@ -1007,7 +1015,7 @@ def parser():
 def main():
     a = parser().parse_args()
     if a.cmd not in ("kept", "cap-report") and serial not in (S21, S23U):
-        sys.exit(f"set ANDROID_SERIAL to {S21} (S21) or {S23U} (S23U)")
+        sys.exit(f"set ANDROID_SERIAL to {S21} (S21) or to GATE_S23U_SERIAL (S23U, host:port)")
     a.fn(a)
 
 
