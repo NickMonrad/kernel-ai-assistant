@@ -112,6 +112,8 @@ Return only standalone memory sentences, one per line, with no bullets or number
             "n't\\b|\\b(?:dont|doesnt|didnt|cant|wont|isnt|arent|cannot|never|no longer)\\b|(?:'m|'s|'re|\\bam|\\bis|\\bare) not\\b",
             RegexOption.IGNORE_CASE,
         )
+        /** "does" and "did" in the form that baseForm gives them. */
+        private val DOES = setOf("doe", "did")
         /** "my partner", "my younger sister's": who or what the user speaks of. */
         private val OWNED = Regex("\\b(?:my|our) ((?:[a-z-]+ ){0,2}[a-z-]+'s\\b|[a-z-]+)", RegexOption.IGNORE_CASE)
         /** The 's of these is always "is", "has" or "us", so "there's" is no evidence for a sentence with "there" (#3307). */
@@ -681,7 +683,7 @@ $notes
      * The same check with "partner's" as "partner" and "allergic" as "allergy", for a sentence that fails it word for word (#3307).
      * Looser words must not let in a wrong version of what the user said. So a message about "my partner" counts only for a sentence
      * that names the partner, a message with "I don't" counts only for a sentence with a negation, and such a sentence needs a
-     * negation in a message that it shares a word with.
+     * negation in a message that it shares a word with. After "I don't", the "does not" of the sentence is no word to look for.
      */
     private fun isGroundedInOtherForms(sentence: String, saidByUser: List<String>): Boolean {
         val plain = sentence.replace('\u2019', '\'')
@@ -691,8 +693,11 @@ $notes
             baseForms(said).any { it in tokens } && (negated || !SAID_NOT.containsMatchIn(said)) &&
                 OWNED.findAll(said).all { owned -> baseForms(owned.groupValues[1]).let { it.isEmpty() || it.any(tokens::contains) } }
         }
-        return sharesEnough(tokens, sources.flatMapTo(mutableSetOf(), ::baseForms)) &&
-            (!negated || sources.any(NEGATION::containsMatchIn))
+        val said = sources.flatMapTo(mutableSetOf(), ::baseForms)
+        if (!negated) return sharesEnough(tokens, said)
+        val withoutNot = tokens.filterNotTo(mutableSetOf()) { it in DOES || NEGATION.containsMatchIn(it) }
+        return sources.any(NEGATION::containsMatchIn) &&
+            (sharesEnough(tokens, said) || (sources.any(SAID_NOT::containsMatchIn) && sharesEnough(withoutNot, said)))
     }
 
     private fun baseForms(text: String): Set<String> =

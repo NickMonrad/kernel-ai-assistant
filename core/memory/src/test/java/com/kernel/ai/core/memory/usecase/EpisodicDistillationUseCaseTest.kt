@@ -529,6 +529,10 @@ class EpisodicDistillationUseCaseTest {
             // Not from the issue: the same word forms with other facts.
             listOf("I live in Oamaru and I teach piano", "my wife\u2019s a nurse") to
                 listOf("The user lives in Oamaru.", "The user teaches piano.", "The user's wife is a nurse."),
+            listOf("I don't eat meat, what can I cook tonight?", "perfect, making a double batch") to
+                listOf("The user does not eat meat and was asking for dinner suggestions."),
+            listOf("I don\u2019t eat pork, any ideas for a roast?", "ta") to
+                listOf("The user doesn't eat pork and wanted suggestions for Sunday lunch."),
             listOf("both my boys have peanut allergies", "ta") to listOf("The user's boys are allergic to peanuts."),
             listOf("I like watching old movies", "ta") to listOf("The user likes a movie."),
         ).forEach { (said, facts) -> assertEquals(facts, storedFor(said, facts), said.toString()) }
@@ -579,7 +583,9 @@ class EpisodicDistillationUseCaseTest {
                 ),
             listOf("my younger sister\u2019s allergic to peanuts", "ta") to listOf("The user has a peanut allergy."),
             listOf("my sister's vegetarian", "ta") to listOf("The user's sister isn't vegetarian.", "The user's sister is not vegetarian."),
-            listOf("I don't eat meat, what can I cook tonight?", "ta") to listOf("The user eats meat."),
+            listOf("I don't eat meat, what can I cook tonight?", "ta") to
+                listOf("The user eats meat.", "The user eats meat and was asking for dinner suggestions."),
+            listOf("we don't have any eggs, what can I bake?", "ta") to listOf("The user does not eat eggs.", "The user cannot have eggs."),
             listOf("I don\u2019t like mushrooms, what else can go in a risotto?", "ta") to listOf("The user likes mushrooms."),
             listOf("I'm not allergic to cats, just dogs", "ta") to listOf("The user has an allergy to cats."),
             listOf("we don't live in Nelson any more", "ta") to listOf("The user lives in Nelson."),
