@@ -382,7 +382,7 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
     }
 
     @Test
-    fun `S21 lock screen, cold start exact, locked reload at default precision, unlocked reload exact again`() = runTest {
+    fun `S21 lock screen, cold start exact, locked reload at default precision, kept for typed text, unlocked reload exact again`() = runTest {
         var locked = true
         s21 { locked }
         val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
@@ -407,7 +407,7 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         assertEquals(guard, killGuardStore, "the kill guard must not change")
         verify(exactly = 1) { editor.commit() } // the cold start only
 
-        // Unlocking keeps the engine. The next release and an unlocked reload go back to FLOAT32.
+        // A typed message keeps the engine, also after unlocking (#3299). An unlocked reload after a release goes back to FLOAT32.
         locked = false
         engine.initialize(testConfig())
         verify(exactly = 2) { anyConstructed<Engine>().initialize() }
@@ -418,26 +418,27 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
     }
 
     @Test
-    fun `isLockedReload is set before ready for a locked reload only, and cleared on release and shutdown`() = runBlocking {
+    fun `isReducedPrecisionLoad is set before ready for a locked reload only, and cleared on release and shutdown`() = runBlocking {
         var locked = true
         s21 { locked }
         val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
         engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
         // What a job sees at the moment the engine turns ready.
         val atReady = mutableListOf<Boolean>()
-        val watcher = launch(Dispatchers.Unconfined) { engine.isReady.collect { if (it) atReady += engine.isLockedReload } }
+        val watcher = launch(Dispatchers.Unconfined) { engine.isReady.collect { if (it) atReady += engine.isReducedPrecisionLoad } }
 
         engine.initialize(testConfig()) // cold start
         releaseAndAwait(engine)
         engine.initialize(testConfig()) // locked reload
-        assertTrue(engine.isLockedReload)
+        assertTrue(engine.isReducedPrecisionLoad && engine.canGetNumbersWrong)
         releaseAndAwait(engine)
-        assertEquals(false, engine.isLockedReload)
+        assertEquals(false, engine.isReducedPrecisionLoad || engine.canGetNumbersWrong)
         engine.initialize(testConfig()) // locked reload
         engine.shutdown()
-        assertEquals(false, engine.isLockedReload)
+        assertEquals(false, engine.isReducedPrecisionLoad)
         locked = false
         engine.initialize(testConfig()) // unlocked reload
+        assertEquals(false, engine.canGetNumbersWrong)
         watcher.cancel()
 
         assertEquals(listOf(false, true, true, false), atReady)
@@ -456,7 +457,8 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         val mark = mark()
         engine.initialize(testConfig())
         assertTrue(readyLineSince(mark).contains("reason=MEMORY_SHORT"))
-        assertEquals(false, engine.isLockedReload)
+        assertEquals(false, engine.isReducedPrecisionLoad)
+        assertTrue(engine.canGetNumbersWrong) // summaries are checked then too
     }
 
     @Test
@@ -476,7 +478,7 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
     }
 
     @Test
-    fun `a load already running at FLOAT32 keeps its precision when the phone locks`() = runTest {
+    fun `a load already running at FLOAT32 keeps its precision when the phone locks or a spoken request comes`() = runTest {
         var locked = false
         s21 { locked }
         val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
@@ -495,7 +497,7 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
         val question = try {
             assertTrue(withContext(Dispatchers.IO) { entered.await(5, TimeUnit.SECONDS) })
             locked = true
-            async { engine.initialize(testConfig()) }
+            async { engine.initialize(testConfig().copy(spokenRequest = true)) }
         } finally {
             finish.countDown()
         }
@@ -504,6 +506,83 @@ class LiteRtInferenceEngineFloat32KillGuardTest {
 
         assertTrue(readyLineSince(mark).contains("activation=FLOAT32"))
         verify(exactly = 2) { anyConstructed<Engine>().initialize() } // the cold start and one reload
+    }
+
+    @Test
+    fun `S21 unlocked, spoken load at default precision, voice and typed follow-ups keep it until the release`() = runTest {
+        s21 { false }
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+        engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
+        val spoken = testConfig().copy(spokenRequest = true)
+
+        for (release in listOf(false, true)) { // the first load of the process, then a load after a release
+            if (release) releaseAndAwait(engine)
+            val load = mark()
+            engine.initialize(spoken)
+            val ready = readyLineSince(load)
+            assertTrue(ready.contains("activation=DEFAULT") && ready.contains("reason=SPOKEN_REQUEST"), ready)
+            verify { Log.i("KernelAI", match { "activation=default reason=spoken request" in it }) }
+            assertTrue(engine.isReducedPrecisionLoad)
+
+            val old = getPrivateField(engine, "engine")
+            val followUp = mark()
+            engine.initialize(spoken)
+            engine.initialize(testConfig()) // typed
+            assertTrue(eventsSince(followUp).none { "stage=" in it }, "a follow-up starts no load")
+            assertTrue(getPrivateField(engine, "engine") === old && engine.isReducedPrecisionLoad)
+        }
+
+        releaseAndAwait(engine)
+        val typedFirst = mark()
+        engine.initialize(testConfig())
+        assertTrue(readyLineSince(typedFirst).contains("activation=FLOAT32"))
+    }
+
+    @Test
+    fun `S21 with Hey Jandal on loads at default precision for typed messages too, and a change of the switch waits`() = runTest {
+        s21 { false }
+        var on = true
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector) { on }
+        engine.float32KillGuardSurvivalOverrideMs = 3_600_000L
+
+        for (config in listOf(testConfig(), testConfig().copy(spokenRequest = true))) {
+            val load = mark()
+            engine.initialize(config) // the first load of the process, then a load after a release
+            val ready = readyLineSince(load)
+            assertTrue(ready.contains("activation=DEFAULT"), ready)
+            assertTrue(ready.contains(if (config.spokenRequest) "reason=SPOKEN_REQUEST" else "reason=HEY_JANDAL_ON"), ready)
+            assertTrue(engine.isReducedPrecisionLoad)
+            val typed = mark()
+            engine.initialize(testConfig())
+            assertTrue(eventsSince(typed).none { "stage=READY" in it }, "a typed message keeps the model")
+            if (!config.spokenRequest) releaseAndAwait(engine)
+        }
+
+        on = false // the loaded model stays, and the next load is exact
+        val switchedOff = mark()
+        engine.initialize(testConfig())
+        assertTrue(eventsSince(switchedOff).none { "stage=READY" in it })
+        releaseAndAwait(engine)
+        val exact = mark()
+        engine.initialize(testConfig())
+        assertTrue(readyLineSince(exact).contains("activation=FLOAT32"))
+
+        on = true // the loaded exact model stays until the next load
+        val kept = mark()
+        engine.initialize(testConfig())
+        assertTrue(eventsSince(kept).none { "stage=READY" in it })
+        releaseAndAwait(engine)
+        val next = mark()
+        engine.initialize(testConfig())
+        assertTrue(readyLineSince(next).contains("reason=HEY_JANDAL_ON"))
+    }
+
+    @Test
+    fun `a spoken request on a phone with 12 GB or more loads at FLOAT32`() = runTest {
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector) { true } // Hey Jandal on
+        val mark = mark()
+        engine.initialize(testConfig().copy(spokenRequest = true))
+        assertTrue(readyLineSince(mark).contains("activation=FLOAT32"))
     }
 
     @Test

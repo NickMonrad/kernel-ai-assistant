@@ -69,15 +69,19 @@ class UserProfileRepository @Inject constructor(
     /**
      * Save [text] as the user profile. Trims to [maxLength] if needed.
      * Attempts LLM-based extraction (#374 Phase 2b) first; falls back to heuristic regex
-     * if the inference engine is not ready. The parsed YAML is logged to logcat (tag KernelAI)
+     * if the inference engine is not ready. If the model is not asked because it runs at default precision (#3299), no
+     * structure is stored: the parser can drop part of a sentence, and callers use the text without a structure.
+     * The parsed YAML is logged to logcat (tag KernelAI)
      * so device testing can validate output via `adb logcat -s KernelAI`.
      * Pass an empty string to effectively clear the profile content.
      */
     suspend fun save(text: String) {
         val trimmed = text.take(maxLength)
         val removalsAtStart = ProfileRemovals.count()
-        val parsed = extractionUseCase.extract(trimmed)
-            ?: UserProfileParser.parse(trimmed).also { fallback ->
+        val extracted = extractionUseCase.extract(trimmed)
+        val textOnly = extracted == null && extractionUseCase.isSkippedForPrecision
+        val parsed = extracted
+            ?: if (textOnly) UserProfileYaml() else UserProfileParser.parse(trimmed).also { fallback ->
                 Log.d(
                     "KernelAI",
                     if (DebugVerboseLog.active()) "Profile regex fallback:\n${fallback.toYaml()}"
@@ -89,7 +93,7 @@ class UserProfileRepository @Inject constructor(
             val removals = ProfileRemovals.count()
             val removed = ProfileRemovals.since(removalsAtStart)
             val kept = if (removed.isEmpty()) trimmed else ProfileText.withoutLike(trimmed, removed)
-            val structure = if (kept == trimmed) parsed else UserProfileParser.parse(kept)
+            val structure = if (textOnly || kept == trimmed) parsed else UserProfileParser.parse(kept)
             dao.upsert(
                 UserProfileEntity(
                     profileText = kept,
@@ -108,7 +112,8 @@ class UserProfileRepository @Inject constructor(
         val trimmed = text.take(maxLength)
         // Keeps an existing structure, so an LLM-quality one is not downgraded while extraction runs. The kept structuredJson
         // can go stale if extraction never finishes: the new text is then saved with the old structure until the next save.
-        val structured = dao.get()?.structuredJson
+        // [save] stores none at default precision (#3299), so the old one goes here too.
+        val structured = if (extractionUseCase.isSkippedForPrecision) null else dao.get()?.structuredJson
             ?: UserProfileParser.parse(trimmed).takeIf { !it.isEmpty() }?.toJson()
         dao.upsert(
             UserProfileEntity(

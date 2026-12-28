@@ -150,6 +150,8 @@ enum class PersonaMode {
  *   When false, the `thought` channel is omitted from [ConversationConfig], preventing the
  *   model from generating reasoning tokens — saving compute time and context window space.
  * @param toolProvider Optional [ToolProvider] wrapping a [ToolSet] for native SDK tool calling.
+ * @param spokenRequest This load starts because of a spoken request. On 8 GB phones it then runs at default precision
+ *   (#3299, see [reducedPrecisionReason]). It has no effect on an engine that is already loaded.
  */
 data class ModelConfig(
     val modelPath: String,
@@ -162,4 +164,5 @@ data class ModelConfig(
     val thinkingEnabled: Boolean = true,
     val speculativeDecodingEnabled: Boolean = true,
     val toolProvider: ToolProvider? = null,
+    val spokenRequest: Boolean = false,
 )

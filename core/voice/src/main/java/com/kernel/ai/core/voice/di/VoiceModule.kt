@@ -1,5 +1,6 @@
 package com.kernel.ai.core.voice.di
 
+import com.kernel.ai.core.inference.HeyJandalSwitch
 import com.kernel.ai.core.voice.FallbackVoiceOutputController
 import com.kernel.ai.core.voice.SelectableVoiceInputController
 import com.kernel.ai.core.voice.StartListeningCuePlayer
@@ -8,11 +9,14 @@ import com.kernel.ai.core.voice.ToneStartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.WakeWordDetector
+import com.kernel.ai.core.voice.WakeWordPreferences
 import dagger.Binds
 import dagger.Module
+import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -62,4 +66,11 @@ abstract class VoiceModule {
     abstract fun bindWakeWordDetector(
         impl: OnnxWakeWordDetector,
     ): WakeWordDetector
+
+    companion object {
+        /** The stored switch. The first read waits for the file, so a load at a cold start sees the user's choice (#3299). */
+        @Provides
+        fun provideHeyJandalSwitch(preferences: WakeWordPreferences): HeyJandalSwitch =
+            HeyJandalSwitch { preferences.heyJandalEnabled.first() }
+    }
 }

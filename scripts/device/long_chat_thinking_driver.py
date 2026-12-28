@@ -49,10 +49,12 @@ TOKEN = uuid.uuid4().hex
 LOG_TAGS = ["KernelAI:*", "KernelOOM:*", "LiteRtInferenceEngine:*", "NativeIntentHandler:*", "RagRepository:*"]
 # A blank first pass logs `turn_context ... blank=true` and then retries, so only a non-blank turn_context (or a terminal
 # failure) ends the turn. Sending earlier would cancel the retry: the intent path cancels any in-flight generation.
-TURN_DONE = re.compile(r"turn_context (?!.*blank=true)|retry also produced 0 tokens|Generation error")
+# llm_tools_assistant_reply is not in the list: the app logs it just before turn_context, so the native count would be lost.
+TURN_DONE = re.compile(r"turn_context (?!.*blank=true)|retry also produced 0 tokens|no retry, showing |"
+                       r"Deterministic NZ answer served locally|Generation error")
 NATIVE = re.compile(r"turn_context native_tokens=(\d+)")
 KEEP = re.compile(
-    r"turn_context|blank_response_guard|Generation complete|TTFT \(|thinking_off_for_pass|thinking_budget_exceeded|thinking_wallclock_exceeded|thinking_trace|watchdog_no_callback|thinking cut|"
+    r"turn_context|blank_response_guard|Generation complete|TTFT \(|thinking_off_for_pass|thinking_plan |thinking_cap |thinking_budget_exceeded|thinking_wallclock_exceeded|thinking_trace|watchdog_no_callback|thinking cut|"
     r"generation_retry|Generation error|proactive|history_replay|CONV_REBUILD|LiteRT benchmark|Thinking tokens|"
     r"event_seq: tool_call|NativeIntentHandler\.handle|SaveMemorySkill|rag_trace"
 )
@@ -265,6 +267,9 @@ def send_turn(text, dump, tap, sleep=time.sleep, polls=SEND_RETRY_POLLS, log=pri
     raise RuntimeError("Send did not take the message after two taps; stopping (possible app bug, see the dump)")
 
 
+TYPE_PIECE = 250
+
+
 def type_follow_up(serial, text):
     """Types [text] into the open chat's composer and taps Send. Text must be ASCII without quotes. Returns the taps."""
     require_focus(serial, "composer tap")
@@ -277,14 +282,33 @@ def type_follow_up(serial, text):
     adb(serial, "shell", "input", "tap", str(fields[-1]["center"][0]), str(fields[-1]["center"][1]))
     time.sleep(1)
     require_focus(serial, "typing")
-    adb(serial, "shell", "input", "text", text.replace(" ", "%s"))
-    time.sleep(1)
+    for attempt in range(3):  # the first letters can get lost while the keyboard opens: read the text back before sending
+        if attempt:
+            adb(serial, "shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_A")
+            adb(serial, "shell", "input", "keyevent", "KEYCODE_DEL")
+        # `input text` cuts a long text short (536 of 2,050 digits on an S23U), so long texts go in pieces.
+        for start in range(0, len(text), TYPE_PIECE):
+            adb(serial, "shell", "input", "text", shlex.quote(text[start:start + TYPE_PIECE].replace(" ", "%s")))
+            if len(text) > TYPE_PIECE:
+                require_focus(serial, "typing the next piece")
+        time.sleep(1 if len(text) <= TYPE_PIECE else 3)
+        typed = dump_nodes(serial)
+        if typed is not None and composer_text(typed) == _norm(text):
+            break
+        require_focus(serial, "typing again")
+    else:
+        raise RuntimeError("the composer does not hold the text after three tries; nothing sent")
 
     def tap(center):
         require_focus(serial, "send tap")
         adb(serial, "shell", "input", "tap", str(center[0]), str(center[1]))
 
     return send_turn(text, lambda: dump_nodes(serial), tap, log=lambda m: print(f"  {m}", flush=True))
+
+
+def app_answered(log):
+    """The app gave a fixed reply of its own (a code that is not saved): routed, but no route line and no model."""
+    return "stage=route_done" in log and not re.search(r"ADB_ROUTE_DECISION|ADB_MODEL_STATE|llm_tools_route|Generation complete", log)
 
 
 def wait_turn(serial, timeout, no_generation_after=None):
@@ -296,6 +320,8 @@ def wait_turn(serial, timeout, no_generation_after=None):
         time.sleep(15)
         log = adb(serial, "logcat", "-d", "-s", *LOG_TAGS, timeout=120)
         if TURN_DONE.search(log):
+            break
+        if time.time() - start > 45 and app_answered(log):
             break
         if no_generation_after and time.time() - start > no_generation_after and not re.search(r"turn_context|Generation complete", log):
             break
@@ -1212,7 +1238,9 @@ def run_recall(args, serial):
                 if not focus_ok:
                     print(f"last exit reason: {last_exit_reason(serial)}", flush=True)
                     raise RuntimeError(f"focus left Jandal after turn {turn}; stopped (no tap made)")
-                if not f["generation_logged"]:
+                if not f["generation_logged"] and app_answered(log) and kind != "probe":
+                    print(f"turn {turn}: the app answered by itself, without the model; going on", flush=True)
+                elif not f["generation_logged"]:
                     raise RuntimeError(f"no generation logged for turn {turn} within {args.no_generation_after}s")
     except Exception as e:  # the score is written even after an abort
         error = f"{type(e).__name__}: {e}"
