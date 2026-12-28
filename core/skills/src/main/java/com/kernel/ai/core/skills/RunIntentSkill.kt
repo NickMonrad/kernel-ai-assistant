@@ -30,6 +30,22 @@ class RunIntentSkill @Inject constructor(
     companion object {
         internal const val GET_DATE_DIFF_PARAMETER_HELP =
             "target_date (required YYYY-MM-DD), from_date? (earlier YYYY-MM-DD)"
+
+        /**
+         * Real intent names for the native declaration (#2879). The full catalogue only arrives through load_skill, so
+         * without some names in the prompt the model makes them up (toggle_flashlight, calc, access_internet). One set
+         * per everyday action; create_calendar_event, bulk_add_to_list and get_date_diff are named in the declaration already.
+         * A note in brackets tells near neighbours apart. calculate_arithmetic is left out on purpose: the smaller model took it,
+         * without a sum, for a request for an app. The router takes most sums, and load_skill still lists it.
+         * open_app comes first, because that model also took the first name, then the flashlight, for a request for an app.
+         */
+        internal const val COMMON_INTENT_NAMES =
+            "open_app (any app, by app_name), toggle_flashlight_on, toggle_flashlight_off, toggle_wifi (this phone's own connection), " +
+                "toggle_hotspot (share this phone's internet), toggle_bluetooth, toggle_dnd_on, " +
+                "toggle_dnd_off, set_volume, set_brightness, navigate_to, find_nearby, make_call, send_sms, " +
+                "send_email, set_alarm, set_timer, add_reminder, play_media, play_media_album, pause_media, add_to_list, " +
+                "get_list_items, create_note"
+
         private val MODEL_ACTION_CATEGORIES = listOf(
             RunIntentModelCategory("FLASHLIGHT", listOf(
                 RunIntentModelAction("toggle_flashlight_on", ""),
