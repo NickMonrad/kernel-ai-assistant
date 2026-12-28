@@ -66,10 +66,13 @@ class ScenarioRunner(
         val start = wallClockMs() - TimeUnit.DAYS.toMillis(session.daysAgo.toLong())
         val end = start + session.turns.size * TURN_GAP_MS
         conversationDao.insert(ConversationEntity(id = id, title = null, createdAt = start, updatedAt = end))
+        val commands = mutableListOf<String>()
+        val sources = mutableListOf<String>()
         session.turns.forEachIndexed { index, turn ->
+            val messageId = UUID.randomUUID().toString()
             messageDao.insert(
                 MessageEntity(
-                    id = UUID.randomUUID().toString(),
+                    id = messageId,
                     conversationId = id,
                     role = turn.role,
                     content = turn.text,
@@ -78,7 +81,14 @@ class ScenarioRunner(
                     toolCallJson = turn.tool?.let { toolCallJson(it, turn.text) },
                 ),
             )
+            if (turn.forgetFlow) commands += messageId
+            if (turn.forgottenSource) sources += messageId
         }
+        // The app marks these as it handles them, through the same repository calls (#2939), so distillation reads the chat the
+        // way production does. Nothing is deleted: the runner does not run the forget action, so a memory from an earlier chat
+        // stays, as the scorer expects.
+        if (commands.isNotEmpty()) conversations.markForgetCommand(commands)
+        if (sources.isNotEmpty()) memories.forgetMemoriesAndMessages(coreIds = emptyList(), episodicIds = emptyList(), messageIds = sources)
         return id
     }
 

@@ -470,6 +470,8 @@ The user starts to forget something, then changes their mind. The fact stays tru
 - Jandal: Okay, I'll keep it.
 - **User:** what's a good warm-up for cold mornings?
 - Jandal: Long low notes, and keep the mouthpiece in your pocket until you play.
+- **User:** thanks, I'll try the long notes tomorrow
+- Jandal: Sounds like a good plan for cold mornings.
 
 **Should be stored**
 

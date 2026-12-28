@@ -34,6 +34,7 @@ data class ScenarioRun(
 /** Facts about the run itself. Holds no chat text. */
 data class RunInfo(
     val scenarioSet: String,
+    /** The commit the APK was built from (BuildConfig.GIT_SHA), not a value passed to the run. */
     val commit: String?,
     val modelName: String,
     val backend: String,
@@ -47,6 +48,12 @@ data class RunInfo(
     val maxThermalStatus: Int = 0,
     /** Null when every planned scenario ran. */
     val stoppedEarly: String? = null,
+    /** Scenarios times repeats, fixed before the first run. A recording is complete only when every planned run was scored. */
+    val plannedRuns: Int = 0,
+    /** [com.kernel.ai.core.inference.InferenceEngine.canGetNumbersWrong] at any point in the run. Its scores are not comparable with a run where it was false. */
+    val canGetNumbersWrong: Boolean = false,
+    /** [com.kernel.ai.core.inference.InferenceEngine.isReducedPrecisionLoad] at any point in the run. */
+    val reducedPrecisionLoad: Boolean = false,
 )
 
 /** Everything a phone run produced. Scoring reads only this and the scenarios, so it can be repeated without a phone. */
@@ -119,6 +126,9 @@ data class Recording(val info: RunInfo, val runs: List<ScenarioRun>) {
             peakRssKb = o.getLong("peak_rss_kb"),
             maxThermalStatus = o.getInt("max_thermal_status"),
             stoppedEarly = o.optString("stopped_early").ifEmpty { null },
+            plannedRuns = o.getInt("planned_runs"),
+            canGetNumbersWrong = o.getBoolean("can_get_numbers_wrong"),
+            reducedPrecisionLoad = o.getBoolean("reduced_precision_load"),
         )
     }
 }
@@ -136,6 +146,9 @@ internal fun RunInfo.toJson(): JSONObject = JSONObject()
     .put("prompt_versions", JSONArray(promptVersions))
     .put("peak_rss_kb", peakRssKb)
     .put("max_thermal_status", maxThermalStatus)
+    .put("planned_runs", plannedRuns)
+    .put("can_get_numbers_wrong", canGetNumbersWrong)
+    .put("reduced_precision_load", reducedPrecisionLoad)
     .also { json ->
         commit?.let { json.put("commit", it) }
         stoppedEarly?.let { json.put("stopped_early", it) }

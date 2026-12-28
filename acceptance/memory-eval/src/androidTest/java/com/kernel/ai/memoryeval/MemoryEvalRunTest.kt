@@ -32,7 +32,8 @@ import java.time.Instant
  * run finishes. The scores are in report.json and never fail the test: a weak model is a result, not a broken harness.
  *
  * Arguments (`-e name value`): `set` fast (default) or all; `scenarios` a comma list of ids instead of a set; `model`
- * gemma_4_e4b or gemma_4_e2b (default: E4B when its file is there); `repeats` 1 to 5 (default 1); `commit` the tested SHA.
+ * gemma_4_e4b or gemma_4_e2b (default: E4B when its file is there); `repeats` 1 to 5 (default 1). The commit is the one the
+ * APK was built from (BuildConfig.GIT_SHA), so a run cannot claim a commit it was not built from.
  */
 @RunWith(AndroidJUnit4::class)
 class MemoryEvalRunTest {
@@ -97,7 +98,7 @@ class MemoryEvalRunTest {
             )
             var info = RunInfo(
                 scenarioSet = all.set,
-                commit = args.getString("commit"),
+                commit = BuildConfig.GIT_SHA,
                 modelName = model.displayName,
                 backend = checkNotNull(realEngine.activeBackend.value) { "The engine reports no backend" }.name,
                 contextTokens = realEngine.resolvedMaxTokens.value,
@@ -105,6 +106,9 @@ class MemoryEvalRunTest {
                 androidApi = Build.VERSION.SDK_INT,
                 hardwareTier = app.hardwareProfileDetector().profile.tier.name,
                 startedAt = Instant.now().toString(),
+                plannedRuns = planned.size * repeats,
+                canGetNumbersWrong = realEngine.canGetNumbersWrong,
+                reducedPrecisionLoad = realEngine.isReducedPrecisionLoad,
             )
             val folder = File(checkNotNull(context.getExternalFilesDir("memory-eval")), info.startedAt.replace(':', '-'))
             check(folder.mkdirs()) { "Could not create $folder" }
@@ -122,6 +126,9 @@ class MemoryEvalRunTest {
                     Log.i(TAG, "memory_eval ${index + 1}/${work.size} ${scenario.id} repeat=$repeat")
                 }
                 info = info.copy(
+                    // Either precision seen at any point in the run counts: the run is only comparable with runs that had none.
+                    canGetNumbersWrong = info.canGetNumbersWrong || realEngine.canGetNumbersWrong,
+                    reducedPrecisionLoad = info.reducedPrecisionLoad || realEngine.isReducedPrecisionLoad,
                     promptVersions = engine.promptVersions,
                     peakRssKb = peakRssKb(),
                     maxThermalStatus = maxOf(info.maxThermalStatus, app.thermalStatusSource().status.value),

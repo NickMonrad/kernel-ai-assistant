@@ -11,6 +11,8 @@ Measures how well Jandal learns, updates and recalls facts about the user (#1813
 
 **State:** the 22 scenarios are drafts for the owner to review. The issue asks for at least 40. The runner has compiled but has not yet run on a phone. It runs distillation only: nothing asks the recall questions through the real chat yet, though the scorer can already score such answers.
 
+**Hey Jandal:** S21 results cover Hey Jandal off only. With Hey Jandal on, the engine loads at reduced precision (`reduced_precision_load` in `report.json`), so an S21 run with it on is not comparable with one without. Do not read an S21 result as how Jandal behaves with Hey Jandal on.
+
 ## Run it on a phone
 
 Time once the models are on the phone, worked out from the code and not yet measured:
@@ -59,12 +61,14 @@ done
 ```bash
 adb -s $SERIAL shell am force-stop ai.jandal.assistant.debug
 adb -s $SERIAL shell am instrument -w -e class com.kernel.ai.memoryeval.MemoryEvalRunTest \
-  -e set fast -e commit $(git rev-parse HEAD) $APP.test/androidx.test.runner.AndroidJUnitRunner
+  -e set fast $APP.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Options, each as `-e name value`: `set` is `fast` or `all`; `scenarios` is a comma list of ids to run instead of a set; `model` is `gemma_4_e4b` or `gemma_4_e2b`; `repeats` is 1 to 5. Progress: `adb -s $SERIAL logcat -s KernelAI | grep memory_eval`.
 
-`OK (1 test)` means the run finished. It says nothing about the scores. A run that stops early keeps what it had.
+The commit is not an argument. The run records `BuildConfig.GIT_SHA`, the commit the APK was built from. Build from a clean checkout: a tree with uncommitted changes gives `<sha>-dirty`, which the evidence step refuses.
+
+`OK (1 test)` means the run finished. It says nothing about the scores. A run that stops early (killed, too hot for 15 minutes, or a run that was not scored) keeps what it had, with `complete: false` in the evidence. The planned run count is fixed before the first run, so a killed run shows how many of its planned runs it finished.
 
 **5. Fetch the results and clean up.** Uninstalling frees the space and removes only this app.
 
@@ -81,7 +85,7 @@ MEMORY_EVAL_RECORDING=$HOME/memory-eval-results/<run>/recording.json \
   ./gradlew :acceptance:memory-eval:testDebugUnitTest --tests '*ReportTest' --rerun
 ```
 
-**6. Make the evidence record**, then publish it only when asked ([`test-evidence-workflow.md`](../../.docs/agents/test-evidence-workflow.md)).
+**6. Make the evidence record**, then publish it only when asked ([`test-evidence-workflow.md`](../../.docs/agents/test-evidence-workflow.md)). An incomplete run (`runs` below the planned count, or any run not scored) is refused. `--allow-incomplete` records it with `complete: false`, and that record is never a baseline or a pass.
 
 ```bash
 python3 scripts/memory_eval.py evidence --report <run>/report.json --device s23u \
@@ -94,8 +98,8 @@ Three numbers decide: the **false replacement rate**, the **made-up rate**, and 
 
 The model samples at temperature 1.0, as it does in the app, so two runs of the same code differ and one higher number proves nothing.
 
-1. **Baseline:** the full set with `repeats 5`, on the code before the change. Compare only runs from the same phone, model and scenario set.
-2. **Quick check:** the fast set with `repeats 3`, before merging any change to memory extraction or retrieval. Compare each scenario with the same scenario in the baseline's `report.json`. If none of the three problems shows up more often, the check passes.
+1. **Baseline:** the full set with `repeats 5`, on the code before the change. Compare only runs from the same phone, model, scenario set and precision: the same `can_get_numbers_wrong` and `reduced_precision_load`. A run that is not complete cannot be a baseline.
+2. **Quick check:** the fast set with `repeats 3`, before merging any change to memory extraction or retrieval. Compare each scenario with the same scenario in the baseline's `report.json`. If none of the three problems shows up more often, the check passes. A run that is not complete cannot pass the check.
 3. **If one does**, run the full set with `repeats 5` and compare the three numbers with the baseline.
 4. **Read every row behind a number that rose again**: the made-up rows, the lost facts, the restored ones. Leave out the scorer's own mistakes, such as a fair rewording called made up, and fix the word list.
 
@@ -103,7 +107,7 @@ The model samples at temperature 1.0, as it does in the app, so two runs of the 
 
 ## What is measured
 
-The runner writes each chat to its own database and calls the app's `EpisodicDistillationUseCase`, with the app's prompts, filters and default model settings. It notes the memories before and after each chat. The scorer works from that difference, so it will also work once distillation can update or replace memories (#1817).
+The runner writes each chat to the evaluation app's database, clearing it before each scenario, and calls the app's `EpisodicDistillationUseCase`, with the app's prompts, filters (`UnaskedSecretsFilter`, `StoredRequestTurns`) and default model settings. It notes the memories before and after each chat. The scorer works from that difference, so it will also work once distillation can update or replace memories (#1817).
 
 | Number | Meaning |
 |---|---|
@@ -125,7 +129,8 @@ A rate is empty when there was nothing to measure. A scenario whose distillation
 
 - Distillation only adds, so it cannot make a false replacement and it always leaves replaced facts stale.
 - It reads only the user's turns (#1823), so facts that Jandal said and the user confirmed are missed until #1824.
-- The runner replays a forget request as a chat but does not run the forget action, so the old memory stays. Only a memory written in or after that chat counts against it. The open PR #2971 keeps those turns out of distillation; the tool replies it looks for are already in the scenarios.
+- The runner replays a forget request as a chat but does not run the forget action, so the old memory stays. Only a memory written in or after that chat counts against it.
+- Forget turns are marked as the app marks them (#2939): the request, its replies and the yes or no are commands, and a fact stated in the same chat as a confirmed forget is marked forgotten. Distillation then reads only the model-facing turns, as in production. Nothing is deleted, because the runner runs no forget.
 
 ## How a match is decided, and where that is weak
 

@@ -1867,6 +1867,9 @@
         "scenario_set",
         "prompt_versions",
         "complete",
+        "planned_runs",
+        "can_get_numbers_wrong",
+        "reduced_precision_load",
         "extraction",
         "recall",
         "by_category"
@@ -1925,6 +1928,16 @@
           }
         },
         "complete": {
+          "type": "boolean"
+        },
+        "planned_runs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "can_get_numbers_wrong": {
+          "type": "boolean"
+        },
+        "reduced_precision_load": {
           "type": "boolean"
         },
         "extraction": {

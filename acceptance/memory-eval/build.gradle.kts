@@ -4,6 +4,19 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+/**
+ * The commit this APK is built from. "-dirty" marks uncommitted changes, so the evidence step refuses a run from such a build.
+ * The run records this value (RunInfo.commit), so the report names the code it ran.
+ */
+val memoryEvalGitSha: String by lazy {
+    fun git(vararg args: String) = providers.exec {
+        commandLine("git", *args)
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+    val head = git("rev-parse", "HEAD").ifEmpty { "unknown" }
+    if (git("status", "--porcelain").isNotEmpty()) "$head-dirty" else head
+}
+
 android {
     namespace = "com.kernel.ai.memoryeval"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -16,6 +29,7 @@ android {
         versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = "0.1.0-memoryeval"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "GIT_SHA", "\"$memoryEvalGitSha\"")
     }
 
     buildFeatures {

@@ -31,10 +31,17 @@ data class ScenarioSet(val set: String, val scenarios: List<Scenario>) {
             questions = o.getJSONArray("questions").objects().map(::question),
         )
 
-        private fun turn(o: JSONObject): Turn = if (o.has("user")) {
-            Turn("user", o.getString("user"), null)
-        } else {
-            Turn("assistant", o.getString("jandal"), o.optString("tool").ifEmpty { null })
+        private fun turn(o: JSONObject): Turn {
+            // "forget": the app marks this turn as a forget command as it runs (#2939). "forgotten_source": a confirmed forget
+            // in the same chat marks this user message as forgotten (#2939). Only a user turn can state a fact.
+            val forgetFlow = o.optBoolean("forget")
+            val forgottenSource = o.optBoolean("forgotten_source")
+            require(!forgottenSource || o.has("user")) { "Only a user turn can be a forgotten source" }
+            return if (o.has("user")) {
+                Turn("user", o.getString("user"), null, forgetFlow, forgottenSource)
+            } else {
+                Turn("assistant", o.getString("jandal"), o.optString("tool").ifEmpty { null }, forgetFlow)
+            }
         }
 
         private fun fact(o: JSONObject): Fact {
@@ -105,7 +112,15 @@ data class Scenario(
 
 data class Session(val daysAgo: Int, val turns: List<Turn>)
 
-data class Turn(val role: String, val text: String, val tool: String?)
+data class Turn(
+    val role: String,
+    val text: String,
+    val tool: String?,
+    /** A forget-flow turn: the app marks it a command, so distillation never reads it. */
+    val forgetFlow: Boolean = false,
+    /** A same-chat message that stated a fact a confirmed forget removes: the app marks it forgotten. */
+    val forgottenSource: Boolean = false,
+)
 
 /**
  * Something true about the user. [saidIn] is the chat (from 1) that states it, or 0 for a saved memory. From chat [endsIn]

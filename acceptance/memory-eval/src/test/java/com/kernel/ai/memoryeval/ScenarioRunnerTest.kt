@@ -7,6 +7,7 @@ import com.kernel.ai.core.memory.dao.ConversationDao
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.entity.ConversationEntity
+import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.ConversationRepository
@@ -78,6 +79,7 @@ class ScenarioRunnerTest {
     private val conversations = mockk<ConversationRepository> {
         every { observeConversations() } returns flowOf(emptyList())
         coJustRun { deleteOrphanEpisodicMemories() }
+        coJustRun { markForgetCommand(any()) }
     }
 
     private fun runnerWith(vararg outcomes: OneShotOutcome): Pair<ScenarioRunner, InferenceEngine> {
@@ -114,6 +116,36 @@ class ScenarioRunnerTest {
         assertEquals(emptyList<String>(), ExtractionScorer.score(scenario, run).failures)
 
         coVerify(exactly = 1) { real.generateOnceOutcome(match { "User: we adopted another dog" in it }, any(), false, false) }
+    }
+
+    @Test
+    fun `forget turns are marked as the app marks them, and a same-chat source is forgotten`() = runTest {
+        val forget = ScenarioSet.parse(File("src/main/assets/${ScenarioSet.ASSET}").readText())
+            .scenarios.first { it.id == "forget-in-same-chat" }
+        val (runner, _) = runnerWith(OneShotOutcome.Completed(""))
+        runner.run(forget, repeat = 1)
+        // The two forget-flow turns (the request and its reply) are commands; nothing else is.
+        coVerify(exactly = 1) { conversations.markForgetCommand(match { it.size == 2 }) }
+        // The fact stated in this chat is the one source. Nothing is deleted: no memory exists yet and the runner runs no forget.
+        coVerify(exactly = 1) {
+            memories.forgetMemoriesAndMessages(
+                coreIds = emptyList(), episodicIds = emptyList(), messageIds = match { it.size == 1 }, profile = any(), undo = any(),
+            )
+        }
+    }
+
+    @Test
+    fun `clear really deletes the chats, their memories and the saved memories`() = runTest {
+        val chat = ConversationEntity(id = "old-chat", title = null, createdAt = 0, updatedAt = 0)
+        every { conversations.observeConversations() } returns flowOf(listOf(chat))
+        coJustRun { conversations.deleteConversation(any()) }
+        val saved = mockk<CoreMemoryEntity> { every { source } returns "user" }
+        coEvery { memories.getAllCoreMemories() } returns listOf(saved)
+        val (runner, _) = runnerWith()
+        runner.clear()
+        coVerify(exactly = 1) { conversations.deleteConversation(chat) }
+        coVerify(exactly = 1) { conversations.deleteOrphanEpisodicMemories() }
+        coVerify(exactly = 1) { memories.deleteAllCoreMemoriesBySource("user") }
     }
 
     @Test

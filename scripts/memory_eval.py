@@ -140,14 +140,42 @@ def _device(alias: str, android_device: str, android_api: int) -> dict:
     raise ValueError(f"unknown device '{alias}'")
 
 
-def build_evidence(report: dict, *, device: str, commit: str, branch: str, pr: int | None, totals_only: bool) -> dict:
-    """An evidence record for [report]. With totals_only it reads nothing but the run info and the totals."""
+def is_complete(info: dict, totals: dict) -> bool:
+    """True only when every planned run ran and was scored. A killed run or a run with an unscored one is not complete."""
+    return (
+        "stopped_early" not in info
+        and totals["runs"] == info["planned_runs"]
+        and totals["scored"] == info["planned_runs"]
+    )
+
+
+def build_evidence(
+    report: dict,
+    *,
+    device: str,
+    commit: str,
+    branch: str,
+    pr: int | None,
+    totals_only: bool,
+    allow_incomplete: bool = False,
+) -> dict:
+    """An evidence record for [report]. With totals_only it reads nothing but the run info and the totals.
+
+    An incomplete run (killed, stopped by heat, or with a run that was not scored) is refused unless allow_incomplete is set.
+    Such a record says complete: false, and an incomplete run is never a baseline or a pass for the memory check.
+    """
     info, totals = report["info"], report["totals"]
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("commit must be the full 40-character SHA; a '-dirty' build is refused")
     recorded = info.get("commit")
     if recorded and recorded != commit:
         raise ValueError(f"the run recorded commit {recorded}, not {commit}")
-    if not re.fullmatch(r"[0-9a-f]{40}", commit):
-        raise ValueError("commit must be the full 40-character SHA")
+    complete = is_complete(info, totals)
+    if not complete and not allow_incomplete:
+        raise ValueError(
+            f"the run is incomplete: {totals['runs']} of {info['planned_runs']} planned runs, {totals['scored']} scored. "
+            "An incomplete run cannot be a baseline or pass the check; pass --allow-incomplete to record it anyway"
+        )
     if not totals_only:
         errors = committed_set_errors(info["scenario_set"], [s["id"] for s in report["scenarios"]])
         if errors:
@@ -191,8 +219,12 @@ def build_evidence(report: dict, *, device: str, commit: str, branch: str, pr: i
             "context_tokens": info["context_tokens"],
             "peak_rss_kb": info["peak_rss_kb"],
             "max_thermal_status": info["max_thermal_status"],
-            "complete": "stopped_early" not in info,
+            "complete": complete,
+            "planned_runs": info["planned_runs"],
             "scored": totals["scored"],
+            # Precision is part of what a comparison needs: S21 results cover Hey Jandal off only (see the how-to).
+            "can_get_numbers_wrong": info["can_get_numbers_wrong"],
+            "reduced_precision_load": info["reduced_precision_load"],
             **numbers,
         },
     }
@@ -210,6 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     evidence.add_argument("--branch", required=True)
     evidence.add_argument("--pr", type=int)
     evidence.add_argument("--totals-only", action="store_true", help="private real-chat set: numbers only, no cases")
+    evidence.add_argument("--allow-incomplete", action="store_true", help="record a killed or partly scored run as complete: false")
     evidence.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
 
@@ -226,6 +259,7 @@ def main(argv: list[str] | None = None) -> int:
         record = build_evidence(
             json.loads(args.report.read_text(encoding="utf-8")),
             device=args.device, commit=args.commit, branch=args.branch, pr=args.pr, totals_only=args.totals_only,
+            allow_incomplete=args.allow_incomplete,
         )
     except ValueError as error:
         print(f"ERROR: {error}", file=sys.stderr)

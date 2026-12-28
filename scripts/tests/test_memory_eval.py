@@ -37,6 +37,7 @@ REPORT = {
         "scenario_set": "draft-2", "commit": COMMIT, "model": "Gemma 4 E-4B", "backend": "GPU", "context_tokens": 7000,
         "android_device": "SM-S918B", "android_api": 36, "hardware_tier": "FLAGSHIP",
         "started_at": "2026-12-23T01:02:03Z", "prompt_versions": ["0123456789ab"], "peak_rss_kb": 5, "max_thermal_status": 1,
+        "planned_runs": 2, "can_get_numbers_wrong": False, "reduced_precision_load": False,
     },
     "totals": {
         "runs": 2, "scored": 2, "passed": 1, "chats_distilled": 3, "chat_ms_median": 9000, "chat_ms_max": 12000,
@@ -149,6 +150,66 @@ class EvidenceTest(unittest.TestCase):
             memory_eval.build_evidence(REPORT, device="s21", commit=COMMIT, branch="dev", pr=None, totals_only=False)
         with self.assertRaisesRegex(ValueError, "recorded commit"):
             memory_eval.build_evidence(REPORT, device="s23u", commit="b" * 40, branch="dev", pr=None, totals_only=False)
+
+
+def killed_after(runs_done: int, planned: int, *, scored: int | None = None, stopped: str | None = None) -> dict:
+    """A report for a run that stopped after [runs_done] of [planned] runs, the way the phone writes it after every scenario."""
+    report = copy.deepcopy(REPORT)
+    report["info"]["planned_runs"] = planned
+    if stopped:
+        report["info"]["stopped_early"] = stopped
+    report["totals"]["runs"] = runs_done
+    report["totals"]["scored"] = runs_done if scored is None else scored
+    report["scenarios"] = (report["scenarios"] * planned)[:runs_done]
+    return report
+
+
+class CompletenessTest(unittest.TestCase):
+    schema = SCRIPTS / "testdata/test_evidence.schema.json"
+
+    def build(self, report, **kwargs):
+        return memory_eval.build_evidence(
+            report, device="s23u", commit=COMMIT, branch="dev", pr=None, totals_only=False, **kwargs)
+
+    def test_every_planned_run_scored_is_complete(self):
+        record = self.build(REPORT)
+        self.assertTrue(record["memory_eval"]["complete"])
+        self.assertEqual((2, 2), (record["memory_eval"]["planned_runs"], record["memory_eval"]["scored"]))
+
+    def test_killed_after_3_of_8_is_refused_and_never_complete(self):
+        report = killed_after(3, 8)
+        with self.assertRaisesRegex(ValueError, "3 of 8 planned runs"):
+            self.build(report)
+        record = self.build(report, allow_incomplete=True)
+        self.assertFalse(record["memory_eval"]["complete"])
+        self.assertEqual([], publisher._memory_eval_errors(record, self.schema))
+
+    def test_one_run_with_nothing_scored_is_not_complete(self):
+        report = killed_after(1, 1, scored=0)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.build(report)
+        self.assertFalse(self.build(report, allow_incomplete=True)["memory_eval"]["complete"])
+
+    def test_a_run_with_an_unscored_run_is_not_complete(self):
+        report = killed_after(2, 2, scored=1)
+        self.assertFalse(self.build(report, allow_incomplete=True)["memory_eval"]["complete"])
+
+    def test_a_run_stopped_by_heat_is_not_complete(self):
+        report = killed_after(2, 2, stopped="too hot for 15 minutes")
+        self.assertFalse(self.build(report, allow_incomplete=True)["memory_eval"]["complete"])
+
+    def test_precision_is_recorded_in_the_evidence(self):
+        report = copy.deepcopy(REPORT)
+        report["info"]["can_get_numbers_wrong"] = True
+        report["info"]["reduced_precision_load"] = True
+        record = self.build(report)
+        self.assertTrue(record["memory_eval"]["can_get_numbers_wrong"])
+        self.assertTrue(record["memory_eval"]["reduced_precision_load"])
+        self.assertEqual([], publisher._memory_eval_errors(record, self.schema))
+
+    def test_a_dirty_build_commit_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "40-character"):
+            memory_eval.build_evidence(REPORT, device="s23u", commit=COMMIT + "-dirty", branch="dev", pr=None, totals_only=False)
 
 
 class PublisherTest(unittest.TestCase):
