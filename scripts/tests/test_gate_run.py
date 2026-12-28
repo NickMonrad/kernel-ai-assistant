@@ -171,6 +171,51 @@ class ContinuityTest(unittest.TestCase):
         self.assertEqual((2, 1, 1, 1, 1), (got["asked"], got["pass"], got["wrong"], got["pass_with_saved_memory"], got["not_valid"]))
 
 
+class PermissionTest(unittest.TestCase):
+    """prepare revokes the calendar and call permissions the app had; finish grants back only those (no phone)."""
+
+    def _run(self, granted, fn):
+        perm = "".join(f"android.permission.{p}: granted=true\n" for p in granted)
+        calls = []
+
+        def fake_sh(*args, timeout=60):
+            calls.append(args)
+            if args[:2] == ("dumpsys", "package"):
+                return perm
+            return ""
+
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(gate, "OUT", out), mock.patch.object(gate, "sh", side_effect=fake_sh), \
+                mock.patch.object(gate, "cmd_data"), mock.patch.object(gate, "push_clean"), mock.patch.object(gate, "install"), \
+                mock.patch.object(gate, "cmd_profile"), mock.patch.object(gate, "cmd_check"), \
+                mock.patch.object(gate, "version", return_value=7134), mock.patch.object(gate, "media_volume", return_value=5), \
+                mock.patch.object(gate, "put_setting"), mock.patch.object(gate.time, "sleep"):
+            fn(calls, out)
+        return calls
+
+    def test_prepare_revokes_the_call_and_calendar_permissions_that_were_granted(self) -> None:
+        def do(calls, out):
+            gate.cmd_prepare(mock.Mock(clean="unused"))
+        calls = self._run(["READ_CALENDAR", "CALL_PHONE"], do)
+        revoked = [c[-1] for c in calls if c[:2] == ("pm", "revoke")]
+        self.assertEqual(sorted(revoked), ["android.permission.CALL_PHONE", "android.permission.READ_CALENDAR"])
+
+    def test_prepare_leaves_alone_a_permission_that_was_not_granted(self) -> None:
+        def do(calls, out):
+            gate.cmd_prepare(mock.Mock(clean="unused"))
+        calls = self._run([], do)
+        self.assertFalse([c for c in calls if c[:2] == ("pm", "revoke")])
+
+    def test_finish_grants_back_only_what_prepare_saved(self) -> None:
+        def do(calls, out):
+            gate.cmd_prepare(mock.Mock(clean="unused"))
+            calls.clear()
+            gate.cmd_finish(None)
+        calls = self._run(["CALL_PHONE"], do)
+        grants = [c[-1] for c in calls if c[:2] == ("pm", "grant")]
+        self.assertEqual(grants, ["android.permission.CALL_PHONE"])
+
+
 class TypingTest(unittest.TestCase):
     def type_with(self, screens):
         """Types with a composer that shows [screens] in turn after each try. Returns (sent texts, adb calls)."""

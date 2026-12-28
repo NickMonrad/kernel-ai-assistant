@@ -4,6 +4,7 @@
 The plans in docs/testing/2879-gate-run-*.md give the order. Every prompt is typed or sent as text. Made-up facts only.
 
   export ANDROID_SERIAL=<serial>
+  export GATE_WORK=<folder>                the folder for the phone copies and results (no default in the file)
   export GATE_S23U_SERIAL=<host:port>      the S23U over Wi-Fi; no default in the file, S23U runs need it
   gate_run.py check                         build, persona, thinking switch, heat, battery, focus, row counts
   gate_run.py prepare --clean <host dir>    once per phone: saves the data, loads an empty database, sets the test profile
@@ -50,7 +51,8 @@ import long_chat_thinking_driver as d  # noqa: E402
 # A = dev, B = dev with #3018 and #3021 (the cap ships off), C = B with the cap on (#3270).
 # D = dev 27 Dec with #3018 and #3279 (messages stay searchable after a save); cap off.
 BUILDS = {"7126": "A", "7127": "B", "7128": "C", "7134": "D"}
-WORK = os.path.expanduser(os.environ.get("GATE_WORK", "~/jandal-recall-2878"))
+# No default: the run stops in main() unless GATE_WORK (or GATE_OUT) is set.
+WORK = os.path.expanduser(os.environ.get("GATE_WORK", ""))
 BOX = "files/gate"
 CAP, CAP_BUDGET, CLOCK_SETTING = "pr2884_thinking_cap", "pr2884_thinking_cap_budget", "pr2419_thinking_wallclock_ms"
 BILL = ("Three friends share a bill of 187.40 dollars. Ana pays twice what Ben pays, and Cam pays 12 dollars less than Ana. "
@@ -395,7 +397,7 @@ def after_prompt(pid):
     """Undo what a prompt may leave behind."""
     if pid in (5, 6, 20):
         sh("input", "keyevent", "127")  # media pause
-    if pid == 14:
+    if pid in (14, 23, 31):  # the torch prompts: 14 and the two light prompts that switch it on
         front()
         d.require_focus(serial, "torch off")
         # Quick Actions, answered by the router, not the model
@@ -659,7 +661,7 @@ def cmd_prepare(a):
         raise SystemExit(f"{state_file()} exists: this phone is prepared already. Run finish first.")
     perm = sh("dumpsys", "package", d.PACKAGE)
     state = {"version": version(), "volume": media_volume(),
-             "granted": [p for p in ("READ_CALENDAR", "WRITE_CALENDAR") if f"android.permission.{p}: granted=true" in perm]}
+             "granted": [p for p in ("READ_CALENDAR", "WRITE_CALENDAR", "CALL_PHONE") if f"android.permission.{p}: granted=true" in perm]}
     say(f"before: {state}")
     cmd_data(argparse.Namespace(action="save", name="start"))
     with open(state_file(), "w", encoding="utf8") as fh:
@@ -951,7 +953,7 @@ def cmd_check(_):
         if "gemma" in ln.lower():
             say("model file: " + " ".join(ln.split()[4:]))
     perm = sh("dumpsys", "package", d.PACKAGE)
-    for p in ("READ_CALENDAR", "WRITE_CALENDAR"):
+    for p in ("READ_CALENDAR", "WRITE_CALENDAR", "CALL_PHONE"):
         m = re.search(p + r": granted=(\w+)", perm)
         say(f"{p} granted={m.group(1) if m else 'unknown'}")
     torch_check()
@@ -1014,6 +1016,8 @@ def parser():
 
 def main():
     a = parser().parse_args()
+    if a.cmd not in ("kept", "cap-report") and not (os.environ.get("GATE_WORK") or os.environ.get("GATE_OUT")):
+        sys.exit("set GATE_WORK to the folder for the phone copies and results (there is no default in this file)")
     if a.cmd not in ("kept", "cap-report") and serial not in (S21, S23U):
         sys.exit(f"set ANDROID_SERIAL to {S21} (S21) or to GATE_S23U_SERIAL (S23U, host:port)")
     a.fn(a)

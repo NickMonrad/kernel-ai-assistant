@@ -1,8 +1,8 @@
 # Gate run on the S23U: prompt diet, thinking cap, long chats
 
-For #2879 (PR #3018), #2884 (PR #3270) and the decision on chat summaries (#2881). One tester, one phone. The other phone has its own file. Everything is typed or sent as text: no voice. The scripts have unit tests but have never run on a phone, so read the first rows by hand.
+For #2879 (PR #3018), #2884 (PR #3270) and the decision on chat summaries (#2881). One tester, one phone. The other phone has its own file. Everything is typed or sent as text: no voice. The scripts have unit tests and were first run on both phones (PR #3272, commit 205e32844), so read the first rows by hand. The rows for prompts 21 to 35 have no pass criteria yet.
 
-| Build | versionCode | What it is | File in `/home/lokhor/jandal-recall-2878/apk/` |
+| Build | versionCode | What it is | File in `$GATE_WORK/apk/` |
 |---|---|---|---|
 | A | 7126 | `dev` at `8c06cad41` | `next-v66-7126-debug.apk` |
 | B | 7127 | A plus #3018 (`5a93927af`) and #3021. The thinking cap is off, as it ships | `next-v66-7127-debug.apk` |
@@ -12,23 +12,24 @@ All have Room 66 and the same signing key. `install` checks the sha256.
 
 ## Rules
 
-- **Phone:** S23U, serial `192.168.31.248:5555`, model E-4B. Never the Honor. **Never airplane mode, never Wi-Fi off, never reboot:** adb runs over Wi-Fi.
+- **Phone:** S23U, serial `<S23U host:port>`, model E-4B. Never the Honor. **Never airplane mode, never Wi-Fi off, never reboot:** adb runs over Wi-Fi.
 - **Lock:** `mkdir /tmp/jandal-s23u.lock`. If that fails, the phone is taken: wait. At the end remove only your own lock.
 - **Never** uninstall Jandal, clear its data, or run `installDebug` or `connectedDebugAndroidTest`. If an install fails, stop and report.
 - **Send only what this plan and the scripts send.** No emergency phrase, no call, no contact, no real name, number or address. If Jandal asks for a permission or offers a call, press Back.
-- **Before you tap yourself:** `adb -s 192.168.31.248:5555 shell dumpsys window | grep mCurrentFocus` must show Jandal. The scripts check this by themselves.
+- **Before you tap yourself:** `adb -s <S23U host:port> shell dumpsys window | grep mCurrentFocus` must show Jandal. The scripts check this by themselves.
 - **Heat and battery:** the scripts stop below 25% battery, pause at 44 °C, and take timings at 40 °C or less. They also wait 75 seconds before a force-stop. Don't touch the phone while they run.
 - **Long steps:** start each with `nohup <command> > <step>.out 2>&1 &`, then look at the last lines every 8 minutes. Don't start a second command before the first has ended.
 - **After a stop:** read the last lines and fix the cause. `recall` and `continuity` go on where they were when you start the same command again. A `recall` with `--cap` cannot go on, because the switch restarts Jandal: restore the data and start it again with a new name. For the others use `--first-round` or `--first-pair`. Mark a row that was not finished `NOT VALID`.
 
+`$GATE_WORK` is the folder on your computer that holds `run7127/`, the APKs in `apk/`, the copies of the phone's database and the results. Set it once to that folder; every path in this plan starts with it. The scripts stop if it is not set.
+
 Start every shell with:
 
-```
-cd /home/lokhor/jandal-recall-2878/run7127
-export ANDROID_SERIAL=192.168.31.248:5555
-```
+cd $GATE_WORK/run7127
+export ANDROID_SERIAL=<S23U host:port>
+export GATE_S23U_SERIAL=$ANDROID_SERIAL
 
-Results go to `/home/lokhor/jandal-recall-2878/results-gate-s23u/`: `runs.csv` (one row per prompt), `raw/` (the log of each row), and one set of files per long chat.
+Results go to `$GATE_WORK/results-gate-s23u/`: `runs.csv` (one row per prompt), `raw/` (the log of each row), and one set of files per long chat.
 
 ## How to judge a row
 
@@ -65,10 +66,10 @@ The order puts the results that can stop the run first. Times are estimates.
 
 ```
 python3 scripts/device/gate_run.py check
-python3 scripts/device/gate_run.py prepare --clean /home/lokhor/jandal-recall-2878/db-s23u-clean2
+python3 scripts/device/gate_run.py prepare --clean $GATE_WORK/db-s23u-clean2
 ```
 
-`prepare` saves the phone's Jandal data, installs A, loads an empty database, sets the test profile, silences media and takes the calendar permission away. At the end it must show 0 chats, 0 core memories and both calendar permissions `false`. Look in Settings > User Profile: the name must be Barnaby. `check` must list the E-4B file with 3486040064 bytes. Another size: stop and report.
+`prepare` saves the phone's Jandal data, installs A, loads an empty database, sets the test profile, silences media and takes the calendar and call permissions away; `finish` gives back only the ones the phone had. At the end it must show 0 chats, 0 core memories and both calendar permissions `false`. Look in Settings > User Profile: the name must be Barnaby. `check` must list the E-4B file with 3486040064 bytes. Another size: stop and report.
 
 ## 1. A against B: prefill, albums, memory claims (about 2 h 15 min)
 
@@ -163,7 +164,7 @@ python3 scripts/device/gate_run.py data restore think
 python3 scripts/device/gate_run.py recall --name capon --cap on
 python3 scripts/device/gate_run.py data restore think
 python3 scripts/device/gate_run.py recall --name capoff --cap off
-python3 scripts/device/gate_run.py cap-report --on /home/lokhor/jandal-recall-2878/results-gate-s23u/recall-C-capon.log --off /home/lokhor/jandal-recall-2878/results-gate-s23u/recall-C-capoff.log
+python3 scripts/device/gate_run.py cap-report --on $GATE_WORK/results-gate-s23u/recall-C-capon.log --off $GATE_WORK/results-gate-s23u/recall-C-capoff.log
 python3 scripts/device/gate_run.py continuity --name on1 --cap on --data think
 ```
 
@@ -176,9 +177,9 @@ python3 scripts/device/gate_run.py install B
 python3 scripts/device/gate_run.py data restore base
 python3 scripts/adb_skill_test.py --phases=llm_tools
 python3 scripts/adb_skill_test.py --tags safe_smoke
-sha256sum -c /home/lokhor/jandal-recall-2878/apk/next-v66-7127.sha256     # run it in the apk folder
-adb -s 192.168.31.248:5555 install -r -t /home/lokhor/jandal-recall-2878/apk/next-v66-7127-app-androidTest.apk
-adb -s 192.168.31.248:5555 shell am instrument -w -e class com.kernel.ai.RouterGoldenTableDeviceTest ai.jandal.assistant.debug.test/com.kernel.ai.debug.inflect.InflectSpikeAndroidJUnitRunner
+sha256sum -c $GATE_WORK/apk/next-v66-7127.sha256     # run it in the apk folder
+adb -s <S23U host:port> install -r -t $GATE_WORK/apk/next-v66-7127-app-androidTest.apk
+adb -s <S23U host:port> shell am instrument -w -e class com.kernel.ai.RouterGoldenTableDeviceTest ai.jandal.assistant.debug.test/com.kernel.ai.debug.inflect.InflectSpikeAndroidJUnitRunner
 ```
 
 Never add `--allow-real-calls`, `--allow-long-clock` or `--allow-calendar`. A failure counts only if it repeats on B and not on A.
@@ -191,7 +192,7 @@ python3 scripts/device/gate_run.py check
 python3 scripts/device/gate_run.py table
 ```
 
-The number of chats must be the one from step 0, and the three test settings must read `null`. Only then: `adb -s 192.168.31.248:5555 shell run-as ai.jandal.assistant.debug rm -r files/gate`. Torch off, no music. Say in the report which build was on the phone before and which is on it now. Remove your lock.
+The number of chats must be the one from step 0, and the three test settings must read `null`. Only then: `adb -s <S23U host:port> shell run-as ai.jandal.assistant.debug rm -r files/gate`. Torch off, no music. Say in the report which build was on the phone before and which is on it now. Remove your lock.
 
 # Don't merge #3018 if
 
