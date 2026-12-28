@@ -585,6 +585,15 @@ class EpisodicDistillationUseCaseTest {
             listOf("my sister's vegetarian", "ta") to listOf("The user's sister isn't vegetarian.", "The user's sister is not vegetarian."),
             listOf("I don't eat meat, what can I cook tonight?", "ta") to
                 listOf("The user eats meat.", "The user eats meat and was asking for dinner suggestions."),
+            listOf("I don't have any eggs, what can I bake?", "ta") to
+                listOf("The user does not eat eggs and wants to know what to bake."),
+            listOf("we don't have any milk, any breakfast ideas?", "ta") to
+                listOf("The user does not drink milk and is asking for breakfast suggestions."),
+            listOf("I can't be bothered cooking, what's a good meat dish for dinner?", "ta") to
+                listOf("The user does not eat meat and was asking for dinner suggestions."),
+            // A bare "no" denies nothing about the meat.
+            listOf("no, I eat meat, what's a good roast?", "ta") to
+                listOf("The user does not eat meat and was asking for dinner suggestions."),
             listOf("we don't have any eggs, what can I bake?", "ta") to listOf("The user does not eat eggs.", "The user cannot have eggs."),
             listOf("I don\u2019t like mushrooms, what else can go in a risotto?", "ta") to listOf("The user likes mushrooms."),
             listOf("I'm not allergic to cats, just dogs", "ta") to listOf("The user has an allergy to cats."),
