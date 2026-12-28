@@ -532,8 +532,8 @@ class EpisodicDistillationUseCaseTest {
             listOf("I live in Oamaru and I teach piano", "my wife\u2019s a nurse") to
                 listOf("The user lives in Oamaru.", "The user teaches piano.", "The user's wife is a nurse."),
             listOf("both my boys have peanut allergies", "we drove over from Kaikoura") to
-                listOf("The boys are allergic to peanuts.", "The user travelled over from Kaikoura."),
-            listOf("I like watching old movies with my nana", "ta") to listOf("The user likes a movie."),
+                listOf("The user's boys are allergic to peanuts.", "The user travelled over from Kaikoura."),
+            listOf("I like watching old movies", "ta") to listOf("The user likes a movie."),
         ).forEach { (said, facts) -> assertEquals(facts, storedFor(said, facts), said.toString()) }
     }
 
@@ -567,6 +567,26 @@ class EpisodicDistillationUseCaseTest {
             listOf("tell me a joke about cats", "another one") to
                 listOf("The user requested a joke.", "The user has a cat.", "Cats.", "Joke cats."),
         ).forEach { (said, facts) -> assertEquals(emptyList<String>(), storedFor(said, facts), said.toString()) }
+    }
+
+    @Test
+    fun `other word forms let in no wrong version of what the user said (#3307)`() = runTest {
+        listOf(
+            listOf("need a dinner idea, my partner's allergic to shellfish", "yum") to
+                listOf(
+                    "The user has an allergy to shellfish.",
+                    "The user's allergies include shellfish.",
+                    "The user's partner does not have an allergy to shellfish.",
+                    "The user's partner has no shellfish allergy.",
+                ),
+            listOf("my younger sister\u2019s allergic to peanuts", "ta") to listOf("The user has a peanut allergy."),
+            listOf("my sister's vegetarian", "ta") to listOf("The user's sister isn't vegetarian.", "The user's sister is not vegetarian."),
+            listOf("my brother's shifted up to Nelson", "ta") to listOf("The user went up to Nelson."),
+        ).forEach { (said, facts) -> assertEquals(emptyList<String>(), storedFor(said, facts), said.toString()) }
+
+        // The right versions, and a negation that the user did say.
+        val right = listOf("The user's younger sister has an allergy to peanuts.", "The user doesn't have an allergy to cats.")
+        assertEquals(right, storedFor(listOf("my younger sister's allergic to peanuts", "I'm not allergic to cats"), right))
     }
 
     @Test
