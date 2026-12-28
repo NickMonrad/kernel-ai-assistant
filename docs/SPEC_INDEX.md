@@ -104,7 +104,7 @@ Roadmap documents track delivery state and sequencing. They do not replace autho
 | Path | Scope |
 |---|---|
 | `docs/ROADMAP.md` | Product roadmap: themed builds, their order, later ideas and what is done. |
-| `docs/MEMORY_PLAN.md` | Long-term plan for memory (draft): the design, the steps in order, and what must improve before each next step. |
+| `docs/MEMORY_PLAN.md` | Long-term plan for memory, agreed 29 December 2026: the design, the steps in order, and the check before each next step. |
 | GitHub issues | Work tracking, priority, acceptance criteria, discussion, and follow-up decisions. |
 
 ---

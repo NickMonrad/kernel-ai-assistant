@@ -25,8 +25,8 @@ became magic numbers (#647). #301, the switch to cosine, was closed without bein
 - **Universal Sentence Encoder:** dropped in #358, because MiniLM was chosen for intent routing and EmbeddingGemma for RAG.
 - **sqlite-vec against other vector stores:** no comparison was recorded. SQLite-VSS was replaced via the NDK
   (PR #1).
-- **A graph database:** deferred (#419). It is justified only if it unlocks two or more features and adds less
-  than 5 MB.
+- **A graph database:** deferred at first (#419), and only if it unlocked two or more features for less than 5 MB.
+  Not planned since 29 December 2026; see [`../MEMORY_PLAN.md`](../MEMORY_PLAN.md).
 
 ## Consequences
 
