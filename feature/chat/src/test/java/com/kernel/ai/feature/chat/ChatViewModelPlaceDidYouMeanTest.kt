@@ -168,6 +168,11 @@ class ChatViewModelPlaceDidYouMeanTest {
             val traceId = secondArg<String?>()
             if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
         }
+        // Capped passes (#2884) share the scripted queue with generate(), as the thinking-off sends do.
+        every { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) } answers {
+            val traceId = thirdArg<String?>()
+            if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
+        }
         Dispatchers.setMain(dispatcher)
         navigateRuns.clear()
         runIntentCalls.clear()
@@ -200,7 +205,7 @@ class ChatViewModelPlaceDidYouMeanTest {
             ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returns "msg"
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returns "msg"
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
@@ -293,6 +298,7 @@ class ChatViewModelPlaceDidYouMeanTest {
         mealPlannerCoordinator = mealPlannerCoordinator,
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = offers,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     /** Sends [text] and lets the ViewModel's coroutine run to its next suspension (no virtual time). */

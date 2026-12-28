@@ -10,6 +10,12 @@ import androidx.room.Update
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import kotlinx.coroutines.flow.Flow
 
+/** The search condition of [ConversationDao.searchByTitle]; `:query` has its LIKE wildcards escaped. */
+private const val TITLE_OR_FIRST_MESSAGE_MATCHES =
+    "COALESCE(title, (SELECT m.content FROM messages m WHERE m.conversationId = conversations.id " +
+        "AND m.role = 'user' AND m.forget_state IS NULL ORDER BY m.timestamp ASC, m.rowid ASC LIMIT 1)) " +
+        "LIKE '%' || :query || '%' ESCAPE '\\'"
+
 @Dao
 interface ConversationDao {
 
@@ -63,6 +69,9 @@ interface ConversationDao {
     @Query("UPDATE conversations SET title = :title, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateTitle(id: String, title: String, updatedAt: Long)
 
+    @Query("UPDATE conversations SET title = NULL WHERE id = :id")
+    suspend fun clearTitle(id: String)
+
     @Query("UPDATE conversations SET updatedAt = :updatedAt WHERE id = :id")
     suspend fun touchUpdatedAt(id: String, updatedAt: Long)
 
@@ -77,18 +86,26 @@ interface ConversationDao {
     @Query(
         "SELECT * FROM conversations c WHERE (c.lastDistilledAt IS NULL OR c.updatedAt > c.lastDistilledAt) " +
             "AND (SELECT COUNT(*) FROM messages m WHERE m.conversationId = c.id " +
+            "AND m.forget_state IS NULL " +
             "AND (c.lastDistilledAt IS NULL OR m.timestamp > c.lastDistilledAt)) >= :minMessages " +
             "ORDER BY c.updatedAt DESC",
     )
     suspend fun getUndistilledCandidates(minMessages: Int): List<ConversationEntity>
 
-    @Query("SELECT * FROM conversations WHERE title IS NULL OR title LIKE '%' || :query || '%' ESCAPE '\\' ORDER BY updatedAt DESC")
+    /**
+     * Chat search. A chat matches on its title. An untitled chat matches on the user's first message that is not
+     * forgotten, so it can still be found (#151) but is not listed for every search (#3151). Jandal's replies don't count:
+     * a reply can repeat a forgotten fact.
+     */
+    @Query("SELECT * FROM conversations WHERE $TITLE_OR_FIRST_MESSAGE_MATCHES ORDER BY updatedAt DESC")
     fun searchByTitle(query: String): Flow<List<ConversationEntity>>
 
-    @Query("SELECT * FROM conversations WHERE archivedAt IS NULL AND (title IS NULL OR title LIKE '%' || :query || '%' ESCAPE '\\') ORDER BY updatedAt DESC")
+    /** [searchByTitle] for the chats that are not archived. */
+    @Query("SELECT * FROM conversations WHERE archivedAt IS NULL AND $TITLE_OR_FIRST_MESSAGE_MATCHES ORDER BY updatedAt DESC")
     fun searchActive(query: String): Flow<List<ConversationEntity>>
 
-    @Query("SELECT * FROM conversations WHERE archivedAt IS NOT NULL AND (title IS NULL OR title LIKE '%' || :query || '%' ESCAPE '\\') ORDER BY updatedAt DESC")
+    /** [searchByTitle] for the archived chats. */
+    @Query("SELECT * FROM conversations WHERE archivedAt IS NOT NULL AND $TITLE_OR_FIRST_MESSAGE_MATCHES ORDER BY updatedAt DESC")
     fun searchArchived(query: String): Flow<List<ConversationEntity>>
 
     @Query("UPDATE conversations SET pinned = CASE WHEN pinned = 1 THEN 0 ELSE 1 END WHERE id = :id")

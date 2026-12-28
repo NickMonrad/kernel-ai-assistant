@@ -12,7 +12,11 @@ import dagger.assisted.AssistedInject
 private const val TAG = "MemoryEmbeddingWorker"
 const val WORK_NAME_BACKFILL = "memory_embedding_backfill"
 
-/** Rebuilds all semantic indexes from canonical Room content after model changes. */
+/**
+ * Brings the semantic indexes current at app start: repairs unvectorized rows, or finishes a rebuild that was
+ * interrupted (#2940). WorkManager retries a failed pass a bounded number of times; later saves and searches
+ * retry it too, so the work never loops.
+ */
 @HiltWorker
 class MemoryEmbeddingWorker @AssistedInject constructor(
     @Assisted context: Context,
@@ -21,14 +25,18 @@ class MemoryEmbeddingWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
-        if (indexMigration.ensureCurrent()) {
-            Result.success()
-        } else {
-            Result.retry()
+        indexMigration.ensureCurrent()
+        when {
+            indexMigration.awaitRepair() -> Result.success()
+            runAttemptCount < MAX_ATTEMPTS -> Result.retry()
+            else -> Result.failure()
         }
     } catch (e: Exception) {
-        Log.e(TAG, "Semantic index migration failed; WorkManager will retry", e)
-        Result.retry()
+        Log.e(TAG, "Semantic index repair failed", e)
+        if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
+    }
+
+    private companion object {
+        const val MAX_ATTEMPTS = 3
     }
 }
-

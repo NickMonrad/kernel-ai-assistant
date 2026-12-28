@@ -1,6 +1,6 @@
 # Jandal AI roadmap
 
-> **Last updated:** 2026-12-23
+> **Last updated:** 2026-12-27
 
 This page says what we plan to build next, in what order, and what is already done. Got an idea? [Open an issue](https://github.com/NickMonrad/kernel-ai-assistant/issues/new).
 
@@ -10,9 +10,9 @@ Each build has one theme and one GitHub milestone. The milestone holds the full 
 
 ## Where things stand
 
-- Version 0.1.28 is in Google's review for Jandal's first public release. [#1014](https://github.com/NickMonrad/kernel-ai-assistant/issues/1014) and [#2678](https://github.com/NickMonrad/kernel-ai-assistant/issues/2678) track the launch.
+- Version 0.1.30 is on Google Play. 0.1.29 was Jandal's first public release, on 26 December 2026. [#1014](https://github.com/NickMonrad/kernel-ai-assistant/issues/1014) and [#2678](https://github.com/NickMonrad/kernel-ai-assistant/issues/2678) track the launch.
 - Build 15 is being worked on now.
-- Builds 16 to 25 are planned in the order below. The order can change, and there are no release dates. The only fixed date is Google's deadline of 15 February 2027 for two items in Build 18. The lists below are goals, not what the app does today.
+- Builds 16 to 26 are planned in the order below. The order can change, and there are no release dates. The only fixed date is Google's deadline of 15 February 2027 for two items in Build 18. The lists below are goals, not what the app does today.
 
 ---
 
@@ -84,6 +84,16 @@ The rest of the build:
 - **Under the hood:** a first test of answers in a fixed format ([#975](https://github.com/NickMonrad/kernel-ai-assistant/issues/975)), starting after a reboot the way Google wants ([#2931](https://github.com/NickMonrad/kernel-ai-assistant/issues/2931)), and a speed-test fix ([#2903](https://github.com/NickMonrad/kernel-ai-assistant/issues/2903)).
 
 **Depends on:** the memory work in Builds 15 and 17 being finished, so we can tell which change caused what. Libraries come first, then the engine, then the models. If answers get worse, we go back to the old version.
+
+## Build 18.5 — ask about a photo
+
+[Milestone](https://github.com/NickMonrad/kernel-ai-assistant/milestone/36)
+
+> “I can show Jandal a photo and ask about it.”
+
+- Ask about a photo you pick or take ([#713](https://github.com/NickMonrad/kernel-ai-assistant/issues/713)).
+
+**Depends on:** the newer engine in Build 18. Picture support is chosen when the model loads and may need more memory, so we measure that on a phone with 8 GB first.
 
 ## Build 19 — Hey Jandal: fewer false wakes, less battery
 
@@ -186,6 +196,20 @@ The rest of the build:
 
 **Depends on:** answers in a fixed format from Build 18, and the permission question from Build 22 if recipes come from the web. We don't have a recipe source with a suitable licence yet.
 
+## Build 26 — sees and makes pictures
+
+[Milestone](https://github.com/NickMonrad/kernel-ai-assistant/milestone/35)
+
+> “I can find a picture again, and make a new one.”
+
+- Remember pictures by what is in them ([#287](https://github.com/NickMonrad/kernel-ai-assistant/issues/287)).
+- **A first trial:** find photos on the phone from a description ([#3292](https://github.com/NickMonrad/kernel-ai-assistant/issues/3292)). Google Play may not allow it, so we check that first.
+- **A second trial:** find out whether Jandal can make and edit pictures on the phone ([#3284](https://github.com/NickMonrad/kernel-ai-assistant/issues/3284)). The [research](research/3280-image-models.md) says some top-end phones can make pictures, and editing isn't reliable yet.
+
+Both trials end in a decision, not a feature.
+
+**Depends on:** photo questions in Build 18.5 come first, because most of the rest reuses the photo picker and the way pictures show in a chat.
+
 ---
 
 ## Later, no build yet
@@ -194,7 +218,7 @@ We want these, but they have no build and no order. They sit in the [Tech Debt &
 
 - **Email and other services:** read your email ([#1812](https://github.com/NickMonrad/kernel-ai-assistant/issues/1812)), a daily summary of important email ([#1835](https://github.com/NickMonrad/kernel-ai-assistant/issues/1835)), other messaging apps ([#638](https://github.com/NickMonrad/kernel-ai-assistant/issues/638)), notes sync with Nextcloud ([#1552](https://github.com/NickMonrad/kernel-ai-assistant/issues/1552)), and outside tools through MCP ([#944](https://github.com/NickMonrad/kernel-ai-assistant/issues/944), [#2244](https://github.com/NickMonrad/kernel-ai-assistant/issues/2244)).
 - **Talking more naturally:** driving mode and Android Auto ([#1759](https://github.com/NickMonrad/kernel-ai-assistant/issues/1759)), interrupting Jandal ([#1381](https://github.com/NickMonrad/kernel-ai-assistant/issues/1381), [#1874](https://github.com/NickMonrad/kernel-ai-assistant/issues/1874)), teaching it your words ([#1862](https://github.com/NickMonrad/kernel-ai-assistant/issues/1862)), live conversation ([#64](https://github.com/NickMonrad/kernel-ai-assistant/issues/64)), and Hey Jandal with the screen off or the phone locked ([#1027](https://github.com/NickMonrad/kernel-ai-assistant/issues/1027), [#2098](https://github.com/NickMonrad/kernel-ai-assistant/issues/2098), [#1003](https://github.com/NickMonrad/kernel-ai-assistant/issues/1003)).
-- **Pictures and media:** questions about a photo ([#713](https://github.com/NickMonrad/kernel-ai-assistant/issues/713)), remembering pictures ([#287](https://github.com/NickMonrad/kernel-ai-assistant/issues/287)), podcasts ([#587](https://github.com/NickMonrad/kernel-ai-assistant/issues/587)), and Plex if it can work ([#594](https://github.com/NickMonrad/kernel-ai-assistant/issues/594)).
+- **Pictures and media:** making and editing pictures on your own computer ([#3280](https://github.com/NickMonrad/kernel-ai-assistant/issues/3280)), podcasts ([#587](https://github.com/NickMonrad/kernel-ai-assistant/issues/587)), and Plex if it can work ([#594](https://github.com/NickMonrad/kernel-ai-assistant/issues/594)).
 - **More voices:** Scylla's Band ([#2050](https://github.com/NickMonrad/kernel-ai-assistant/issues/2050)), LinnetTTS ([#2103](https://github.com/NickMonrad/kernel-ai-assistant/issues/2103)), a smaller Kokoro ([#2105](https://github.com/NickMonrad/kernel-ai-assistant/issues/2105)), newer Piper voices ([#2019](https://github.com/NickMonrad/kernel-ai-assistant/issues/2019)), voice cloning ([#1556](https://github.com/NickMonrad/kernel-ai-assistant/issues/1556)), and real te reo Māori pronunciation ([#2277](https://github.com/NickMonrad/kernel-ai-assistant/issues/2277)).
 - **Small extras:** full-screen list reminders ([#1328](https://github.com/NickMonrad/kernel-ai-assistant/issues/1328)), time zones for a future time ([#1515](https://github.com/NickMonrad/kernel-ai-assistant/issues/1515)), reminders at a place ([#1520](https://github.com/NickMonrad/kernel-ai-assistant/issues/1520)), birthdays in your calendar ([#2649](https://github.com/NickMonrad/kernel-ai-assistant/issues/2649)), unit converter improvements ([#860](https://github.com/NickMonrad/kernel-ai-assistant/issues/860), [#866](https://github.com/NickMonrad/kernel-ai-assistant/issues/866)), learning something new ([#949](https://github.com/NickMonrad/kernel-ai-assistant/issues/949)), progress during a long task ([#1247](https://github.com/NickMonrad/kernel-ai-assistant/issues/1247)), nicer result cards ([#1249](https://github.com/NickMonrad/kernel-ai-assistant/issues/1249)), a better thinking bubble ([#964](https://github.com/NickMonrad/kernel-ai-assistant/issues/964)), saved documents ([#235](https://github.com/NickMonrad/kernel-ai-assistant/issues/235)), and reusing an earlier answer when you ask much the same question ([#49](https://github.com/NickMonrad/kernel-ai-assistant/issues/49)).
 - **Smaller models:** a chat model of about 0.6B for small phones, once a good one exists ([#699](https://github.com/NickMonrad/kernel-ai-assistant/issues/699)), and LFM3 on another engine ([#1755](https://github.com/NickMonrad/kernel-ai-assistant/issues/1755)).

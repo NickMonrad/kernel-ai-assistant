@@ -31,6 +31,9 @@ class VoiceCommandForgetHandoffTest {
         handler.handle("forget that I'm allergic to nuts", context)
 
         coVerify(exactly = 1) { navigator.navigateToChat(context, "forget that I'm allergic to nuts") }
+        // #2960: so does the undo, which belongs to the chat too.
+        handler.handle("undo the forget", context)
+        coVerify(exactly = 1) { navigator.navigateToChat(context, "undo the forget") }
         coVerify(exactly = 0) { skillRegistry.get(any()) }
     }
 }

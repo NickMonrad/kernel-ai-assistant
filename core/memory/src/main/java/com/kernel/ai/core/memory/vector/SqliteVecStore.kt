@@ -62,8 +62,39 @@ class SqliteVecStore @Inject constructor(
         }
     }
 
+    override fun searchInRowIds(
+        tableName: String,
+        query: FloatArray,
+        k: Int,
+        rowIds: List<Long>,
+    ): List<VectorSearchResult> {
+        if (rowIds.isEmpty() || k <= 0) return emptyList()
+        val raw = synchronized(nativeLock) {
+            VectorStoreJni.searchInRowIds(handle, tableName, query, k, rowIds.toLongArray())
+        }
+        return buildList {
+            var i = 0
+            while (i < raw.size) {
+                add(VectorSearchResult(rowId = raw[i].toLong(), distance = raw[i + 1].toFloat()))
+                i += 2
+            }
+        }
+    }
+
     override fun dropTable(tableName: String) {
         execOrThrow("DROP TABLE IF EXISTS $tableName")
+    }
+
+    override fun hasTable(tableName: String): Boolean {
+        val answer = synchronized(nativeLock) { VectorStoreJni.tableExists(handle, tableName) }
+        check(answer >= 0) { "VectorStore table check failed for $tableName" }
+        return answer == 1
+    }
+
+    override fun rowIds(tableName: String): Set<Long> {
+        val ids = synchronized(nativeLock) { VectorStoreJni.rowIds(handle, tableName) }
+        checkNotNull(ids) { "VectorStore rowid scan failed for $tableName" }
+        return ids.toHashSet()
     }
 
     private fun execOrThrow(sql: String) {

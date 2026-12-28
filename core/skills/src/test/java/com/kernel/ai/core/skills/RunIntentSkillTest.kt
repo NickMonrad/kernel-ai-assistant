@@ -28,6 +28,19 @@ class RunIntentSkillTest {
     }
 
     @Test
+    fun `a model tool call with a refused destination returns the question and runs nothing (#2979)`() = runTest {
+        val tooLong = "one two three four five six seven eight nine ten eleven twelve thirteen"
+        val result = skill.execute(
+            SkillCall("run_intent", mapOf("intent_name" to "navigate_to", "destination" to tooLong)),
+        )
+
+        val failure = result as? SkillResult.Failure
+        assertNotNull(failure) { "Expected Failure, got $result" }
+        assertTrue(failure.toString().contains("Where would you like to go?"), failure.toString())
+        coVerify(inverse = true) { handler.handle(any(), any()) }
+    }
+
+    @Test
     fun `set timer zero seconds is rejected`() = runTest {
         val result = skill.execute(
             SkillCall("run_intent", mapOf(
@@ -264,7 +277,7 @@ class RunIntentSkillTest {
         val unavailableStubs = setOf("smart_home_on", "smart_home_off")
 
         assertEquals(callable.size, callableSet.size, "The model action definition must not contain duplicates")
-        val chatOnly = setOf("forget_memory", "confirm_forget_memory")
+        val chatOnly = setOf("forget_memory", "confirm_forget_memory", "undo_forget")
         assertEquals(dedicatedTools + unavailableStubs + chatOnly, exclusions.keys)
         assertEquals(NativeIntentHandler.KNOWN_INTENTS, callableSet + exclusions.keys)
         assertTrue(callableSet.intersect(exclusions.keys).isEmpty())
@@ -283,7 +296,7 @@ class RunIntentSkillTest {
             assertTrue("$intent(" in instructions.substringBefore("Excluded:"), "$intent missing from compact catalogue")
         }
         assertTrue(RunIntentSkill.GET_DATE_DIFF_PARAMETER_HELP in instructions)
-        exclusions.filterKeys { it !in setOf("forget_memory", "confirm_forget_memory") }.forEach { (intent, reason) ->
+        exclusions.filterKeys { it !in setOf("forget_memory", "confirm_forget_memory", "undo_forget") }.forEach { (intent, reason) ->
             assertTrue("$intent: $reason" in instructions, "$intent exclusion missing from discovery")
         }
         assertEquals(callable, skill.schema.parameters.getValue("intent_name").enum)
@@ -314,5 +327,35 @@ class RunIntentSkillTest {
         assertTrue("Alarm: use set_alarm" in instructions)
         assertTrue("Calendar: create_calendar_event" in instructions)
         assertTrue("Never claim alarm/calendar success" in instructions)
+    }
+
+    @Test
+    fun `every intent name in the native declaration is a real one`() {
+        val names = RunIntentSkill.COMMON_INTENT_NAMES.replace(Regex(" \\([^)]*\\)"), "").split(", ")
+        assertEquals(names.size, names.toSet().size, "no name twice")
+        assertEquals(emptyList<String>(), names - RunIntentSkill.MODEL_CALLABLE_INTENTS.toSet())
+        assertTrue(KernelAIToolSet.nativeDeclarationText().contains(RunIntentSkill.COMMON_INTENT_NAMES))
+    }
+
+    @Test
+    fun `the declaration sends the model to load_skill for a name that is not listed`() {
+        val text = KernelAIToolSet.nativeDeclarationText()
+        assertTrue(text.contains("For any other action call load_skill('run_intent') first"), text)
+        assertTrue(text.contains("never make up a name"), text)
+    }
+
+    @Test
+    fun `near neighbours are told apart and a sum is not offered for an app`() {
+        val names = RunIntentSkill.COMMON_INTENT_NAMES
+        assertTrue(names.contains("toggle_hotspot (share this phone's internet)"), names)
+        assertTrue(names.contains("toggle_wifi (this phone's own connection)"), names)
+        assertTrue(names.contains("open_app (any app, by app_name)"), names)
+        assertTrue("calculate_arithmetic" !in names, names)
+    }
+
+    @Test
+    fun `the listed names stay a short list`() {
+        // Snake case names cost about one token per 3 characters. Every turn pays for them (#2879).
+        assertTrue(RunIntentSkill.COMMON_INTENT_NAMES.length / 3 <= 150, "${RunIntentSkill.COMMON_INTENT_NAMES.length} characters")
     }
 }

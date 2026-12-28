@@ -312,6 +312,19 @@ class AboutViewModelTest {
     }
 
     @Test
+    fun `export includes the daily Hey Jandal numbers section (#3057)`() = testScope.runTest {
+        stubRuntime(logContent = "")
+        viewModel.jandalEventLines = { listOf("04-01 10:00:00.000 service generation_fg outcome=REFUSED held=false") }
+        viewModel.wakeDailyLines = { listOf("DAILY-TABLE-MARKER 2026-12-23  2.4 h") }
+
+        runExport()
+
+        val content = exportContent()
+        assertTrue(content.contains("Hey Jandal daily numbers (7 days)"))
+        assertTrue(content.contains("DAILY-TABLE-MARKER 2026-12-23  2.4 h"))
+    }
+
+    @Test
     fun `email support attaches Jandal events when logcat is blocked`() = testScope.runTest {
         stubRuntime(logContent = "")
         stubEmailApp()

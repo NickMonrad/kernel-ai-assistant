@@ -60,6 +60,21 @@ interface InferenceEngine {
     val activeBackend: StateFlow<BackendType?>
 
     /**
+     * True while the loaded engine runs at default precision for a locked reload (#3264), a spoken request or
+     * "Hey Jandal" on (#3299) on an 8 GB phone, and can get numbers wrong (ADR 0022).
+     * Set before [isReady] turns true, false again on release. Typed messages use such an engine too, until its release.
+     * The model then makes no copy of the user profile.
+     */
+    val isReducedPrecisionLoad: Boolean get() = false
+
+    /**
+     * True while the loaded engine runs at default precision on a phone that otherwise uses FLOAT32, for any reason:
+     * [isReducedPrecisionLoad], too little memory, or a FLOAT32 load that failed or died. Set and cleared with it. Numbers in a
+     * summary made by such an engine are checked against the user's messages before it becomes a permanent memory (#3299).
+     */
+    val canGetNumbersWrong: Boolean get() = false
+
+    /**
      * Bumped whenever the native conversation is replaced or foreign turns are written into it: engine
      * re-init after eviction, rebuilds, and one-shot generation on the shared conversation. ChatViewModel
      * compares it with the value it last saw to notice a change it did not request (H1, #1703).
@@ -118,6 +133,19 @@ interface InferenceEngine {
         finalRetry: Boolean = false,
     ): Flow<GenerationResult> =
         if (debugTraceId == null) generate(userMessage) else generateWithDebugTrace(userMessage, debugTraceId)
+
+    /**
+     * [generate] with thinking capped at [thinkingTokenBudget] tokens for the initial send of this pass (#2884). The cap is
+     * sent per send: the conversation is not rebuilt, and the tool continuations of the pass carry no cap.
+     */
+    fun generateWithThinkingBudget(
+        userMessage: String,
+        thinkingTokenBudget: Int,
+        debugTraceId: String? = null,
+    ): Flow<GenerationResult>
+
+    /** True in a debug build when the thinking cap is forced on for device runs (#2884). Always false in release. */
+    val thinkingCapDebugOverride: Boolean
 
     /**
      * DEBUG diagnostic variant of [generate] that correlates app budget estimates with native sends.
@@ -278,7 +306,7 @@ interface InferenceEngine {
      * This is a fire-and-forget, non-suspending call safe to invoke from the main thread.
      *
      * Two callers (#2674). The memory-pressure path above, from [android.app.Application.onTrimMemory],
-     * on every tier. And the LOW_POWER background release in the app module, which calls this on its own
+     * and the background release in the app module, both on every tier (#3264). The second calls this on its own
      * timer after the app has been backgrounded with the engine ready and idle, instead of waiting for
      * TRIM_MEMORY_BACKGROUND. Both are no-ops when the engine is not ready, is generating, or holds the
      * generation mutex. Embedding and classifier models are not released by either caller.
@@ -291,7 +319,7 @@ interface InferenceEngine {
 
     /**
      * #2692: true while a multi-call job holds the engine (see [beginEngineHold]). While held,
-     * [releaseForMemoryPressure] is a no-op, and the LOW_POWER background release waits, so the release
+     * [releaseForMemoryPressure] is a no-op, and the background release waits, so the release
      * cannot land between one job's model calls. Turns back to false when the last hold ends.
      */
     val isHeld: StateFlow<Boolean>

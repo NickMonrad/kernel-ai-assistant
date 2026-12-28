@@ -207,14 +207,12 @@ fun ActionsScreen(
             context.startActivity(RuntimePermissionRepair.intentFor(context, permission))
         }
     }
-    var initialSheetText by rememberSaveable { mutableStateOf("") }
-    var initialSheetFromExternalApp by rememberSaveable { mutableStateOf(false) }
     // #1604: an external slot reply only applies to the slot pending when it arrives.
     var slotReplyDraft by remember(externalSlotReplyDraftSerial) {
         mutableStateOf(externalSlotReplyDraft?.takeIf { it.isNotBlank() && pendingSlot != null })
     }
     val lifecycleOwner = LocalLifecycleOwner.current
-    var showBottomSheet by rememberSaveable { mutableStateOf(false) }
+    val quickActionSheet = rememberSaveable(saver = QuickActionSheetState.Saver) { QuickActionSheetState() }
     var showClearConfirmation by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     var showVoicePermissionPrompt by remember { mutableStateOf(false) }
@@ -361,7 +359,7 @@ fun ActionsScreen(
     // LaunchedEffect(Unit) ensures this runs once on initial composition only —
     // avoids re-opening the sheet on recomposition or after process death/restore.
     LaunchedEffect(autoOpenSheet) {
-        if (autoOpenSheet) showBottomSheet = true
+        if (autoOpenSheet) quickActionSheet.open()
         if (autoOpenSheet) onAutoOpenSheetConsumed()
     }
 
@@ -371,9 +369,7 @@ fun ActionsScreen(
     // from another app uses the same path, so it too runs only on the sheet's send button.
     LaunchedEffect(draftQuery) {
         if (!draftQuery.isNullOrBlank()) {
-            initialSheetText = draftQuery
-            initialSheetFromExternalApp = draftFromExternalApp
-            if (!showBottomSheet) showBottomSheet = true
+            quickActionSheet.openWithDraft(draftQuery, fromExternalApp = draftFromExternalApp)
             onDraftQueryConsumed()
         }
     }
@@ -418,6 +414,9 @@ fun ActionsScreen(
                     // A voice hand-off keeps its acknowledgement speaking across the navigation (#2290).
                     viewModel.onNavigatingToChat(event)
                     onNavigateToChat(event.query, event.speakResponse, event.holdSeq, event.conversationId)
+                }
+                is ActionsViewModel.UiEvent.EditHeardCommand -> {
+                    quickActionSheet.openWithHeardText(event.text)
                 }
                 ActionsViewModel.UiEvent.RequestMicrophonePermission ->
                     showVoicePermissionPrompt = true
@@ -526,7 +525,7 @@ fun ActionsScreen(
                 Log.d(
                     ACTIONS_SCREEN_TAG,
                     "ActionsScreen: lifecycle ON_STOP pendingSlot=${pendingSlot != null} " +
-                        "showBottomSheet=$showBottomSheet voiceCaptureState=$voiceCaptureState " +
+                        "showBottomSheet=${quickActionSheet.isOpen} voiceCaptureState=$voiceCaptureState " +
                         "voicePlaybackState=$voicePlaybackState",
                 )
                 // Screen off or keyguard locked keeps speech running (#1918, #1989); Home/navigation still stops it.
@@ -542,9 +541,7 @@ fun ActionsScreen(
             // disposed (e.g. navigating to Tools via bottom nav). This prevents
             // a remembered-showBottomSheet=true from persisting through saveState
             // and interfering with the new destination.
-            showBottomSheet = false
-            initialSheetText = ""
-            initialSheetFromExternalApp = false
+            quickActionSheet.dismiss()
         }
     }
 
@@ -600,7 +597,7 @@ fun ActionsScreen(
                     )
                 }
                 FloatingActionButton(
-                    onClick = { showBottomSheet = true },
+                    onClick = { quickActionSheet.open() },
                 ) {
                     Icon(Icons.Default.Bolt, contentDescription = "Run quick action")
                 }
@@ -807,27 +804,16 @@ fun ActionsScreen(
     }
 
     // Bottom sheet for quick command input
-    if (showBottomSheet) {
+    if (quickActionSheet.isOpen) {
         QuickActionBottomSheet(
             uiState = uiState,
             voiceCaptureState = voiceCaptureState,
-            onDismiss = {
-                showBottomSheet = false
-                initialSheetText = ""
-                initialSheetFromExternalApp = false
-            },
-            initialText = initialSheetText,
-            initialTextFromExternalApp = initialSheetFromExternalApp,
-            onSubmit = { query ->
-                viewModel.executeAction(query)
-                showBottomSheet = false
-                initialSheetText = ""
-                initialSheetFromExternalApp = false
-            },
-            onVoiceAction = {
-                showBottomSheet = false
-                requestVoiceCapture(VoiceCaptureMode.Command)
-            },
+            onDismiss = quickActionSheet::dismiss,
+            initialText = quickActionSheet.text,
+            initialTextFromExternalApp = quickActionSheet.fromExternalApp,
+            initialTextHeard = quickActionSheet.isHeard,
+            onSubmit = { query -> quickActionSheet.submit { viewModel.executeAction(query) } },
+            onVoiceAction = { quickActionSheet.useMicrophone { requestVoiceCapture(VoiceCaptureMode.Command) } },
             onStopVoiceAction = viewModel::stopVoiceCapture,
         )
     }
@@ -1497,6 +1483,7 @@ private fun QuickActionBottomSheet(
     onStopVoiceAction: () -> Unit,
     initialText: String = "",
     initialTextFromExternalApp: Boolean = false,
+    initialTextHeard: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -1539,7 +1526,14 @@ private fun QuickActionBottomSheet(
             )
             if (initialText.isNotBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
-                if (initialTextFromExternalApp) {
+                if (initialTextHeard) {
+                    Text(
+                        text = HEARD_TEXT_NOTICE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("quick_action_heard_hint"),
+                    )
+                } else if (initialTextFromExternalApp) {
                     Text(
                         text = EXTERNAL_DRAFT_HINT,
                         style = MaterialTheme.typography.bodySmall,

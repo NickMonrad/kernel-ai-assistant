@@ -251,6 +251,13 @@ A curated NZ cultural knowledge entry (a term, its definition and when to use it
 - Avoid: "curated entry", "NZ truth" on its own, "knowledge base entry".
 - In code: `JandalPersona` (seeding), `CoreMemoryEntity` (truth fields).
 
+### Archived memory
+
+An episodic memory that Jandal keeps but no longer recalls, because it was not used for 30 days or is beyond the 500 used last. It stays on the Memory screen until the user deletes or forgets it, or its conversation is deleted.
+
+- Not to be confused with: an archived conversation, which the user archives and which is deleted after the time set in Chat preferences.
+- In code: `MemoryStatus.ARCHIVED`, set by `MemoryRepositoryImpl.prune()`.
+
 ## Testing and release
 
 ### Internal track

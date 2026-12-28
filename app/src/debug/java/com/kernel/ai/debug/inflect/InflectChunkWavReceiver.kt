@@ -189,7 +189,7 @@ class InflectChunkWavReceiver : BroadcastReceiver() {
     }
 
     private object NoHooks : VoiceReplyHooks {
-        override fun onPlaybackStarting(generation: Long, text: String) = Unit
+        override fun onPlaybackStarting(generation: Long, text: String): Boolean = true
         override fun onPlaybackEnded(generation: Long) = Unit
     }
 

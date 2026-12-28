@@ -248,11 +248,11 @@ class DatedAlarmWordClockRouterTest {
     }
 
     @Test
-    fun `half 5 asks the time and keeps the date`() {
+    fun `half 5 reads 17 30 and keeps the date (#2999)`() {
         val result = router.route("remind me at half 5 on the 20th to call mum")
-        val slot = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result)
-        assertEquals("time", slot.missingSlot.name)
-        assertEquals("20th", slot.intent.params["day"])
-        assertEquals("call mum", slot.intent.params["item"])
+        val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, result)
+        assertEquals("17:30", match.intent.params["time"])
+        assertEquals("20th", match.intent.params["day"])
+        assertEquals("call mum", match.intent.params["item"])
     }
 }

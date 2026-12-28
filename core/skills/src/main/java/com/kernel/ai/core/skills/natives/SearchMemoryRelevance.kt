@@ -45,7 +45,7 @@ internal fun filterSearchMemoryResults(
     )
 }
 
-private fun extractSearchMemoryTerms(query: String): Set<String> =
+internal fun extractSearchMemoryTerms(query: String): Set<String> =
     Regex("""[\p{L}\d'’-]+""")
         .findAll(query.lowercase())
         .map { stripPossessive(it.value.trim('’', '\'', '-', '–')) }
@@ -59,7 +59,7 @@ private fun extractSearchMemoryTerms(query: String): Set<String> =
 private fun stripPossessive(token: String): String =
     token.removeSuffix("'s").removeSuffix("’s")
 
-private fun hasLexicalOverlap(content: String, terms: Set<String>): Boolean {
+internal fun hasLexicalOverlap(content: String, terms: Set<String>): Boolean {
     if (terms.isEmpty()) return false
     val lower = content.lowercase()
     return terms.any { term ->

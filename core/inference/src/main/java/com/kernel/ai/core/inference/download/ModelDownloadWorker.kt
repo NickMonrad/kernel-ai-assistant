@@ -21,10 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.security.MessageDigest
 
 private const val TAG = "ModelDownloadWorker"
 private const val NOTIFICATION_CHANNEL_ID = "kernel_model_download"
@@ -70,25 +67,30 @@ class ModelDownloadWorker(
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val downloadUrl = inputData.getString(KEY_DOWNLOAD_URL)
-            ?: return@withContext Result.failure(errorData("Missing download URL"))
+        val inputUrl = inputData.getString(KEY_DOWNLOAD_URL)
         val fileName = inputData.getString(KEY_FILE_NAME)
             ?: return@withContext Result.failure(errorData("Missing file name"))
+        // The catalogue entry is the source of truth for the URL, checksum and size. A job queued before an update
+        // still uses the current address and checksum (see jobSource).
+        val catalogueModel = KernelModel.entries.firstOrNull { it.fileName == fileName }
         // asr4all weights are refused until the Terms are accepted (#1998). Checked here as well as when a download
         // is queued, so a job queued before the acceptance cannot fetch the model.
         val termsRecord = TermsAcceptancePreferences(applicationContext).record.first()
-        val termsModel = KernelModel.entries.firstOrNull { it.fileName == fileName }
-        if (termsModel != null && !termsAllowDownload(termsModel, termsRecord)) {
-            Log.w(TAG, "Terms not accepted: refusing ${termsModel.displayName}")
+        if (catalogueModel != null && !termsAllowDownload(catalogueModel, termsRecord)) {
+            Log.w(TAG, "Terms not accepted: refusing ${catalogueModel.displayName}")
             return@withContext Result.failure(errorData(TERMS_NOT_ACCEPTED_MESSAGE))
         }
+        val source = jobSource(
+            catalogue = catalogueModel,
+            inputUrl = inputUrl,
+            inputSha256 = inputData.getString(KEY_SHA256),
+            inputTotalBytes = inputData.getLong(KEY_TOTAL_BYTES, 0L),
+        ) ?: return@withContext Result.failure(errorData("Missing download URL"))
         val displayName = inputData.getString(KEY_MODEL_DISPLAY_NAME) ?: fileName
-        val totalBytes = inputData.getLong(KEY_TOTAL_BYTES, 0L)
 
         val modelsDir = (applicationContext.getExternalFilesDir("models")
             ?: File(applicationContext.filesDir, "models")).also { it.mkdirs() }
         val outputFile = File(modelsDir, fileName)
-        outputFile.parentFile?.mkdirs()
         val tmpFile = File(modelsDir, "$fileName$TMP_SUFFIX")
 
         // Show initial foreground notification (best-effort — may fail if app is backgrounded
@@ -96,137 +98,38 @@ class ModelDownloadWorker(
         trySetForeground(buildForegroundInfo(displayName, 0))
 
         try {
-            downloadFile(
-                url = downloadUrl,
-                tmpFile = tmpFile,
-                outputFile = outputFile,
-                totalBytes = totalBytes,
-                displayName = displayName,
-                expectedSha256 = inputData.getString(KEY_SHA256),
+            ModelFileTransfer.install(
+                request = TransferRequest(
+                    url = source.url,
+                    tmpFile = tmpFile,
+                    outputFile = outputFile,
+                    totalBytes = source.totalBytes,
+                    expectedSha256 = source.sha256,
+                    displayName = displayName,
+                ),
+                onProgress = { progress ->
+                    val progressPct = if (source.totalBytes > 0) {
+                        (progress.downloadedBytes.toFloat() / source.totalBytes * 100).toInt()
+                    } else 0
+                    setProgress(
+                        Data.Builder()
+                            .putLong(KEY_PROGRESS_BYTES, progress.downloadedBytes)
+                            .putLong(KEY_DOWNLOAD_RATE, progress.bytesPerSecond)
+                            .putLong(KEY_REMAINING_MS, progress.remainingMs)
+                            .build(),
+                    )
+                    trySetForeground(buildForegroundInfo(displayName, progressPct))
+                },
             )
             Log.i(TAG, "Download complete: ${outputFile.absolutePath}")
             Result.success()
         } catch (e: LicenceRequiredException) {
-            Log.w(TAG, "Licence required (HTTP ${e.responseCode}) for $downloadUrl")
+            Log.w(TAG, "Licence required (HTTP ${e.responseCode}) for ${source.url}")
             Result.failure(workDataOf(KEY_ERROR to "LICENCE_REQUIRED", KEY_ERROR_CODE to e.responseCode))
         } catch (e: IOException) {
             Log.e(TAG, "Download failed: ${e.message}", e)
             Result.failure(errorData(e.message ?: "Unknown I/O error"))
         }
-    }
-
-    private suspend fun downloadFile(
-        url: String,
-        tmpFile: File,
-        outputFile: File,
-        totalBytes: Long,
-        displayName: String,
-        expectedSha256: String? = null,
-    ) {
-        // Resume from partial download if tmp file exists
-        val resumeFrom = tmpFile.length()
-        val headers = buildMap {
-            if (resumeFrom > 0) {
-                Log.i(TAG, "Resuming from byte $resumeFrom for $displayName")
-                put("Range", "bytes=$resumeFrom-")
-                // Disable compression so Range requests work correctly
-                put("Accept-Encoding", "identity")
-            }
-        }
-        // HTTPS only, including every redirect hop (#1678).
-        val connection = openHttpsDownload(url, headers)
-
-        val responseCode = connection.responseCode
-        if (responseCode == 401 || responseCode == 403) {
-            throw LicenceRequiredException(responseCode)
-        }
-        if (responseCode != HttpURLConnection.HTTP_OK && responseCode != HttpURLConnection.HTTP_PARTIAL) {
-            throw IOException("HTTP $responseCode for $url")
-        }
-
-        val resumed = responseCode == HttpURLConnection.HTTP_PARTIAL
-        val startedAt = if (resumed) resumeFrom else 0L
-        var downloadedBytes = startedAt
-
-        // Sliding window for rate calculation (last 5 intervals of ~200ms each)
-        val sizeWindow = ArrayDeque<Long>(5)
-        val latencyWindow = ArrayDeque<Long>(5)
-
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        var lastProgressTs = 0L
-        var deltaBytes = 0L
-
-        connection.inputStream.use { input ->
-            FileOutputStream(tmpFile, /* append */ resumed).use { output ->
-                var bytesRead: Int
-                while (input.read(buffer).also { bytesRead = it } != -1) {
-                    output.write(buffer, 0, bytesRead)
-                    downloadedBytes += bytesRead
-                    deltaBytes += bytesRead
-
-                    val now = System.currentTimeMillis()
-                    if (lastProgressTs == 0L || now - lastProgressTs >= 200) {
-                        // Update sliding window
-                        var bps = 0L
-                        if (lastProgressTs != 0L) {
-                            if (sizeWindow.size == 5) sizeWindow.removeFirst()
-                            if (latencyWindow.size == 5) latencyWindow.removeFirst()
-                            sizeWindow.addLast(deltaBytes)
-                            latencyWindow.addLast(now - lastProgressTs)
-                            deltaBytes = 0L
-                            val totalMs = latencyWindow.sum()
-                            if (totalMs > 0) bps = sizeWindow.sum() * 1000L / totalMs
-                        }
-
-                        val remainingMs = if (bps > 0 && totalBytes > 0) {
-                            (totalBytes - downloadedBytes) * 1000L / bps
-                        } else 0L
-
-                        val progressFraction = if (totalBytes > 0) downloadedBytes.toFloat() / totalBytes else 0f
-                        val progressPct = (progressFraction * 100).toInt()
-
-                        setProgress(
-                            Data.Builder()
-                                .putLong(KEY_PROGRESS_BYTES, downloadedBytes)
-                                .putLong(KEY_DOWNLOAD_RATE, bps)
-                                .putLong(KEY_REMAINING_MS, remainingMs)
-                                .build()
-                        )
-                        trySetForeground(buildForegroundInfo(displayName, progressPct))
-                        lastProgressTs = now
-                    }
-                }
-            }
-        }
-
-
-        // Verify the pinned digest before the file becomes visible under its final name.
-        if (expectedSha256 != null) {
-            val actual = sha256Hex(tmpFile)
-            if (!actual.equals(expectedSha256, ignoreCase = true)) {
-                tmpFile.delete()
-                throw IOException("SHA-256 mismatch for ${outputFile.name}")
-            }
-        }
-
-        // Rename tmp → final file atomically
-        if (outputFile.exists()) outputFile.delete()
-        if (!tmpFile.renameTo(outputFile)) {
-            throw IOException("Failed to rename temp file to ${outputFile.name}")
-        }
-    }
-
-    private fun sha256Hex(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                val read = input.read(buffer)
-                if (read == -1) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private suspend fun trySetForeground(info: ForegroundInfo) {
@@ -285,6 +188,3 @@ class ModelDownloadWorker(
         Data.Builder().putString(KEY_ERROR_MESSAGE, message).build()
 }
 
-
-/** Thrown when the server returns 401 or 403 — model licence must be accepted first. */
-private class LicenceRequiredException(val responseCode: Int) : IOException("HTTP $responseCode — licence required")

@@ -30,6 +30,9 @@ object RawToolCallNames {
     /** Every name in [snakeCase] and its camelCase form, as Kotlin @Tool method names are written. */
     val all: Set<String> = snakeCase + snakeCase.map(::snakeToCamel)
 
+    /** The names of the actions that run_intent knows. */
+    val intents: Set<String> get() = com.kernel.ai.core.skills.natives.NativeIntentHandler.KNOWN_INTENTS
+
     /** `query_wikipedia` becomes `queryWikipedia`. */
     fun snakeToCamel(name: String): String =
         name.split('_').mapIndexed { index, part ->

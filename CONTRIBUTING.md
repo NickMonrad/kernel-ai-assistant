@@ -118,7 +118,7 @@ docs/triage-phase-labels
 
 ### Rules
 
-- Branch off `dev` (hotfixes: off `main`) — never off another feature branch
+- Branch off `dev` (hotfixes: off `main`) — off another feature branch only for a stacked PR (see "Batch testing" in `.docs/agents/risk-based-evidence-policy.md`)
 - One issue per branch where practical; complex epics may span one branch but should still be scoped
 - Delete the branch after merge (`--delete-branch` flag on `gh pr merge`)
 
@@ -165,7 +165,7 @@ Always include the `Co-authored-by` trailer for Copilot-assisted commits.
 5. **CI must pass** — "Build & Test" check is required; PRs without a green check cannot merge
 6. **Code review** — an independent Opus review on every PR; see .omp/AGENTS.md, "Usage rules (agents and reviews)", for rounds by risk tier. GitHub Copilot PR review does not count.
 7. **Address findings** — fixes go back to the agent that owns the PR; re-review per the Usage rules.
-8. **Merge** — squash merge for feature and hotfix PRs. Promotion and merge-back PRs use a merge commit (runbook, Branches). Do not use `--admin`: `dev` and `main` enforce their protection on admins too, so a blocked merge needs its blocker fixed, not a bypass.
+8. **Merge** — squash merge for feature and hotfix PRs. Promotion, merge-back and batch PRs use a merge commit (runbook, Branches; batches: "Batch testing" in `.docs/agents/risk-based-evidence-policy.md`). Do not use `--admin`: `dev` and `main` enforce their protection on admins too, so a blocked merge needs its blocker fixed, not a bypass.
    ```bash
    gh pr merge NNN --squash --delete-branch
    ```

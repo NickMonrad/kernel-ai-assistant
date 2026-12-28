@@ -62,6 +62,10 @@ internal data class BareHour(
 private val EVENING_CUE = Regex("""\b(?:tonight|this\s+evening)\b(?!')""", RegexOption.IGNORE_CASE)
 private val TRAILING_EVENING_CUE = Regex("""\b(?:tonight|this\s+evening)\s*[.!?]*$""", RegexOption.IGNORE_CASE)
 private val DAY_PART = Regex("""\b(?:morning|afternoon|evening|night)\b""", RegexOption.IGNORE_CASE)
+private val TONIGHT_AT_TWELVE_RE = Regex(
+    """\btonight\s+(?:at\s+)?(?:12|twelve)(?::(\d{2}))?\b|\b(?:12|twelve)(?::(\d{2}))?\s+tonight\b""",
+    RegexOption.IGNORE_CASE,
+)
 private val AM_PM = Regex("""(?<![a-z])(?:am|pm|a\.m\.?|p\.m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
 
 /** "N to H" or "quarter to H" with the spoken hour H, after [normalizeSpokenClock]. */
@@ -371,7 +375,34 @@ internal fun alarmTimeParams(rawInput: String, now: LocalDateTime, wake: Boolean
         }
     }
     if (hours != null && hours > 12) return alarmClockParams(raw, now)
-    if (dayPart == "morning") return alarmClockParams(raw, now)
+    // #3003 review: "tonight at 12" is midnight at the end of tonight, 00:00 tomorrow, never noon.
+    TONIGHT_AT_TWELVE_RE.find(cleaned)?.takeIf { hours == 12 }?.let { m ->
+        // "tonight at 12:30" is 00:30 tomorrow: the minutes are kept.
+        val minutes = (m.groupValues[1].ifEmpty { m.groupValues[2] }).ifEmpty { "00" }
+        // Round 2: no day. The handler picks today if the time is still ahead, otherwise tomorrow.
+        // Round 3: the label is kept ("set an alarm for 12 tonight called pills").
+        return mapOf("hours" to "0", "minutes" to minutes.toInt().toString(), "time" to "00:$minutes") + alarmLabelOf(parsed.params)
+    }
+    if (dayPart == "morning") {
+        // Round 3: a bare "12 in the morning" (or "12:15 in the morning") is 00:mm. With a day or a lead-in, 12 in the morning
+        // is not stored as noon: it asks again.
+        if (hours == 12) {
+            val bareMorning = BARE_MORNING_TWELVE_RE.matchEntire(cleaned.trim()) ?: run {
+                // Round 4: stored as a plain "12:mm" question (the hour is 00:mm, spoken "12"): the am/pm question is
+                // "Midday or midnight?", never a noon time. The day and the label are kept.
+                val minute = parsed.params["minutes"]?.toIntOrNull() ?: 0
+                return buildMap {
+                    put(BARE_TIME_PARAM, clockText(0, minute))
+                    put(BARE_SPOKEN_PARAM, "12")
+                    parsed.params["day"]?.let { put("day", it) }
+                    putAll(alarmLabelOf(parsed.params))
+                }
+            }
+            val minutes = bareMorning.groupValues[1].ifEmpty { "00" }
+            return mapOf("hours" to "0", "minutes" to minutes.toInt().toString(), "time" to "00:$minutes") + alarmLabelOf(parsed.params)
+        }
+        return alarmClockParams(raw, now)
+    }
     val evening = hasEveningCue(cleaned) || dayPart != null
     val bare = (if (hours == 12) twelveBare(raw, evening) else bareHourIn(raw, evening))
         ?: return alarmClockParams(raw, now)
@@ -402,6 +433,13 @@ internal fun alarmTimeParams(rawInput: String, now: LocalDateTime, wake: Boolean
         "minutes" to clock[1].toString(),
     )
 }
+
+/** "12 in the morning" as a bare phrase: the small hours (round 3). */
+private val BARE_MORNING_TWELVE_RE = Regex("""^(?:at\s+)?12(?::(\d{2}))?\s+(?:in\s+the\s+morning|am|a\.m\.)$""", RegexOption.IGNORE_CASE)
+
+/** The label a time phrase carries: every key that is not a clock or a day (see [alarmClockParams]). */
+private fun alarmLabelOf(parsedParams: Map<String, String>): Map<String, String> =
+    parsedParams.filterKeys { it !in ALARM_CLOCK_KEYS }
 
 /** "arvo" is afternoon and "first thing" is morning, for an alarm time (#2653). The rest of the phrase is kept as it was said. */
 private val ARVO_WORD_RE = Regex("""\barvo\b""", RegexOption.IGNORE_CASE)
@@ -469,7 +507,13 @@ internal fun timeOfDayParams(
 ): Map<String, String>? {
     if (bareTime.isNullOrBlank()) return null
     val (hour, minute) = bareTime.split(":").map { it.toInt() }
-    if (spoken == "12") return middayParams(reply, minute, day, now)
+    // Round 4/5: a reply with hour 12 and a morning or evening word ("12 this morning", "twelve in the evening") does not
+    // answer "Midday or midnight?": it asks again, never noon. A reply with another hour ("6 in the evening") is a full time
+    // and goes on to middayParams, as before; a bare "morning" or "evening" has no hour and is not an answer either.
+    if (spoken == "12") {
+        if (MORNING_OR_EVENING_RE.containsMatchIn(reply) && replyHourIsTwelve(reply)) return null
+        return middayParams(reply, minute, day, now)
+    }
     explicitTimeOfDay(reply, day, now)?.let { return it }
     val tonight = day.equals("tonight", ignoreCase = true)
     if (dayPart == "night" && !tonight) {
@@ -501,6 +545,13 @@ private fun explicitTimeOfDay(reply: String, day: String?, now: LocalDateTime): 
     if (!schedule.containsKey("time")) return null
     return schedule.filterKeys { it == "time" || it == "day" || it == DAY_CUE_PARAM }
 }
+
+/** The hour a reply names, read as a clock: true when it is twelve ("12", "12:30", "twelve", "half past 12"). */
+private fun replyHourIsTwelve(reply: String): Boolean =
+    QuickIntentRouter.parseClockTime(normalizeSpokenClock(reply.trim().lowercase())).params["hours"]?.toIntOrNull() == 12
+
+/** A morning or evening word in a reply to "Midday or midnight?" (#3003 round 4, narrowed in round 5 to hour 12). */
+private val MORNING_OR_EVENING_RE = Regex("""\b(?:morning|evening)\b""", RegexOption.IGNORE_CASE)
 
 /** The midday and midnight words for a bare 12 (#2234). */
 private val MIDDAY_WORDS = setOf("midday", "noon", "afternoon", "pm")

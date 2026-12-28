@@ -225,11 +225,14 @@ class RouterCorrectionsTest {
 
     @Test
     fun `a reminder with I mean keeps its item and takes the corrected evening time`() {
-        val routed = router.route("remind me to text Sam I'll be there at 6 I mean 7")
+        val routed = router.route("remind me to ring Sam about the boat at 6 I mean 7")
         val match = assertInstanceOf(RouteResult.RegexMatch::class.java, routed)
         assertEquals("add_reminder", match.intent.intentName)
-        assertEquals("text Sam I'll be there", match.intent.params["item"])
+        assertEquals("ring Sam about the boat", match.intent.params["item"])
         assertEquals("19:00", match.intent.params["time"])
+        // #3035: the time of a message is not the reminder's, so it is asked for and every word stays.
+        val asked = assertInstanceOf(RouteResult.NeedsSlot::class.java, router.route("remind me to text Sam I'll be there at 6 I mean 7"))
+        assertEquals("text Sam I'll be there at 6 I mean 7", asked.intent.params["item"])
     }
 
     @Test

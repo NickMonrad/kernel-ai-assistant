@@ -34,7 +34,7 @@ class KernelAIToolSetChatOnlyIntentTest {
 
     @Test
     fun `run_intent rejects forget_memory and confirm_forget_memory without executing them`() = runTest {
-        for (intent in listOf("forget_memory", "confirm_forget_memory")) {
+        for (intent in listOf("forget_memory", "confirm_forget_memory", "undo_forget")) {
             val result = toolSet.runIntent(intent, "{}")
 
             assertEquals("error", result["status"], intent)

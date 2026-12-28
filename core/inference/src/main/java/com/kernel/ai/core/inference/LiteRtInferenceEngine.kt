@@ -1,6 +1,7 @@
 package com.kernel.ai.core.inference
 
 import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.PowerManager
@@ -11,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.google.ai.edge.litertlm.ActivationDataType
+import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.inference.thermal.thermalLogFields
 import com.kernel.ai.core.inference.diagnostics.EngineActivation
 import com.kernel.ai.core.inference.diagnostics.EngineInitReason
@@ -91,6 +93,12 @@ private const val CLOSE_LOCK_WAIT_MS = 2_000L
 private const val DEBUG_GPU_RESTART_SETTING = "pr1756_gpu_restart"
 /** Debug-only global setting (ms): a shorter thinking wall clock, so a device run can force the cut and retry (#2419). */
 private const val DEBUG_THINKING_WALL_CLOCK_SETTING = "pr2419_thinking_wallclock_ms"
+
+/** Debug-only global setting: 1 turns on the thinking cap and the real delimiters `<|channel>thought` / `<channel|>` (#2884). */
+private const val DEBUG_THINKING_CAP_SETTING = "pr2884_thinking_cap"
+
+/** Debug-only global setting: a forced thinking budget in tokens, applied when [DEBUG_THINKING_CAP_SETTING] is 1 (#2884). */
+private const val DEBUG_THINKING_CAP_BUDGET_SETTING = "pr2884_thinking_cap_budget"
 /** Historical #1293 cadence, retained only for the debug comparison. */
 private const val GPU_ENGINE_RESTART_INTERVAL = 5
 /** Mirrors LiteRT-LM's per-conversation tool-call limit. */
@@ -1024,6 +1032,7 @@ private val PROTOCOL_MARKERS_FOR_BOUNDARY = listOf(
 class LiteRtInferenceEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val hardwareProfileDetector: HardwareProfileDetector,
+    private val heyJandalSwitch: HeyJandalSwitch = HeyJandalSwitch { false },
 ) : InferenceEngine {
 
     private val _isReady = MutableStateFlow(false)
@@ -1102,6 +1111,34 @@ class LiteRtInferenceEngine @Inject constructor(
      * retries FLOAT32 instead of running guarded at default precision.
      */
     private var float32MarkerWrittenThisProcess = false
+
+    /**
+     * #3264: a FLOAT32 engine survived in this process. Later loads write no marker: reloads are common since the background
+     * release, and Android killing the cached app soon after one would read as a FLOAT32 init that died.
+     */
+    @Volatile
+    private var float32ProvenThisProcess = false
+
+    /** #3264: [releaseForMemoryPressure] released an engine in this process, so a later load is a reload. */
+    @Volatile
+    private var releasedThisProcess = false
+
+    /** Why the loaded engine has its precision, null without an engine. Set before [isReady] turns true. */
+    @Volatile
+    private var loadReason: EngineInitReason? = null
+
+    override val isReducedPrecisionLoad: Boolean
+        get() = when (loadReason) {
+            EngineInitReason.LOCKED_RELOAD, EngineInitReason.SPOKEN_REQUEST, EngineInitReason.HEY_JANDAL_ON -> true
+            else -> false
+        }
+
+    override val canGetNumbersWrong: Boolean
+        get() = isReducedPrecisionLoad || when (loadReason) {
+            EngineInitReason.MEMORY_SHORT, EngineInitReason.FLOAT32_PREVIOUS_INIT_DIED,
+            EngineInitReason.RETRY_AFTER_FLOAT32_FAILURE -> true
+            else -> false
+        }
 
     /** The model currently loaded by the engine, from the resolved [initialize] config. */
     override val loadedModelPath: String? get() = chatConfig?.modelPath
@@ -1396,7 +1433,10 @@ class LiteRtInferenceEngine @Inject constructor(
                 // the main thread.
                 InferenceLoadingService.start(context)
                 try {
-                    withContext(LlmDispatcher) {
+                    // #3264: a started load runs to its end, even if the caller is cancelled. The native load cannot be
+                    // interrupted, so a chat closed during it used to throw away about 16 s of loading, and the next chat
+                    // started from zero. Now the next caller waits behind the mutex and finds the engine ready.
+                    withContext(LlmDispatcher + NonCancellable) {
                         closeUnreadyNativeState()
                         // GPU hardware is suspended when the screen is off; delay init until screen is on.
                         if (!waitForScreenInteractive()) {
@@ -1481,6 +1521,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
                         gpuResetCount = 0
                         nativeBroken = false
+                        loadReason = created.reason
                         _isReady.value = true
                         activeEngineActivation = created.activation
 
@@ -1610,6 +1651,14 @@ class LiteRtInferenceEngine @Inject constructor(
 
     /** Debug builds only: the [DEBUG_THINKING_WALL_CLOCK_SETTING] override in ms, or null when unset (#2419). */
     private fun debugThinkingWallClockMs(): Long? = debugSettingMs(DEBUG_THINKING_WALL_CLOCK_SETTING)
+
+    /** Debug builds only: the thinking cap is on, with the real Gemma-4 thought delimiters (#2884). Never in a release build. */
+    private fun debugThinkingCapEnabled(): Boolean =
+        BuildConfig.DEBUG && debugSettingMs(DEBUG_THINKING_CAP_SETTING) == 1L
+
+    /** Debug builds only: a forced thinking budget in tokens, or null when unset (#2884). */
+    private fun debugThinkingCapBudget(): Int? =
+        if (BuildConfig.DEBUG && debugThinkingCapEnabled()) debugSettingMs(DEBUG_THINKING_CAP_BUDGET_SETTING)?.toInt() else null
 
     /** Debug builds only: the [DEBUG_IDLE_AFTER_TEXT_SETTING] override in ms, or null when unset (#2595). */
     private fun debugIdleAfterTextMs(): Long? = debugSettingMs(DEBUG_IDLE_AFTER_TEXT_SETTING)
@@ -1774,6 +1823,7 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun shutdown() {
         withContext(LlmDispatcher) {
             _isReady.value = false
+            loadReason = null
             _isGenerating.value = false
             // #2665 MEDIUM: the survival timer and proof state belong to the engine being shut down.
             killGuardSurvivalJob?.cancel()
@@ -1808,7 +1858,7 @@ class LiteRtInferenceEngine @Inject constructor(
     override fun releaseForMemoryPressure() {
         if (!_isReady.value) return // Already unloaded — nothing to do
         if (_isGenerating.value) return // Don't interrupt active generation
-        // #2674 LOW-4: the LOW_POWER timer and onTrimMemory can both call this. Hold generationMutex across the
+        // #2674 LOW-4: the background timer and onTrimMemory can both call this. Hold generationMutex across the
         // flip, so a generation cannot start between the checks and the flip, and claim the ready flag with a
         // compare-and-set, so only one caller tears the engine down.
         if (!generationMutex.tryLock()) {
@@ -1824,6 +1874,8 @@ class LiteRtInferenceEngine @Inject constructor(
                 return
             }
             if (!_isReady.compareAndSet(true, false)) return // Another caller already claimed the release
+            releasedThisProcess = true
+            loadReason = null
             _isGenerating.value = false
         } finally {
             generationMutex.unlock()
@@ -1831,26 +1883,32 @@ class LiteRtInferenceEngine @Inject constructor(
         _evictionEvents.tryEmit(Unit) // Notify observers before async teardown
         _conversationEpoch.update { it + 1 }
         CoroutineScope(LlmDispatcher + SupervisorJob()).launch {
-            // #2665 MEDIUM: cancel the survival timer and reset the proof state with the engine,
-            // before the teardown suspends on the native closes.
-            killGuardSurvivalJob?.cancel()
-            // L1 (#2665): the release cancels the survival timer before the M3 proof completes.
-            // The process was healthy enough to handle the release, so a later cached-process kill
-            // is not an FP32-init kill: clear the marker but keep the back-off retries.
-            if (killGuardFloat32ProofPending) {
-                persistFloat32KillGuard(float32KillGuardOnRelease(readFloat32KillGuardState()))
+            // #3264: under initializationMutex, so a user who comes back at this moment cannot start a load between the
+            // flag above and this teardown. If a load did get in first, it closed the old engine itself
+            // (closeUnreadyNativeState), and the engine here is the new one: leave it alone.
+            initializationMutex.withLock {
+                if (_isReady.value) return@withLock
+                // #2665 MEDIUM: cancel the survival timer and reset the proof state with the engine,
+                // before the teardown suspends on the native closes.
+                killGuardSurvivalJob?.cancel()
+                // L1 (#2665): the release cancels the survival timer before the M3 proof completes.
+                // The process was healthy enough to handle the release, so a later cached-process kill
+                // is not an FP32-init kill: clear the marker but keep the back-off retries.
+                if (killGuardFloat32ProofPending) {
+                    persistFloat32KillGuard(float32KillGuardOnRelease(readFloat32KillGuardState()))
+                }
+                killGuardFloat32ProofPending = false
+                activeEngineActivation = null
+                val conv = detachConversation()
+                safeCancel(conv)
+                safeClose(conv, "conversation")
+                safeClose(engine, "engine")
+                installedConfig = null
+                engine = null
+                _activeBackend.value = null
+                chatConfig = null
+                Log.i(TAG, "Engine released due to memory pressure")
             }
-            killGuardFloat32ProofPending = false
-            activeEngineActivation = null
-            val conv = detachConversation()
-            safeCancel(conv)
-            safeClose(conv, "conversation")
-            safeClose(engine, "engine")
-            installedConfig = null
-            engine = null
-            _activeBackend.value = null
-            chatConfig = null
-            Log.i(TAG, "Engine released due to memory pressure")
         }
     }
 
@@ -1876,6 +1934,21 @@ class LiteRtInferenceEngine @Inject constructor(
             debugTraceId = debugTraceId,
             thinkingOverride = false,
             finalRetry = finalRetry,
+        )
+
+    override val thinkingCapDebugOverride: Boolean
+        get() = debugThinkingCapEnabled()
+
+    override fun generateWithThinkingBudget(
+        userMessage: String,
+        thinkingTokenBudget: Int,
+        debugTraceId: String?,
+    ): Flow<GenerationResult> =
+        generateInternal(
+            userMessage = userMessage,
+            debugLoadSkillProbeMode = null,
+            debugTraceId = debugTraceId,
+            thinkingTokenBudget = thinkingTokenBudget,
         )
 
     override fun generateWithDebugTrace(
@@ -1912,6 +1985,7 @@ class LiteRtInferenceEngine @Inject constructor(
         debugTraceId: String?,
         thinkingOverride: Boolean? = null,
         finalRetry: Boolean = false,
+        thinkingTokenBudget: Int? = null,
     ): Flow<GenerationResult> = callbackFlow {
         val lockRequestedAt = clockMs()
         generationMutex.lock()
@@ -2106,6 +2180,14 @@ class LiteRtInferenceEngine @Inject constructor(
 
         val thinkingContext: Map<String, Any> =
             if (thinkingEnabledForGeneration) mapOf("enable_thinking" to true) else emptyMap()
+        // The cap rides on the initial send only, per send (#2884). A tool continuation carries none, as on dev. Debug builds may force a budget.
+        val capState = thinkingCapState(debugThinkingCapEnabled())
+        val cappedBudget = if (capState.capped && thinkingEnabledForGeneration && !finalRetry) {
+            debugThinkingCapBudget() ?: thinkingTokenBudget
+        } else {
+            null
+        }
+        val initialThinkingConfig = thinkingConfigFor(cappedBudget)
         val stream = ActiveStreamGeneration(conv) { cause -> close(cause) }
         activeStreamGeneration.set(stream)
 
@@ -2330,8 +2412,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                         TAG,
                                         "event_seq: $generationId seq=${eventSeq.incrementAndGet()} type=callback " +
                                             "channels=${message.channels.keys.sorted()} " +
-                                            "thought=\"${channelDelta.orEmpty().replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " +
-                                            "raw=\"${raw.replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " +
+                                            (if (DebugVerboseLog.active()) "thought=\"${channelDelta.orEmpty().replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " + "raw=\"${raw.replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " else "thoughtLen=${channelDelta.orEmpty().length} rawLen=${raw.length} ") +
                                             "toolCalls=${message.toolCalls.joinToString(";") { it.name }}",
                                     )
                                     lastCallbackMs.set(clockMs())
@@ -2412,6 +2493,10 @@ class LiteRtInferenceEngine @Inject constructor(
                                         val contextTokenCount = readContextTokenCount(conv)
                                         if (thinkingCharCount.get() > 0) {
                                             Log.d("KernelAI", "Thinking tokens: ${thinkingCharCount.get()} chars")
+                                        }
+                                        if (cappedBudget != null) {
+                                            // Length only, never content (#2884).
+                                            Log.i(TAG, "thinking_cap budget=$cappedBudget delimiters=${capState.delimiterName} thought_chars=${thinkingCharCount.get()}")
                                         }
                                         Log.i(
                                             TAG,
@@ -2535,6 +2620,7 @@ class LiteRtInferenceEngine @Inject constructor(
                             Contents.of(Content.Text(userMessage)),
                             callback,
                             thinkingContext,
+                            thinkingConfig = initialThinkingConfig,
                         )
                     }
                 }
@@ -3295,6 +3381,10 @@ class LiteRtInferenceEngine @Inject constructor(
         if (killGuardActive) {
             Log.w(TAG, "Previous FLOAT32 init did not reach READY — using default precision (#2665)")
         }
+        // The lock state and the "Hey Jandal" switch are read here, at load time. An engine that is loaded or loading keeps its precision.
+        val reducedPrecisionReason = reducedPrecisionReason(
+            tier, hardwareProfile.totalRamBytes, releasedThisProcess, config.spokenRequest, heyJandalSwitch.isOn(),
+        ) { context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }
         val attempts = planEngineAttempts(
             config.backendType,
             availMem,
@@ -3302,6 +3392,7 @@ class LiteRtInferenceEngine @Inject constructor(
             float32MinAvailMem = float32MinAvailMem,
             debugOverride = debugOverride != null,
             float32PreviousInitDied = killGuardActive,
+            reducedPrecisionReason = reducedPrecisionReason,
         )
 
         val gpuSkipped = config.backendType != BackendType.CPU && attempts.none { it.backend == BackendType.GPU }
@@ -3378,9 +3469,10 @@ class LiteRtInferenceEngine @Inject constructor(
 
     /**
      * Marks the start of a FLOAT32 init (#2665). commit(), not apply(): the marker must reach disk
-     * before a possible lmkd kill, which leaves no exception behind.
+     * before a possible lmkd kill, which leaves no exception behind. Not written once this process has proven FLOAT32 (#3264).
      */
     private fun markFloat32InitStarted() {
+        if (float32ProvenThisProcess) return
         float32MarkerWrittenThisProcess = true
         val editor = context.getSharedPreferences(FLOAT32_KILL_GUARD_PREFS, Context.MODE_PRIVATE).edit()
         editor.putBoolean(FLOAT32_KILL_GUARD_INIT_STARTED, true)
@@ -3409,6 +3501,7 @@ class LiteRtInferenceEngine @Inject constructor(
     private fun clearFloat32KillGuardProof() {
         if (!killGuardFloat32ProofPending) return
         killGuardFloat32ProofPending = false
+        float32ProvenThisProcess = true
         // L1: a successful FLOAT32 run resets the back-off retries with the marker.
         persistFloat32KillGuard(float32KillGuardSurvived())
     }
@@ -3424,7 +3517,7 @@ class LiteRtInferenceEngine @Inject constructor(
             modelPath = config.modelPath,
             backend = attempt.backend.toBackend(context),
             maxNumTokens = config.maxTokens,
-            cacheDir = context.cacheDir.absolutePath,
+            cacheDir = engineCacheDir(context.cacheDir, File(config.modelPath)),
             activationDataType = attempt.activation,
         )
         // MTP speculative decoding must be enabled BEFORE Engine.initialize() —
@@ -3516,7 +3609,8 @@ class LiteRtInferenceEngine @Inject constructor(
             val thinkingInstruction = "\n\nIMPORTANT: When responding, place your reasoning between <|think|> and <|/think|> tags. Your final answer must come AFTER the <|/think|> tag.\n"
             val enhancedSystemPrompt = (config.systemPrompt ?: "") + thinkingInstruction
             systemInstruction = enhancedSystemPrompt.takeIf { it.isNotBlank() }?.let { Contents.of(Content.Text(it)) }
-            listOf(Channel("thought", "<|think|>", "<|/think|>"))
+            // The same decision as the ViewModel's CAPPED: real Gemma-4 delimiters when the cap is on, production otherwise (#2884).
+            thinkingCapState(debugThinkingCapEnabled()).let { cap -> listOf(Channel("thought", cap.open, cap.close)) }
         } else {
             emptyList()
         }

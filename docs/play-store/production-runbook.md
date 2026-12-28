@@ -210,7 +210,7 @@ Owner decision (22 Dec 2026, Option A). `main` must match the release users run,
 - Candidates are built from `dev` and uploaded to internal. Nothing else is uploaded from `dev`.
 - `main` holds what production runs. A candidate's exact commit reaches `main` only after Google has approved it and it is live. Hotfixes go to `main`. Site and privacy-policy changes go to `main` between releases (they deploy from `main`), followed by a merge back.
 - Freeze: from a candidate's upload until the candidate reaches `main`, `dev` takes only fixes for the current build.
-- Both branches are protected. Direct pushes are blocked, so every change goes through a PR with green CI. Promotion and merge-back PRs use a **merge commit**, never squash or rebase, so the candidate commit stays in `main`'s history unchanged.
+- Both branches are protected. Direct pushes are blocked, so every change goes through a PR with green CI. Promotion, merge-back and batch PRs use a **merge commit**, never squash or rebase, so the candidate commit stays in `main`'s history unchanged.
 - Do not cut a hotfix while a promotion PR is open. Merge the promotion PR first, so a hotfix branch carries the released code.
 
 Closing keywords: GitHub closes issues from a PR only when it merges into the default branch. `dev` becomes the default branch (the owner's repository settings steps in the PR body), so `Closes #N` in a merge-back PR into `dev` closes the issue. A hotfix PR into `main` does not close it. Close those issues by hand, or put `Closes #N` in the merge-back PR.

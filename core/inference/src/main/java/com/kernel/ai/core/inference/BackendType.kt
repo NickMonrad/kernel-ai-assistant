@@ -62,7 +62,7 @@ internal const val FLOAT32_MIN_TOTAL_RAM_BYTES = 10L * 1024 * 1024 * 1024
  * while FLOAT32 got 10/10 and 5/5, at about 2x the time to first token. Adreno, MediaTek and Tensor
  * MID_RANGE phones are unmeasured; FLAGSHIP Adreno shows the same FP16 corruption (#2395). The engine
  * init planner then applies the MID_RANGE headroom gate ([MID_RANGE_FLOAT32_MIN_AVAIL_MEM_BYTES]) and
- * falls back to default precision on the GPU when memory is short. Revert the MID_RANGE rule: delete
+ * falls back to default precision on the GPU when memory is short, and for a locked reload, a spoken request or "Hey Jandal" on ([reducedPrecisionReason]). Revert the MID_RANGE rule: delete
  * the `HardwareTier.MID_RANGE` branch below, which restores the LiteRT default on MID_RANGE GPUs.
  *
  * LOW_POWER, CPU, NPU and AUTO return null, the LiteRT default. FLAGSHIP GPUs that are not Qualcomm,

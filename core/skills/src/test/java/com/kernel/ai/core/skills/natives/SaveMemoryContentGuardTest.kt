@@ -41,6 +41,23 @@ class SaveMemoryContentGuardTest {
     }
 
     @Test
+    fun `asks for clarification when the text only points at something`() {
+        listOf(
+            "Hold that information for me.", "Hold this information for me.", "Hold onto that for me", "hold on to that", "Hang on to this for me",
+            "Hang onto it.", "Keep that for me", "Keep it", "keep those", "Please keep this info for me", "Hold on to them for me, please",
+        ).forEach { assertEquals("What would you like me to remember?", clarificationPromptForSaveMemory(it.replace(",", ""), "Nick"), it) }
+    }
+
+    @Test
+    fun `saves a text with real information after hold or keep`() {
+        listOf(
+            "Hold on to my spare key code 1234 for me", "Hold on to that blue folder until Friday", "Keep that door locked at night",
+            "Keep the bins behind the shed", "Keep it under 20 degrees in the wine cupboard", "Hang on to the receipt for the heater",
+            "Keep that information: the alarm code is 4821", "Hold that thought: Nick prefers tea",
+        ).forEach { assertNull(clarificationPromptForSaveMemory(it, "Nick"), it) }
+    }
+
+    @Test
     fun `asks for clarification on blank content`() {
         assertEquals(
             "What would you like me to remember?",

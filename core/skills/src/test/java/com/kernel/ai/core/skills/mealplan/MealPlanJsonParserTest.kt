@@ -184,4 +184,11 @@ class MealPlanJsonParserTest {
             )
         }
     }
+
+    @Test
+    fun `parseRecipeDraft rejects a title that is the text null`() {
+        assertThrows(MealPlanValidationException::class.java) {
+            parser.parseRecipeDraft("""{"title":"null","servings":2,"ingredients":["1 onion"],"method_steps":["Chop","Fry"]}""", expectedServings = 2)
+        }
+    }
 }

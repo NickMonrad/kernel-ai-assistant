@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -113,7 +114,8 @@ class LiteRtInferenceEngineInitializationFailureTest {
     }
 
     @Test
-    fun `parent cancellation propagates and closes active engine candidate`() = runTest {
+    fun `a load outlives its cancelled caller and the next caller reuses it`() = runTest {
+        // #3264: a chat closed during the load. The load used to be thrown away at its end.
         val mark = mark()
         val enteredInitialize = CountDownLatch(1)
         val finishInitialize = CountDownLatch(1)
@@ -132,18 +134,21 @@ class LiteRtInferenceEngineInitializationFailureTest {
             )
         }
 
-        try {
+        val next = try {
             assertTrue(withContext(Dispatchers.IO) { enteredInitialize.await(5, TimeUnit.SECONDS) })
             initJob.cancel()
+            async { engine.initialize(testConfig()) }.also { runCurrent() }
         } finally {
             finishInitialize.countDown()
         }
         initJob.join()
+        next.await()
 
         assertTrue(initJob.isCancelled)
-        verify(exactly = 1) { anyConstructed<Engine>().close() }
+        assertTrue(engine.isReady.value)
+        verify(exactly = 0) { anyConstructed<Engine>().close() }
         verify(exactly = 1) { anyConstructed<Engine>().initialize() }
-        assertEquals(1, initStageCount(mark, "CANCELLED"))
+        assertEquals(0, initStageCount(mark, "CANCELLED"))
     }
 
     @Test
@@ -291,6 +296,33 @@ class LiteRtInferenceEngineInitializationFailureTest {
         engine.initialize(config)
         assertTrue(engine.isReady.value)
         assertEquals(3, initializeCalls.get())
+    }
+
+    @Test
+    fun `a model file swapped between two loads in one process does not reuse the old caches`(@TempDir dir: File) = runTest {
+        val cache = File(dir, "cache").also { it.mkdirs() }
+        every { context.cacheDir } returns cache
+        val model = File(dir, "gemma-4-E4B-it.litertlm").also { it.writeText("old") }
+        // As the native engine does: one weight file in the folder it was given, under a name that never changes.
+        val cacheFolders = mutableListOf<File>()
+        every { anyConstructed<Engine>().initialize() } answers {
+            val folder = File(cache, "litertlm/${model.name}").listFiles().orEmpty().single()
+            cacheFolders += folder
+            assertFalse(File(folder, "weights.bin").exists(), "old weights must not be there")
+            File(folder, "weights.bin").writeText(model.readText())
+        }
+        val config = testConfig().copy(modelPath = model.absolutePath)
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+
+        engine.initialize(config)
+        engine.shutdown()
+        model.writeText("new model")
+        engine.initialize(config)
+
+        assertTrue(engine.isReady.value)
+        assertEquals(2, cacheFolders.distinct().size)
+        assertFalse(cacheFolders.first().exists())
+        assertEquals("new model", File(cacheFolders.last(), "weights.bin").readText())
     }
 
     private val s23uMemTotalBytes = 11_309_736L * 1024

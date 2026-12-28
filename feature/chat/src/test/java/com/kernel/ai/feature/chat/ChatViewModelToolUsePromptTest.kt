@@ -3,6 +3,7 @@ package com.kernel.ai.feature.chat
 import android.util.Log
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.ContextWindowManager
+import com.kernel.ai.core.inference.HALF_JANDAL_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.MINIMAL_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.GenerationResult
@@ -56,6 +57,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -133,7 +136,7 @@ class ChatViewModelToolUsePromptTest {
             val id = firstArg<String>()
             flowOf(ConversationEntity(id = id, title = null, createdAt = 1L, updatedAt = 1L))
         }
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany listOf("user-msg", "assistant-msg")
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany listOf("user-msg", "assistant-msg")
         every { chatPreferences.fontSize } returns flowOf(1)
         every { chatPreferences.bubbleTheme } returns flowOf("system")
         every { chatPreferences.userFontColor } returns flowOf(null)
@@ -200,39 +203,30 @@ class ChatViewModelToolUsePromptTest {
             startListeningCuePlayer = startListeningCuePlayer,
             mealPlanSessionRepository = mealPlanSessionRepository,
             mealPlannerCoordinator = mealPlannerCoordinator,
+                savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         )
     }
 
     @Test
-    fun `buildToolUsePrompt contains action priority rule`() {
+    fun `buildToolUsePrompt routes list and note contents to run_intent not search memory`() {
         val p = createViewModel().buildToolUsePrompt()
-        assertTrue(p.contains("Device actions and list/note requests MUST use run_intent"), "Missing action rule\n$p")
+        assertTrue(p.contains("For list or note contents, use run_intent, not search_memory"), "Missing list/note routing\n$p")
     }
 
     @Test
-    fun `buildToolUsePrompt contains calendar scheduling rule`() {
+    fun `buildToolUsePrompt keeps device actions off informational and memory tools`() {
         val p = createViewModel().buildToolUsePrompt()
-        assertTrue(p.contains("Use run_intent(create_calendar_event)"), "Missing calendar rule\n$p")
-        assertTrue(p.contains("reserve") || p.contains("block") || p.contains("schedule"), "Missing reservation language\n$p")
+        assertTrue(p.contains("get_system_info") && p.contains("query_wikipedia") && p.contains("save_memory"),
+            "Missing info and memory tool exclusion for device actions\n$p")
     }
 
     @Test
-    fun `buildToolUsePrompt says date time words alone not calendar`() {
+    fun `buildToolUsePrompt sends a wanted app to open_app and an empty message to no tool`() {
         val p = createViewModel().buildToolUsePrompt()
-        assertTrue(p.contains("Date/time words alone") || p.contains("do NOT make a request a calendar action"),
-            "Missing date/time narrowing\n$p")
-    }
-
-    @Test
-    fun `buildToolUsePrompt distinguishes memory keep from calendar keep`() {
-        val p = createViewModel().buildToolUsePrompt()
-        assertTrue(p.contains("keep Friday free") && p.contains("RESERVE TIME"), "Missing keep distinction\n$p")
-    }
-
-    @Test
-    fun `buildToolUsePrompt contains memory vs action distinction`() {
-        val p = createViewModel().buildToolUsePrompt()
-        assertTrue(p.contains("personal facts") && p.contains("save_memory") && p.contains("run_intent"), "Missing mem/action distinction\n$p")
+        assertTrue(p.contains("use run_intent with open_app and that app_name"), p)
+        assertTrue(p.contains("never a toggle, a timer or any other intent as the nearest match"), p)
+        assertTrue(p.contains("nothing to act on or to save, call no tool"), p)
+        assertTrue(p.contains("get_system_info only answers a question about the date, the time or this phone"), p)
     }
 
     @Test
@@ -245,12 +239,6 @@ class ChatViewModelToolUsePromptTest {
                 p.contains("concise list"),
             "Missing grounded personal memory recall routing\n$p",
         )
-    }
-
-    @Test
-    fun `buildToolUsePrompt says do not use info tools for actions`() {
-        val p = createViewModel().buildToolUsePrompt()
-        assertTrue(p.contains("get_system_info") && p.contains("query_wikipedia"), "Missing info tool exclusion\n$p")
     }
 
     @Test
@@ -267,33 +255,40 @@ class ChatViewModelToolUsePromptTest {
     }
 
     @Test
-    fun `buildToolUsePrompt routes list and note contents away from memory search`() {
+    fun `buildToolUsePrompt keeps media playback rule`() {
         val p = createViewModel().buildToolUsePrompt()
-        assertTrue(p.contains("read/change a user list or note") && p.contains("do NOT use search_memory"),
-            "Missing list/note action routing\n$p")
+        assertTrue(p.contains("use run_intent (play_media") && p.contains("Do NOT give lyrics"), "Missing media rule\n$p")
+        // An album asked for without a play verb: without this example the smaller model looked it up on Wikipedia.
+        assertTrue(p.contains("Requests like 'I want the entire [album] record' or '[song] by [artist]' are media playback requests."), p)
     }
 
     @Test
-    fun `calendar rule says reservation blocking booking scheduling time creates event`() {
+    fun `tool use block does not repeat calendar or keep rules that live in tool descriptions`() {
         val p = createViewModel().buildToolUsePrompt()
-        assertTrue(p.contains("reserve") || p.contains("block") || p.contains("book") || p.contains("schedule"),
-            "Calendar rule must mention reserving/blocking/booking/scheduling time\n$p")
+        assertFalse(p.contains("Date/time words alone"), "Calendar narrowing lives in the run_intent description\n$p")
+        assertFalse(p.contains("RESERVE TIME"), "The keep rule lives in the saveMemory description\n$p")
+        assertFalse(p.contains("Use run_intent(create_calendar_event)"), "Calendar recipe lives in @ToolParam\n$p")
     }
 
     @Test
-    fun `calendar rule says date time words alone do not make calendar action`() {
-        val p = createViewModel().buildToolUsePrompt()
-        assertTrue(p.contains("Date/time words alone") || p.contains("do NOT make a request a calendar action"),
-            "Calendar rule must clarify date/time words alone are not sufficient\n$p")
+    fun `calendar narrowing and keep rule are in the native declaration text once`() {
+        val declarations = KernelAIToolSet.nativeDeclarationText()
+        assertEquals(1, Regex("Reserving, blocking, booking or scheduling time").findAll(declarations).count(), declarations)
+        assertEquals(1, Regex("'keep Friday free'\\) is create_calendar_event").findAll(declarations).count(), declarations)
+        assertTrue(declarations.contains("create_calendar_event"), "Calendar recipe must stay in @ToolParam")
     }
 
     @Test
-    fun `calendar rule says alarms timers reminders retain their intents`() {
-        val p = createViewModel().buildToolUsePrompt()
-        val hasAlarmsTimers = p.contains("Alarms") && p.contains("timers") && p.contains("reminders")
-        val hasRetain = p.contains("retain their existing intents") || p.contains("retain their existing")
-        assertTrue(hasAlarmsTimers && hasRetain,
-            "Calendar rule must clarify alarms/timers/reminders retain their intents\n$p")
+    fun `an ordinary turn keeps its shorter fixed prompt`() {
+        // Before #2879 this text had about 8,700 characters and an ordinary first turn 2,650 native tokens. At 4.5 characters a
+        // token, the limit keeps about 500 tokens of the saving. Shorten something else before you raise it.
+        val length = HALF_JANDAL_SYSTEM_PROMPT.length + KernelAIToolSet.nativeDeclarationText().length
+        assertTrue(length <= 6_350, "The persona prompt and the tool declarations have $length characters")
+    }
+
+    @Test
+    fun `remember this without a fact asks and calls no tool`() {
+        assertTrue(MINIMAL_SYSTEM_PROMPT.contains("if there is none, call no tool and ask what to save"), MINIMAL_SYSTEM_PROMPT)
     }
 
     // #1961: E-2B (MID_RANGE) LiteRT rejected a ~3.4k-token tool-path prefill at 3072.

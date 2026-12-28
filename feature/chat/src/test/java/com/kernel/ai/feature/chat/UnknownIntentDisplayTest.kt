@@ -32,8 +32,8 @@ class UnknownIntentDisplayTest {
     }
 
     @Test
-    fun `tool chip shows the technical detail, not the bubble text`() {
-        assertEquals("Unknown intent: get_calendar", failureChipText(unknownCalendar))
+    fun `tool chip shows the bubble text, not the technical detail`() {
+        assertEquals(UnknownIntentReplies.CALENDAR_READ_REPLY, failureChipText(unknownCalendar))
     }
 
     @Test

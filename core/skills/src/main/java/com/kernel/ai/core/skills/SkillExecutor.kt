@@ -1,4 +1,5 @@
 package com.kernel.ai.core.skills
+import android.util.Log
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 
 import javax.inject.Inject
@@ -14,16 +15,29 @@ class SkillExecutor @Inject constructor(
     /**
      * Runs the skill named in [rawOutput]. A call in a framed turn ([framedTurn] set) that the [FramedTurnGate] refuses
      * returns a [SkillResult.Failure] with the gate's plain message, and the skill does not run (ADR 0023, PR 2a).
+     * [sourceMessageIds]: see [SkillCall.sourceMessageIds]. [conversationId] is the chat the call came from (#2452).
      */
-    suspend fun execute(rawOutput: String, framedTurn: FramedTurnGate? = null): SkillResult {
-        val call = parseSkillCall(rawOutput)?.copy(route = IntentRoute.LLM_TOOL)
+    suspend fun execute(
+        rawOutput: String,
+        framedTurn: FramedTurnGate? = null,
+        sourceMessageIds: List<String> = emptyList(),
+        conversationId: String? = null,
+    ): SkillResult {
+        val call = parseSkillCall(rawOutput)?.copy(route = IntentRoute.LLM_TOOL, sourceMessageIds = sourceMessageIds, conversationId = conversationId)
             ?: return SkillResult.ParseError(rawOutput, "Invalid JSON or missing 'name' field")
 
         // An unknown skill stays UnknownSkill (plain-text fallback), even in a framed turn (AGENTS.md hard constraint).
         val skill = registry.get(call.skillName)
             ?: return SkillResult.UnknownSkill(call.skillName)
 
+        val memory = call.arguments["content"].orEmpty().takeIf { call.skillName == FramedTurnGate.SAVE_MEMORY_SKILL }
         framedTurn?.let { gate ->
+            // #2956: the chat removes a repeat from the reply before it gets here; this keeps a missed one from being stored twice.
+            when (memory?.let(gate::quietSaveAnswer)) {
+                null -> Unit
+                FramedTurnGate.ALREADY_SAVED -> return SkillResult.Success("That's already saved.")
+                else -> return SkillResult.Success("I won't save that.")
+            }
             // run_intent is checked under the name KernelAIToolSet would run, so an alias cannot slip past the gate.
             val intentName = call.arguments["intent_name"]?.let { KernelAIToolSet.resolveRunIntentName(it) }
             gate.refusalForSkill(call.skillName, intentName)?.let { refusal ->
@@ -40,9 +54,12 @@ class SkillExecutor @Inject constructor(
         }
 
         return try {
-            SkillOutcomeEvents.execute(skill, call)
+            SkillOutcomeEvents.execute(skill, call).also {
+                if (memory != null && it is SkillResult.Success) framedTurn?.recordSave(memory)
+            }
         } catch (e: Exception) {
-            SkillResult.Failure(call.skillName, e.message ?: "Unknown error")
+            Log.e("KernelAI", "SkillExecutor: ${call.skillName} failed", e)
+            SkillResult.unexpected(call.skillName)
         }
     }
 
@@ -55,9 +72,10 @@ class SkillExecutor @Inject constructor(
             val json = org.json.JSONObject(cleaned)
             val name = json.optString("name").takeIf { it.isNotBlank() } ?: return null
             val argsObj = json.optJSONObject("arguments") ?: org.json.JSONObject()
-            val args = mutableMapOf<String, String>()
-            argsObj.keys().forEach { key -> args[key] = argsObj.optString(key) }
-            SkillCall(skillName = name, arguments = args)
+            val args = argsObj.toolArguments()
+            // #3178: a memory in run_intent is a save_memory call, so it gets the framed gate's and the skill's checks for one.
+            val memory = args.takeIf { name == "run_intent" }?.let(KernelAIToolSet::memoryInRunIntent)
+            if (memory != null) SkillCall("save_memory", mapOf("content" to memory)) else SkillCall(skillName = name, arguments = args)
         } catch (e: Exception) {
             null
         }

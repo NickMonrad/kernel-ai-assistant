@@ -96,17 +96,15 @@ class ContextWindowManagerTruncateTest {
         val actualHistoryBudget = ContextWindowManager.historyBudget(contextWindowSize, fixedPromptTokens)
 
         assertEquals(expectedHistoryBudget, actualHistoryBudget)
-        val selected = manager.selectHistory(turns(12), actualHistoryBudget)
-        val selectedTokens = selected.sumOf {
-            manager.estimateTokens(it.first) + manager.estimateTokens(it.second)
-        }
+        val selected = manager.selectHistory(turns(12).map { ReplayTurn(it.first, it.second) }, actualHistoryBudget)
+        val selectedTokens = selected.sumOf { it.cost }
         assertTrue(selectedTokens <= expectedHistoryBudget)
         assertTrue(selectedTokens <= contextWindowSize - ContextWindowManager.RESPONSE_RESERVE)
     }
 
     @Test
     fun historyBudget_flagship_keepsShortHistoryUnchanged() {
-        val input = turns(20)
+        val input = turns(20).map { ReplayTurn(it.first, it.second) }
 
         val previousSelection = manager.selectHistory(input, ContextWindowManager.historyBudget(8_000))
         val selected = manager.selectHistory(

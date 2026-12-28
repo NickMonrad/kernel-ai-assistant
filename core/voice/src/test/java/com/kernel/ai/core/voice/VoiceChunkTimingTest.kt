@@ -34,7 +34,7 @@ class VoiceChunkTimingTest {
     }
 
     private object NoHooks : VoiceReplyHooks {
-        override fun onPlaybackStarting(generation: Long, text: String) {}
+        override fun onPlaybackStarting(generation: Long, text: String): Boolean = true
         override fun onPlaybackEnded(generation: Long) {}
     }
 

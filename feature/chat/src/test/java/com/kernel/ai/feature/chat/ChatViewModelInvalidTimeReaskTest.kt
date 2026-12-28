@@ -200,6 +200,49 @@ class ChatViewModelInvalidTimeReaskTest : ChatViewModelTestFixture() {
         assertEquals(0, calls.size, "the weather query must not dispatch the alarm: ${vm.getConversationAsText()}")
     }
 
+    /**
+     * #3003 review: an answer with no clock in it takes the same path on this branch as on dev. Each one records what the
+     * question does (still open or not, the conversation text, and nothing run) to build/reports/no-clock-answers.tsv, so
+     * the same test run on dev and on this branch can be compared line by line.
+     */
+    private fun recordNoClockAnswer(answer: String) = runTest(dispatcher) {
+        val calls = mutableListOf<SkillCall>()
+        every { skillRegistry.get("run_intent") } returns capturingRunIntent(calls)
+        val vm = createViewModel(
+            fixedRouter(QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("set_alarm", emptyMap()))),
+        )
+        advanceUntilIdle()
+        vm.onInputChanged("I need an alarm")
+        vm.sendMessage()
+        advanceUntilIdle()
+        vm.onInputChanged(answer)
+        vm.sendMessage()
+        advanceUntilIdle()
+        val open = slotFillerManager.hasPendingFor(convId)
+        val text = vm.getConversationAsText().replace("\n", " | ").replace("\t", " ")
+        java.io.File("build/reports").mkdirs()
+        java.io.File("build/reports/no-clock-answers.tsv").appendText("$answer\topen=$open\trun=${calls.size}\t$text\n")
+        assertEquals(0, calls.size, "nothing is run for '$answer': $text")
+    }
+
+    @Test
+    fun `no-clock answer never mind takes the same path as on dev`() = recordNoClockAnswer("never mind")
+
+    @Test
+    fun `no-clock answer I don't know takes the same path as on dev`() = recordNoClockAnswer("I don't know")
+
+    @Test
+    fun `no-clock answer what time is it takes the same path as on dev`() = recordNoClockAnswer("what time is it")
+
+    @Test
+    fun `no-clock answer hmm takes the same path as on dev`() = recordNoClockAnswer("hmm")
+
+    @Test
+    fun `no-clock answer call it work takes the same path as on dev`() = recordNoClockAnswer("call it work")
+
+    @Test
+    fun `no-clock answer what's the weather takes the same path as on dev`() = recordNoClockAnswer("what's the weather")
+
     @Test
     fun `the gate's pending slot makes the chat mic a slot capture, not a dictation`() = runTest(dispatcher) {
         val vm = createViewModel(

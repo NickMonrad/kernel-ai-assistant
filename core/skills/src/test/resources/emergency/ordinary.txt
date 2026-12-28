@@ -108,14 +108,10 @@ Text the police
 text the police
 Text 111
 text 111
-Text Mum call 111
-text mum call 111
 Text Mum: he fell, call an ambulance
 text mum he fell call an ambulance
 Send a message to Dave saying call the police
 send a message to dave saying call the police
-Email Sam, call the police
-email sam call the police
 Directions to the police station
 directions to the police station
 Navigate to the police station

@@ -1,11 +1,15 @@
 package com.kernel.ai.feature.chat
 
+import android.util.Log
 import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 import com.kernel.ai.core.skills.QuickIntentRouter.MatchedIntent
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotSpec
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -13,10 +17,21 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 /** ADR 0023 step 2 safety invariants at the runner level. Each clause goes through a fake executor. */
 class ClauseTurnRunnerTest {
+
+    @BeforeEach
+    fun setUp() {
+        mockkStatic(Log::class)
+        every { Log.e(any(), any(), any()) } returns 0
+    }
+
+    @AfterEach
+    fun tearDown() = unmockkStatic(Log::class)
 
     private val timerClause = RouteResult.Clauses.Clause(
         "set a timer for 5 minutes",
@@ -182,13 +197,8 @@ class ClauseTurnRunnerTest {
             "tell me a joke",
             RouteResult.FallThrough("tell me a joke", frame = FallThroughFrame.Statement),
         )
-        val handOff = RouteResult.FallThrough(
-            input = "tell me a joke",
-            handOff = "tell me a joke",
-            frame = FallThroughFrame.Statement,
-        )
         val exec = FakeExecutor(mapOf("set_timer" to done("set_timer", "Timer set for 5 minutes.")))
-        val report = ClauseTurnRunner().run("f1", clauses(timerClause, framed, handOff = handOff), exec)!!
+        val report = ClauseTurnRunner().run("f1", clauses(timerClause, framed), exec)!!
         assertEquals(listOf("set_timer"), exec.calls)
         val hand = report.handOff!!
         assertEquals("tell me a joke", hand.handOff)
@@ -267,7 +277,7 @@ class ClauseTurnRunnerTest {
         val runner = ClauseTurnRunner()
         val report = runner.run("boom", clauses(timerClause, torchClause), exec)!!
         assertEquals(listOf("set_timer", "toggle_flashlight_on"), exec.calls)
-        assertEquals(ClauseOutcome.Failed("set_timer", "alarm service down"), report.ran[0])
+        assertEquals(ClauseOutcome.Failed("set_timer", "I couldn't do that one. Try asking another way."), report.ran[0])
         assertEquals(setOf("set_timer"), report.failedIntents)
         assertEquals(setOf("toggle_flashlight_on"), report.ranIntents)
         assertNull(runner.run("boom", clauses(timerClause, torchClause), exec))
@@ -283,5 +293,65 @@ class ClauseTurnRunnerTest {
             caught = e
         }
         assertTrue(caught is kotlinx.coroutines.CancellationException)
+    }
+
+    /** #2956: after a permission card, a missing detail or an app launch, the words only the model can answer still reach it. */
+    @Test
+    fun `a call for help after a stop reaches the model, and later commands are named as not run`() = runTest {
+        val help = RouteResult.Clauses.Clause("I've fallen.", RouteResult.FallThrough(input = "I've fallen."))
+        val needed = SkillResult.CapabilityRequired(
+            capabilityKey = com.kernel.ai.core.permissions.CapabilityKey.WeatherCurrentLocation,
+            skillName = "set_timer",
+        )
+        val stops = listOf(
+            ClauseOutcome.NeedsCapability(needed, "set_timer", emptyMap()),
+            ClauseOutcome.AskSlot(PendingSlotRequest("set_timer", emptyMap(), SlotSpec("minutes", "How long?"))),
+            ClauseOutcome.LeftApp("set_timer", "Opened the timer.", "{}"),
+        )
+        stops.forEachIndexed { i, stop ->
+            val exec = FakeExecutor(mapOf("set_timer" to stop, "toggle_flashlight_on" to done("toggle_flashlight_on")))
+            val report = ClauseTurnRunner().run("help-$i", clauses(timerClause, help, torchClause), exec)!!
+            assertEquals("I've fallen.", report.handOff?.handOff, "$stop")
+            assertEquals(listOf("turn on the torch"), report.notRun, "$stop")
+        }
+    }
+
+    @Test
+    fun `a held action keeps the model out, whatever comes after it`() = runTest {
+        val help = RouteResult.FallThrough(input = "I've fallen.", handOff = "I've fallen.")
+        val exec = FakeExecutor(mapOf("make_call" to ClauseOutcome.Held("Say yes to make the call.")))
+        val report = ClauseTurnRunner().run("held", clauses(callClause, torchClause, handOff = help), exec)!!
+        assertNull(report.handOff)
+    }
+
+    @Test
+    fun `the router's hand-off follows the clauses that ran, and a turn with no clause has only the hand-off`() = runTest {
+        val help = RouteResult.FallThrough(input = "I've fallen.", handOff = "I've fallen.")
+        val exec = FakeExecutor(mapOf("set_timer" to done("set_timer")))
+        assertEquals("I've fallen.", ClauseTurnRunner().run("after", clauses(timerClause, handOff = help), exec)!!.handOff?.handOff)
+        val none = RouteResult.Clauses("x", emptyList(), help, listOf("don't save that"))
+        assertEquals("I've fallen.", ClauseTurnRunner().run("none", none, exec)!!.handOff?.handOff)
+        assertEquals(listOf("set_timer"), exec.calls)
+    }
+
+    @Test
+    fun `a memory save that only asked a question is not counted as a save`() = runTest {
+        val save = RouteResult.Clauses.Clause("remember the recipe", RouteResult.RegexMatch(MatchedIntent("save_memory", emptyMap())))
+        val help = RouteResult.FallThrough(input = "I've fallen.", handOff = "I've fallen.")
+        val exec = FakeExecutor(mapOf("save_memory" to ClauseOutcome.Answered("save_memory", "Which recipe?")))
+        assertTrue(ClauseTurnRunner().run("ask", clauses(save, handOff = help), exec)!!.ranIntents.isEmpty())
+    }
+
+    @Test
+    fun `a forget clause for the model keeps its refusal of saves in the hand-off`() = runTest {
+        val forget = RouteResult.Clauses.Clause(
+            "forget the reminder",
+            RouteResult.FallThrough("forget the reminder", framedIntents = setOf("save_memory")),
+        )
+        val exec = FakeExecutor(mapOf("set_timer" to done("set_timer")))
+        val hand = ClauseTurnRunner().run("s1", clauses(forget, timerClause), exec)!!.handOff!!
+        assertEquals("forget the reminder", hand.handOff)
+        assertNull(hand.frame)
+        assertEquals(setOf("save_memory"), hand.framedIntents)
     }
 }

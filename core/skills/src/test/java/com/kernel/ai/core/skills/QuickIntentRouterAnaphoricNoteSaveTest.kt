@@ -15,6 +15,15 @@ import org.junit.jupiter.params.provider.ValueSource
  */
 class QuickIntentRouterAnaphoricNoteSaveTest {
 
+    /** The full stop was the whole memory. Without it, "save that" always went to the model. */
+    @Test
+    fun `save that with a full stop saves no memory of a full stop`() {
+        for (said in listOf("Save that.", "save that!", "By the way, save that.", "Please keep that."))
+            org.junit.jupiter.api.Assertions.assertTrue(QuickIntentRouter().route(said) is QuickIntentRouter.RouteResult.FallThrough, said)
+        val saved = QuickIntentRouter().route("Save that the bin goes out on Tuesday.") as QuickIntentRouter.RouteResult.RegexMatch
+        assertEquals("save_memory", saved.intent.intentName)
+    }
+
     private val router = QuickIntentRouter()
 
     @ParameterizedTest(name = "falls through to Gemma: {0}")

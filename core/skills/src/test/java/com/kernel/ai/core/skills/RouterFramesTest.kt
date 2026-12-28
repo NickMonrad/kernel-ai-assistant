@@ -354,10 +354,10 @@ class RouterFramesTest {
 
         @Test
         fun `every HIGH contract has a sample phrasing, so the block below covers it`() {
-            // #2673: forget_memory, confirm_forget_memory and run_js are HIGH but reach the gate from chat or the
+            // #2673, #2960: forget_memory, confirm_forget_memory, undo_forget and run_js are HIGH but reach the gate from chat or the
             // model, not from a router regex, so they need no router sample. The frame rule still covers them.
             val routerHigh = IntentContractRegistry().intentsWithRisk(IntentRiskLevel.HIGH) -
-                setOf("forget_memory", "confirm_forget_memory", "run_js")
+                setOf("forget_memory", "confirm_forget_memory", "undo_forget", "run_js")
             assertEquals(HIGH_SAMPLES.keys, routerHigh)
         }
 

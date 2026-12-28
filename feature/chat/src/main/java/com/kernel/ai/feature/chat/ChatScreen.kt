@@ -192,6 +192,7 @@ import com.kernel.ai.core.model.availability.UnavailableReason
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivity
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerSuggestion
+import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.feature.chat.ChatViewModel.MicrophoneState
 import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.feature.chat.model.ChatUiState
@@ -231,6 +232,7 @@ internal fun shouldKeepChatScreenAwake(
     is ChatUiState.ModelsNotReady -> false
     is ChatUiState.Ready ->
         uiState.isLoadingModel ||
+            uiState.isReloadingModel ||
             uiState.isGenerating ||
             plannerActivity?.state == MealPlannerActivityState.WORKING ||
             voiceMode == ChatViewModel.VoiceMode.BackAndForth ||
@@ -434,6 +436,7 @@ fun ChatScreen(
             val isSeeding by viewModel.isSeeding.collectAsState()
             val speakingMessageId by viewModel.speakingMessageId.collectAsStateWithLifecycle()
             val isArchived by viewModel.isArchived.collectAsStateWithLifecycle()
+            val undoableForgetReply by viewModel.undoableForgetReply.collectAsStateWithLifecycle()
             val copyToolCalls by viewModel.copyToolCalls.collectAsStateWithLifecycle()
             val currentModel by viewModel.currentModel.collectAsStateWithLifecycle()
             var showVoicePermissionPrompt by remember { mutableStateOf(false) }
@@ -623,6 +626,8 @@ fun ChatScreen(
                 isArchived = isArchived,
                 onInputChanged = viewModel::onInputChanged,
                 onSend = viewModel::sendMessage,
+                onSendWhileGenerating = viewModel::sendCallForHelpWhileGenerating,
+                onSendWhileReloading = viewModel::sendCallForHelpWhileReloading,
                 onCancel = viewModel::cancelGeneration,
                 onResponseFeedbackVisible = viewModel::logFirstVisibleResponseFeedback,
                 onFirstThinkingTextVisible = viewModel::logFirstVisibleThinkingText,
@@ -672,6 +677,9 @@ fun ChatScreen(
                 onNavigateToSettings = onNavigateToSettings,
                 onOpenVoiceSettings = onOpenVoiceSettings,
                 onOpenUserProfile = onOpenUserProfile,
+                undoableForgetReply = undoableForgetReply,
+                onUndoForget = viewModel::undoForget,
+                onDeleteForgotten = viewModel::deleteForgottenMessages,
                 showModelSettings = showModelSettings,
                 onShowModelSettingsChange = { showModelSettings = it },
             )
@@ -920,6 +928,8 @@ private fun ChatContent(
     isArchived: Boolean = false,
     onInputChanged: (String) -> Unit,
     onSend: () -> Unit,
+    onSendWhileGenerating: () -> Unit,
+    onSendWhileReloading: () -> Unit,
     onCancel: () -> Unit,
     onStopVoicePlayback: () -> Unit,
     onBack: () -> Unit,
@@ -945,6 +955,9 @@ private fun ChatContent(
     onNavigateToSettings: () -> Unit,
     onOpenVoiceSettings: () -> Unit,
     onOpenUserProfile: () -> Unit,
+    undoableForgetReply: String?,
+    onUndoForget: (String) -> Unit,
+    onDeleteForgotten: (String) -> Unit,
     onCopyAll: () -> Unit,
     showModelSettings: Boolean,
     activeModelName: String,
@@ -1087,6 +1100,10 @@ private fun ChatContent(
                         items(state.messages, key = { it.id }) { message ->
                             MessageBubble(
                                 onOpenUserProfile = onOpenUserProfile,
+                                onUndoForget = { onUndoForget(message.id) }.takeIf { message.id == undoableForgetReply && message.id == state.messages.last().id },
+                                onDeleteForgotten = { onDeleteForgotten(message.id) }.takeIf {
+                                    message.id == undoableForgetReply && message.id == state.messages.last().id && ForgetMemoryReplies.offersDelete(message.content)
+                                },
                                 message = message,
                                 onCopy = { content -> onCopyMessage(content) },
                                 onReport = { content ->
@@ -1114,7 +1131,7 @@ private fun ChatContent(
                                 bubbleThemeAssistantColor = state.bubbleThemeAssistantColor,
                             )
                         }
-                        if (state.isLoadingModel) {
+                        if (state.isLoadingModel && !state.isReloadingModel) {
                             item(key = "model-loading-indicator") {
                                 Column(
                                     modifier = Modifier
@@ -1248,6 +1265,9 @@ private fun ChatContent(
                 }
             }
 
+            if (state.isReloadingModel) {
+                ModelReloadingNotice()
+            }
             if (!isArchived && showExternalDraftNotice) {
                 ExternalDraftNotice(onDiscard = onDiscardExternalDraft)
             }
@@ -1257,6 +1277,7 @@ private fun ChatContent(
                     textRevision = state.inputTextReplacementRevision,
                     replacementText = state.inputTextReplacementText,
                     isGenerating = state.isGenerating,
+                    isReloadingModel = state.isReloadingModel,
                     voiceCaptureState = voiceCaptureState,
                     voiceInputLevel = voiceInputLevel,
                     micHintVisible = micHintVisible,
@@ -1266,6 +1287,8 @@ private fun ChatContent(
                     onTextChanged = onInputChanged,
                     onSmartReplySelected = onPlannerSmartReplySelected,
                     onSend = onSend,
+                    onSendWhileGenerating = onSendWhileGenerating,
+                    onSendWhileReloading = onSendWhileReloading,
                     onCancel = onCancel,
                     onStartVoiceInput = onStartVoiceInput,
                     onStartBackAndForthVoiceInput = onStartBackAndForthVoiceInput,
@@ -1330,6 +1353,8 @@ internal fun MessageBubble(
     onFirstThinkingTextVisible: () -> Unit = {},
     onFirstAnswerTokenVisible: () -> Unit = {},
     onOpenUserProfile: () -> Unit = {},
+    onUndoForget: (() -> Unit)? = null,
+    onDeleteForgotten: (() -> Unit)? = null,
 ) {
     // ---- Visual customisation (#906) ----
     val fontSizeStyle = when (fontSize) {
@@ -1371,23 +1396,28 @@ internal fun MessageBubble(
             )
         }
 
+    // The thinking text is hidden by default, even while it streams (#3256). Only the
+    // chip shows; the user's tap opens or closes the text, and the TTFT log below needs
+    // the arrival of thinking text, which no longer changes the layout.
+    val hasStreamingThinking = !isUser && message.isStreaming && !message.thinkingText.isNullOrBlank()
+    LaunchedEffect(hasStreamingThinking) {
+        if (hasStreamingThinking) onFirstThinkingTextVisible()
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth().onGloballyPositioned {
-            if (!isUser && message.isStreaming) {
-                if (!message.thinkingText.isNullOrBlank()) onFirstThinkingTextVisible()
-                if (message.content.isNotBlank()) onFirstAnswerTokenVisible()
-            }
+            if (!isUser && message.isStreaming && message.content.isNotBlank()) onFirstAnswerTokenVisible()
         },
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
-        // Thinking bubble — auto-expands while streaming, collapses when done, user-toggleable
+        // Thinking bubble — closed by default, including while streaming. `expanded` is only the
+        // user's choice: a tap on the chip opens or closes the text, and it stays as they left it.
         if (showThinkingProcess && (!message.thinkingText.isNullOrBlank() || message.isStreaming)) {
-            var userExpanded by rememberSaveable(key = "thinking_userExpanded") { mutableStateOf(false) }
-            val expanded = userExpanded || message.isStreaming
+            var expanded by rememberSaveable(key = "thinking_userExpanded") { mutableStateOf(false) }
             Column(modifier = Modifier.padding(bottom = 4.dp).testTag("think_bubble")) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     AssistChip(
-                        onClick = { userExpanded = !userExpanded },
+                        onClick = { expanded = !expanded },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Outlined.Bolt,
@@ -1564,6 +1594,16 @@ internal fun MessageBubble(
                                     Text("View profile")
                                 }
                             }
+                            if (onUndoForget != null) {
+                                TextButton(onClick = onUndoForget, modifier = Modifier.heightIn(min = 48.dp).testTag("undo_forget")) {
+                                    Text("Undo")
+                                }
+                            }
+                            if (onDeleteForgotten != null) {
+                                TextButton(onClick = onDeleteForgotten, modifier = Modifier.heightIn(min = 48.dp).testTag("delete_forgotten")) {
+                                    Text("Delete from chat")
+                                }
+                            }
                             if (message.isStreaming) {
                                 val generatingMessage = remember { LoadingMessages.randomGenerating() }
                                 Row(
@@ -1709,12 +1749,40 @@ internal fun rememberChatComposerDraft(
     return draftValue
 }
 
+/** #3264: a disabled control says why to TalkBack while the model loads again. */
+private fun Modifier.waitsForModel(reloading: Boolean): Modifier =
+    if (reloading) semantics { stateDescription = "Waiting for the model to load" } else this
+
+/** #3264: the small loading line above the composer while a chat that is already open gets its model back. */
 @Composable
-private fun InputBar(
+internal fun ModelReloadingNotice() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            .testTag("chat_model_reloading"),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PauaLoadingRing(size = 14.dp, strokeWidth = 2.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "Loading the model. You can read and type while you wait.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+internal fun InputBar(
     text: String,
     textRevision: Long,
     replacementText: String,
     isGenerating: Boolean,
+    isReloadingModel: Boolean,
     voiceCaptureState: ChatViewModel.VoiceCaptureState,
     voicePlaybackState: ChatViewModel.VoicePlaybackState,
     voiceMode: ChatViewModel.VoiceMode?,
@@ -1724,6 +1792,8 @@ private fun InputBar(
     onTextChanged: (String) -> Unit,
     onSmartReplySelected: (MealPlannerSuggestion) -> Unit,
     onSend: () -> Unit,
+    onSendWhileGenerating: () -> Unit,
+    onSendWhileReloading: () -> Unit,
     onCancel: () -> Unit,
     onStartVoiceInput: () -> Unit,
     onStartBackAndForthVoiceInput: () -> Unit,
@@ -1968,7 +2038,7 @@ private fun InputBar(
                 ) {
                     var draftValue by rememberChatComposerDraft(text, textRevision, replacementText, onTextChanged)
                     val draftText = draftValue.text
-                    val sendEnabled = draftText.isNotBlank()
+                    val sendEnabled = draftText.isNotBlank() && !isReloadingModel
                     val showControlRow =
                         draftText.isBlank() ||
                             voiceCaptureState != ChatViewModel.VoiceCaptureState.Idle ||
@@ -2024,10 +2094,14 @@ private fun InputBar(
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Surface(
                                             onClick = onStartVoiceInput,
+                                            enabled = !isReloadingModel,
                                             shape = RoundedCornerShape(18.dp),
                                             color = MaterialTheme.colorScheme.primaryContainer,
                                             tonalElevation = 1.dp,
-                                            modifier = Modifier.testTag("chat_voice_start"),
+                                            modifier = Modifier
+                                                .testTag("chat_voice_start")
+                                                .waitsForModel(isReloadingModel)
+                                                .graphicsLayer { alpha = if (isReloadingModel) 0.38f else 1f },
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -2050,7 +2124,10 @@ private fun InputBar(
 
                                         OutlinedButton(
                                             onClick = onStartBackAndForthVoiceInput,
-                                            modifier = Modifier.testTag("chat_voice_start_loop"),
+                                            enabled = !isReloadingModel,
+                                            modifier = Modifier
+                                                .testTag("chat_voice_start_loop")
+                                                .waitsForModel(isReloadingModel),
                                         ) {
                                             Icon(
                                                 Icons.Default.Repeat,
@@ -2136,7 +2213,16 @@ private fun InputBar(
                     // Voice/TTS stop uses separate Close-icon surfaces elsewhere.
                     // Visual distinction: Stop icon + errorContainer background
                     // vs the plain Close-icon IconButtons used for voice stops.
-                    keyboardActions = KeyboardActions(onSend = { if (!isGenerating && sendEnabled) onSend() }),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            when {
+                                draftText.isBlank() -> Unit
+                                isReloadingModel -> onSendWhileReloading()
+                                isGenerating -> onSendWhileGenerating()
+                                else -> onSend()
+                            }
+                        },
+                    ),
                     trailingIcon = {
                         if (isGenerating) {
                             Surface(
@@ -2156,7 +2242,10 @@ private fun InputBar(
                             }
                             } else {
                                 IconButton(
-                                    modifier = Modifier.padding(end = 10.dp),
+                                    modifier = Modifier
+                                        .padding(end = 10.dp)
+                                        .testTag("chat_send")
+                                        .waitsForModel(isReloadingModel),
                                     onClick = onSend,
                                     enabled = sendEnabled,
                                 ) {

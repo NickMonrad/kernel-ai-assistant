@@ -29,6 +29,7 @@ import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
 import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
+import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotSpec
@@ -150,7 +151,7 @@ class ChatViewModelIntroTest {
             ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returns "msg"
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returns "msg"
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
@@ -232,12 +233,42 @@ class ChatViewModelIntroTest {
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = PlaceQuestionOffers(),
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     private fun TestScope.send(vm: ChatViewModel, text: String) {
         vm.onInputChanged(text)
         vm.sendMessage()
         advanceUntilIdle()
+    }
+
+    /** #3126. The skill is a recorder, so nothing dials. */
+    @Test
+    fun `a call for help in the intro opens the phone app, saves nothing to the profile and keeps the question open`() = runTest(dispatcher) {
+        val contacts = mutableListOf<String?>()
+        val skill = mockk<com.kernel.ai.core.skills.Skill>()
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } coAnswers {
+            contacts += firstArg<com.kernel.ai.core.skills.SkillCall>().arguments["contact"]
+            com.kernel.ai.core.skills.SkillResult.DirectReply("Press call to ring 111.")
+        }
+        every { skillRegistry.get("make_call") } returns skill
+        val state = SavedStateHandle(mapOf("introChat" to true))
+        val vm = createViewModel(state)
+        advanceUntilIdle()
+
+        send(vm, "I'm hurt, call an ambulance")
+
+        assertTrue(contacts == listOf("an ambulance"), "$contacts")
+        assertTrue(vm.getConversationAsText().contains("Press call to ring 111."))
+        coVerify(exactly = 0) { userProfileRepository.saveRaw(any()) }
+        coVerify(exactly = 0) { userProfileRepository.save(any()) }
+        assertTrue(state.get<Boolean>("introPending") == true)
+
+        send(vm, "Test User. I called the police once.")
+        assertTrue(contacts.size == 1, "$contacts")
+        coVerify(exactly = 1) { userProfileRepository.save("Test User. I called the police once.") }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 
     @Test
@@ -258,6 +289,31 @@ class ChatViewModelIntroTest {
 
         coVerify(exactly = 1) { userProfileRepository.save("Test User. I'm a nurse.") }
         verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a code in the first reply stays out of the profile unless the user asks for it`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "Test User. I'm a nurse. My PIN is 4821.")
+
+        coVerify(exactly = 1) { userProfileRepository.save("Test User. I'm a nurse.") }
+        assertTrue(vm.getConversationAsText().contains(SECRET_NOT_SAVED))
+    }
+
+    @Test
+    fun `a first reply that is only a code saves nothing, and an asked code is saved`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "My PIN is 4821")
+        coVerify(exactly = 0) { userProfileRepository.save(any()) }
+        assertFalse(vm.getConversationAsText().contains("I've saved that"))
+
+        val asking = createViewModel()
+        advanceUntilIdle()
+        send(asking, "I'm a nurse. Remember my PIN is 4821.")
+        coVerify(exactly = 1) { userProfileRepository.save("I'm a nurse. Remember my PIN is 4821.") }
+        assertFalse(asking.getConversationAsText().contains(SECRET_NOT_SAVED))
     }
 
     @Test
