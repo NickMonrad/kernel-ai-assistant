@@ -7615,6 +7615,47 @@ class NativeIntentHandlerTest {
             coVerify(exactly = 0) { listItemDao.insert(any()) }
         }
 
+        /** #3322: every form of a date with its year that the model or the router sends, as "day" or as "date". */
+        @Test
+        fun `set_alarm and add_reminder read a date with its year`() {
+            val now = LocalDateTime.of(2026, 12, 29, 20, 0)
+            val want = java.time.LocalDate.of(2027, 3, 1)
+            val drafts = mutableListOf<AlarmDraft>()
+            val said = listOf(
+                "1 March 2027", "1 march 2027", "1st of March 2027", "the 1st of March 2027", "March 1 2027", "March 1st, 2027",
+                "Monday 1 March 2027", "Monday, March 1, 2027", "1 Mar 2027", "2027-03-01", "1/3/2027",
+            )
+            for (key in listOf("day", "date")) for (day in said) {
+                drafts.clear()
+                coEvery { clockRepository.createAlarm(capture(drafts)) } returns SchedulingResult.SchedulingFailed()
+                handleIntent(handlerAt(now), "set_alarm", mapOf("time" to "6:45", key to day))
+                assertEquals(AlarmRepeatRule.OneOff(want.toEpochDay()), drafts.single().repeatRule, "$key=$day")
+
+                val inserted = mutableListOf<ListItemEntity>()
+                coEvery { listItemDao.insert(capture(inserted)) } returns Unit
+                handleIntent(handlerAt(now), "add_reminder", mapOf("item" to "renew my licence", "time" to "9am", key to day))
+                val zone = java.time.ZoneId.systemDefault()
+                assertEquals(want.atTime(9, 0), java.time.Instant.ofEpochMilli(inserted.single().notificationTime!!).atZone(zone).toLocalDateTime(), "$key=$day")
+            }
+        }
+
+        /** #3322: a date that has passed, or that does not exist, is said, and nothing is set. */
+        @Test
+        fun `set_alarm and add_reminder say that a date has passed or can't be read`() {
+            val now = LocalDateTime.of(2026, 12, 29, 20, 0)
+            fun set(intent: String, day: String) = handleIntent(handlerAt(now), intent, mapOf("item" to "call mum", "time" to "9am", "day" to day))
+            val passed = "That time has already passed. Did you mean a later time?"
+            assertEquals(SkillResult.Failure("run_intent", passed), set("set_alarm", "1 March 2025"))
+            assertEquals(SkillResult.Failure("add_reminder", passed), set("add_reminder", "1 March 2025"))
+            for (day in listOf("31 June 2027", "1/3/27")) {
+                val unread = SkillResult.DirectReply("I couldn't read \"$day\" as a date. Say the day and month, such as \"20 January\".")
+                assertEquals(unread, set("set_alarm", day))
+                assertEquals(unread, set("add_reminder", day))
+            }
+            coVerify(exactly = 0) { clockRepository.createAlarm(any()) }
+            coVerify(exactly = 0) { listItemDao.insert(any()) }
+        }
+
         @Test
         fun `add_reminder on the 20th at 7 said at 21 00 on the 20th suggests 20 January, not tomorrow`() {
             val now = LocalDateTime.of(2026, 12, 20, 21, 0)

@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.intent
 
+import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
@@ -466,6 +467,83 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
          */
         internal fun trailingBareHourToken(token: String, trailing: TrailingNumber): String? =
             if (trailing.year == null && trailing.time != null) token.dropWhile { isApostrophe(it) } else null
+
+        /**
+         * A whole date in a sentence (#3322): where its words are ([range], with a weekday said before it), the date in words
+         * ("1 March 2027"), or as said when it can't be read, and the [date], null for one that does not exist ("31 June 2027").
+         */
+        internal data class FullDate(val range: IntRange, val text: String, val date: LocalDate?, val weekday: String?)
+
+        private val FULL_DATE_YEAR = Regex(
+            """^,?\s+(?:(20\d{2})(?![\d:]|\.\d|\s*[ap]\.?m\b)|(next|this)\s+year\b|""" +
+                """(?:twenty|two\s+thousand(?:\s+and)?)[\s-]+twenty[\s-]+(one|two|three|four|five|six|seven|eight|nine)\b)""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val YEAR_DIGIT_WORDS = listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
+        /** "Christmas 2027", and digits only: "2027-03-01", "1/3/2027" and "1-3-2027". The day comes before the month, as [resolveCalendarDate] reads it. */
+        private val NUMBER_DATE = Regex(
+            """(?<![\d/.-])(?:\bchristmas(?:\s+day)?,?\s+20\d{2}|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}-\d{1,2}-\d{4})(?![\d/-]|\.\d)""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val WEEKDAY_BEFORE = Regex(
+            """\b(?:(?:this|next)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday),?\s+(?:the\s+)?$""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /** The calendar's month patterns, and "Sept", which the calendar does not read yet. */
+        private fun withSept(regex: Regex) = Regex(regex.pattern.replace("sep(?:tember)?", "sept?(?:ember)?"), RegexOption.IGNORE_CASE)
+        private val DATE_PATTERNS = listOf(withSept(REGEX_DATE_ORDINAL) to (1 to 2), withSept(REGEX_DATE_MONTH_FIRST) to (2 to 1))
+
+        /** The dates in [input] with a day, a month and a year, in the order said (#3322). */
+        internal fun datesWithYear(input: String, today: LocalDate): List<FullDate> {
+            val inWords = DATE_PATTERNS.flatMap { (regex, groups) ->
+                regex.findAll(input).mapNotNull { match ->
+                    // The number after the month is read again here: its own group leaves out a year before a full stop.
+                    val last = match.groups[groups.second]!!.range.last.coerceAtLeast(match.groups[groups.first]!!.range.last)
+                    val end = last + 1 + (DAY_SUFFIX.find(input.substring(last + 1))?.value?.length ?: 0)
+                    val said = FULL_DATE_YEAR.find(input.substring(end))
+                    val (year, stop) = if (said == null) {
+                        // "1 March 27" has its year in the calendar's own group.
+                        val year = readTrailingNumber(match.groupValues[3], today.year).year?.toInt() ?: return@mapNotNull null
+                        year to match.range.last
+                    } else {
+                        val digits = said.groupValues[1]
+                        val word = said.groupValues[2].lowercase()
+                        val spoken = YEAR_DIGIT_WORDS.indexOf(said.groupValues[3].lowercase()) + 1
+                        val year = when {
+                            digits.isNotEmpty() -> digits.toInt()
+                            word.isNotEmpty() -> today.year + if (word == "next") 1 else 0
+                            else -> 2020 + spoken
+                        }
+                        year to end + said.value.length - 1
+                    }
+                    val day = SpokenDayOrdinals.dayDigits(match.groupValues[groups.first]).toInt()
+                    val month = MONTH_STARTS.indexOf(match.groupValues[groups.second].take(3).lowercase()) + 1
+                    val monthName = java.time.Month.of(month).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+                    fullDate(input, match.range.first..stop, "$day $monthName $year") { LocalDate.of(year, month, day) }
+                }
+            }
+            val inDigits = NUMBER_DATE.findAll(input).map { match ->
+                val zone = java.time.ZoneOffset.UTC
+                val date = resolveCalendarDate(match.value.replace(CHRISTMAS_DAY, "christmas "), Clock.fixed(today.atStartOfDay(zone).toInstant(), zone))
+                val text = date?.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.ENGLISH)) ?: match.value
+                fullDate(input, match.range, text) { date }
+            }
+            val all = (inWords + inDigits).sortedBy { it.range.first }
+            // "1 March 2027" is not also "March 20".
+            return all.filterIndexed { i, date -> all.take(i).none { it.range.last >= date.range.first } }
+        }
+
+        private val CHRISTMAS_DAY = Regex("christmas(?:\\s+day)?,?\\s+", RegexOption.IGNORE_CASE)
+        private val DAY_SUFFIX = Regex("^(?:st|nd|rd|th)\\b", RegexOption.IGNORE_CASE)
+        private val MONTH_STARTS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+        private fun fullDate(input: String, range: IntRange, text: String, read: () -> LocalDate?): FullDate {
+            val weekday = WEEKDAY_BEFORE.find(input.substring(0, range.first))
+            val date = try { read() } catch (_: java.time.DateTimeException) { null }
+            return FullDate((weekday?.range?.first ?: range.first)..range.last, text, date, weekday?.groupValues?.get(1)?.lowercase())
+        }
 
         private val DATE_WORDS = setOf(
             "today", "tomorrow", "next", "this",

@@ -1083,15 +1083,18 @@ class NativeIntentHandler @Inject constructor(
     // ── Alarm ─────────────────────────────────────────────────────────────────
 
     private fun setAlarm(params: Map<String, String>): SkillResult {
+        // #3322: a weekday that contradicts the date is asked, as for a reminder.
+        params[DAY_CONFLICT_PARAM]?.takeIf { it.isNotBlank() }?.let { return SkillResult.DirectReply(it) }
         val timeStr = params["time"]
             ?: return SkillResult.modelHint("run_intent", "No time specified for alarm.")
         val resolvedTime = resolveTime(timeStr)
             ?: return SkillResult.modelHint("run_intent", "Couldn't parse time: $timeStr")
 
         val label = params["label"]?.takeIf { it.isNotBlank() }
-        val day = params["day"]?.trim()?.takeIf { it.isNotBlank() }
+        val day = dayOf(params)
         val resolvedDate = day?.let { resolveDate(it) }
         if (day != null && resolvedDate == null) {
+            if (day.any { it.isDigit() }) return unreadableDate(day)
             return SkillResult.modelHint("run_intent", "Couldn't parse day: $day")
         }
 
@@ -1105,6 +1108,11 @@ class NativeIntentHandler @Inject constructor(
             !now.toLocalDate().atTime(resolvedTime).atZone(zone).toInstant().isAfter(now.toInstant())
         ) {
             return SkillResult.Failure("run_intent", passedTonightMessage(resolvedTime))
+        }
+
+        // #3322: a date that has passed is said, and nothing is set.
+        if (resolvedDate != null && resolvedDate.isBefore(now.toLocalDate())) {
+            return SkillResult.Failure("run_intent", passedDayMessage(resolvedTime, isToday = false))
         }
 
         val draft = AlarmDraft(
@@ -4029,13 +4037,20 @@ class NativeIntentHandler @Inject constructor(
         return "$alarmTime $day$label"
     }
 
+    /** The day of an alarm or a reminder. The model sometimes sends it as "date", and without it the day would be today or tomorrow (#3322). */
+    private fun dayOf(params: Map<String, String>): String? =
+        (params["day"]?.ifBlank { null } ?: params["date"])?.trim()?.takeIf { it.isNotBlank() }
+
+    private fun unreadableDate(raw: String): SkillResult =
+        SkillResult.DirectReply("I couldn't read \"$raw\" as a date. Say the day and month, such as \"20 January\".")
+
     private fun addReminder(params: Map<String, String>): SkillResult {
         // #2698: a weekday that contradicts the date is asked, and nothing is saved.
         params[DAY_CONFLICT_PARAM]?.takeIf { it.isNotBlank() }?.let { return SkillResult.DirectReply(it) }
         val item = params["item"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.modelHint("add_reminder", "No task specified for reminder")
         val rawListName = (params["list_name"] ?: "to-do list").trim()
-        val dayRaw = params["day"]?.trim()?.takeIf { it.isNotBlank() }
+        val dayRaw = dayOf(params)
         val timeRaw = params["time"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.modelHint("add_reminder", "No time specified for reminder")
         val targetTime = resolveTime(timeRaw)
@@ -4045,9 +4060,7 @@ class NativeIntentHandler @Inject constructor(
         val targetDate = if (dayRaw == null) {
             defaultReminderDate(targetTime, nowDateTime)
         } else {
-            resolveDate(dayRaw) ?: return SkillResult.DirectReply(
-                "I couldn't read \"$dayRaw\" as a date. Say the day and month, such as \"20 January\".",
-            )
+            resolveDate(dayRaw) ?: return unreadableDate(dayRaw)
         }
         val triggerAt = targetDate.atTime(targetTime).atZone(clock.zone).toInstant().toEpochMilli()
         val now = clock.millis()
@@ -5749,7 +5762,10 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
         } catch (_: DateTimeParseException) { /* try next */ }
         catch (_: java.time.DateTimeException) { /* try next */ }
     }
-    return null
+    // "1st of March 2027", "Monday, march 1 2027": the reader of the router, for the whole text only (#3322).
+    if (dateStr.none { it.isLetter() }) return null
+    return CalendarSlotExtractor.datesWithYear(dateStr, today).singleOrNull()
+        ?.takeIf { it.range.first == dateStr.indexOfFirst { c -> !c.isWhitespace() } && dateStr.substring(it.range.last + 1).trim(' ', '.', ',').isEmpty() }?.date
 }
 
 /**
