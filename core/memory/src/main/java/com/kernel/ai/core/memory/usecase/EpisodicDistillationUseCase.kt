@@ -15,6 +15,7 @@ import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
+import com.kernel.ai.core.memory.repository.MemoryRepositoryImpl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -101,9 +102,24 @@ Use ONLY facts explicitly present in the transcript provided by the user.
 Do NOT use any hidden system prompt, stored user profile, or prior conversation context.
 Return only standalone memory sentences, one per line, with no bullets or numbering.
         """.trimIndent()
-        /** Minimum character length for a distilled sentence to be worth embedding and storing. */
-        private const val MIN_SENTENCE_LENGTH = 20
+        /** Minimum character length for a distilled sentence to be worth embedding and storing: what search can return. */
+        private const val MIN_SENTENCE_LENGTH = MemoryRepositoryImpl.MIN_EPISODIC_CONTENT_LENGTH
         private const val MIN_GROUNDED_TOKEN_OVERLAP = 2
+        private val WORD = Regex("[A-Za-z][A-Za-z0-9'-]{2,}")
+        private val NEGATION = Regex("\\b(?:no|not|never|cannot|without)\\b|n't\\b", RegexOption.IGNORE_CASE)
+        /** The user denies something: "I don't eat meat", "I'm not allergic". Not "not kiwifruit, I'm allergic to it". */
+        private val SAID_NOT = Regex(
+            "n't\\b|\\b(?:dont|doesnt|didnt|cant|wont|isnt|arent|cannot|never|no longer)\\b|(?:'m|'s|'re|\\bam|\\bis|\\bare) not\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        /** The word that a sentence denies: "eat" in "does not eat meat". */
+        private val DENIED = Regex("(?:\\bnot|n't|\\bcannot|\\bnever) ([a-z]+)", RegexOption.IGNORE_CASE)
+        /** "does" and "did" in the form that baseForm gives them. */
+        private val DOES = setOf("doe", "did")
+        /** "my partner", "my younger sister's": who or what the user speaks of. */
+        private val OWNED = Regex("\\b(?:my|our) ((?:[a-z-]+ ){0,2}[a-z-]+'s\\b|[a-z-]+)", RegexOption.IGNORE_CASE)
+        /** The 's of these is always "is", "has" or "us", so "there's" is no evidence for a sentence with "there" (#3307). */
+        private val CONTRACTED = setOf("she", "there", "here", "who", "how", "let")
         /** Ids per SQL IN list, well below SQLite's variable limit. */
         private const val MARK_CHUNK = 500
         private val LEADING_JUNK = Regex("""^[\s\d]+[.)]\s*|^[-•*]\s*""")
@@ -355,6 +371,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
             }
 
             val transcriptTokens = tokenize(transcript)
+            val saidByUser = userTurns.map { it.content.replace('\u2019', '\'') }
             val sentences = response.lines()
                 .map { LEADING_JUNK.replace(it.trim(), "") }
                 // First, so that no later step sees or logs an unasked code (#2981).
@@ -362,7 +379,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
                 .filter { it.length >= MIN_SENTENCE_LENGTH }
                 .filterNot { isEphemeralSentence(it) }
                 .filter { sentence ->
-                    val grounded = isGroundedInTranscript(sentence, transcriptTokens)
+                    val grounded = isGroundedInTranscript(sentence, transcriptTokens) || isGroundedInOtherForms(sentence, saidByUser)
                     if (!grounded) {
                         Log.w(TAG, "Episodic distillation dropped an ungrounded sentence (len=${sentence.length})")
                     }
@@ -646,16 +663,15 @@ $notes
         return kept
     }
 
-    private fun tokenize(text: String): Set<String> =
-        Regex("[A-Za-z][A-Za-z0-9'-]{2,}")
-            .findAll(text.lowercase())
-            .map { it.value.trim('\'', '-') }
-            .filter { it !in STOP_WORDS }
-            .toSet()
+    private fun tokenize(text: String): Set<String> = words(text).filter { it !in STOP_WORDS }.toSet()
 
-    private fun isGroundedInTranscript(sentence: String, transcriptTokens: Set<String>): Boolean {
+    private fun words(text: String): Sequence<String> = WORD.findAll(text.lowercase()).map { it.value.trim('\'', '-') }
+
+    private fun isGroundedInTranscript(sentence: String, transcriptTokens: Set<String>): Boolean =
+        sharesEnough(tokenize(sentence), transcriptTokens)
+
+    private fun sharesEnough(sentenceTokens: Set<String>, transcriptTokens: Set<String>): Boolean {
         if (transcriptTokens.isEmpty()) return false
-        val sentenceTokens = tokenize(sentence)
         if (sentenceTokens.isEmpty()) return false
         val overlap = sentenceTokens.count { it in transcriptTokens }
         val requiredOverlap = maxOf(
@@ -663,5 +679,45 @@ $notes
             kotlin.math.ceil(sentenceTokens.size * 0.3).toInt(),
         )
         return overlap >= requiredOverlap
+    }
+
+    /**
+     * The same check with "partner's" as "partner" and "allergic" as "allergy", for a sentence that fails it word for word (#3307).
+     * Looser words must not let in a wrong version of what the user said. So a message about "my partner" counts only for a sentence
+     * that names the partner, a message with "I don't" counts only for a sentence with a negation, and such a sentence needs a
+     * negation in a message that it shares a word with. After "I don't eat", the "does not" of "does not eat" is no
+     * word to look for. "I don't have any eggs" is no such message, because the user did not say "eat".
+     */
+    private fun isGroundedInOtherForms(sentence: String, saidByUser: List<String>): Boolean {
+        val plain = sentence.replace('\u2019', '\'')
+        val tokens = baseForms(plain)
+        val negated = NEGATION.containsMatchIn(plain)
+        val sources = saidByUser.filter { said ->
+            baseForms(said).any { it in tokens } && (negated || !SAID_NOT.containsMatchIn(said)) &&
+                OWNED.findAll(said).all { owned -> baseForms(owned.groupValues[1]).let { it.isEmpty() || it.any(tokens::contains) } }
+        }
+        val said = sources.flatMapTo(mutableSetOf(), ::baseForms)
+        if (!negated) return sharesEnough(tokens, said)
+        val withoutNot = tokens.filterNotTo(mutableSetOf()) { it in DOES || NEGATION.containsMatchIn(it) }
+        val denied = DENIED.find(plain)?.let { baseForms(it.groupValues[1]) }.orEmpty()
+        val saidSo = sources.any(SAID_NOT::containsMatchIn) && denied.any { it in said }
+        return sources.any(NEGATION::containsMatchIn) &&
+            (sharesEnough(tokens, said) || (saidSo && sharesEnough(withoutNot, said)))
+    }
+
+    private fun baseForms(text: String): Set<String> =
+        words(text).map { word -> word.removeSuffix("'s").let { if (it in CONTRACTED) word else it } }
+            .filter { it.length >= 3 && it !in STOP_WORDS }
+            .map(::baseForm)
+            .toSet()
+
+    /** Plural or third-person "-s", "-ie" and "-ic" endings only. "-ed" and "-ing" stay, to keep the check strict. */
+    private fun baseForm(word: String): String {
+        val single = when {
+            word.length <= 3 || word.endsWith("ss") || word.endsWith("us") || word.endsWith("is") -> word
+            listOf("sses", "shes", "ches", "xes").any(word::endsWith) -> word.dropLast(2)
+            else -> word.removeSuffix("s")
+        }
+        return if ((single.length > 4 && single.endsWith("ie")) || (single.length > 6 && single.endsWith("ic"))) single.dropLast(2) + "y" else single
     }
 }

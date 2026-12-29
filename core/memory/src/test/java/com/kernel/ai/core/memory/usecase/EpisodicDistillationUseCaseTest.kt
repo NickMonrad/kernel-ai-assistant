@@ -498,6 +498,113 @@ class EpisodicDistillationUseCaseTest {
         assertTrue(stored.none { it.contains("PIN") }, stored.toString())
     }
 
+    /** The sentences of [summary] that are stored for a chat in which the user said [said]. */
+    private suspend fun storedFor(said: List<String>, summary: List<String>): List<String> {
+        coEvery { messageDao.getModelFacingByConversation(conversationId) } returns
+            said.flatMapIndexed { i, text -> listOf(msg("u$i", "user", text), msg("j$i", "assistant", "Sweet as.")) }
+        stubEngine(OneShotOutcome.Completed(summary.joinToString("\n")))
+        stored.clear()
+        useCase.distil(conversationId, lastDistilledAt = null)
+        return stored.toList()
+    }
+
+    @Test
+    fun `a true fact in other word forms than the user's is stored (#3307)`() = runTest {
+        // What the user said in one chat, and what the model wrote about it.
+        listOf(
+            listOf("need a dinner idea, my partner's allergic to shellfish", "yum, ta") to
+                listOf("The user's partner has an allergy to shellfish.", "The partner has an allergy to shellfish."),
+            listOf("what fruit can I put in a kids' lunchbox? not kiwifruit, I'm allergic to it and I pack them", "ta") to
+                listOf("The user has an allergy to kiwifruit and packs it for others."),
+            listOf("we adopted another dog on the weekend! her name's Pepper", "Moss is besotted") to
+                listOf("The new dog's name is Pepper."),
+            listOf("my sister's coming up from Timaru", "she's vegetarian so the market's a good idea") to
+                listOf(
+                    "The user suggested going to the market because their sister is vegetarian.",
+                    "The user mentioned that their sister is vegetarian.",
+                ),
+            listOf("any tips for keeping a cat inside at night?", "cheers. Pickle's her name") to
+                listOf("The user's cat is named Pickle."),
+            listOf("my dog Moss keeps digging up the lawn", "he's a huntaway") to listOf("Moss is a huntaway."),
+            // Not from the issue: the same word forms with other facts.
+            listOf("I live in Oamaru and I teach piano", "my wife\u2019s a nurse") to
+                listOf("The user lives in Oamaru.", "The user teaches piano.", "The user's wife is a nurse."),
+            listOf("I don't eat meat, what can I cook tonight?", "perfect, making a double batch") to
+                listOf("The user does not eat meat and was asking for dinner suggestions."),
+            listOf("I don\u2019t eat pork, any ideas for a roast?", "ta") to
+                listOf("The user doesn't eat pork and wanted suggestions for Sunday lunch."),
+            listOf("both my boys have peanut allergies", "ta") to listOf("The user's boys are allergic to peanuts."),
+            listOf("I like watching old movies", "ta") to listOf("The user likes a movie."),
+        ).forEach { (said, facts) -> assertEquals(facts, storedFor(said, facts), said.toString()) }
+    }
+
+    @Test
+    fun `a fact that shares only one word with the chat is not stored (#3307)`() = runTest {
+        // The first list is what the user said, the second is from the profile, made up, or about someone else.
+        listOf(
+            listOf("is it cold in Nelson this week?", "is it raining in the Waikato too?") to
+                listOf("The user was born in Nelson.", "The user has moved to Nelson.", "The user farms in the Waikato."),
+            listOf("we're heading up to Nelson for the weekend", "choice") to
+                listOf(
+                    "The user has moved up to Nelson.",
+                    "The user has not moved up to Nelson.",
+                    "The user's sister moved up to Nelson.",
+                    "The user is a builder who moved up to Nelson.",
+                    "The user works for Nelson hospital.",
+                ),
+            listOf("what's a good wine for a barbecue?", "there's heaps at the shop, she's right") to
+                listOf(
+                    "The user's partner enjoys wine.",
+                    "There is a wine tour in Queenstown.",
+                    "She prefers a wine from Marlborough.",
+                ),
+            listOf("need a dinner idea, my partner's allergic to shellfish", "she can't stand coriander either") to
+                listOf(
+                    "The user also prefers dishes that do not contain coriander.",
+                    "The user states they are allergic to kiwifruit and cannot eat it.",
+                    "The user has an allergy to peanuts.",
+                ),
+            listOf("how much feed do three chooks need a day?", "oh wait it's four, we picked up another one on Saturday") to
+                listOf("The user has three chickens.", "The required daily feed amount was later updated to four."),
+            listOf("tell me a joke about cats", "another one") to
+                listOf("The user requested a joke.", "The user has a cat.", "Cats.", "Joke cats."),
+        ).forEach { (said, facts) -> assertEquals(emptyList<String>(), storedFor(said, facts), said.toString()) }
+    }
+
+    @Test
+    fun `other word forms let in no wrong version of what the user said (#3307)`() = runTest {
+        listOf(
+            listOf("need a dinner idea, my partner's allergic to shellfish", "yum") to
+                listOf(
+                    "The user has an allergy to shellfish.",
+                    "The user's allergies include shellfish.",
+                    "The user's partner does not have an allergy to shellfish.",
+                    "The user's partner has no shellfish allergy.",
+                ),
+            listOf("my younger sister\u2019s allergic to peanuts", "ta") to listOf("The user has a peanut allergy."),
+            listOf("my sister's vegetarian", "ta") to listOf("The user's sister isn't vegetarian.", "The user's sister is not vegetarian."),
+            listOf("I don't eat meat, what can I cook tonight?", "ta") to
+                listOf("The user eats meat.", "The user eats meat and was asking for dinner suggestions."),
+            listOf("I don't have any eggs, what can I bake?", "ta") to
+                listOf("The user does not eat eggs and wants to know what to bake."),
+            listOf("we don't have any milk, any breakfast ideas?", "ta") to
+                listOf("The user does not drink milk and is asking for breakfast suggestions."),
+            listOf("I can't be bothered cooking, what's a good meat dish for dinner?", "ta") to
+                listOf("The user does not eat meat and was asking for dinner suggestions."),
+            // A bare "no" denies nothing about the meat.
+            listOf("no, I eat meat, what's a good roast?", "ta") to
+                listOf("The user does not eat meat and was asking for dinner suggestions."),
+            listOf("we don't have any eggs, what can I bake?", "ta") to listOf("The user does not eat eggs.", "The user cannot have eggs."),
+            listOf("I don\u2019t like mushrooms, what else can go in a risotto?", "ta") to listOf("The user likes mushrooms."),
+            listOf("I'm not allergic to cats, just dogs", "ta") to listOf("The user has an allergy to cats."),
+            listOf("we don't live in Nelson any more", "ta") to listOf("The user lives in Nelson."),
+        ).forEach { (said, facts) -> assertEquals(emptyList<String>(), storedFor(said, facts), said.toString()) }
+
+        // The right versions, and a negation that the user did say.
+        val right = listOf("The user's younger sister has an allergy to peanuts.", "The user doesn't have an allergy to cats.")
+        assertEquals(right, storedFor(listOf("my younger sister's allergic to peanuts", "I'm not allergic to cats"), right))
+    }
+
     @Test
     fun `chat with only tool-backed assistant turns produces no distillation call`() = runTest {
         coEvery { messageDao.getModelFacingByConversation(conversationId) } returns listOf(

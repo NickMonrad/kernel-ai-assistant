@@ -63,9 +63,10 @@ class MemoryRepositoryImpl @Inject constructor(
         private val KIWI_MAX_DISTANCE_BY_VIBE = floatArrayOf(0.564f, 0.731f, 0.667f, 0.620f, 0.500f)
         private fun maxDistanceForVibe(vibeLevel: Int, limits: FloatArray): Float =
             limits.getOrNull(vibeLevel - 1) ?: -1f
-        /** Minimum content length for an episodic entry to appear in search results.
-         *  Guards against short model hallucinations ("Nick", "You: Here") polluting results. */
-        private const val MIN_EPISODIC_CONTENT_LENGTH = 20
+        /** Minimum content length for an episodic entry to be stored by the chat summary and to appear in search results.
+         *  Guards against short model hallucinations ("Nick", "You: Here") polluting results. It only catches fragments:
+         *  "Moss is a huntaway." is a whole fact in 19 characters (#3307). */
+        internal const val MIN_EPISODIC_CONTENT_LENGTH = 12
     }
 
     private val forgetEpochCounter = java.util.concurrent.atomic.AtomicLong(0L)

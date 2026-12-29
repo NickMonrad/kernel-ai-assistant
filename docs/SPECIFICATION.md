@@ -353,9 +353,9 @@ run_intent, toggle_flashlight_on/off, get_weather, get_system_info, get_time, ge
 set_alarm, set_timer, set_volume, set_brightness, toggle_dnd, toggle_wifi, toggle_bluetooth
 ```
 
-**Quality filter:** `MIN_SENTENCE_LENGTH = 20` characters is applied to distilled sentences
-before embedding. Sentences shorter than 20 chars (e.g. "Yes.", "OK.") are discarded at write
-time. A matching `MIN_EPISODIC_CONTENT_LENGTH = 20` filter in `MemoryRepositoryImpl.searchMemories()`
+**Quality filter:** `MIN_EPISODIC_CONTENT_LENGTH = 12` characters is applied to distilled sentences
+before embedding. Sentences shorter than 12 chars (e.g. "Yes.", "OK.") are discarded at write
+time (#3307). The same filter in `MemoryRepositoryImpl.searchMemories()`
 also drops pre-existing short entries from search results, preventing low-signal fragments from
 surfacing in `search_memory` responses (#323).
 
@@ -391,7 +391,7 @@ User memories extracted by the LLM during conversation should be short, factual,
 ✅ "User prefers concise responses"
 ✅ "User has a cat named Luna"
 ❌ "We had a long conversation about the user's job" (too vague — episodic, not core)
-❌ "Yes" (too short — filtered out by MIN_SENTENCE_LENGTH)
+❌ "Yes" (too short — filtered out by MIN_EPISODIC_CONTENT_LENGTH)
 ```
 
 NZ truths use `vector_text` (dense keywords for embedding), not `definition`:
