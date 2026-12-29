@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 import android.util.Log
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
+import com.kernel.ai.core.skills.natives.NativeIntentHandler
 
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -72,7 +73,9 @@ class SkillExecutor @Inject constructor(
             val json = org.json.JSONObject(cleaned)
             val name = json.optString("name").takeIf { it.isNotBlank() } ?: return null
             val argsObj = json.optJSONObject("arguments") ?: org.json.JSONObject()
-            val args = argsObj.toolArguments()
+            // #3325: a send in a text tool call reads its recipient and body from the alias keys, as runIntent does.
+            val intentName = if (name == "run_intent") argsObj.optString("intent_name").takeIf { it.isNotBlank() }?.let { KernelAIToolSet.resolveRunIntentName(it) } else name
+            val args = NativeIntentHandler.withSendAliases(intentName.orEmpty(), argsObj.toolArguments()).mapValues { it.value.orEmpty() }
             // #3178: a memory in run_intent is a save_memory call, so it gets the framed gate's and the skill's checks for one.
             val memory = args.takeIf { name == "run_intent" }?.let(KernelAIToolSet::memoryInRunIntent)
             if (memory != null) SkillCall("save_memory", mapOf("content" to memory)) else SkillCall(skillName = name, arguments = args)

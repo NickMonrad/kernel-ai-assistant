@@ -35,6 +35,23 @@ class KernelAIToolSetUnknownIntentHintTest {
         )
     }
 
+    // #3325 review: the model's run_intent call reads a recipient given as to, or as phone, as the contact.
+    @Test
+    fun `run_intent send_email and send_sms read a recipient under an alias key as contact`() = runTest {
+        toolSet.resetTurnState("Email demo@example.com saying hello")
+        val call = slot<SkillCall>()
+        coEvery { runIntent.execute(capture(call)) } returns SkillResult.DirectReply("ok")
+
+        toolSet.runIntent("send_email", """{"to":"demo@example.com","body":"saying hello"}""")
+
+        assertEquals("demo@example.com", call.captured.arguments["contact"])
+        assertEquals("saying hello", call.captured.arguments["body"])
+
+        toolSet.runIntent("send_sms", """{"phone":"0215550000","recipient":"Zeph Test","message":"hi"}""")
+
+        assertEquals("0215550000", call.captured.arguments["contact"])
+    }
+
     @Test
     fun `unknown intent returns the load_skill hint with the closest valid names`() = runTest {
         val result = toolSet.runIntent("toggle_bluetoth", "{}")

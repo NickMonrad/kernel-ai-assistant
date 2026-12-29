@@ -245,8 +245,8 @@ class NativeIntentHandler @Inject constructor(
             when (normalizedName) {
                 "toggle_flashlight_on" -> setTorch(true)
                 "toggle_flashlight_off" -> setTorch(false)
-                "send_email" -> sendEmail(contactChoiceParams(params, route), route)
-                "send_sms" -> sendSms(contactChoiceParams(params, route), route)
+                "send_email" -> sendEmail(sendParams("send_email", params, route), route)
+                "send_sms" -> sendSms(sendParams("send_sms", params, route), route)
                 "set_alarm" -> setAlarm(params)
                 "set_timer" -> setTimer(params)
                 "cancel_timer" -> cancelTimer(params)
@@ -369,6 +369,42 @@ class NativeIntentHandler @Inject constructor(
     private fun normalizeIntentName(raw: String): String = normalizeRegisteredIntentName(raw)
 
     companion object {
+        /** #3325: the keys a send's recipient may come under, in the order read. `contact` always wins; for a text, `phone` is read first, as on dev. */
+        private val RECIPIENT_ALIAS_KEYS = mapOf(
+            "send_email" to listOf("to", "recipient", "email", "to_address"),
+            "send_sms" to listOf("phone", "to", "recipient", "number", "phone_number"),
+        )
+
+        /** #3325: a send_email body may come as message, then text, when body is blank. */
+        private val BODY_ALIAS_KEYS = listOf("message", "text")
+
+        /**
+         * #3325: the send's recipient and body, read from the keys a model may use. A value is used only when it is plain text: a
+         * blank value or a list or object (as JSON text) is not given. Returns [params] with `contact` (when `contact` is blank)
+         * and `body` (send_email, when body is blank) added; nothing is removed or changed otherwise.
+         */
+        internal fun withSendAliases(intentName: String, params: Map<String, String?>): Map<String, String?> {
+            val contact = if (params["contact"].isNullOrBlank()) {
+                RECIPIENT_ALIAS_KEYS[intentName]?.firstNotNullOfOrNull { plainAliasValue(params[it]) }
+            } else {
+                null
+            }
+            val body = if (intentName == "send_email" && params["body"].isNullOrBlank()) {
+                BODY_ALIAS_KEYS.firstNotNullOfOrNull { plainAliasValue(params[it]) }
+            } else {
+                null
+            }
+            if (contact == null && body == null) return params
+            return params + listOfNotNull(contact?.let { "contact" to it }, body?.let { "body" to it })
+        }
+
+        private fun plainAliasValue(value: String?): String? {
+            val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val structured = (text.startsWith("[") || text.startsWith("{")) &&
+                runCatching { if (text.startsWith("[")) org.json.JSONArray(text) else org.json.JSONObject(text) }.isSuccess
+            return text.takeUnless { structured }
+        }
+
         /** #2689: lowercase filler prefixes the label slot can capture ("called Gate test day"). Case-sensitive on
          * purpose so a capitalised label survives. ICU-compatible: no lookbehind, no JVM-only flags. */
         private val IMPORTANT_DATE_LABEL_FILLER_PREFIX = Regex(
@@ -497,8 +533,8 @@ class NativeIntentHandler @Inject constructor(
         // email app instead of showing the generic share sheet (ACTION_SEND behaviour).
         val contact = params["contact"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.modelHint("send_email", "No contact specified")
+        // #3325: a subject is optional. The model often sends none, and the user can add one in the composer.
         val subject = params["subject"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.modelHint("send_email", "No subject specified")
         val body = params["body"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.modelHint("send_email", "No body specified")
         
@@ -559,10 +595,10 @@ class NativeIntentHandler @Inject constructor(
             }
         }
 
-        val encodedSubject = Uri.encode(subject)
         val encodedBody = Uri.encode(body)
         // Email address must NOT be percent-encoded (RFC 6068) — only query params are encoded
-        val mailtoUri = Uri.parse("mailto:$recipient?subject=$encodedSubject&body=$encodedBody")
+        val subjectQuery = subject?.let { "subject=${Uri.encode(it)}&" }.orEmpty()
+        val mailtoUri = Uri.parse("mailto:$recipient?$subjectQuery" + "body=$encodedBody")
         val intent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
@@ -580,6 +616,10 @@ class NativeIntentHandler @Inject constructor(
     }
 
     // ── Close-match question (#2980) ─────────────────────────────────────────
+
+    /** #3325: the send's params with its recipient and body read from the alias keys (see [withSendAliases]). */
+    private fun sendParams(intentName: String, params: Map<String, String>, route: IntentRoute): Map<String, String> =
+        withSendAliases(intentName, contactChoiceParams(params, route)).mapValues { it.value.orEmpty() }
 
     /**
      * A model-route call never supplies the choice params: they are only set by this handler's own question. Nor does it set
