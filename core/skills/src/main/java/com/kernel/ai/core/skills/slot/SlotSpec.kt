@@ -271,6 +271,20 @@ fun parseReminderSlotReply(
             return if (isInItem) ReminderSlotReply(value = trimmed, schedule = emptyMap()) else parseReminderSlotReply(weekday, missingSlot, existingParams, now)
         }
     }
+    // #3322: "1 March 2027 at 9am" was read as 9am tomorrow. The date is read as a weekday, as the router does. In the answer to what the
+    // reminder is about, a date is the day only when no day or time was given before.
+    val mayHaveDate = missingSlot in REMINDER_SCHEDULE_SLOTS || (missingSlot != TIME_OF_DAY_SLOT && existingDay == null && existingParams["time"] == null)
+    if (mayHaveDate) {
+        CalendarSlotExtractor.datesWithYear(trimmed, now.toLocalDate()).singleOrNull()?.takeIf { it.weekday == null }?.let { said ->
+            val isInItem = missingSlot !in REMINDER_SCHEDULE_SLOTS &&
+                (RequestedDay.DATE_OF_ITEM.containsMatchIn(trimmed.substring(0, said.range.first).trim()) || RequestedDay.isDateInItem(trimmed, said.range))
+            val weekday = if (trimmed.contains("monday", ignoreCase = true)) "tuesday" else "monday"
+            val reply = parseReminderSlotReply(trimmed.replaceRange(said.range, weekday), missingSlot, existingParams, now)
+            if (!isInItem && reply.schedule["day"] == weekday && reply.value?.contains(weekday) != true) {
+                return reply.copy(schedule = reply.schedule + ("day" to said.text))
+            }
+        }
+    }
     if (missingSlot == TIME_OF_DAY_SLOT) {
         val schedule = timeOfDayParams(
             existingParams[BARE_TIME_PARAM],
@@ -624,7 +638,11 @@ fun completedSlotParams(params: Map<String, String>): Map<String, String> {
 }
 
 
+private val DATE_WITH_YEAR = Regex("\\d{1,2} [A-Z][a-z]+ \\d{4}")
+
 private fun normalizeReminderDay(raw: String): String {
+    // "1 March 2027" is a date, not a day name (#3322).
+    if (DATE_WITH_YEAR.matches(raw)) return raw
     val maybeNext = if (raw.startsWith("next ", ignoreCase = true)) "next " else ""
     val day = raw.removePrefix("next ").removePrefix("Next ").lowercase()
     val normalized = when (day) {
