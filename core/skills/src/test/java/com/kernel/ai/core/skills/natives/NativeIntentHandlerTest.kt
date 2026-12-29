@@ -1275,6 +1275,197 @@ class NativeIntentHandlerTest {
         verify(exactly = 0) { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) }
     }
 
+    // #3325: the model may give the recipient under another key than `contact`.
+    @Test
+    fun `send_email plain address under each alias key opens a mailto compose`() {
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_DENIED
+        listOf("to", "recipient", "email", "to_address").forEach { key ->
+            val parsed = mutableListOf<String>()
+            every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+            mockkConstructor(Intent::class)
+            stubBuiltIntent()
+            try {
+                val result = handleIntent("send_email", mapOf(key to "demo@example.com", "subject" to "Hello", "body" to "saying hello"))
+
+                assertEquals(SkillResult.Success("Email composer opened to demo@example.com."), result, key)
+                assertTrue(parsed.single().startsWith("mailto:demo@example.com?"), key)
+            } finally {
+                unmockkConstructor(Intent::class)
+            }
+        }
+        verify(exactly = 4) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_email contact wins over an alias key`() {
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_DENIED
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            val result = handleIntent(
+                "send_email",
+                mapOf("contact" to "susan@example.com", "to" to "other@example.com", "subject" to "Hello", "body" to "World"),
+            )
+
+            assertEquals(SkillResult.Success("Email composer opened to susan@example.com."), result)
+            assertTrue(parsed.single().startsWith("mailto:susan@example.com?"))
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+    }
+
+    @Test
+    fun `send_email alias naming a contact finds the contact's address`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
+            PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
+        every { contentResolver.query(any(), any(), any(), any(), any()) } returns emailCursor(
+            EmailRow(address = "mary@example.com", displayName = "Mary Jane Watson", contactId = "7", isPrimary = true),
+        )
+
+        val result = handleIntent(
+            "send_email",
+            mapOf("recipient" to "Mary Jane Watson", "subject" to "Hello", "body" to "World"),
+        )
+
+        assertEquals(SkillResult.Success("Email composer opened to mary@example.com."), result)
+        verify(exactly = 1) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_email alias with a similar name asks the same as contact does`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
+            PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
+        every { contentResolver.query(any(), any(), any(), any(), any()) } answers {
+            emailCursor(EmailRow(address = "mary@example.com", displayName = "Mary Jane Watson", contactId = "7", isPrimary = true))
+        }
+
+        val viaContact = handleIntent(
+            "send_email",
+            mapOf("contact" to "Mary Jane Watsen", "subject" to "Hello", "body" to "World"),
+        )
+        val viaAlias = handleIntent(
+            "send_email",
+            mapOf("to_address" to "Mary Jane Watsen", "subject" to "Hello", "body" to "World"),
+        )
+
+        // The same question as for `contact`: the pending request names the same person and slot.
+        val askedByContact = (viaContact as SkillResult.SlotQuestion).request
+        val askedByAlias = (viaAlias as SkillResult.SlotQuestion).request
+        assertEquals(askedByContact.missingSlot, askedByAlias.missingSlot)
+        assertEquals("Mary Jane Watson", askedByAlias.existingParams["contact_choice_name"])
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_email alias with an unknown name fails the same as contact`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
+            PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
+        every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
+
+        val viaContact = handleIntent(
+            "send_email",
+            mapOf("contact" to "Zephyrine Test", "subject" to "Hello", "body" to "World"),
+        ) as SkillResult.Failure
+        val viaAlias = handleIntent(
+            "send_email",
+            mapOf("to" to "Zephyrine Test", "subject" to "Hello", "body" to "World"),
+        ) as SkillResult.Failure
+
+        assertEquals(viaContact.error, viaAlias.error)
+        assertEquals("send_email", viaAlias.skillName)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_email blank contact and blank aliases keep the no contact message`() {
+        val result = handleIntent("send_email", mapOf(
+            "contact" to " ",
+            "to" to "",
+            "recipient" to "   ",
+            "subject" to "Hello",
+            "body" to "World",
+        ))
+
+        assertEquals(SkillResult.modelHint("send_email", "No contact specified"), result)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_email alias address and body without a subject opens the composer without one`() {
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_DENIED
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            val result = handleIntent("send_email", mapOf("to" to "demo@example.com", "body" to "saying hello"))
+
+            assertEquals(SkillResult.Success("Email composer opened to demo@example.com."), result)
+            assertEquals(listOf("mailto:demo@example.com?body=saying%20hello"), parsed)
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+        verify(exactly = 1) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_email alias address with a subject keeps the subject`() {
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_DENIED
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            handleIntent("send_email", mapOf("email" to "demo@example.com", "subject" to "Hello", "body" to "saying hello"))
+
+            assertEquals(listOf("mailto:demo@example.com?subject=Hello&body=saying%20hello"), parsed)
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+        verify(exactly = 1) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_sms phone number under an alias key opens an smsto composer`() {
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_DENIED
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            listOf("to", "recipient", "number", "phone_number").forEach { key ->
+                val result = handleIntent("send_sms", mapOf(key to "021111222", "message" to "hi"))
+                assertInstanceOf(SkillResult.Success::class.java, result, key)
+            }
+            assertEquals(listOf("smsto:021111222", "smsto:021111222", "smsto:021111222", "smsto:021111222"), parsed)
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+        verify(exactly = 4) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_sms alias naming a contact opens the composer to their number`() {
+        stubFoundPhone("Mary Jane Watson", "021111222")
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            val result = handleIntent("send_sms", mapOf("to" to "Mary Jane Watson", "message" to "hi"))
+
+            assertEquals(SkillResult.Success("SMS composer opened for Mary Jane Watson."), result)
+            assertEquals(listOf("smsto:021111222"), parsed)
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+    }
+
     @Test
     fun `send_email explains unavailable email app`() {
         every { context.startActivity(any()) } throws ActivityNotFoundException()

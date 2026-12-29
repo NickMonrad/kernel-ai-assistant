@@ -1341,6 +1341,9 @@ class KernelAIToolSet @Inject constructor(
             Log.w(TAG, "ToolSet: runIntent blank params parse, using empty: ${e.javaClass.simpleName}")
         }
 
+        // #3325: a send's recipient given as to, recipient, email, ... is read as contact before any check below sees it.
+        NativeIntentHandler.contactFromRecipientAlias(resolvedIntentName.orEmpty(), args)?.let { args["contact"] = it }
+
         // #2424 — an invented intent name gets a hint the model can act on (load_skill, or a near valid name).
         // Only the first one per turn; a second unknown name falls through to the user-facing failure.
         if (isUnknownRunIntentName(resolvedIntentName) &&

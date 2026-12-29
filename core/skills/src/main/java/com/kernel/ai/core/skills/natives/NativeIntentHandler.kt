@@ -245,8 +245,8 @@ class NativeIntentHandler @Inject constructor(
             when (normalizedName) {
                 "toggle_flashlight_on" -> setTorch(true)
                 "toggle_flashlight_off" -> setTorch(false)
-                "send_email" -> sendEmail(contactChoiceParams(params, route), route)
-                "send_sms" -> sendSms(contactChoiceParams(params, route), route)
+                "send_email" -> sendEmail(withRecipientAlias("send_email", contactChoiceParams(params, route)), route)
+                "send_sms" -> sendSms(withRecipientAlias("send_sms", contactChoiceParams(params, route)), route)
                 "set_alarm" -> setAlarm(params)
                 "set_timer" -> setTimer(params)
                 "cancel_timer" -> cancelTimer(params)
@@ -369,6 +369,21 @@ class NativeIntentHandler @Inject constructor(
     private fun normalizeIntentName(raw: String): String = normalizeRegisteredIntentName(raw)
 
     companion object {
+        /** #3325: the keys a model may give a recipient under, in the order they are read. `contact` always wins. */
+        private val RECIPIENT_ALIAS_KEYS = mapOf(
+            "send_email" to listOf("to", "recipient", "email", "to_address"),
+            "send_sms" to listOf("to", "recipient", "number", "phone_number"),
+        )
+
+        /**
+         * #3325: the value to put in `contact` when a send gives its recipient under another key and `contact` is blank:
+         * the first non-blank alias, in order. Null when `contact` is set or no alias is given, so nothing changes.
+         */
+        internal fun contactFromRecipientAlias(intentName: String, params: Map<String, String?>): String? {
+            if (!params["contact"].isNullOrBlank()) return null
+            return RECIPIENT_ALIAS_KEYS[intentName]?.firstNotNullOfOrNull { key -> params[key]?.trim()?.takeIf { it.isNotEmpty() } }
+        }
+
         /** #2689: lowercase filler prefixes the label slot can capture ("called Gate test day"). Case-sensitive on
          * purpose so a capitalised label survives. ICU-compatible: no lookbehind, no JVM-only flags. */
         private val IMPORTANT_DATE_LABEL_FILLER_PREFIX = Regex(
@@ -497,8 +512,8 @@ class NativeIntentHandler @Inject constructor(
         // email app instead of showing the generic share sheet (ACTION_SEND behaviour).
         val contact = params["contact"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.modelHint("send_email", "No contact specified")
+        // #3325: a subject is optional. The model often sends none, and the user can add one in the composer.
         val subject = params["subject"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.modelHint("send_email", "No subject specified")
         val body = params["body"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.modelHint("send_email", "No body specified")
         
@@ -559,10 +574,10 @@ class NativeIntentHandler @Inject constructor(
             }
         }
 
-        val encodedSubject = Uri.encode(subject)
         val encodedBody = Uri.encode(body)
         // Email address must NOT be percent-encoded (RFC 6068) — only query params are encoded
-        val mailtoUri = Uri.parse("mailto:$recipient?subject=$encodedSubject&body=$encodedBody")
+        val subjectQuery = subject?.let { "subject=${Uri.encode(it)}&" }.orEmpty()
+        val mailtoUri = Uri.parse("mailto:$recipient?$subjectQuery" + "body=$encodedBody")
         val intent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
@@ -585,6 +600,10 @@ class NativeIntentHandler @Inject constructor(
      * A model-route call never supplies the choice params: they are only set by this handler's own question. Nor does it set
      * [QuickIntentRouter.DIALLER_ONLY], which is for half-heard calls for help (#3127).
      */
+    /** #3325: a recipient given under an alias key is read as `contact`, so every check below sees the same value. */
+    private fun withRecipientAlias(intentName: String, params: Map<String, String>): Map<String, String> =
+        contactFromRecipientAlias(intentName, params)?.let { params + ("contact" to it) } ?: params
+
     private fun contactChoiceParams(params: Map<String, String>, route: IntentRoute): Map<String, String> =
         if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_KEYS - QuickIntentRouter.DIALLER_ONLY else params
 
