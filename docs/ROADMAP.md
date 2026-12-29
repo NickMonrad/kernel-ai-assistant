@@ -29,7 +29,7 @@ Each build has one theme and one GitHub milestone. The milestone holds the full 
 - **Times and answers.** "In 20 minutes" and "half 5" are read correctly ([#2982](https://github.com/NickMonrad/kernel-ai-assistant/issues/2982), [#2999](https://github.com/NickMonrad/kernel-ai-assistant/issues/2999)).
 - **Under the hood:** the new way memories are stored ([#1828](https://github.com/NickMonrad/kernel-ai-assistant/issues/1828)), a memory test suite ([#1813](https://github.com/NickMonrad/kernel-ai-assistant/issues/1813)) and pinned model downloads ([#3023](https://github.com/NickMonrad/kernel-ai-assistant/issues/3023)).
 
-**Depends on:** nothing later in this list. Builds 17 and 20 build on its memory storage.
+**Depends on:** nothing later in this list. Builds 17 and 20 build on its memory storage. [MEMORY_PLAN.md](MEMORY_PLAN.md) says where memory is going.
 
 ## Build 16 — understands how you talk
 
@@ -53,15 +53,15 @@ Each build has one theme and one GitHub milestone. The milestone holds the full 
 
 > “I can see what Jandal remembers, why, and undo it.”
 
-- Tidy up memories overnight, with a short list to review ([#1829](https://github.com/NickMonrad/kernel-ai-assistant/issues/1829)).
+- Tidy up memories while Jandal is idle, with a short list to review ([#1829](https://github.com/NickMonrad/kernel-ai-assistant/issues/1829)).
 - See every change to memory, undo it, and ask "why do you know this?" ([#1830](https://github.com/NickMonrad/kernel-ai-assistant/issues/1830)).
-- A clear profile of you instead of loose text ([#1831](https://github.com/NickMonrad/kernel-ai-assistant/issues/1831)). You can fill in "About you" during setup ([#2014](https://github.com/NickMonrad/kernel-ai-assistant/issues/2014)), or later if the model wasn't ready ([#1242](https://github.com/NickMonrad/kernel-ai-assistant/issues/1242)).
+- Your profile becomes facts you can check, change and forget, like any other memory ([#1831](https://github.com/NickMonrad/kernel-ai-assistant/issues/1831)). Setup can fill it in ([#2014](https://github.com/NickMonrad/kernel-ai-assistant/issues/2014)).
 - Find the right memory more often ([#1818](https://github.com/NickMonrad/kernel-ai-assistant/issues/1818)).
 - Say "remember that" about something Jandal said ([#1824](https://github.com/NickMonrad/kernel-ai-assistant/issues/1824)).
-- Show the date of each fact, and trust the newest ([#2942](https://github.com/NickMonrad/kernel-ai-assistant/issues/2942)).
+- Show the date of each fact, and use the new one when you say something changed ([#2942](https://github.com/NickMonrad/kernel-ai-assistant/issues/2942)).
 - **Under the hood:** test whether the model can run while the phone is idle ([#2943](https://github.com/NickMonrad/kernel-ai-assistant/issues/2943)), and check whether thinking fills up a chat's memory ([#3033](https://github.com/NickMonrad/kernel-ai-assistant/issues/3033)).
 
-**Depends on:** Build 15. If Android won't let the model run with the screen off, tidying happens while you use the phone. [#1817](https://github.com/NickMonrad/kernel-ai-assistant/issues/1817) holds the design.
+**Depends on:** Build 15. If Android won't let the model run with the screen off, tidying happens only between your chats. [MEMORY_PLAN.md](MEMORY_PLAN.md) holds the design and the order of the steps.
 
 ## Build 18 — a newer engine and faster models
 
@@ -192,6 +192,7 @@ The rest of the build:
 - Swapping a meal respects your preferences ([#1090](https://github.com/NickMonrad/kernel-ai-assistant/issues/1090)).
 - Offer the meal planner when you ask about cooking ([#1076](https://github.com/NickMonrad/kernel-ai-assistant/issues/1076)).
 - Your own shops for each list ([#1775](https://github.com/NickMonrad/kernel-ai-assistant/issues/1775)).
+- Uses the allergies you saved, and checks each recipe against them ([#3314](https://github.com/NickMonrad/kernel-ai-assistant/issues/3314)).
 - The wider meal planner ([#1139](https://github.com/NickMonrad/kernel-ai-assistant/issues/1139)).
 
 **Depends on:** answers in a fixed format from Build 18, and the permission question from Build 22 if recipes come from the web. We don't have a recipe source with a suitable licence yet.
@@ -228,7 +229,7 @@ We want these, but they have no build and no order. They sit in the [Tech Debt &
 
 - A llama.cpp backend. LiteRT-LM stays the engine for chat ([ADR-0004](adr/0004-resident-gemma-on-litert-lm.md)).
 - Google Home ([#312](https://github.com/NickMonrad/kernel-ai-assistant/issues/312)) and Donetick ([#314](https://github.com/NickMonrad/kernel-ai-assistant/issues/314)).
-- The first "dreaming" design, with light, REM and deep sleep stages and automatic pruning. [#1817](https://github.com/NickMonrad/kernel-ai-assistant/issues/1817) replaces it, and [#1831](https://github.com/NickMonrad/kernel-ai-assistant/issues/1831) replaces the self-healing profile ([#47](https://github.com/NickMonrad/kernel-ai-assistant/issues/47)).
+- The first "dreaming" design, with light, REM and deep sleep stages and automatic pruning. [MEMORY_PLAN.md](MEMORY_PLAN.md) replaces it, and [#1831](https://github.com/NickMonrad/kernel-ai-assistant/issues/1831) replaces the self-healing profile ([#47](https://github.com/NickMonrad/kernel-ai-assistant/issues/47)).
 
 ---
 

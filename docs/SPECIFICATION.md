@@ -218,7 +218,7 @@ All sections are conditionally included — omitted entirely if no results meet 
   2. **Age pass** — sets `status` to `archived` on active episodic memories where both `createdAt` and `lastAccessedAt` are older than 30 days. `lastAccessedAt` is updated on every RAG retrieval, so a recalled memory stays active.
   3. **Limit pass** — keeps the 500 active episodic memories that were saved or recalled last (the later of `createdAt` and `lastAccessedAt`) and archives the rest.
   - An archived memory keeps its row, source links and vector. It is not recalled: search passes only the active row IDs. The Memory screen lists it as archived. Deleting it, forgetting it or deleting its chat removes the row, the links and the vector. The archive has no size limit, because nothing is deleted automatically (#1817).
-  - Core memories: never archived or deleted automatically. Only the user deletes them (#2940; a review prompt past a soft limit is still open in #1828).
+  - Core memories: never archived or deleted automatically. Only the user deletes them (#2940; a review prompt past a soft limit is planned in #1830).
 - **Deleting a chat:** deleting a chat, or auto-deleting an archived chat past retention, removes its episodic memory rows in the same Room transaction as the chat. Their vectors live in a separate database, so they are removed after that commit, not in the same transaction; a failed vector delete leaves a stray vector, which is never recalled; nothing sweeps those yet (#2940). Core memories are kept, including core memories saved from the chat. Archiving or restoring a chat deletes nothing. Recall reads only episodic rows whose conversation still exists (#2941).
 
 #### 3.3.1 Core Memory Schema
