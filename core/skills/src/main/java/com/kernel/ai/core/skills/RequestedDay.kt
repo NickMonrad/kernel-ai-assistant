@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.intent.SpokenDayOrdinals
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import java.time.Clock
@@ -141,6 +142,40 @@ internal sealed interface RequestedDay {
             return isInItem(message.replaceRange(range, "the day after tomorrow")) ||
                 (head != null && CLAUSE.containsMatchIn(message.substring(head.range.last + 1, range.first)))
         }
+
+        /** "Pay the invoice from <date>", "book flights for <date>": the date may be the task's own (#3322). */
+        val DATE_OF_ITEM = Regex("\\b(from|dated|since|for|until|till|before|after|by)$", RegexOption.IGNORE_CASE)
+        private val UNTIL_AT_END = Regex("\\b(?:un)?till?(?: the)? $", RegexOption.IGNORE_CASE)
+
+        /** Not the "to" of "ten to nine". */
+        private val TASK_START = Regex(
+            " (?:to(?! (?:\\d|one\\b|two\\b|three\\b|four\\b|five\\b|six\\b|seven\\b|eight\\b|nine\\b|ten\\b|eleven\\b|twelve\\b))|about|that) ",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /** A day or a wait that a reminder is set with: "tonight", "tomorrow", "in 20 minutes". */
+        private val OWN_DAY = Regex(
+            "\\b(?:today|tonight|tomorrow|tomoz|tmrw|this (?:morning|arvo|afternoon|evening))\\b(?!['\u2019])|" +
+                "\\bin (?:about )?(?:\\d+|an?|half an?|[a-z]+)(?: (?:few|couple(?: of)?|half))?[ -](?:sec|second|min|minute|hour|hr|day|week|month)s?\\b",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /**
+         * True when the date at [range] is not when the reminder or alarm rings (#3322): it is the end ("until 5 January 2027"), the
+         * message has a day or a wait of its own, or a time comes before the task that has the date ("at 5pm to confirm the booking on …").
+         */
+        fun isNotTheDay(message: String, range: IntRange): Boolean {
+            val before = message.substring(0, range.first)
+            if (UNTIL_AT_END.containsMatchIn(before) || OWN_DAY.containsMatchIn(message.replaceRange(range, "|"))) return true
+            val head = SET_WITH.find(before) ?: return false
+            val task = TASK_START.find(before, head.range.last + 1) ?: return false
+            return LEADING_TIME.containsMatchIn(before.substring(0, task.range.first))
+        }
+
+        /** [message] without the dates that are not the day asked for ([isNotTheDay]). */
+        fun withoutTaskDates(message: String, today: LocalDate): String =
+            CalendarSlotExtractor.datesWithYear(message, today).filter { isNotTheDay(message, it.range) }
+                .foldRight(message) { date, text -> text.replaceRange(date.range, " ") }
 
         /** [message] with a word in place of "the day after tomorrow" that no pattern reads as a day, and the words it stands for. */
         fun hidden(message: String): Pair<String, String>? = DAYS_AHEAD.find(message)?.let { message.replaceRange(it.range, HIDDEN) to it.value }

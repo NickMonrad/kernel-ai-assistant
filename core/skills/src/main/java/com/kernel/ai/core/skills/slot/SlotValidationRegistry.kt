@@ -270,7 +270,7 @@ object AlarmDayValidator : SlotValidator {
         // A held alarm carries its exact date (#3141).
         if (dayName in VALID_DAYS || ISO_DATE.matches(dayName)) return SlotValidationResult.valid()
         val clock = Clock.systemDefaultZone()
-        if (CalendarSlotExtractor.fullDates(value, LocalDate.now(clock)).isNotEmpty() && resolveCalendarDate(value.trim(), clock) != null) {
+        if (CalendarSlotExtractor.datesWithYear(value, LocalDate.now(clock)).isNotEmpty() && resolveCalendarDate(value.trim(), clock) != null) {
             return SlotValidationResult.valid()
         }
         return SlotValidationResult.invalid(

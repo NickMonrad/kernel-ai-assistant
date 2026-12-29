@@ -5724,7 +5724,7 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
     }
     // "1st of March 2027", "Monday, march 1 2027": the reader of the router, for the whole text only (#3322).
     if (dateStr.none { it.isLetter() }) return null
-    return CalendarSlotExtractor.fullDates(dateStr, today).singleOrNull()
+    return CalendarSlotExtractor.datesWithYear(dateStr, today).singleOrNull()
         ?.takeIf { it.range.first == dateStr.indexOfFirst { c -> !c.isWhitespace() } && dateStr.substring(it.range.last + 1).trim(' ', '.', ',').isEmpty() }?.date
 }
 

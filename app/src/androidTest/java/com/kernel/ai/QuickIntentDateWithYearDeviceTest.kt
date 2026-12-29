@@ -39,7 +39,6 @@ class QuickIntentDateWithYearDeviceTest {
             "Remind me to renew my licence on 1 March ’27 at 9am",
             "Remind me to renew my licence on 1 March next year at 9am",
             "Remind me to renew my licence on 1/3/2027 at 9am",
-            "Remind me to renew my licence on 1/3 at 9am",
             "Remind me to renew my licence on 2027-03-01 at 9am",
             "Remind me to renew my licence on 1 March 2027",
         ).forEach { input ->
@@ -67,6 +66,10 @@ class QuickIntentDateWithYearDeviceTest {
     fun otherNumbersAndDatesInTheTaskAreNotTheDay() {
         assertEquals(null, params("remind me to call mum at 2030", "add_reminder")["day"])
         assertEquals("buy a 2027 diary", params("remind me to buy a 2027 diary at 5pm", "add_reminder")["item"])
+        assertEquals(null, params("remind me to take my antibiotics every day at 9am until 5 January 2027", "add_reminder")["day"])
+        assertEquals("today", params("remind me tonight at 9 to confirm the booking on 1 March 2027", "add_reminder")["day"])
+        assertEquals("buy a card on 5 January 2027", params("set a reminder for 9pm to buy a card on 5 January 2027", "add_reminder")["item"])
+        assertEquals(null, params("set an alarm for 7am every weekday until 5 January 2027", "set_alarm")["day"])
         val flights = params("remind me tomorrow at 9am to book flights for 1 March 2027", "add_reminder")
         assertEquals("tomorrow", flights["day"])
         assertEquals("book flights for 1 March 2027", flights["item"])

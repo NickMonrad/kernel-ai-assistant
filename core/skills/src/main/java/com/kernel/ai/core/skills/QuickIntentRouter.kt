@@ -7080,12 +7080,14 @@ class QuickIntentRouter(
     /**
      * #3322: a reminder or an alarm for "1 March 2027" was set for tomorrow, because no pattern read the year. The date is read as a
      * weekday, which every pattern knows (as in #3240), and the answer gets the date back. When the date is not read as the day, a
-     * reminder or alarm without a day of its own goes to the model, so it is never set for another day. A date without a year keeps
-     * its route, unless that route has no day. Null when [input] has no such date.
+     * reminder or alarm without a day of its own goes to the model, so it is never set for another day. Null when [input] has no date
+     * with a year: every other sentence keeps its route.
      */
     private fun routeFullDate(input: String, route: (String) -> RouteResult): RouteResult? {
-        if (!RequestedDay.SET_WITH.containsMatchIn(input) && !input.contains("forget", ignoreCase = true)) return null
-        val dates = CalendarSlotExtractor.fullDates(input, clock().toLocalDate())
+        if (input.length > RouterClauses.PASTE_CHARS) return null
+        val isRequest = RequestedDay.SET_WITH.containsMatchIn(input)
+        if (!isRequest && !input.contains("forget", ignoreCase = true)) return null
+        val dates = CalendarSlotExtractor.datesWithYear(input, clock().toLocalDate())
             .filter { FULL_DATE_END_RE.containsMatchIn(input.substring(it.range.last + 1)) }
         if (dates.isEmpty()) return null
         val said = dates.singleOrNull()
@@ -7094,30 +7096,31 @@ class QuickIntentRouter(
         if (texts.any { RouterClauses.split(it).size > 1 }) return null
 
         val own = route(input)
-        // "Don't forget Dad's birthday on 5 May 2027" is a date to keep.
         val ownIntent = intentOf(own)
-        if (!RequestedDay.SET_WITH.containsMatchIn(input) && ownIntent?.intentName == "save_important_date") return own
-        val isSetWithoutDay = ownIntent?.intentName in REMINDER_INTENTS &&
-            ownIntent?.params?.get("day").let { day ->
-                day == null || (day.none { it.isDigit() } && (!input.contains(day, ignoreCase = true) || dates.any { it.weekday == day }))
-            }
-        val hasYear = dates.any { it.hasYear }
-        if (!hasYear && !isSetWithoutDay) return own
-        // "Tell Mum I'm back on 1 March 2027", "for 7am because the exam is on 1 March 2027": the date is not when it rings.
-        if (said != null && RequestedDay.isDateInItem(input, said.range)) return own
+        val isSet = ownIntent?.intentName in REMINDER_INTENTS
+        // "Don't forget Dad's birthday on 5 May 2027" is a date to keep.
+        if (!isRequest && ownIntent?.intentName == "save_important_date") return own
+        // "Tonight at 9 to confirm the booking on 1 March 2027", "every day at 9am until 5 January 2027": the date is not when it rings.
+        if (dates.any { RequestedDay.isNotTheDay(input, it.range) }) return own
+        val rest = dates.foldRight(input) { date, text -> text.replaceRange(date.range, " ") }
+        if (isSet && ownIntent?.params?.get("day")?.let { rest.contains(it, ignoreCase = true) } == true) return own
+        // "Tell Mum I'm back on 1 March 2027". But "don't forget the trip is on 1 March 2027 at 9am" is never set for tomorrow.
+        if (said != null && RequestedDay.isDateInItem(input, said.range)) {
+            return if (isSet && !isRequest) RouteResult.FallThrough(input = input.trim()) else own
+        }
 
         val routed = texts.asSequence().map(route).firstOrNull { result ->
             intentOf(result)?.let { it.intentName in REMINDER_INTENTS && it.params["day"] == weekday && it.params.none { (key, value) -> key != "day" && value.contains(weekday, ignoreCase = true) } } == true
         }
         val intent = routed?.let(::intentOf)
-        val itemEnd = DATE_OF_ITEM_RE.find(intent?.params?.get("item").orEmpty())?.groupValues?.get(1)?.lowercase()
+        val itemEnd = RequestedDay.DATE_OF_ITEM.find(intent?.params?.get("item").orEmpty())?.groupValues?.get(1)?.lowercase()
         if (said != null && intent != null && itemEnd == null) {
             val conflict = said.weekday?.let { weekdayConflict("$it ${said.text}", said.date) }
             val dated = intent.copy(params = intent.params + ("day" to said.text) + (conflict?.let { mapOf(DAY_CONFLICT_PARAM to it) } ?: emptyMap()))
             return if (routed is RouteResult.NeedsSlot) routed.copy(intent = dated) else RouteResult.RegexMatch(dated)
         }
         // "Pay the invoice from 1 March 2025" names the invoice. "Book flights for 1 March 2027" can mean either, so it is never guessed.
-        val isKept = !hasYear || !isSetWithoutDay || itemEnd in setOf("from", "dated", "since") || (itemEnd != null && own is RouteResult.NeedsSlot)
+        val isKept = !isSet || itemEnd in setOf("from", "dated", "since") || (itemEnd != null && own is RouteResult.NeedsSlot)
         return if (isKept) own else RouteResult.FallThrough(input = input.trim())
     }
 
@@ -9735,9 +9738,6 @@ class QuickIntentRouter(
         private val TIME_WITHOUT_AT_RE = Regex("""^\s+(?=\d)""")
         private val ON_AT_END_RE = Regex("""\s+on\s+$""", RegexOption.IGNORE_CASE)
         private val ADD_REMINDER_RE = Regex("""\badd\s+(?=(?:an?\s+)?reminder\b)""", RegexOption.IGNORE_CASE)
-
-        /** "Pay the invoice from <date>", "book flights for <date>": the date may be the task's own (#3322). */
-        private val DATE_OF_ITEM_RE = Regex("""\b(from|dated|since|for|until|till|before|after|by)$""", RegexOption.IGNORE_CASE)
 
         private val WEEKDAY_WORDS_FOR_DATE = setOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 

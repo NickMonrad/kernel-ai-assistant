@@ -63,7 +63,7 @@ object ClockRequest {
         val callText = args["day"]?.ifBlank { null } ?: args["date"]?.ifBlank { null }
         // A call without a day means the next time the clock shows that time.
         val callDate = if (callText == null) defaultReminderDate(time, now) else resolveCalendarDate(callText, clock)
-        val named = namedDay(text, previousReply, callDate.takeIf { callText != null }, clock)
+        val named = namedDay(RequestedDay.withoutTaskDates(text, today), previousReply, callDate.takeIf { callText != null }, clock)
         val other = (named as? RequestedDay.One)?.date
             // "Thursday" said on a Thursday can be today. A day whose time has passed is not what is meant.
             ?.takeIf { it != callDate && !(it == today.plusWeeks(1) && callDate == today) && it.atTime(time).isAfter(now) }

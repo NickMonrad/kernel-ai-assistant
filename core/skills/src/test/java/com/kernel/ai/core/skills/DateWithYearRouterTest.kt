@@ -43,7 +43,6 @@ class DateWithYearRouterTest {
             "Remind me to renew my licence at 9am, 1 March 2027",
             "Remind me on 1 March 2027 at 9am to renew my licence",
             "Remind me at 9am on 1 March 2027 to renew my licence",
-            "Remind me at 9am to renew my licence on 1 March 2027",
             "On 1 March 2027 at 9am remind me to renew my licence",
             "Set a reminder for 1 March 2027 at 9am to renew my licence",
             "Set a reminder to renew my licence on 1 March 2027 at 9am",
@@ -143,8 +142,6 @@ class DateWithYearRouterTest {
     @CsvSource(
         "1 March 2027 at 9am,1 March 2027,09:00",
         "at 9am on 1 March 2027,1 March 2027,09:00",
-        "20 march at 5,20 March,17:00",
-        "2nd of march at 5,2 March,17:00",
     )
     fun `a date in the answer to When is that date`(answer: String, day: String, time: String) {
         val reply = parseReminderSlotReply(answer, "time", mapOf("item" to "renew my licence"), now)
@@ -186,20 +183,74 @@ class DateWithYearRouterTest {
         assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(phrase), phrase)
     }
 
-    /** Dates without a year keep their route. Where that route had no day, the reminder was set for tomorrow too. */
+    /** Each sentence with the route it had before #3322 (`dev` at 9a0ae4280). Better readings of these are #2996 and #2826. */
+    @Test
+    fun `a date without a year keeps the route it had`() {
+        val rows = javaClass.getResource("/router/dates_without_year.tsv")!!.readText().trim().lines().map { it.split("\t") }
+        assertTrue(rows.size > 200)
+        val changed = rows.filter { (phrase, before) -> describe(checkedRouter.route(phrase)) != before }
+        assertEquals(emptyList<String>(), changed.map { (phrase, before) -> "$phrase: ${describe(checkedRouter.route(phrase))}, was $before" })
+    }
+
+    private fun describe(result: QuickIntentRouter.RouteResult): String {
+        val intent = (result as? QuickIntentRouter.RouteResult.RegexMatch)?.intent ?: (result as? QuickIntentRouter.RouteResult.NeedsSlot)?.intent
+        return result::class.simpleName + intent?.let { " ${it.intentName} ${it.params.toSortedMap()}" }.orEmpty()
+    }
+
+    /** The date ends a series, or a day or a time comes before the task: these are right without the date, and keep their route. */
     @ParameterizedTest
     @CsvSource(
-        "remind me to renew my licence on 1 March at 9am,1st March",
-        "remind me to renew my licence on the 20th at 9am,20th",
-        "remind me to renew my licence tomorrow at 9am,tomorrow",
-        "remind me to renew my licence on Friday at 9am,friday",
-        "set a reminder to renew my licence on 1 March at 9am,1 March",
-        "remind me to renew my licence at 9am 1 March,1 March",
+        "remind me to take my antibiotics every day at 9am until 5 January,take my antibiotics every day,,9:00",
+        "remind me to take my antibiotics every day at 9am until 5 January 2027,take my antibiotics every day,,9:00",
+        "set a reminder for 9pm to buy a card for mum's birthday on 5 January,buy a card for mum's birthday on 5 January,,21:00",
+        "set a reminder for 9pm to buy a card for mum's birthday on 5 January 2027,buy a card for mum's birthday on 5 January 2027,,21:00",
+        "set a reminder at 9pm to pay the deposit for the trip on 5 January,pay the deposit for the trip on 5 January,,21:00",
+        "remind me tonight at 9 to confirm the booking on 1 March 2027,confirm the booking on 1 March 2027,today,21:00",
+        "remind me to confirm the booking on 1 March 2027 tonight at 9,confirm the booking on 1 March 2027,today,21:00",
+        "remind me in 20 minutes to check the flight on 1 March 2027,check the flight on 1 March 2027,,20:20",
+        "remind me tomorrow at 9 to confirm the booking on 1 March 2027,confirm the booking on 1 March 2027,tomorrow,09:00",
+        "remind me at 9am to renew my licence on 1 March 2027,renew my licence on 1 March 2027,,9:00",
+        "remind me at 5pm to confirm the booking on 1 March 2027,confirm the booking on 1 March 2027,,17:00",
+        "remind me at 9pm to check the photos taken on 5 January 2025,check the photos taken on 5 January 2025,,21:00",
+        "remind me to leave the heater on 24/7 at 5pm,leave the heater on 24/7,,17:00",
+        quoteCharacter = '"',
     )
-    fun `a date without a year`(phrase: String, day: String) {
+    fun `a reminder with a day or a time of its own keeps it`(phrase: String, item: String, day: String?, time: String) {
         val p = params(phrase, "add_reminder")
-        assertEquals("renew my licence", p["item"])
-        assertEquals(day, p["day"])
+        assertEquals(listOf(item, day, time), listOf(p["item"], p["day"], p["time"]))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["set an alarm for 7am every weekday until 5 January", "set an alarm for 7am every weekday until 5 January 2027"])
+    fun `an alarm until a date is not set for that date`(phrase: String) {
+        val p = params(phrase, "set_alarm")
+        assertEquals("7:00", p["time"])
+        assertNull(p["day"])
+    }
+
+    @Test
+    fun `the answer to what a reminder is about does not change its day or time`() {
+        for (given in listOf(mapOf("day" to "tomorrow", "time" to "09:00"), mapOf("day" to "tomorrow"), mapOf("time" to "09:00"))) {
+            for (answer in listOf("book flights for 1 March", "book flights for 1 March 2027", "check the photos of 5 March 2027")) {
+                val reply = parseReminderSlotReply(answer, "item", given, now)
+                assertEquals(answer to emptyMap<String, String>(), reply.value to reply.schedule, "$given")
+            }
+        }
+        val reply = parseReminderSlotReply("ring mum on 5 March 2027 at 9am", "item", emptyMap(), now)
+        assertEquals("ring mum" to "5 March 2027", reply.value to reply.schedule["day"])
+    }
+
+    @Test
+    fun `what is on a date is never set for tomorrow`() {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("don't forget the school trip is on 1 March 2027 at 9am"))
+        assertEquals("1st March", params("don't forget the school trip is on 1 March at 9am", "add_reminder")["day"])
+    }
+
+    @Test
+    fun `a long paste is not searched for dates`() {
+        val paste = "Remind me about this. " + "The meeting is on 1 March 2027 at 9am. ".repeat(600)
+        assertTrue(paste.length > RouterClauses.PASTE_CHARS)
+        assertTrue("1 March 2027}" !in describe(route(paste)) && "day=" !in describe(route(paste)), describe(route(paste)).take(200))
     }
 
     @ParameterizedTest

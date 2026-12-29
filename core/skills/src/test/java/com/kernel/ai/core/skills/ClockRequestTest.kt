@@ -260,6 +260,18 @@ class ClockRequestTest {
         assertEquals("run", kind("wake me at 3. " + "blah ".repeat(4_000)))
     }
 
+    /** #3322: the date is in the reminder's title, so the call's own day stands. */
+    @Test
+    fun `a date in the title is not asked about`() {
+        listOf(
+            "remind me tonight at 9 to confirm the booking on 1 March 2027",
+            "remind me in 20 minutes to check the flight on 1 March 2027",
+            "remind me at 9pm to check the photos taken on 5 January 2025",
+            "remind me to take my antibiotics every day at 9pm until 5 January 2027",
+        ).forEach { assertEquals("run", day(it), it) }
+        assertEquals("run", day("remind me tomorrow at 9 to confirm the booking on 1 March 2027", call = "tomorrow"))
+    }
+
     /** #3322: "1 March 2025" has passed. The model's call for tomorrow, or for no day, is asked about by its own day. */
     @Test
     fun `a call for another day than a date that has passed is asked`() {
