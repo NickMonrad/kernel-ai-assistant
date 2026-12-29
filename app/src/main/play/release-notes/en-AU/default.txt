@@ -2,4 +2,4 @@
 • "Hey Jandal" hears you better when you speak quietly.
 • If a contact's name is only close to what you said, Jandal checks before it calls, texts or emails.
 • Jandal is better at recalling what you said earlier in a long chat, even if you have lots of chats.
-• Old memories from chats are archived, not deleted. Delete them on the Memory screen.
+• Old memories from chats are archived, not deleted. You can delete them on the Memory screen.
