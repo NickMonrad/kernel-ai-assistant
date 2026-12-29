@@ -202,6 +202,8 @@ class DateWithYearRouterTest {
     @CsvSource(
         "remind me to take my antibiotics every day at 9am until 5 January,take my antibiotics every day,,9:00",
         "remind me to take my antibiotics every day at 9am until 5 January 2027,take my antibiotics every day,,9:00",
+        "remind me to take my antibiotics every day at 9am up to 5 January 2027,take my antibiotics every day,,9:00",
+        "remind me to take my antibiotics every day at 9am through to 5 January 2027,take my antibiotics every day,,9:00",
         "set a reminder for 9pm to buy a card for mum's birthday on 5 January,buy a card for mum's birthday on 5 January,,21:00",
         "set a reminder for 9pm to buy a card for mum's birthday on 5 January 2027,buy a card for mum's birthday on 5 January 2027,,21:00",
         "set a reminder at 9pm to pay the deposit for the trip on 5 January,pay the deposit for the trip on 5 January,,21:00",

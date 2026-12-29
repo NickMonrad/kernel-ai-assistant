@@ -268,8 +268,20 @@ class ClockRequestTest {
             "remind me in 20 minutes to check the flight on 1 March 2027",
             "remind me at 9pm to check the photos taken on 5 January 2025",
             "remind me to take my antibiotics every day at 9pm until 5 January 2027",
+            "at 5pm remind me to confirm the booking on 1 March 2027",
+            "at half past five remind me to confirm the booking on 1 March 2027",
         ).forEach { assertEquals("run", day(it), it) }
         assertEquals("run", day("remind me tomorrow at 9 to confirm the booking on 1 March 2027", call = "tomorrow"))
+    }
+
+    /** #3322: "morning", "one" and "two" before the request are no time of the reminder, so the date is still the day asked for. */
+    @Test
+    fun `a greeting or a count before the request does not hide its date`() {
+        for (lead in listOf("good morning,", "good evening Jandal", "one more thing,", "okay two things,", "look at two things,")) {
+            val text = "$lead remind me to call mum on 1 March 2027 at 9am"
+            for (call in listOf(null, "tomorrow")) assertEquals("2027-03-01", day(text, call, time = "09:00"), "$text, $call")
+            assertEquals("run", day(text, "1 March 2027", time = "09:00"), text)
+        }
     }
 
     /** #3322: "1 March 2025" has passed. The model's call for tomorrow, or for no day, is asked about by its own day. */

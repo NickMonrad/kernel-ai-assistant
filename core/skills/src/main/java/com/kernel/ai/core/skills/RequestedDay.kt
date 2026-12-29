@@ -145,7 +145,14 @@ internal sealed interface RequestedDay {
 
         /** "Pay the invoice from <date>", "book flights for <date>": the date may be the task's own (#3322). */
         val DATE_OF_ITEM = Regex("\\b(from|dated|since|for|until|till|before|after|by)$", RegexOption.IGNORE_CASE)
-        private val UNTIL_AT_END = Regex("\\b(?:un)?till?(?: the)? $", RegexOption.IGNORE_CASE)
+        private val UNTIL_AT_END = Regex("\\b(?:(?:un)?till?|(?:up|through) to)(?: the)? $", RegexOption.IGNORE_CASE)
+
+        /** "At 5pm remind me to …". Not "good morning, remind me to …" or "one more thing, remind me to …". */
+        private val CLOCK_BEFORE_REQUEST = Regex(
+            "\\b\\d{1,2}(?:[:.]\\d{2})? ?[ap]\\.?m\\b|" +
+                "\\b(?:at|by) (?:\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|noon|midday|midnight)\\b(?! [a-z]+s\\b)",
+            RegexOption.IGNORE_CASE,
+        )
 
         /** Not the "to" of "ten to nine". */
         private val TASK_START = Regex(
@@ -169,7 +176,8 @@ internal sealed interface RequestedDay {
             if (UNTIL_AT_END.containsMatchIn(before) || OWN_DAY.containsMatchIn(message.replaceRange(range, "|"))) return true
             val head = SET_WITH.find(before) ?: return false
             val task = TASK_START.find(before, head.range.last + 1) ?: return false
-            return LEADING_TIME.containsMatchIn(before.substring(0, task.range.first))
+            return CLOCK_BEFORE_REQUEST.containsMatchIn(before.substring(0, head.range.first)) ||
+                LEADING_TIME.containsMatchIn(before.substring(head.range.last + 1, task.range.first))
         }
 
         /** [message] without the dates that are not the day asked for ([isNotTheDay]). */
