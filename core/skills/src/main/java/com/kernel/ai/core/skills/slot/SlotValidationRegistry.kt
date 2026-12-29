@@ -1,8 +1,12 @@
 package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.RouterFrames
+import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import com.kernel.ai.core.skills.natives.resolveTime
+import java.time.Clock
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
@@ -248,7 +252,8 @@ object AlarmTimeValidator : SlotValidator {
 /**
  * Validates alarm day values.
  *
- * Accepts: day names (monday, tuesday, ...) or "today", "tomorrow", or empty (no day specified).
+ * Accepts: day names (monday, tuesday, ...) or "today", "tomorrow", a date the alarm handler reads ("2 March 2027"),
+ * or empty (no day specified). A date that has passed is accepted here: the handler says that it has passed (#3322).
  */
 object AlarmDayValidator : SlotValidator {
     private val VALID_DAYS = setOf(
@@ -264,6 +269,10 @@ object AlarmDayValidator : SlotValidator {
         val dayName = trimmed.removePrefix("next ").removePrefix("this ").trim()
         // A held alarm carries its exact date (#3141).
         if (dayName in VALID_DAYS || ISO_DATE.matches(dayName)) return SlotValidationResult.valid()
+        val clock = Clock.systemDefaultZone()
+        if (CalendarSlotExtractor.fullDates(value, LocalDate.now(clock)).isNotEmpty() && resolveCalendarDate(value.trim(), clock) != null) {
+            return SlotValidationResult.valid()
+        }
         return SlotValidationResult.invalid(
             "Sorry, I didn't understand that day. Which day should the alarm be for?",
         )

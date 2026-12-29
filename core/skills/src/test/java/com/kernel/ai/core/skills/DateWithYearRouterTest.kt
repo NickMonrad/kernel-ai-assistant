@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.slot.parseReminderSlotReply
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -16,6 +17,9 @@ class DateWithYearRouterTest {
 
     /** Tue 29 Dec 2026 20:00. */
     private val now = LocalDateTime.of(2026, 12, 29, 20, 0)
+
+    /** With the contracts, a value that its validator refuses is asked again, as in the app. */
+    private val checkedRouter = QuickIntentRouter(clock = { now }, intentContractRegistry = IntentContractRegistry())
 
     private fun route(phrase: String) = QuickIntentRouter(clock = { now }).route(phrase)
 
@@ -85,6 +89,16 @@ class DateWithYearRouterTest {
         assertEquals("6:45", p["time"], phrase)
         assertEquals("2 March 2027", p["day"], phrase)
         assertNull(p["label"], phrase)
+        // Both screens run this check before the alarm is set: a date it does not accept is asked again.
+        assertNull(checkedRouter.pendingSlotFor("set_alarm", p), phrase)
+    }
+
+    @Test
+    fun `an alarm for a date that does not exist asks the day, and one that has passed goes on to be refused`() {
+        for (day in listOf("31 June 2027", "29 February 2027", "1/3/27")) {
+            assertEquals("day", checkedRouter.pendingSlotFor("set_alarm", mapOf("time" to "6:45", "day" to day))?.missingSlot?.name, day)
+        }
+        assertNull(checkedRouter.pendingSlotFor("set_alarm", mapOf("time" to "6:45", "day" to "2 March 2025")))
     }
 
     @Test
