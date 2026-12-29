@@ -135,6 +135,13 @@ internal sealed interface RequestedDay {
             return CLAUSE.containsMatchIn(item) || IT_EXPIRES.containsMatchIn(item) || (hasLeadingTime && (day.groupValues[1].isNotEmpty() || item.endsWith("for ", ignoreCase = true)))
         }
 
+        /** [isInItem] for a date at [range] (#3322): also true in a reason, "for 7am because the exam is on …". */
+        fun isDateInItem(message: String, range: IntRange): Boolean {
+            val head = SET_WITH.find(message.substring(0, range.first))
+            return isInItem(message.replaceRange(range, "the day after tomorrow")) ||
+                (head != null && CLAUSE.containsMatchIn(message.substring(head.range.last + 1, range.first)))
+        }
+
         /** [message] with a word in place of "the day after tomorrow" that no pattern reads as a day, and the words it stands for. */
         fun hidden(message: String): Pair<String, String>? = DAYS_AHEAD.find(message)?.let { message.replaceRange(it.range, HIDDEN) to it.value }
         const val HIDDEN = "overmorrow"

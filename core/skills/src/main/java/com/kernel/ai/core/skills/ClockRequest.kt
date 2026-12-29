@@ -67,13 +67,15 @@ object ClockRequest {
         val other = (named as? RequestedDay.One)?.date
             // "Thursday" said on a Thursday can be today. A day whose time has passed is not what is meant.
             ?.takeIf { it != callDate && !(it == today.plusWeeks(1) && callDate == today) && it.atTime(time).isAfter(now) }
-        if (isWanted && other == null && named != RequestedDay.Unclear) return Decision.Run
+        // "1 March 2025" has passed (#3322). A call for another day is asked about, and the question names that day.
+        val hasPassed = named is RequestedDay.One && named.date.isBefore(today) && named.date != callDate
+        if (isWanted && other == null && named != RequestedDay.Unclear && !hasPassed) return Decision.Run
 
         val date = other ?: callDate?.takeIf { it.atTime(time).isAfter(now) } ?: defaultReminderDate(time, now)
         val held = args - "date" + ("day" to date.toString())
         val item = args["item"]?.trim()?.takeIf { intentName == "add_reminder" && it.isNotEmpty() }?.let { ": $it" }.orEmpty()
         val what = "${if (intentName == "set_alarm") "an alarm" else "a reminder"} for ${timeText(time)} on ${dayText(date)}$item"
-        return if (isWanted) Decision.Ask("Did you mean ${dayText(date)}, ${timeText(time)}?", held, what) else ask(what, held)
+        return if (isWanted && !hasPassed) Decision.Ask("Did you mean ${dayText(date)}, ${timeText(time)}?", held, what) else ask(what, held)
     }
 
     /**

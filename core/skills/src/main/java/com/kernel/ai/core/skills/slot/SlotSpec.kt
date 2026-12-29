@@ -271,6 +271,16 @@ fun parseReminderSlotReply(
             return if (isInItem) ReminderSlotReply(value = trimmed, schedule = emptyMap()) else parseReminderSlotReply(weekday, missingSlot, existingParams, now)
         }
     }
+    // #3322: "1 March 2027 at 9am" was read as 9am tomorrow. The date is read as a weekday, as the router does.
+    if (missingSlot != TIME_OF_DAY_SLOT) {
+        CalendarSlotExtractor.fullDates(trimmed, now.toLocalDate()).singleOrNull()?.takeIf { it.weekday == null }?.let { said ->
+            val weekday = if (trimmed.contains("monday", ignoreCase = true)) "tuesday" else "monday"
+            val reply = parseReminderSlotReply(trimmed.replaceRange(said.range, weekday), missingSlot, existingParams, now)
+            if (reply.schedule["day"] == weekday && reply.value?.contains(weekday) != true) {
+                return reply.copy(schedule = reply.schedule + ("day" to said.text))
+            }
+        }
+    }
     if (missingSlot == TIME_OF_DAY_SLOT) {
         val schedule = timeOfDayParams(
             existingParams[BARE_TIME_PARAM],
@@ -625,6 +635,8 @@ fun completedSlotParams(params: Map<String, String>): Map<String, String> {
 
 
 private fun normalizeReminderDay(raw: String): String {
+    // "1 March 2027" is a date, not a day name (#3322).
+    if (raw.any { it.isDigit() }) return raw
     val maybeNext = if (raw.startsWith("next ", ignoreCase = true)) "next " else ""
     val day = raw.removePrefix("next ").removePrefix("Next ").lowercase()
     val normalized = when (day) {

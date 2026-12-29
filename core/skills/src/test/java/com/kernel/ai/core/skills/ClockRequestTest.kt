@@ -259,4 +259,16 @@ class ClockRequestTest {
         }
         assertEquals("run", kind("wake me at 3. " + "blah ".repeat(4_000)))
     }
+
+    /** #3322: "1 March 2025" has passed. The model's call for tomorrow, or for no day, is asked about by its own day. */
+    @Test
+    fun `a call for another day than a date that has passed is asked`() {
+        val text = "remind me to renew my licence on 1 March 2025 at 3pm"
+        assertEquals("Want me to set an alarm for 3 pm on Thursday 24 December?", (decide(text) as Decision.Ask).question)
+        assertEquals("Want me to set an alarm for 3 pm on Friday 25 December?", (decide(text, day = "tomorrow") as Decision.Ask).question)
+        // The action itself says that the date has passed.
+        assertEquals(Decision.Run, decide(text, day = "1 March 2025"))
+        assertEquals("2027-03-01", day("remind me to renew my licence on 1 March 2027 at 3pm", call = "tomorrow"))
+        assertEquals("run", day("remind me to renew my licence on 1 March 2027 at 3pm", call = "1 March 2027"))
+    }
 }
