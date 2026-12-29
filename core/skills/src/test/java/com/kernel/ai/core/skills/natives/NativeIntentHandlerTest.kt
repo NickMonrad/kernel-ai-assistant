@@ -1430,6 +1430,119 @@ class NativeIntentHandlerTest {
         verify(exactly = 1) { context.startActivity(any()) }
     }
 
+    // #3325 review: phone is read first for a text, as on dev; list or object values are not a recipient; body falls back to message, then text.
+    @Test
+    fun `send_sms phone with a recipient name still goes to the number`() {
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_DENIED
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            val result = handleIntent("send_sms", mapOf("phone" to "0215550000", "recipient" to "Zeph Test", "message" to "hi"))
+
+            assertInstanceOf(SkillResult.Success::class.java, result)
+            assertEquals(listOf("smsto:0215550000"), parsed)
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+        verify(exactly = 1) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_sms contact and phone together read the contact, as on dev`() {
+        stubFoundPhone("Mary Jane Watson", "021111222")
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            val result = handleIntent(
+                "send_sms",
+                mapOf("contact" to "Mary Jane Watson", "phone" to "0215550000", "message" to "hi"),
+            )
+
+            assertEquals(SkillResult.Success("SMS composer opened for Mary Jane Watson."), result)
+            assertEquals(listOf("smsto:021111222"), parsed)
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+    }
+
+    @Test
+    fun `send_sms phone alone opens an smsto composer to that number`() {
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_DENIED
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            val result = handleIntent("send_sms", mapOf("phone" to "0215550000", "message" to "hi"))
+
+            assertInstanceOf(SkillResult.Success::class.java, result)
+            assertEquals(listOf("smsto:0215550000"), parsed)
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+    }
+
+    @Test
+    fun `send_email list or object alias values are not a recipient`() {
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_DENIED
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            handleIntent(
+                "send_email",
+                mapOf("to" to "[\"x@example.com\"]", "email" to "demo@example.com", "subject" to "Hello", "body" to "World"),
+            )
+            assertEquals(listOf("mailto:demo@example.com?subject=Hello&body=World"), parsed)
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+
+        val onlyObject = handleIntent(
+            "send_email",
+            mapOf("to" to "{\"address\":\"x@example.com\"}", "subject" to "Hello", "body" to "World"),
+        )
+        assertEquals(SkillResult.modelHint("send_email", "No contact specified"), onlyObject)
+    }
+
+    @Test
+    fun `send_email body falls back to message, then text, and an own body wins`() {
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_DENIED
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            handleIntent("send_email", mapOf("to" to "demo@example.com", "message" to "saying hi"))
+            handleIntent("send_email", mapOf("to" to "demo@example.com", "body" to " ", "message" to " ", "text" to "from text"))
+            handleIntent("send_email", mapOf("to" to "demo@example.com", "body" to "real", "message" to "other"))
+
+            assertEquals(
+                listOf(
+                    "mailto:demo@example.com?body=saying%20hi",
+                    "mailto:demo@example.com?body=from%20text",
+                    "mailto:demo@example.com?body=real",
+                ),
+                parsed,
+            )
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+    }
+
+    @Test
+    fun `send_email with no body under any key keeps the no body message`() {
+        val result = handleIntent("send_email", mapOf("to" to "demo@example.com", "subject" to "Hello"))
+
+        assertEquals(SkillResult.modelHint("send_email", "No body specified"), result)
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
     @Test
     fun `send_sms phone number under an alias key opens an smsto composer`() {
         every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_DENIED

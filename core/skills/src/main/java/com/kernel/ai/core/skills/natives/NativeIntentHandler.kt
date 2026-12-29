@@ -245,8 +245,8 @@ class NativeIntentHandler @Inject constructor(
             when (normalizedName) {
                 "toggle_flashlight_on" -> setTorch(true)
                 "toggle_flashlight_off" -> setTorch(false)
-                "send_email" -> sendEmail(withRecipientAlias("send_email", contactChoiceParams(params, route)), route)
-                "send_sms" -> sendSms(withRecipientAlias("send_sms", contactChoiceParams(params, route)), route)
+                "send_email" -> sendEmail(sendParams("send_email", params, route), route)
+                "send_sms" -> sendSms(sendParams("send_sms", params, route), route)
                 "set_alarm" -> setAlarm(params)
                 "set_timer" -> setTimer(params)
                 "cancel_timer" -> cancelTimer(params)
@@ -369,19 +369,40 @@ class NativeIntentHandler @Inject constructor(
     private fun normalizeIntentName(raw: String): String = normalizeRegisteredIntentName(raw)
 
     companion object {
-        /** #3325: the keys a model may give a recipient under, in the order they are read. `contact` always wins. */
+        /** #3325: the keys a send's recipient may come under, in the order read. `contact` always wins; for a text, `phone` is read first, as on dev. */
         private val RECIPIENT_ALIAS_KEYS = mapOf(
             "send_email" to listOf("to", "recipient", "email", "to_address"),
-            "send_sms" to listOf("to", "recipient", "number", "phone_number"),
+            "send_sms" to listOf("phone", "to", "recipient", "number", "phone_number"),
         )
 
+        /** #3325: a send_email body may come as message, then text, when body is blank. */
+        private val BODY_ALIAS_KEYS = listOf("message", "text")
+
         /**
-         * #3325: the value to put in `contact` when a send gives its recipient under another key and `contact` is blank:
-         * the first non-blank alias, in order. Null when `contact` is set or no alias is given, so nothing changes.
+         * #3325: the send's recipient and body, read from the keys a model may use. A value is used only when it is plain text: a
+         * blank value or a list or object (as JSON text) is not given. Returns [params] with `contact` (when `contact` is blank)
+         * and `body` (send_email, when body is blank) added; nothing is removed or changed otherwise.
          */
-        internal fun contactFromRecipientAlias(intentName: String, params: Map<String, String?>): String? {
-            if (!params["contact"].isNullOrBlank()) return null
-            return RECIPIENT_ALIAS_KEYS[intentName]?.firstNotNullOfOrNull { key -> params[key]?.trim()?.takeIf { it.isNotEmpty() } }
+        internal fun withSendAliases(intentName: String, params: Map<String, String?>): Map<String, String?> {
+            val contact = if (params["contact"].isNullOrBlank()) {
+                RECIPIENT_ALIAS_KEYS[intentName]?.firstNotNullOfOrNull { plainAliasValue(params[it]) }
+            } else {
+                null
+            }
+            val body = if (intentName == "send_email" && params["body"].isNullOrBlank()) {
+                BODY_ALIAS_KEYS.firstNotNullOfOrNull { plainAliasValue(params[it]) }
+            } else {
+                null
+            }
+            if (contact == null && body == null) return params
+            return params + listOfNotNull(contact?.let { "contact" to it }, body?.let { "body" to it })
+        }
+
+        private fun plainAliasValue(value: String?): String? {
+            val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val structured = (text.startsWith("[") || text.startsWith("{")) &&
+                runCatching { if (text.startsWith("[")) org.json.JSONArray(text) else org.json.JSONObject(text) }.isSuccess
+            return text.takeUnless { structured }
         }
 
         /** #2689: lowercase filler prefixes the label slot can capture ("called Gate test day"). Case-sensitive on
@@ -596,14 +617,14 @@ class NativeIntentHandler @Inject constructor(
 
     // ── Close-match question (#2980) ─────────────────────────────────────────
 
+    /** #3325: the send's params with its recipient and body read from the alias keys (see [withSendAliases]). */
+    private fun sendParams(intentName: String, params: Map<String, String>, route: IntentRoute): Map<String, String> =
+        withSendAliases(intentName, contactChoiceParams(params, route)).mapValues { it.value.orEmpty() }
+
     /**
      * A model-route call never supplies the choice params: they are only set by this handler's own question. Nor does it set
      * [QuickIntentRouter.DIALLER_ONLY], which is for half-heard calls for help (#3127).
      */
-    /** #3325: a recipient given under an alias key is read as `contact`, so every check below sees the same value. */
-    private fun withRecipientAlias(intentName: String, params: Map<String, String>): Map<String, String> =
-        contactFromRecipientAlias(intentName, params)?.let { params + ("contact" to it) } ?: params
-
     private fun contactChoiceParams(params: Map<String, String>, route: IntentRoute): Map<String, String> =
         if (route == IntentRoute.LLM_TOOL) params - CONTACT_CHOICE_KEYS - QuickIntentRouter.DIALLER_ONLY else params
 
