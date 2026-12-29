@@ -1,5 +1,5 @@
-• Jandal frees up memory about a minute after you leave it, so your other apps should run better. Your next question can take a little longer.
-• "What's the weather in my location?" now uses where you are.
-• "The day after tomorrow" sets reminders, alarms and events on the right day, not tomorrow.
-• Jandal's thinking stays closed until you tap it.
-• Calls for help work in more places, such as the welcome chat and while Jandal is busy. You press call.
+• Ask Jandal to forget something and it also stops using the chat messages it finds about it. You can undo it for up to 10 minutes.
+• If a contact's name is only close to what you said, Jandal checks before it calls, texts or emails.
+• Jandal is better at recalling what you said earlier in a long chat, even if you have lots of chats.
+• Fewer codes, PINs and passwords are saved without you asking.
+• Old memories from chats are archived, not deleted. Delete them on the Memory screen.
