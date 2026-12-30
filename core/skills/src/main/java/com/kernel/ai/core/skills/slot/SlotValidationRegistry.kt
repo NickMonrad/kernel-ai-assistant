@@ -1,7 +1,7 @@
 package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.RouterFrames
-import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
+import com.kernel.ai.core.skills.SpokenDates
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import com.kernel.ai.core.skills.natives.resolveTime
@@ -199,10 +199,11 @@ class NonEmptyStringValidator(
  */
 object ReminderTimeValidator : SlotValidator {
     override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult =
-        if (resolveTime(value.trim()) != null) {
+        // "20 percent" is not 20:00 (#3012): the whole value is a clock.
+        if (resolveTime(value.trim()) != null && ReminderAnswer.isWhole(value)) {
             SlotValidationResult.valid()
         } else {
-            SlotValidationResult.invalid("Sorry, I didn't understand that time. What time should I remind you?")
+            SlotValidationResult.invalid(ReminderAnswer.question(value))
         }
 }
 
@@ -252,7 +253,7 @@ object AlarmTimeValidator : SlotValidator {
 /**
  * Validates alarm day values.
  *
- * Accepts: day names (monday, tuesday, ...) or "today", "tomorrow", a date the alarm handler reads ("2 March 2027"),
+ * Accepts: day names (monday, tuesday, ...) or "today", "tomorrow", a date the alarm handler reads ("2 March 2027", "2 March"),
  * or empty (no day specified). A date that has passed is accepted here: the handler says that it has passed (#3322).
  */
 object AlarmDayValidator : SlotValidator {
@@ -270,7 +271,7 @@ object AlarmDayValidator : SlotValidator {
         // A held alarm carries its exact date (#3141).
         if (dayName in VALID_DAYS || ISO_DATE.matches(dayName)) return SlotValidationResult.valid()
         val clock = Clock.systemDefaultZone()
-        if (CalendarSlotExtractor.datesWithYear(value, LocalDate.now(clock)).isNotEmpty() && resolveCalendarDate(value.trim(), clock) != null) {
+        if (SpokenDates.find("on $value", LocalDate.now(clock)).singleOrNull()?.date != null && resolveCalendarDate(value.trim(), clock) != null) {
             return SlotValidationResult.valid()
         }
         return SlotValidationResult.invalid(

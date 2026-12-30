@@ -1153,6 +1153,31 @@ class ActionsViewModelTest {
     }
 
     @Test
+    fun `a date in the answer sets that date, and a number that is not a clock is asked again`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers { if (firstArg<String>() == "run_intent") runIntentSkill else null }
+
+        viewModel.executeAction("Remind me to buy milk")
+        advanceUntilIdle()
+        viewModel.onSlotReply("20 percent")
+        advanceUntilIdle()
+        assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+        assertEquals(0, runIntentSkill.calls.size)
+
+        viewModel.onSlotReply("5 march")
+        advanceUntilIdle()
+        assertEquals("5 March", viewModel.pendingSlot.value?.request?.existingParams?.get("day"))
+        assertEquals(0, runIntentSkill.calls.size)
+
+        viewModel.onSlotReply("9am")
+        advanceUntilIdle()
+        assertEquals(
+            mapOf("intent_name" to "add_reminder", "item" to "buy milk", "day" to "5 March", "time" to "9:00"),
+            runIntentSkill.calls.single().arguments,
+        )
+    }
+
+    @Test
     fun `reminder item reply with p m time keeps the day and completes with the time`() = runTest(dispatcher) {
         val runIntentSkill = CapturingRunIntentSkill()
         every { skillRegistry.get(any()) } answers {

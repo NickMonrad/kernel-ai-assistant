@@ -174,7 +174,9 @@ internal fun dayAfterIso(day: String, now: LocalDateTime): String? {
         word == "tomorrow" -> today.plusDays(1)
         else -> {
             val dayName = word.removePrefix("next ").removePrefix("this ")
-            val target = DayOfWeek.entries.firstOrNull { it.name.lowercase() == dayName } ?: return null
+            val target = DayOfWeek.entries.firstOrNull { it.name.lowercase() == dayName }
+                // "5 March" or "20th", as a date is kept (#2826).
+                ?: return SpokenDates.find(if (word.last().isLetter() && " " !in word) "the $word" else word, today).singleOrNull()?.date?.plusDays(1)?.toString()
             if (word.startsWith("this ") && today.dayOfWeek == target) today
             else today.with(TemporalAdjusters.next(target))
         }

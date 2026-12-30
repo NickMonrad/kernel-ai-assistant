@@ -7262,6 +7262,15 @@ class NativeIntentHandlerTest {
             "remind me on 5 march 2027 at 9am that my licence is due,,2027-03-05",
             "remind me to renew my licence from 5 march at 8am,tomorrow at 9am,2026-12-30",
             "remind me to move my licence test to 5 march at 8am,friday at 9am,2027-01-01",
+            "remind me to renew my licence,5 march at 9am,2027-03-05",
+            "remind me to renew my licence,the 5th at 9,2027-01-05",
+            "remind me to renew my licence,friday 9am,2027-01-01",
+            "remind me to renew my licence,9 on friday,2027-01-01",
+            "remind me to renew my licence,1/3 at 9am,2027-03-01",
+            "remind me to renew my licence from 5 march at 8am,march 5 at 9am,2027-03-05",
+            "remind me to renew my licence on friday,5 march at 9am,2027-03-05",
+            "remind me to renew my licence on 5 march in the morning,9,2027-03-05",
+            "set a reminder,renew my licence on 5 march at 9am,2027-03-05",
         )
         fun `a date without a time is stored for that date after the answer`(phrase: String, answer: String?, date: String) {
             val now = LocalDateTime.of(2026, 12, 29, 20, 0)
