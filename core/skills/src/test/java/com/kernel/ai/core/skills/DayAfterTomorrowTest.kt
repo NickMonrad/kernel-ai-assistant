@@ -9,6 +9,8 @@ import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.natives.CalendarEventReplies
 import com.kernel.ai.core.skills.natives.CalendarRange
 import com.kernel.ai.core.skills.natives.resolveCalendarDateReply
+import com.kernel.ai.core.skills.natives.resolveCalendarSchedule
+import com.kernel.ai.core.skills.slot.bareAlarmTimeSchedule
 import com.kernel.ai.core.skills.slot.parseReminderSlotReply
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -44,6 +46,10 @@ class DayAfterTomorrowTest {
             "Remind me to pay the rent day after tomorrow at 8am.",
             "remind me at 8am the day after tomorrow to pay the rent",
             "set a reminder for the day after tomorrow to pay the rent",
+            "remind me to pay the rent in two days",
+            "remind me to pay the rent in 2 days at 8am",
+            "remind me to pay the rent at 8am in two days' time",
+            "remind me in two days to pay the rent",
         ],
     )
     fun `a reminder`(text: String) = clocks.forEach {
@@ -58,6 +64,7 @@ class DayAfterTomorrowTest {
             "set an alarm the day after tomorrow at 7am",
             "wake me up at 7 the day after tomorrow",
             "wake me up day after tomorrow at 7am",
+            "set an alarm for 7am in two days",
         ],
     )
     fun `an alarm`(text: String) = clocks.forEach {
@@ -69,10 +76,38 @@ class DayAfterTomorrowTest {
         "add dentist to my calendar the day after tomorrow at 2pm, Dentist",
         "add dentist to my calendar at 2pm day after tomorrow, Dentist",
         "schedule a meeting with mum the day after tomorrow at 2pm, Meeting With Mum",
+        "I want to add dentist to my calendar the day after tomorrow at 2pm, Dentist",
+        "add dentist to my calendar in two days at 2pm, Dentist",
     )
     fun `a calendar event`(text: String, title: String) = clocks.forEach {
         assertEquals(listOf("wednesday", title, "2pm"), params(route(text, it)).let { p -> listOf(p["date"], p["title"], p["time"]) })
     }
+
+    /** What expires or closes on that day is part of the item, so only the time is asked. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "renew my licence, it expires in three days", "renew my licence it expires the day after tomorrow",
+            "buy milk, it runs out in two days", "hand in the form, that closes the day after tomorrow",
+            "pay the bill, it's due in two days", "go to the library, they close the day after tomorrow",
+            "use the voucher that expires in two days",
+        ],
+    )
+    fun `the day that something expires`(item: String) = clocks.forEach {
+        val ask = route("remind me to $item", it) as RouteResult.NeedsSlot
+        assertEquals("time" to mapOf("item" to item), ask.missingSlot.name to ask.intent.params)
+        assertEquals(item to emptyMap<String, String>(), parseReminderSlotReply(item, "item", emptyMap(), it).let { r -> r.value to r.schedule })
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "renew my licence, in three days | thursday", "renew my licence in three days | thursday", "pick it up the day after tomorrow | wednesday",
+            "pay it off in two days | wednesday", "take it upstairs the day after tomorrow | wednesday", "return that dress in two days | wednesday",
+        ],
+    )
+    fun `the day to do it`(said: String, day: String) = clocks.forEach { assertEquals(day, params(route("remind me to $said", it))["day"]) }
 
     /** Speech writes "p.m." with dots. */
     @ParameterizedTest
@@ -117,14 +152,21 @@ class DayAfterTomorrowTest {
     }
 
     @ParameterizedTest
+    @CsvSource("three, thursday", "3, thursday", "four, friday", "five, saturday", "six, sunday")
+    fun `in some days`(count: String, day: String) =
+        assertEquals(day, params(route("remind me to pay the rent at 8am in $count days"))["day"])
+
+    @ParameterizedTest
     @CsvSource(
         "What's on my calendar the day after tomorrow?, day_after_tomorrow",
         "what's on my calendar day after tomorrow, day_after_tomorrow",
         "what do I have on the day after tomorrow, day_after_tomorrow",
         "do I have anything on the day after tomorrow, day_after_tomorrow",
+        "what's on my calendar in two days, day_after_tomorrow",
         "what's on my calendar tomorrow, tomorrow",
         "what do I have on tomorrow and the day after tomorrow, tomorrow",
         "what's on my calendar next week, next_week",
+        "what's on my calendar in three days, 2026-12-17",
     )
     fun `a question about the calendar`(text: String, range: String?) = clocks.forEach {
         val route = route(text, it) as RouteResult.RegexMatch
@@ -145,6 +187,8 @@ class DayAfterTomorrowTest {
     fun `other requests keep the words`() {
         assertEquals("I'll see her the day after tomorrow", params(route("text mum I'll see her the day after tomorrow"))["message"])
         assertEquals("the party is the day after tomorrow", params(route("remember that the party is the day after tomorrow"))["content"])
+        assertEquals("pay the rent, it's due in two days", params(route("remind me to pay the rent, it's due in two days"))["item"])
+        assertEquals("water the plants in two days or less", params(route("remind me to water the plants in two days or less"))["item"])
     }
 
     /** With a second day in the message it is not clear which one is meant. */
@@ -194,11 +238,26 @@ class DayAfterTomorrowTest {
         assertEquals("wednesday", (done as? SlotFillResult.Completed)?.params?.get("day"), "$asked $done")
     }
 
+    /** Quick Actions calls this reader directly, so the day has to be read here and not only in the chat's slot filler. */
+    @ParameterizedTest
+    @CsvSource("8am the day after tomorrow, 8:00", "The day after tomorrow at 7am., 7:00", "8 the day after tomorrow,")
+    fun `an answer about an alarm that Quick Actions reads`(reply: String, time: String?) {
+        val read = bareAlarmTimeSchedule("set_alarm", "time", reply, clocks[1])
+        assertEquals(listOf("wednesday", time, time == null), listOf(read?.get("day"), read?.get("time"), read.orEmpty().containsKey(BARE_TIME_PARAM)), "$read")
+    }
+
+    /** Only a whole clock answer is read, and a day that is set already stays. */
+    @ParameterizedTest
+    @CsvSource("8am the day after tomorrow or maybe later,", "8am the day after tomorrow, friday", "8am in two days,")
+    fun `an answer about an alarm that asks again`(reply: String, day: String?) =
+        assertEquals(null, bareAlarmTimeSchedule("set_alarm", "time", reply, clocks[1], if (day == null) emptyMap() else mapOf("day" to day)))
+
     /** Review of #3241: a day that belongs to the item stays there, and the reminder keeps its own time. */
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "text Sam that we fly out the day after tomorrow", "tell mum we're away the day after tomorrow",
+            "tell mum I'm back in two days", "pack for our trip in two days", "order the cake for the party in three days",
+            "study for my exam in four days", "text Sam that we fly out the day after tomorrow", "tell mum we're away the day after tomorrow",
             "ask mum if she's free the day after tomorrow", "tell mum the party is the day after tomorrow",
             "tell mum the flight leaves the day after tomorrow",
         ],
@@ -211,7 +270,7 @@ class DayAfterTomorrowTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["text Sam that we fly out the day after tomorrow"])
+    @ValueSource(strings = ["tell mum I'm back in two days", "let Sam know we're away in three days", "text Sam that we fly out the day after tomorrow"])
     fun `also without a time`(item: String) {
         val ask = route("remind me to $item") as RouteResult.NeedsSlot
         assertEquals(listOf(item, null, "time"), listOf(ask.intent.params["item"], ask.intent.params["day"], ask.missingSlot.name))
@@ -222,17 +281,29 @@ class DayAfterTomorrowTest {
         "remind me at 5pm to call mum the day after tomorrow, call mum",
         "remind me at 5pm to do that the day after tomorrow, do that",
         "remind me at 5pm to text Sam the day after tomorrow, text Sam",
+        "remind me at 5pm in two days to tell mum I'm back, tell mum I'm back",
+        "'remind me to call mum the day after tomorrow, at 5pm', call mum",
+        "'remind me the day after tomorrow, at 5pm, to call mum', call mum",
     )
     fun `the day of the reminder`(text: String, item: String) = clocks.forEach {
         assertEquals(listOf("wednesday", item, "17:00"), params(route(text, it)).let { p -> listOf(p["day"], p["item"], p["time"]) }, text)
     }
 
+    /** "Tomorrow, at 5pm" kept the day in the item, and the reminder was set for today. */
+    @ParameterizedTest
+    @CsvSource("tomorrow, tomorrow", "on Friday, friday")
+    fun `a comma before the time`(said: String, day: String) = clocks.forEach {
+        assertEquals(listOf(day, "call mum", "17:00"), params(route("remind me to call mum $said, at 5pm", it)).let { p -> listOf(p["day"], p["item"], p["time"]) })
+        assertEquals("dinner is $said, at 5pm", params(route("remember that dinner is $said, at 5pm", it))["content"])
+    }
+
     /** The reader that Quick Actions, the chat and the model's own call share. */
     @ParameterizedTest
-    @ValueSource(strings = ["the day after tomorrow", "The day after tomorrow.", "day after tomorrow at 8am", "at 8am the day after tomorrow"])
-    fun `the answer to What day`(reply: String) = clocks.forEach {
+    @CsvSource("the day after tomorrow,", "The day after tomorrow.,", "day after tomorrow at 8am, 8am", "at 8am the day after tomorrow, 8am")
+    fun `the answer to What day`(reply: String, time: String?) = clocks.forEach {
         val clock = Clock.fixed(it.toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
         assertEquals(LocalDate.parse("2026-12-16"), resolveCalendarDateReply(reply, clock), reply)
+        assertEquals(LocalDate.parse("2026-12-16") to time, resolveCalendarSchedule(reply, null, clock), reply)
     }
 
     @ParameterizedTest
@@ -240,6 +311,7 @@ class DayAfterTomorrowTest {
         "ring mum the day after tomorrow at 8am, ring mum, wednesday, 8:00",
         "ring mum the day after tomorrow, ring mum, wednesday,",
         "text Sam that we fly out the day after tomorrow, text Sam that we fly out the day after tomorrow,,",
+        "ring mum in two days, ring mum in two days,,",
         "ring mum tomorrow at 8am, ring mum, tomorrow, 8:00",
     )
     fun `the answer to What should I remind you about`(reply: String, item: String, day: String?, time: String?) = clocks.forEach {

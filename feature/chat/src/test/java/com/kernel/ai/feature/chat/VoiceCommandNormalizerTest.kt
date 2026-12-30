@@ -27,7 +27,8 @@ class VoiceCommandNormalizerTest {
     fun `normaliser reports each change to the log callback`() {
         val logged = mutableListOf<String>()
         VoiceCommandNormalizer.normalize("what is the square root of twenty one") { logged += it }
-        assertEquals(listOf("normalized voice command \"what is the square root of twenty one\" -> \"what is the square root of 21\""), logged)
+        // The log carries lengths only, never the spoken words (#3093).
+        assertEquals(listOf("normalized voice command (len=37) -> len=29"), logged)
     }
 
     @Test
@@ -476,5 +477,28 @@ class VoiceCommandNormalizerTest {
                 assertEquals("make_call" to mapOf("contact" to contact), intent.intentName to intent.params, words)
             }
         }
+    }
+
+    /** #3064: the same, beside another command in both orders. Only the call is left to run. */
+    @Test
+    fun `a spoken emergency number is found beside another command`() {
+        val numbers = mapOf(
+            "111" to listOf("one one one", "triple one", "one double one", "one eleven"), "911" to listOf("nine one one", "nine eleven"),
+            "000" to listOf("triple zero", "triple nought", "triple oh", "double zero zero", "zero zero zero", "double oh oh"),
+            "112" to listOf("one one two", "one twelve"), "999" to listOf("nine nine nine", "triple nine"),
+        )
+        val others = listOf("turn on the torch", "stop the music", "set a timer for five minutes", "text mum", "what's the weather")
+        var count = 0
+        for ((number, spoken) in numbers) for (words in spoken) for (other in others) for (join in listOf(" and ", " then ")) {
+            for (text in listOf("$other${join}call $words", "he's not breathing call $words$join$other", "$other${join}ring $words now please")) {
+                count++
+                for (route in listOf(router.route(VoiceCommandNormalizer.normalize(text)), VoiceCommandNormalizer.routeVoiceTranscript(router, text))) {
+                    val clauses = assertInstanceOf(QuickIntentRouter.RouteResult.Clauses::class.java, route, text)
+                    assertEquals(number, clauses.emergencyCall?.intent?.params?.get("contact"), "$text -> $route")
+                    assertEquals(1, clauses.clauses.size, text)
+                }
+            }
+        }
+        assertEquals(480, count)
     }
 }

@@ -912,7 +912,7 @@ Each spec includes: screen, pre-conditions, actions, assertions, and complexity.
 | **Assertions** | - Text "Gemma 4 E-2B" OR "Gemma 4 E-4B" visible. - Text "Arctic Embed M v1.5" visible. |
 | **Complexity** | Medium — requires fresh-install state |
 
-> Fresh-install tests use the anonymous public HTTPS assets from the rolling `model-arctic-embed-m-v1.5-current` release. Validated-artifact SHA-256 values are provenance evidence, not runtime pins; GitHub release immutability is not required by #1559. Long-term `litert-community` publication is tracked in #1563.
+> Fresh-install tests use the anonymous public HTTPS assets from the `model-arctic-embed-m-v1.5-current` release. The app pins their SHA-256 digests (`KernelModel.kt`), so that asset must never be replaced; a new model gets a new tag and an app change. This replaces the approach in #1559, where a later asset could come from the same URL. Long-term `litert-community` publication is tracked in #1563.
 
 #### UI-AUTO-1A-2: Optional models show "Download later"
 

@@ -75,6 +75,13 @@ val SILENCE_MESSAGES: Set<String> = setOf(
     SILENCE_MESSAGE_NATIVE_BLANK_RESULT,
 )
 
+/**
+ * True when a recogniser error means the mic heard nothing usable: a no-speech window exhausted, or one of the
+ * silence messages. Every silence consumer (the locked-answer re-ask, the wake daily summary) uses this rule (#3057).
+ */
+fun isSilenceError(category: String?, message: String?): Boolean =
+    category == NO_SPEECH_WINDOW_EXHAUSTED || message in SILENCE_MESSAGES
+
 sealed interface VoiceInputEvent {
     val mode: VoiceCaptureMode
     val captureSessionId: Long
@@ -94,6 +101,11 @@ sealed interface VoiceInputEvent {
     data class ListeningStarted(
         override val mode: VoiceCaptureMode,
         override val captureSessionId: Long = 0L,
+        /**
+         * #3017: true when the recognizer listens again after its own no-speech timeout, within the same capture.
+         * Nobody listened during the restart, so consumers play the start cue again.
+         */
+        val afterSilenceRestart: Boolean = false,
     ) : VoiceInputEvent
     data class SpeechDetected(
         override val mode: VoiceCaptureMode,
@@ -120,6 +132,14 @@ sealed interface VoiceInputEvent {
          * retry after the no-speech window is exhausted).  Null = generic error.
          */
         val category: String? = null,
+        /**
+         * #3127: the last partial when the native recognizer ended with no match (error 7) after it. The words may be cut
+         * off, so a consumer shows them for the user to check and never runs them as a command. Null when nothing was heard,
+         * and for a capture that promotes its partial to a [Transcript] (#2865). #2877: also set when a free-text answer
+         * ended on error 7 with a partial that was not repeated. After a stall ([NATIVE_STALLED_AFTER_SPEECH]) consumers get it
+         * only when it is a call for help ([HeardCallForHelpGate]).
+         */
+        val heardText: String? = null,
     ) : VoiceInputEvent
     /**
      * The capture ended. With `cancelled = true` it was superseded, discarded, or its engine was released
@@ -179,6 +199,12 @@ interface VoiceInputController {
      * Never opens the microphone. The default is a no-op for engines with nothing to preload.
      */
     suspend fun prewarm() {}
+
+    /**
+     * #2944: runs only the on-device language check that an Automatic alert command reads, when it is due.
+     * Unlike [prewarm] it never loads a speech model. It does nothing while a capture is open, and by default.
+     */
+    suspend fun refreshLocaleAnswer() {}
 
     /**
      * Transcribes [pcm] audio data synchronously and returns the transcript,
@@ -283,6 +309,14 @@ fun VoiceInputController.noticesFor(captureSessionId: Long): Flow<String> =
  */
 fun VoiceInputController.latestNoticeFor(captureSessionId: Long): String? =
     notices.replayCache.lastOrNull { it.captureSessionId == captureSessionId && it.message.isNotBlank() }?.message
+
+/**
+ * Whether [error] ends a capture that must not be retried because it had moved to the offline model. The exception is
+ * a capture in which the offline model heard nothing: that is plain silence (room noise can stall Android's recognizer),
+ * so it gets the usual "Sorry, I didn't catch that" (#2944).
+ */
+fun VoiceInputController.handOffBlocksRetry(error: VoiceInputEvent.Error): Boolean =
+    !isSilenceError(error.category, error.message) && latestNoticeFor(error.captureSessionId) != null
 
 /**
  * Event flow for a controller's recognizer callbacks. The buffer is unbounded, so `tryEmit`

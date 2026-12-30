@@ -44,15 +44,32 @@ object ContactLookupRecovery {
 
     private const val GUIDANCE = "Add them in Tools, People and Contacts."
 
-    private val RELATIONSHIP_WORDS = setOf(
+    /** Relationship and family words. Also the family words a call, text or email reads as a command (SavedNameCheck). */
+    val RELATIONSHIP_WORDS: Set<String> = setOf(
+        "koro", "kuia", "whaea", "nonna", "nanna", "poppa", "granddad", "ma", "pa",
         "wife", "husband", "partner", "girlfriend", "boyfriend", "fiance", "fiancee",
         "mum", "mom", "mother", "mam", "mama", "mummy", "mumma",
         "dad", "father", "pop", "papa", "daddy",
         "son", "daughter", "brother", "sister", "bro", "sis",
         "boss", "manager", "colleague",
-        "nan", "nana", "nanny", "grandma", "grandmother", "granny", "grandad", "grandpa", "grandfather",
+        "nan", "nana", "nanny", "gran", "grandma", "grandmother", "granny", "grandad", "grandpa", "grandfather",
         "aunt", "auntie", "uncle", "cousin", "nephew", "niece",
         "flatmate", "roommate",
+    )
+
+    /**
+     * Close family words (#3054): each row is the names families use for the same relative. A saved word from the row of the
+     * word that was said is only ever asked about, never called at once. The one place for these words.
+     *
+     * Left out on purpose: "ma" and "pa" (also surnames: "Jack Ma"), "whaea" (mother, aunt or a teacher), and words where two
+     * forms are often two people (brother, sister, uncle).
+     */
+    private val CLOSE_FAMILY_WORDS: List<Set<String>> = listOf(
+        setOf("mum", "mom", "mam", "mama", "mumma", "mummy", "mother"),
+        setOf("dad", "daddy", "papa", "father"),
+        setOf("gran", "granny", "grandma", "grandmother", "nan", "nana", "nanna", "nanny", "nonna", "kuia"),
+        setOf("grandad", "granddad", "grandpa", "grandfather", "pop", "poppa", "koro"),
+        setOf("aunt", "auntie", "aunty"),
     )
 
     /** Same leading words that `ContactAliasRepository.normalise` strips, so alias keys agree. */
@@ -60,10 +77,31 @@ object ContactLookupRecovery {
 
     /**
      * Returns the relationship word for [query] ("my wife" -> "wife"), or null if [query] is not a
-     * relationship word.
+     * relationship word. Case and macrons are ignored ("Grān" -> "gran").
      */
     fun relationshipWordOf(query: String): String? =
-        normaliseQuery(query).takeIf { it in RELATIONSHIP_WORDS }
+        stripMarks(normaliseQuery(query)).takeIf { word -> word in RELATIONSHIP_WORDS || CLOSE_FAMILY_WORDS.any { word in it } }
+
+    /** The words that mean the same relative as [word], with [word] first. Only [word] when it has no close words (#3054). */
+    fun closeFamilyWords(word: String): List<String> =
+        (listOf(word) + CLOSE_FAMILY_WORDS.firstOrNull { word in it }.orEmpty()).distinct()
+
+    /**
+     * True when a whole word of [displayName] is a close word for [word]: "Granny", "Nana Jones" and "Grans Mobile" for "gran",
+     * never "Grant" or "Poppy" (#3054). A close word also counts with an "s" (a possessive saved without its apostrophe).
+     */
+    fun hasCloseFamilyWord(word: String, displayName: String): Boolean {
+        val close = CLOSE_FAMILY_WORDS.firstOrNull { word in it } ?: return false
+        return tokenise(displayName).any { it in close || it.removeSuffix("s") in close }
+    }
+
+    /**
+     * The whole-word rule for relationship words (#3048). True when one whole word of [displayName]
+     * equals [word], ignoring case and macrons: "gran" matches "Gran Smith", never "Grant Jones" or "Granger".
+     * Every contact lookup (calls, texts, emails, did-you-mean) uses this one rule.
+     */
+    fun hasWholeWord(word: String, displayName: String): Boolean =
+        tokenise(displayName).contains(stripMarks(word.trim().lowercase()))
 
     /**
      * Sound-alike key for one word. Approximates Double Metaphone for English-ish names:
@@ -210,8 +248,9 @@ object ContactLookupRecovery {
         return text
     }
 
+    /** Words of letters. A letter that is not a-z stays, so "Pał" is not "pa". */
     private fun tokenise(text: String): List<String> =
-        stripMarks(text.lowercase()).split(Regex("[^a-z]+")).filter { it.isNotEmpty() }
+        stripMarks(text.lowercase()).split(Regex("[^\\p{L}\\p{M}]+")).filter { it.isNotEmpty() }
 
     private fun stripMarks(text: String): String =
         Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")

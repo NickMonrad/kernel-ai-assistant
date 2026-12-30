@@ -47,7 +47,8 @@ class StructuredSlotValidatorsTest {
     @Test
     fun `contact strips a trailing question mark from a spoken name`() {
         assertEquals("Mum", registry.validate("make_call", "contact", "Mum?").correctedValue)
-        assertEquals("Spotify", registry.validate("open_app", "app_name", "Spotify?").correctedValue)
+        // Only a contact loses its closing punctuation (#2965): an app name keeps it.
+        assertNull(registry.validate("open_app", "app_name", "Spotify?").correctedValue)
         assertNull(registry.validate("make_call", "contact", "Mum").correctedValue)
     }
 

@@ -932,6 +932,83 @@ class ListMutationRepositoryAndroidTest {
     }
 
     @Test
+    fun `a visible order whose reparent target a sync deleted is refused without writing`() = runBlocking {
+        val listId = repository.createCollection("Visible stale parent")
+        val parentId = repository.addItem(listId, "Parent")
+        val movedId = repository.addItem(listId, "Moved")
+        repository.deleteItem(parentId)
+        val changesBefore = repository.pendingChanges().size
+        val textsBefore = effectiveRowTexts(listId)
+
+        // The stale screen still shows Parent at top level with Moved beneath it.
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.applyVisibleHierarchyOrder(
+                    listId,
+                    listOf(
+                        ListMutationRepository.VisibleHierarchyRow(parentId, null),
+                        ListMutationRepository.VisibleHierarchyRow(movedId, parentId, reparent = true),
+                    ),
+                )
+            }
+        }
+        assertEquals(changesBefore, repository.pendingChanges().size)
+        assertEquals(textsBefore, effectiveRowTexts(listId))
+    }
+
+    @Test
+    fun `a visible order whose dragged row a sync deleted is refused without writing`() = runBlocking {
+        val listId = repository.createCollection("Visible deleted drag")
+        val movedId = repository.addItem(listId, "Moved")
+        val otherId = repository.addItem(listId, "Other")
+        repository.deleteItem(movedId)
+        val changesBefore = repository.pendingChanges().size
+        val textsBefore = effectiveRowTexts(listId)
+
+        // Moved stays top-level, so only the dragged row's own presence can refuse this drop.
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.applyVisibleHierarchyOrder(
+                    listId,
+                    listOf(
+                        ListMutationRepository.VisibleHierarchyRow(movedId, null, moved = true),
+                        ListMutationRepository.VisibleHierarchyRow(otherId, null),
+                    ),
+                )
+            }
+        }
+        assertEquals(changesBefore, repository.pendingChanges().size)
+        assertEquals(textsBefore, effectiveRowTexts(listId))
+    }
+
+    @Test
+    fun `a visible order moving a child inside a parent a sync deleted is refused without writing`() = runBlocking {
+        val listId = repository.createCollection("Visible deleted group")
+        val parentId = repository.addItem(listId, "Parent")
+        val childId = repository.addItem(listId, "Child")
+        val parent = database.listItemDao().getById(parentId)!!
+        repository.setItemPlacement(childId, parent.itemId, "1")
+        repository.deleteItem(parentId)
+        val changesBefore = repository.pendingChanges().size
+        val textsBefore = effectiveRowTexts(listId)
+
+        // The child keeps its parent in the stale screen, so its own parent is no longer active.
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.applyVisibleHierarchyOrder(
+                    listId,
+                    listOf(
+                        ListMutationRepository.VisibleHierarchyRow(parentId, null),
+                        ListMutationRepository.VisibleHierarchyRow(childId, parentId, moved = true),
+                    ),
+                )
+            }
+        }
+        assertEquals(changesBefore, repository.pendingChanges().size)
+        assertEquals(textsBefore, effectiveRowTexts(listId))
+    }
+
+    @Test
     fun `a visible order deeper than two levels is rejected without writing`() = runBlocking {
         val listId = repository.createCollection("Visible invalid")
         val parentId = repository.addItem(listId, "Parent")
@@ -1325,19 +1402,19 @@ class ListMutationRepositoryAndroidTest {
         assertEquals(sourceItems.keys, copyItems.keys)
         assertEquals(dueAt, copyItems.getValue("Child").dueAt)
         assertNotEquals(
+            "the copy identifies its items independently",
             sourceItems.getValue("Parent").itemId,
             copyItems.getValue("Parent").itemId,
-            "the copy identifies its items independently",
         )
         assertEquals(
+            "the copied hierarchy points at the copied parent",
             copyItems.getValue("Parent").itemId,
             copyItems.getValue("Child").parentItemId,
-            "the copied hierarchy points at the copied parent",
         )
         assertEquals(
+            "the shared list keeps its own name",
             "Shared",
             requireNotNull(database.listNameDao().getById(listId)).name,
-            "the shared list keeps its own name",
         )
         assertTrue(copy.name.startsWith("Shared (local copy)"))
     }

@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.settings
 
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -35,6 +36,7 @@ import com.kernel.ai.core.memory.nextcloud.NextcloudLocalWorkResolution
 import com.kernel.ai.core.memory.nextcloud.NextcloudSyncAdapter
 import com.kernel.ai.core.memory.nextcloud.NextcloudSyncResult
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -731,7 +733,7 @@ class ListsViewModel @Inject constructor(
             try {
                 val baseline = withContext(ioDispatcher) { visibleOrderBaseline(visibleRowIds) }
                 if (baseline == null && itemSort != ItemSort.MANUAL) return@launch
-                val mutation = contentMutationOrMessage {
+                val mutation = structureMutationOrMessage {
                     listMutations.makeSubItem(item.id, precedingRow.itemId, baseline)
                 } ?: return@launch
                 applyCheckedStateReminderTransitions(mutation)
@@ -755,7 +757,7 @@ class ListsViewModel @Inject constructor(
             try {
                 val baseline = withContext(ioDispatcher) { visibleOrderBaseline(visibleRowIds) }
                 if (baseline == null && itemSort != ItemSort.MANUAL) return@launch
-                val mutation = contentMutationOrMessage {
+                val mutation = structureMutationOrMessage {
                     listMutations.moveToTopLevel(item.id, baseline)
                 } ?: return@launch
                 applyCheckedStateReminderTransitions(mutation)
@@ -808,6 +810,7 @@ class ListsViewModel @Inject constructor(
                                 parentRowId = null,
                                 reparent = group.parent.id == pendingPlacement.draggedRowId &&
                                     pendingPlacement.reparents,
+                                moved = group.parent.id == pendingPlacement.draggedRowId,
                             ),
                         ) +
                             group.children.map { child ->
@@ -816,10 +819,11 @@ class ListsViewModel @Inject constructor(
                                     parentRowId = group.parent.id,
                                     reparent = child.id == pendingPlacement.draggedRowId &&
                                         pendingPlacement.reparents,
+                                    moved = child.id == pendingPlacement.draggedRowId,
                                 )
                             }
                     }
-                    val mutation = contentMutationOrMessage {
+                    val mutation = structureMutationOrMessage {
                         listMutations.applyVisibleHierarchyOrder(listId, baselineRows)
                     } ?: return@launch
                     written = true
@@ -828,7 +832,7 @@ class ListsViewModel @Inject constructor(
                     selectItemSort(ItemSort.MANUAL)
                     return@launch
                 }
-                val mutation = contentMutationOrMessage {
+                val mutation = structureMutationOrMessage {
                     listMutations.moveItem(
                         dragged.id,
                         pendingPlacement.parentItemId,
@@ -915,7 +919,7 @@ class ListsViewModel @Inject constructor(
             )
             val completedTop = groups.filter { it.parent.checked }.map { it.parent.id }
             val desired = orderedIds + completedTop.filterNot { it in orderedIds }
-            contentMutationOrMessage { listMutations.reorderItems(listId, desired) }
+            structureMutationOrMessage { listMutations.reorderItems(listId, desired) }
         }
     }
 
@@ -999,6 +1003,37 @@ class ListsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The fallback for a refused Add sub-item (#1718): adds the same text as a top-level item. The add
+     * is guarded like the sub-item write, so a deleted list shows the list-changed message instead of
+     * crashing. The "kept as a top-level item" message is set only after the add succeeded.
+     */
+    private suspend fun addKeptAsTopLevel(
+        listId: Long,
+        text: String,
+        description: String,
+        dueAt: Long?,
+        isFavourite: Boolean,
+        notificationTime: Long?,
+        onItemCreated: (Long) -> Unit,
+    ) {
+        val createdItemId = structureMutationOrMessage {
+            listMutations.addItem(listId, text, dueAt, notificationTime, description, isFavourite)
+        } ?: return
+        nextcloudMessage = SUB_ITEM_KEPT_AS_TOP_LEVEL_MESSAGE
+        onItemCreated(createdItemId)
+        if (notificationTime != null) {
+            val listName = listEntities.value.firstOrNull { it.id == listId }?.name ?: ""
+            scheduler.schedule(
+                itemId = createdItemId,
+                itemText = text,
+                listId = listId,
+                listName = listName,
+                triggerAtMs = notificationTime,
+            )
+        }
+    }
+
     /** Creates a child directly under [parentItemId], expands that group, and keeps the sort. */
     fun addSubItem(
         listId: Long,
@@ -1015,7 +1050,8 @@ class ListsViewModel @Inject constructor(
         itemFilter = ItemFilter.ALL
         clearItemSearchQuery()
         viewModelScope.launch {
-            val result = contentMutationOrMessage {
+            var refused = false
+            val result = structureMutationOrMessage(onRefused = { refused = true }) {
                 listMutations.addSubItem(
                     listId = listId,
                     parentItemId = parentItemId,
@@ -1025,7 +1061,14 @@ class ListsViewModel @Inject constructor(
                     description = description,
                     isFavourite = isFavourite,
                 )
-            } ?: return@launch
+            }
+            if (result == null) {
+                // The parent changed under the user, so keep the text as a top-level item (#1718).
+                if (refused) {
+                    addKeptAsTopLevel(listId, trimmed, description, dueAt, isFavourite, notificationTime, onItemCreated)
+                }
+                return@launch
+            }
             applyCheckedStateReminderTransitions(result.checkedStateMutation)
             if (boundItemListId == listId) {
                 collapsedParentItemIds = collapsedParentItemIds - parentItemId
@@ -1230,6 +1273,35 @@ internal fun formatListShareText(listName: String, items: List<ListItemEntity>):
             withContext(ioDispatcher) { mutation() }
         } catch (blocked: ListMutationBlockedException) {
             nextcloudMessage = blocked.message ?: ListMutationBlockedException.READ_ONLY_MESSAGE
+            null
+        }
+
+    /**
+     * [contentMutationOrMessage] for the commits whose target a Nextcloud sync can change between the
+     * user's gesture and the write (#1718): Add sub-item, the drag commits, indent, outdent and reorder.
+     * The repository refuses a parent or row that is no longer active or no longer top-level with
+     * [IllegalArgumentException] or [IllegalStateException]. Those become [LIST_CHANGED_MESSAGE] and
+     * nothing is written; [onRefused] runs after that message is set, so a caller can add a fallback.
+     * [CancellationException] is an [IllegalStateException] too, so it is rethrown first. Other call
+     * sites keep the broad failure path.
+     */
+    private suspend fun <T> structureMutationOrMessage(
+        onRefused: () -> Unit = {},
+        mutation: suspend () -> T,
+    ): T? =
+        try {
+            contentMutationOrMessage(mutation)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (refused: IllegalArgumentException) {
+            Log.w(TAG, "List change refused: ${refused.javaClass.simpleName}")
+            nextcloudMessage = LIST_CHANGED_MESSAGE
+            onRefused()
+            null
+        } catch (refused: IllegalStateException) {
+            Log.w(TAG, "List change refused: ${refused.javaClass.simpleName}")
+            nextcloudMessage = LIST_CHANGED_MESSAGE
+            onRefused()
             null
         }
 
@@ -1498,6 +1570,9 @@ internal fun formatListShareText(listName: String, items: List<ListItemEntity>):
 }
 
 private const val PACKAGE_MIME_TYPE = "application/octet-stream"
+private const val LIST_CHANGED_MESSAGE = "The list changed. Try again."
+private const val SUB_ITEM_KEPT_AS_TOP_LEVEL_MESSAGE = "That item changed, so your sub-item was added to the list."
+private const val TAG = "ListsViewModel"
 private const val MAX_PACKAGE_BYTES = 8 * 1024 * 1024
 
 private fun ListPackageFailure.explanation(): String = when (this) {

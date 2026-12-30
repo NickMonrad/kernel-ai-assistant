@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -142,6 +143,17 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
     /** Test seam: a clock that keeps counting while the CPU sleeps. */
     internal var elapsedRealtime: () -> Long = SystemClock::elapsedRealtime
 
+    /**
+     * Set by the app while a batch of the summary catch-up runs (#3069). Its generation is no user activity (#2499) and does
+     * not start the delay again (#3264).
+     */
+    val catchUpRunning = MutableStateFlow(false)
+
+    /** True from the moment the release falls due: the catch-up finishes the summary it is on and starts no other (#3264). */
+    @Volatile
+    var isReleaseDue = false
+        private set
+
     private val started = AtomicBoolean(false)
     private val alarmFired = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -162,11 +174,13 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
                     inferenceEngine.isGenerating,
                     speechStopCoordinator.isSpeaking,
                     inferenceEngine.isHeld,
+                    catchUpRunning,
                     blockerTicks(),
                 ),
             ) { releaseState() }
                 .distinctUntilChanged()
                 .collectLatest { state ->
+                    isReleaseDue = false
                     // Cancelled here only, not when one wait replaces another: the process must never sit without an alarm
                     // between the release and the end of the close.
                     if (state == ReleaseState.INACTIVE) {
@@ -181,6 +195,10 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
                     while (true) {
                         waitOrAlarm(waitMs)
                         waitMs = delayMs
+                        if (state == ReleaseState.RELEASABLE) {
+                            isReleaseDue = true
+                            awaitCatchUpStop()
+                        }
                         // While BUSY this only keeps the alarm set: the end of the work changes the state and starts
                         // the full delay. Otherwise re-read the live state: nothing suspends between the check and
                         // the release. A blocker too short for the poll to see just costs another full delay.
@@ -211,6 +229,17 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
     }
 
     /**
+     * Waits for the summary the catch-up is on (#3264). It is not cut off: a long chat would then never get one, and each
+     * catch-up would start with it again. The alarm lets a summary go on that a freeze stopped halfway.
+     */
+    private suspend fun awaitCatchUpStop() {
+        while (catchUpRunning.value) {
+            releaseAlarm.schedule(BACKGROUND_RELEASE_CLOSE_RECHECK_MS)
+            withTimeoutOrNull(BACKGROUND_RELEASE_CLOSE_RECHECK_MS) { catchUpRunning.first { !it } }
+        }
+    }
+
+    /**
      * Waits [ms], by the coroutine timer or by the alarm if the process was frozen or the CPU slept meanwhile (#3264).
      * The long delay ends [BACKGROUND_RELEASE_SCREEN_OFF_LEAD_MS] early if the screen is off then.
      */
@@ -237,7 +266,8 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
 
     /**
      * RELEASABLE when the app is backgrounded, the engine is ready, and nothing uses it: no turn, speech or voice turn,
-     * no speed check (#3264), and no multi-call job that holds it (#2692). A model load is INACTIVE: not ready, no backend.
+     * no speed check (#3264), and no multi-call job that holds it (#2692). The summary catch-up does not count as use.
+     * A model load is INACTIVE: not ready, no backend.
      * CLOSING ends when activeBackend turns null, which is only after the native close, unlike isReady.
      */
     private fun releaseState(): ReleaseState = when {
@@ -245,7 +275,7 @@ class BackgroundEngineReleaseCoordinator @Inject constructor(
         !inferenceEngine.isReady.value ->
             if (inferenceEngine.activeBackend.value != null) ReleaseState.CLOSING else ReleaseState.INACTIVE
         inferenceEngine.isHeld.value || backgroundReleaseBlocked(
-            isGenerating = inferenceEngine.isGenerating.value,
+            isGenerating = inferenceEngine.isGenerating.value && !catchUpRunning.value,
             isSpeaking = speechStopCoordinator.isSpeaking.value,
             voiceTurnPending = isVoiceTurnPending(),
             speedCheckRunning = voiceSpeedCheckLock.isLocked,

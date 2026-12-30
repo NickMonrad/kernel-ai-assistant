@@ -5,7 +5,7 @@
 > Before implementing any screen or flow related to models, read this document first.
 >
 > This document describes **how things should work**, not what is currently implemented.
-> For feature status see [`ROADMAP.md`](./ROADMAP.md). For technical architecture see
+> For feature status see [GitHub issues](https://github.com/NickMonrad/kernel-ai-assistant/issues). For technical architecture see
 > [`SPECIFICATION.md`](./SPECIFICATION.md).
 >
 > **Applies to:** Model Management, Voice Settings, Assistant Settings, Agent Configuration,

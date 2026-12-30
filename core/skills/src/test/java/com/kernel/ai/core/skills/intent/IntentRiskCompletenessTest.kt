@@ -76,7 +76,7 @@ class IntentRiskCompletenessTest {
         assertEquals(
             setOf(
                 "make_call", "send_sms", "send_email", "remove_important_date", "remove_from_list",
-                "confirm_forget_memory",
+                "confirm_forget_memory", "undo_forget",
             ),
             registry.intentsWithRisk(IntentRiskLevel.HIGH),
         )

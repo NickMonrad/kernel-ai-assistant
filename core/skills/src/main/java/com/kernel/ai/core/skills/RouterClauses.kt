@@ -23,9 +23,39 @@ internal object RouterClauses {
         "(?:(?:and|but|please|just|now|also|so|then|can\\s+you|could\\s+you|would\\s+you|can\\s+i|i\\s+need\\s+to|i\\s+have\\s+to" +
             "|i\\s+want\\s+to|i'd\\s+like\\s+to)\\s+)*"
 
+    /** #3024: a trip stands as a part ("take me home and play some music"). "Drive carefully" and "get me a coffee" do not. */
+    const val TRIP_HEAD = "(?:drive(?:\\s+(?:me|us))?|(?:take|get)\\s+me|(?:get\\s+me\\s+)?directions)\\s+(?:(?:back|straight|down|over|up|out|round|around|along|across)\\s+)?(?:to(?!\\s+(?:it|them|that)\\b)|home)"
+
+    /**
+     * The words before "and take me home" already hold a purpose or a text, so the trip may belong to it: "to come", "called pack",
+     * "for packing", an email, a note. Then the message stays whole, as without this rule. "To my list" and "to 20" are no purpose.
+     */
+    private val HOLDS_TEXT_RE = Regex(
+        "^$LEAD(?:remember|don['’]?t\\s+forget|do\\s+not\\s+forget|make|create|e-?mail|note|write)\\b|" +
+            "\\bto\\s+(?!(?:the|an?|my|our|your|his|her|their|this|that)\\b)\\p{L}|" +
+            "\\b(?:called|named|labell?ed|titled|saying|says|about)\\b|\\bfor\\s+(?!(?:morn|even)ing\\b)\\p{L}+ing\\b|" +
+            "\\b(?:an?|the|my)\\s+(?:new\\s+)?(?:note|e-?mail|message|text)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "Add pick up Mum" has not said where yet, so what follows can still be part of it: "and drive to the airport to my calendar". */
+    private val ADDS_RE = Regex("^$LEAD(?:add|put)\\b(?!.*\\b(?:list|calendar|diary|schedule|event|appointment|meeting)\\b)", RegexOption.IGNORE_CASE)
+
+    /** An alarm or a timer with words after its time: "set an alarm for 6am get up". */
+    private val ALARM_RE = Regex("\\b(?:alarm|timer)\\b", RegexOption.IGNORE_CASE)
+    private val ENDS_WITH_TIME_RE = Regex(
+        "(?:\\d|[ap]\\.?m\\.?|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|half|hours?|min(?:ute)?s?|sec(?:ond)?s?|o['’]?clock|" +
+            "noon|midday|midnight|today|tonight|tomorrow|morning|arvo|afternoon|evening|night|\\w+days?|alarms?|timers?))$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun mayHoldTrip(before: String): Boolean = HOLDS_TEXT_RE.containsMatchIn(before) || ADDS_RE.containsMatchIn(before) ||
+        (ALARM_RE.containsMatchIn(before) && !ENDS_WITH_TIME_RE.containsMatchIn(before))
+    private val TRIP_HEAD_RE = Regex("^$LEAD$TRIP_HEAD\\b", RegexOption.IGNORE_CASE)
+
     /** A command head or a frame head, after any leads. */
     private val HEAD_RE = Regex(
-        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|close|dim|remind|remember|forget|don't|dont|do\\s+not|never|if|note|write|save|message|text)\\b",
+        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|close|dim|remind|remember|forget|don't|dont|do\\s+not|never|if|note|write|save|message|text|$TRIP_HEAD)\\b",
         RegexOption.IGNORE_CASE,
     )
 
@@ -63,6 +93,142 @@ internal object RouterClauses {
         HEAD_SPLIT_RE.split(text.trim()).count { it.isNotBlank() && hasHead(it) }
 
     private val HEAD_SPLIT_RE = Regex("[,;]\\s*|\\s+(?:and|then|also)\\s+", RegexOption.IGNORE_CASE)
+
+    /** An explicit save head (#2951): "remember" or "save", after optional "please" or "can / could you". */
+    private val EXPLICIT_SAVE_HEAD_RE = Regex(
+        "^(?:(?:can|could|would)\\s+you\\s+|please\\s+)?(?:remember|save)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A command verb anywhere in the clause: the router's command heads, plus "put" (#2951, "put it in my calendar"). */
+    private val COMMAND_CUE_RE = Regex("\\b(?:put|${RouterFrames.COMMAND_HEAD})\\b", RegexOption.IGNORE_CASE)
+
+    /** A question: a question mark, or a question or auxiliary word first ("who can't get in", "is it locked"). */
+    private val QUESTION_CUE_RE = Regex(
+        "\\?|^(?:who|whom|whose|what|which|when|where|why|how|is|are|was|were|do|does|did|can|could|would|will|should|shall" +
+            "|have|has|had|may|might|must)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A request to someone: "you to …", "you also …", or "can you …" first. */
+    private val REQUEST_CUE_RE = Regex(
+        "\\byou\\s+(?:to|also|just)\\b|^(?:please\\s+)?(?:can|could|would|will)\\s+you\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * True when [clause] opens with an explicit save head ("remember …", "save …") (#2951). "remember when / how / what / if …"
+     * is a recall or a question about remembering, not a save: it is not one.
+     */
+    fun isExplicitSave(clause: String): Boolean {
+        val text = clause.trim()
+        return EXPLICIT_SAVE_HEAD_RE.containsMatchIn(text) && !RECALL_RE.containsMatchIn(text)
+    }
+
+    /** "remember when we went to Taupo", "remember what I said": recall, not a save (#2951). */
+    private val RECALL_RE = Regex(
+        "^(?:(?:can|could|would)\\s+you\\s+|please\\s+)?remember\\s+(?:when|how|what|where|who|whom|whose|if|whether|why)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #2951: a clause that is clearly a statement, in the narrow form. All of these hold:
+     * - it opens with a subject (a pronoun or determiner, a name followed by be or have, or a contraction such as "that's"),
+     *   after an optional lead "sorry / no / well" and its comma;
+     * - its main verb is a form of be or have (after up to four words), or a clear -ed past or a listed irregular past directly
+     *   after the subject;
+     * - it has no command head, no command verb used as a verb, no question, request, want or need cue, no modal, no "you",
+     *   no "please", no connector, and no comma except after the lead.
+     * Anything else keeps the dev route: a missed statement is acceptable, a swallowed request is not.
+     */
+    fun isStatement(clause: String): Boolean = isStatement(clause, STATEMENT_RE)
+
+    /**
+     * [isStatement], and also one whose verb is in the present: "it opens the blue shed", "her husband drives a ute", "Aroha's locker is
+     * 12" (#2951). Only for words beside a remember request, where the user asked for a save. Everywhere else it could make a save.
+     */
+    fun isStatementBesideSave(clause: String): Boolean = isStatement(clause) || isStatement(clause, PRESENT_STATEMENT_RE)
+
+    private fun isStatement(clause: String, shape: Regex): Boolean {
+        val text = clause.trim()
+        if (!shape.containsMatchIn(text)) return false
+        val allowedCommas = if (LEAD_COMMA_RE.containsMatchIn(text)) 1 else 0
+        if (text.count { it == ',' } > allowedCommas) return false
+        return !hasHead(text) && !commandVerbUsed(text) && !QUESTION_CUE_RE.containsMatchIn(text) &&
+            !REQUEST_CUE_RE.containsMatchIn(text) && !WANT_CUE_RE.containsMatchIn(text) &&
+            !CONNECTOR_CUE_RE.containsMatchIn(text) && !NARROW_VETO_RE.containsMatchIn(text)
+    }
+
+    /**
+     * #2918: words that say what a thing is for: "that is set to cancel the alarm", "it's used to turn off the lights". They hold a
+     * command, but nobody asks for it. "It's time to …" and "it's ok to …" are not this shape. Only read beside a remember request.
+     * A request joined to it ("it's supposed to start at 9 and set an alarm for 8am") is asked for, so that sentence is none either.
+     */
+    fun isPurposeStatement(clause: String): Boolean = PURPOSE_RE.containsMatchIn(clause.trim()) &&
+        clause.split(JOINED_PART_RE).drop(1).none { hasHead(it) || QUESTION_CUE_RE.containsMatchIn(it.trim()) }
+
+    private val JOINED_PART_RE = Regex("\\b(?:and|then)\\b", RegexOption.IGNORE_CASE)
+
+    private val PURPOSE_RE = Regex(
+        "^(?:that|it|this)(?:\\s+is|['\u2019]s)\\s+(?:set|there|meant|used|supposed)\\s+to\\s+(?:${RouterFrames.COMMAND_HEAD})\\b[^,;?]*$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A lead "sorry / no / well" with its comma, the only comma a statement may have. */
+    private val LEAD_COMMA_RE = Regex("^(?:sorry|no|well)\\s*,", RegexOption.IGNORE_CASE)
+
+    /** Subject, then (up to four words) a main verb: be or have, a clear -ed past, or a listed irregular past. */
+    private val STATEMENT_RE = Regex(
+        "^(?:(?:sorry|no|well)\\s*,\\s*)?" +
+            "(?:(?:(?:i|we|he|she|it|they|that|this|there|these|those|the|a|an|my|our|his|her|their|its)\\s+" +
+            "(?:(?:[a-z'\u2019-]+\\s+){0,4}?(?:is|are|was|were|am|has|have|had)" +
+            "|(?:[a-z]{2,}ed|bought|went|saw|made|got|took|gave|came|sent|left|lost|found|kept|broke|paid|told|said|knew|thought|felt|ran|wrote))\\b)" +
+            "|[a-z][a-z'\u2019-]*\\s+(?:is|are|was|were|has|have|had)\\b" +
+            "|(?:i|we|it|that|he|she|they)['\u2019](?:m|re|ve|s)\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** First words that start no name: "let's see if …", "what's …". */
+    private const val NO_NAME = "(?:let|lets|what|who|where|when|how|why|which|if|please|any|some|no)(?:['\u2019]?s)?\\b"
+
+    /** Listed, because "the kitchen lights off" ends in -s too and is a command. */
+    private const val THIRD_PERSON_VERB =
+        "(?:lives|works|likes|loves|hates|prefers|goes|drives|plays|opens|closes|starts|finishes|eats|drinks|takes|speaks|uses|wears|keeps" +
+            "|sits|stays|costs|comes|runs|belongs|studies|teaches)"
+
+    private val PRESENT_STATEMENT_RE = Regex(
+        "^(?:(?:he|she|it)\\s+(?:(?:also|always|usually|often|only|still|never|just)\\s+)?[a-z]{2,}s\\b" +
+            "|(?!$NO_NAME)(?:(?:my|our|his|her|their)\\s+(?:[\\p{L}'\u2019-]+\\s+)?)?\\p{L}[\\p{L}'\u2019-]*\\s+$THIRD_PERSON_VERB\\b" +
+            "|(?!$NO_NAME)\\p{L}[\\p{L}-]*['\u2019]s\\s+(?:[\\p{L}'\u2019-]+\\s+){1,3}?(?:is|are|was|were|has|had)\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Modals, need and want verbs, "you", "please" and the other narrow vetoes: none may appear in a statement. */
+    private val NARROW_VETO_RE = Regex(
+        "\\b(?:you|please|should|could|would|must|can|will|shall|may|might|need|needs|needed|want|wants|wanted|hope|hoping|" +
+            "wish|wishes|wonder|wonders|wondering|looking|after|gonna|try|tries|has\\s+to|have\\s+to)\\b|can['\u2019]t" +
+            "|\\b(?:is|are|was|were|am)\\s+to\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * A command verb used as a verb. "The lock is stiff" and "the book is on the shelf" use one as a noun, after a determiner, so
+     * they do not count. Any other command verb in the clause does.
+     */
+    private fun commandVerbUsed(text: String): Boolean = COMMAND_CUE_RE.findAll(text).any { match ->
+        !DETERMINER_BEFORE_RE.containsMatchIn(text.substring(0, match.range.first))
+    }
+
+    private val DETERMINER_BEFORE_RE = Regex("(?:^|\\s)(?:the|a|an|my|our|your|his|her|their|its|this|that)\\s+$", RegexOption.IGNORE_CASE)
+
+    /** "I need …", "I want …", "I'd like …", "I'd love …", "we need …" (a request about what the speaker wants). */
+    private val WANT_CUE_RE = Regex(
+        "^(?:i|we)\\s+(?:need|want|would\\s+like|have\\s+to|need\\s+to)\\b|\\bi['\u2019]d\\s+(?:like|love|want|need)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A connector inside the clause ("and", "but", "then", "so", "or"): a clause with one may hold a request, so it is not a statement. */
+    private val CONNECTOR_CUE_RE = Regex("\\s(?:and|but|then|so|or)\\s", RegexOption.IGNORE_CASE)
 
     private val CONDITIONAL_START_RE = Regex("^(?:please\\s+)?(?:if|when|once|as\\s+soon\\s+as)\\b", RegexOption.IGNORE_CASE)
 
@@ -148,6 +314,8 @@ internal object RouterClauses {
             // A sentence stop splits without a head; every other separator needs a head after it. A bare connector
             // also needs a command before it: "what do I need from Pack and Save" is one question, not two clauses.
             if (!sentenceStop && !HEAD_RE.containsMatchIn(rest)) continue
+            // "Remember to lock the door and drive home" is one thing to remember, and so are a note and what an alarm is for.
+            if (!strong && TRIP_HEAD_RE.containsMatchIn(rest) && mayHoldTrip(s.substring(clauseStart, m.range.first).trim())) continue
             if (!strong && !commandBefore(s.substring(clauseStart, m.range.first).trim())) continue
             if (rest.isBlank()) continue
             cuts += m.range

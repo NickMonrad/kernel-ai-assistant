@@ -422,6 +422,11 @@ fun ChatPreferencesScreen(
             title = { Text("Auto-delete archived after") },
             text = {
                 Column {
+                    Text(
+                        "Archived chats and their episodic memories are deleted after this time. " +
+                            "Core memories are kept. Restore a chat before then to keep it.",
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
                     RETENTION_OPTIONS.forEach { (days, label) ->
                         ListItem(
                             headlineContent = { Text(label) },

@@ -62,8 +62,9 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var favouriteShortcutRepository: com.kernel.ai.core.memory.shortcut.FavouriteShortcutRepository
     @Inject lateinit var recentShortcutTracker: com.kernel.ai.core.memory.shortcut.RecentShortcutTracker
 
-    /** Bridges ADB `--es chat_input` extras (onCreate + onNewIntent) into the nav graph. */
-    private val adbChatInput = mutableStateOf<String?>(null)
+    /** Bridges ADB `--es chat_input` extras (onCreate + onNewIntent) into the nav graph.
+     *  Each delivery is a new [ExternalChatRequest] (#2959), so the same text sent twice opens two chats. */
+    private val adbChatInput = mutableStateOf<ExternalChatRequest?>(null)
 
     /** One-shot widget/Side-key query delivered via onCreate or onNewIntent.
      *  The [serial] increments on every delivery so [LaunchedEffect] re-fires
@@ -112,9 +113,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (shouldResolvePromptExtrasOnActivityCreate(savedInstanceState != null)) {
+        // #1467: Recents reopens a finished task with its original intent, no saved state, and the history flag.
+        val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (shouldResolvePromptExtrasOnActivityCreate(savedInstanceState != null, launchedFromHistory)) {
             val delivery = resolvePromptExtras(intent, launchedFromUid)
-            adbChatInput.value = delivery.chatQuery
+            delivery.chatQuery?.let { adbChatInput.value = adbChatInput.value.next(it) }
             val holdSeq = startVoiceHandoffIfNeeded(delivery)
             delivery.quickActionQuery?.let {
                 adbQuickActionInput.value = QuickActionRequest(it, delivery.quickActionIsVoice, ++quickActionSerial, holdSeq)
@@ -128,12 +131,14 @@ class MainActivity : ComponentActivity() {
             publishExternalDraft(delivery)
             handleAdbProfileText(delivery.profileText)
         }
+        // #1467: the one-shot prompt extras are used now. A later recreation of this instance must not read them again.
+        setIntent(intent.withoutPromptExtras())
         setContent {
             val useSystemColorsState = chatPreferences.useSystemColors
                 .collectAsState(initial = USE_SYSTEM_COLORS_DEFAULT)
             KernelAITheme(dynamicColor = useSystemColorsState.value) {
                 KernelNavHost(
-                    initialChatQuery = adbChatInput.value,
+                    chatRequest = adbChatInput.value,
                     initialQuickActionQuery = adbQuickActionInput.value?.query,
                     initialQuickActionIsVoice = adbQuickActionInput.value?.isVoice ?: false,
                     quickActionSerial = adbQuickActionInput.value?.serial ?: 0,
@@ -198,7 +203,7 @@ class MainActivity : ComponentActivity() {
             val prev = adbNavigationRoute.value
             adbNavigationRoute.value = NavRouteRequest(route, (prev?.serial ?: 0) + 1)
         }
-        delivery.chatQuery?.let { adbChatInput.value = it }
+        delivery.chatQuery?.let { adbChatInput.value = adbChatInput.value.next(it) }
         val holdSeq = startVoiceHandoffIfNeeded(delivery)
         delivery.quickActionQuery?.let {
             adbQuickActionInput.value = QuickActionRequest(it, delivery.quickActionIsVoice, ++quickActionSerial, holdSeq)
@@ -207,6 +212,15 @@ class MainActivity : ComponentActivity() {
         delivery.slotReply?.let { adbSlotReplyInput.value = it }
         publishExternalDraft(delivery)
         handleAdbProfileText(delivery.profileText)
+        // #1467: used once; the activity's own intent must not deliver them again.
+        setIntent(intent.withoutPromptExtras())
+    }
+
+    /** #1467: a copy of this intent without the one-shot prompt extras. */
+    private fun Intent.withoutPromptExtras(): Intent {
+        val copy = Intent(this)
+        PROMPT_EXTRA_KEYS.forEach { copy.removeExtra(it) }
+        return copy
     }
 
     /** Applies the #1604 trust boundary to this intent's prompt extras. */
@@ -282,3 +296,14 @@ class MainActivity : ComponentActivity() {
 
 
 }
+
+/** #1467: one-shot prompt extras and the navigation extra, read once per delivery and then removed from the intent. */
+private val PROMPT_EXTRA_KEYS = listOf(
+    "chat_input",
+    "quick_action_input",
+    "quick_action_input_encoded",
+    "quick_action_is_voice",
+    "slot_reply_input",
+    "profile_text",
+    "navigation_route",
+)

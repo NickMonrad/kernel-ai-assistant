@@ -1,5 +1,8 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.intent.LockedActionPolicy
+import io.mockk.slot
+
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -133,7 +136,7 @@ class SkillExecutorTest {
             val result = executor.execute("""{"name": "get_weather", "arguments": {}}""")
 
             assertInstanceOf(SkillResult.Failure::class.java, result)
-            assertEquals("network error", (result as SkillResult.Failure).error)
+            assertEquals("I couldn't do that one. Try asking another way.", (result as SkillResult.Failure).error)
         }
 
         @Test
@@ -152,5 +155,21 @@ class SkillExecutorTest {
             val result = executor.execute("Kia ora, how can I help?")
             assertInstanceOf(SkillResult.ParseError::class.java, result)
         }
+    }
+
+    // #3325 review: a tool call the model writes as text reads the recipient the same way, so the lock question names it.
+    @Test
+    fun `a text-form run_intent send_email with to names the recipient in the lock question`() = runTest {
+        val skill = makeSkill("run_intent")
+        val call = slot<SkillCall>()
+        coEvery { skill.execute(capture(call)) } returns SkillResult.Success("ok")
+        io.mockk.every { registry.get("run_intent") } returns skill
+
+        executor.execute("""{"name":"run_intent","arguments":{"intent_name":"send_email","to":"demo@example.com","body":"saying hello"}}""")
+
+        assertEquals(
+            "Email demo@example.com? Say yes to send it.",
+            LockedActionPolicy.questionFor("send_email", call.captured.arguments),
+        )
     }
 }

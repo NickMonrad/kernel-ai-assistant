@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -24,10 +25,13 @@ class VoiceReplyLookaheadTest {
     /** Holds the first write until released; records the marker (synthesis index + 1) of every chunk written. */
     private class GatedSink(private val firstWriteGate: CountDownLatch, private val failFirstWrite: Boolean) : VoicePcmSink {
         val written = CopyOnWriteArrayList<Float>()
+        /** Counted down when the first write reaches the track, i.e. the first chunk is held in the track. */
+        val firstWriteStarted = CountDownLatch(1)
 
         override fun open(sampleRate: Int, pitch: Float): VoicePcmTrack = object : VoicePcmTrack {
             override fun write(samples: FloatArray, gain: Float, isCurrent: () -> Boolean) {
                 if (written.isEmpty()) {
+                    firstWriteStarted.countDown()
                     // The gate holds the first write in both modes, so a failure lands only after the producer is parked.
                     firstWriteGate.await(5, TimeUnit.SECONDS)
                     if (failFirstWrite) throw IllegalStateException("device lost")
@@ -44,13 +48,20 @@ class VoiceReplyLookaheadTest {
     }
 
     private object NoHooks : VoiceReplyHooks {
-        override fun onPlaybackStarting(generation: Long, text: String) = Unit
+        override fun onPlaybackStarting(generation: Long, text: String): Boolean = true
+        override fun onPlaybackEnded(generation: Long) = Unit
+    }
+
+    /** Audio focus refused: the reply never gets a track (#2372). */
+    private object RefusingHooks : VoiceReplyHooks {
+        override fun onPlaybackStarting(generation: Long, text: String): Boolean = false
         override fun onPlaybackEnded(generation: Long) = Unit
     }
 
     private inner class Rig(
         lookaheadAudioMs: Long,
         failFirstWrite: Boolean = false,
+        refuse: Boolean = false,
         private val units: String = "700,900,6500,6500,6500",
     ) {
         val gate = CountDownLatch(1)
@@ -72,7 +83,7 @@ class VoiceReplyLookaheadTest {
             },
             sink = sink,
             sampleRate = sampleRate,
-            hooks = NoHooks,
+            hooks = if (refuse) RefusingHooks else NoHooks,
             gain = 1f,
             pitch = 1f,
             scope = scope,
@@ -128,7 +139,9 @@ class VoiceReplyLookaheadTest {
         try {
             rig.startReply()
             withTimeout(5_000L) { while (rig.synthesized.size < 4) delay(5L) }
-            // Chunks 1-3 are queued behind the held chunk 0 when the user stops.
+            // Chunks 1-3 are queued behind the held chunk 0 when the user stops. Wait until chunk 0 is in the track: a
+            // stop that lands before playback dequeues it drops it too, which the assertion below would not expect.
+            assertTrue(rig.sink.firstWriteStarted.await(5, TimeUnit.SECONDS), "first chunk never reached the track")
             rig.stream.abort()
             rig.gate.countDown()
             rig.stream.awaitPlayback()
@@ -183,6 +196,21 @@ class VoiceReplyLookaheadTest {
             rig.gate.countDown()
             withTimeout(5_000L) { rig.stream.awaitPlayback() }
             assertEquals(listOf(1f), rig.sink.written.toList())
+        } finally {
+            rig.scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a refused reply longer than the budget ends instead of waiting for audio that never plays`() = runBlocking {
+        // Five parts, 16.6 s: more than the 12 s budget. Refused focus writes nothing, so the queue must not stay full.
+        val rig = Rig(lookaheadAudioMs = 12_000L, refuse = true)
+        try {
+            val job = rig.startReply()
+            withTimeout(5_000L) { job.join() }
+            rig.stream.awaitPlayback()
+            assertEquals(0, rig.sink.written.size)
+            assertTrue(rig.synthesized.size < 5, "refused reply kept synthesizing: ${rig.synthesized}")
         } finally {
             rig.scope.cancel()
         }

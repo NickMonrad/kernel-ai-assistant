@@ -5,12 +5,14 @@ import com.kernel.ai.core.skills.QuickIntentRouter.IntentClassifier
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.time.Duration
 
 /**
  * ADR-0023 frames 9 (message), 10a and 10b (notes and list adds) and 11 (conditional), #2637. The payload of each frame
@@ -311,5 +313,128 @@ class RouterFramesMessageTest {
     fun `when is my next alarm is not a conditional`() {
         val result = router.route("when is my next alarm")
         assertTrue(!(result is RouteResult.FallThrough && result.frame == FallThroughFrame.Conditional), "got $result")
+    }
+
+    // ── #2806: "saying" is the keyword, never a recipient ───────────────────────────────────────────────────────
+
+    private fun assertAsks(input: String, intent: String, missing: String, params: Map<String, String>) {
+        val result = router.route(input)
+        assertTrue(result is RouteResult.NeedsSlot, "'$input' should ask, got $result")
+        val slot = result as RouteResult.NeedsSlot
+        assertEquals(intent, slot.intent.intentName, "intent for '$input'")
+        assertEquals(missing, slot.missingSlot.name, "slot asked for '$input'")
+        assertEquals(params, slot.intent.params, "params for '$input'")
+        assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
+    }
+
+    private fun assertToModel(input: String) {
+        val result = router.route(input)
+        assertTrue(result is RouteResult.FallThrough, "'$input' should go to the model, got $result")
+        assertNull((result as RouteResult.FallThrough).frame, "frame for '$input'")
+        assertTrue(spy.calls.isEmpty(), "classifier was called for '$input': ${spy.calls}")
+    }
+
+    @Test
+    fun `a text saying something to mum drafts to mum`() {
+        assertDraft("text saying hello to mum", "send_sms", mapOf("contact" to "mum", "message" to "hello"))
+        assertDraft("Text saying hello to Mum.", "send_sms", mapOf("contact" to "Mum", "message" to "hello"))
+        assertDraft("can you text saying thanks for dinner to my boss", "send_sms", mapOf("contact" to "my boss", "message" to "thanks for dinner"))
+        assertDraft("message saying hi, to nana", "send_sms", mapOf("contact" to "nana", "message" to "hi"))
+        // The last "to" names the recipient, and a command in the body never runs.
+        assertDraft("text saying I'm taking the dog to the vet to dad", "send_sms", mapOf("contact" to "dad", "message" to "I'm taking the dog to the vet"))
+        assertDraft("text saying cancel the alarm to mum", "send_sms", mapOf("contact" to "mum", "message" to "cancel the alarm"))
+        assertAsks("email saying the report is late to my boss", "send_email", "subject", mapOf("contact" to "my boss", "body" to "the report is late"))
+    }
+
+    @Test
+    fun `a message saying something with no recipient asks who`() {
+        assertAsks("message saying hi", "send_sms", "contact", mapOf("message" to "hi"))
+        assertAsks("text saying i'll be ten minutes late", "send_sms", "contact", mapOf("message" to "i'll be ten minutes late"))
+        assertAsks("text saying turn off the lights", "send_sms", "contact", mapOf("message" to "turn off the lights"))
+        assertAsks("email saying the report is late", "send_email", "contact", mapOf("body" to "the report is late"))
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @ValueSource(strings = [
+        "text saying i'm outside to hana", "text saying I'm heading to Hamilton", "text saying I'm off to work", "text saying I'm on my way to the dentist",
+        "text saying hi to mum and dad", "text saying I need to go now", "text saying", "email saying", "text saying to mum",
+    ])
+    fun `a saying message whose to may not name the recipient goes to the model`(input: String) {
+        assertToModel(input)
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @ValueSource(strings = [
+        "text me when the timer ends", "can you text me when the washing is done", "text me once dinner's ready", "sms me as soon as the oven is hot",
+        "email me when the timer ends",
+    ])
+    fun `the words that say when to text me are not the message`(input: String) {
+        assertFramed(input, FallThroughFrame.Conditional)
+    }
+
+    @ParameterizedTest(name = "[{index}] {0}")
+    @ValueSource(strings = [
+        "email me the notes", "email me my shopping list", "email myself a reminder to buy milk", "email us the recipe", "email me tomorrow about the rent",
+        "message me back saying ok", "text me back saying ok", "email me back saying ok",
+    ])
+    fun `what to send me is never part of the contact`(input: String) {
+        assertToModel(input)
+    }
+
+    @Test
+    fun `a request the router can answer is still answered after email me`() {
+        assertDraft("email me the weather", "get_weather", emptyMap())
+        assertDraft("email me the battery level", "get_battery", emptyMap())
+        assertDraft("email me how long is left on my timer", "get_timer_remaining", emptyMap())
+    }
+
+    @Test
+    fun `a self send and an email with its own slots keep their route`() {
+        assertDraft("text me buy milk", "send_sms", mapOf("contact" to "myself", "message" to "buy milk"))
+        assertDraft("text me saying wake up", "send_sms", mapOf("contact" to "myself", "message" to "wake up"))
+        assertDraft("text mum when you get home call me", "send_sms", mapOf("contact" to "mum", "message" to "when you get home call me"))
+        assertAsks("email me about the meeting", "send_email", "body", mapOf("contact" to "me", "subject" to "the meeting"))
+        assertAsks("email me saying buy milk", "send_email", "subject", mapOf("contact" to "myself", "body" to "buy milk"))
+        assertAsks("email myself a note saying buy milk", "send_email", "subject", mapOf("contact" to "myself", "body" to "buy milk"))
+        assertAsks("email me and mum about the trip", "send_email", "body", mapOf("contact" to "me and mum", "subject" to "the trip"))
+        assertAsks("email me", "send_email", "subject", mapOf("contact" to "me"))
+        assertAsks("email dad about the car", "send_email", "body", mapOf("contact" to "dad", "subject" to "the car"))
+        assertAsks("send a message saying hi", "send_sms", "contact", mapOf("message" to "hi"))
+    }
+
+    @Test
+    fun `a long saying message is read in linear time`() {
+        val long = "text saying " + "go to the shop and then to   the beach ".repeat(400)
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+            RouterFrames.messageFrame(long)
+            RouterFrames.messageFrame("text saying hi" + " ".repeat(8000) + "to" + " ".repeat(8000) + "x")
+            RouterFrames.conditional("text me when " + "the timer ends ".repeat(600))
+        }
+    }
+
+    @Test
+    fun `a command beside a message that only the model can read still runs`() {
+        listOf(
+            "set a timer for 5 minutes and text me when it's done" to "set_timer",
+            "turn on the torch and email me the notes" to "toggle_flashlight_on",
+            "turn on the torch and text saying i'm outside to hana" to "toggle_flashlight_on",
+        ).forEach { (input, intent) ->
+            val result = router.route(input)
+            assertTrue(result is RouteResult.Clauses, "'$input' got $result")
+            val (command, message) = (result as RouteResult.Clauses).clauses
+            assertEquals("RegexMatch:$intent", describe(command.result), input)
+            assertTrue(message.result is RouteResult.FallThrough, "'$input' got $message")
+        }
+    }
+
+    @Test
+    fun `a call for help beside a message for the model still says what is not done`() {
+        listOf("call 111 and text me when they come" to "text me when they come", "call 111 and text saying i'm outside to hana" to "text saying i'm outside to hana")
+            .forEach { (input, left) ->
+                val result = router.route(input)
+                assertTrue(result is RouteResult.Clauses, "'$input' got $result")
+                assertEquals(listOf("RegexMatch:make_call"), (result as RouteResult.Clauses).clauses.map { describe(it.result) }, input)
+                assertTrue(result.skipped.single().contains(left), "'$input' got ${result.skipped}")
+            }
     }
 }

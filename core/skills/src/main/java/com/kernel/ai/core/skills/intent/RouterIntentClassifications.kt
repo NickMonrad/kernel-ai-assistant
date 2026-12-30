@@ -53,7 +53,7 @@ object RouterIntentClassifications {
         IntentKind.CONTENT to setOf(
             "add_to_list", "bulk_add_to_list", "create_list", "get_list_items", "remove_from_list", "create_note",
             "list_notes", "save_important_date", "remove_important_date", "list_important_dates", "save_memory",
-            "forget_memory", "confirm_forget_memory", "start_meal_planner",
+            "forget_memory", "confirm_forget_memory", "undo_forget", "start_meal_planner",
         ),
         IntentKind.INFO to setOf(
             "get_weather", "get_system_info", "get_battery", "find_nearby", "calculate_arithmetic",

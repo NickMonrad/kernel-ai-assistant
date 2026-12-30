@@ -106,6 +106,7 @@ Round 4 (approval notes on 417565548):
 | `expect.frame` | no | The frame verdict on a `FallThrough`: `Negation`, `Statement`, `Question`, `Message`, `Conditional` or `UnsafeClauses`. `"frame": null` asserts that there is no verdict. Until ADR PR 2a adds `FallThrough.frame`, a row that asserts a verdict fails. |
 | `expect.bestGuess` | no | `null` asserts that a fall-through carries no best guess. |
 | `expect.clauses` | for `clauses` | An ordered list of `expect` objects, one per clause. |
+| `expect.handOff` | no | `true` when the model must also answer beside the clauses ("remember X. I've fallen.", #2956). A hand-off the row does not name fails it. |
 | `status` | yes | `pass`: must pass. `known_fail`: a measured failure with an issue. `decision`: waits for an owner ruling; not scored. |
 | `review` | yes | `seeded` (copied from a source, not yet read by a person) or `reviewed`. |
 | `source` | yes | Where the row came from: `router-test:<Class>`, `harness:<phase>:<case id>`, `issue:<n>`, `review:<pr>`, `owner`. |

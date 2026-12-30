@@ -142,6 +142,23 @@ class ChatViewModelEmergencyCallTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `a call for help while an answer is generated says which command was not done`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        generating.value = true
+
+        vm.onInputChanged("Turn on the torch and call 111")
+        vm.sendCallForHelpWhileGenerating()
+        advanceUntilIdle()
+
+        assertEquals(listOf<String?>("111"), contacts)
+        assertEquals(
+            "You: Turn on the torch and call 111\nJandal: Press call to ring 111. I haven't done the rest yet: turn on the torch. Ask me again.",
+            vm.getConversationAsText(),
+        )
+    }
+
+    @Test
     fun `the keyboard's Send key while the model loads again sends only a call for help and keeps other text`() = runTest(dispatcher) {
         val vm = createViewModel()
         advanceUntilIdle()

@@ -30,6 +30,22 @@ class RunIntentSkill @Inject constructor(
     companion object {
         internal const val GET_DATE_DIFF_PARAMETER_HELP =
             "target_date (required YYYY-MM-DD), from_date? (earlier YYYY-MM-DD)"
+
+        /**
+         * Real intent names for the native declaration (#2879). The full catalogue only arrives through load_skill, so
+         * without some names in the prompt the model makes them up (toggle_flashlight, calc, access_internet). One set
+         * per everyday action; create_calendar_event, bulk_add_to_list and get_date_diff are named in the declaration already.
+         * A note in brackets tells near neighbours apart. calculate_arithmetic is left out on purpose: the smaller model took it,
+         * without a sum, for a request for an app. The router takes most sums, and load_skill still lists it.
+         * open_app comes first, because that model also took the first name, then the flashlight, for a request for an app.
+         */
+        internal const val COMMON_INTENT_NAMES =
+            "open_app (any app, by app_name), toggle_flashlight_on, toggle_flashlight_off, toggle_wifi (this phone's own connection), " +
+                "toggle_hotspot (share this phone's internet), toggle_bluetooth, toggle_dnd_on, " +
+                "toggle_dnd_off, set_volume, set_brightness, navigate_to, find_nearby, make_call, send_sms, " +
+                "send_email, set_alarm, set_timer, add_reminder, play_media, play_media_album, pause_media, add_to_list, " +
+                "get_list_items, create_note"
+
         private val MODEL_ACTION_CATEGORIES = listOf(
             RunIntentModelCategory("FLASHLIGHT", listOf(
                 RunIntentModelAction("toggle_flashlight_on", ""),
@@ -157,7 +173,7 @@ class RunIntentSkill @Inject constructor(
             }
         }
 
-        internal val CHAT_ONLY_INTENTS = setOf("forget_memory", "confirm_forget_memory")
+        internal val CHAT_ONLY_INTENTS = setOf("forget_memory", "confirm_forget_memory", "undo_forget")
 
         internal val MODEL_EXCLUDED_INTENTS = linkedMapOf(
             "get_weather" to "Dedicated top-level tool; use get_weather.",
@@ -165,6 +181,7 @@ class RunIntentSkill @Inject constructor(
             "save_memory" to "Dedicated top-level tool; use save_memory.",
             "forget_memory" to "Chat only: the user says 'forget that ...' and confirms in chat.",
             "confirm_forget_memory" to "Chat only: follows the user's yes in chat.",
+            "undo_forget" to "Chat only: the user says 'undo the forget' in chat.",
             "convert_currency" to "Dedicated top-level tool; use convert_currency.",
             "smart_home_on" to "Non-callable stub; integration unavailable.",
             "smart_home_off" to "Non-callable stub; integration unavailable.",
@@ -238,21 +255,22 @@ class RunIntentSkill @Inject constructor(
 
     // Success: action result — delegates to NativeIntentHandler; LLM narration appropriate
     override suspend fun execute(call: SkillCall): SkillResult {
-        val requestedIntent = call.arguments["intent_name"]?.takeIf { it.isNotBlank() }
-            ?: return rejected(call, IntentOutcome.PARSE_ERROR, SkillResult.Failure(name, "Missing required parameter: intent_name."))
+        val requestedIntent = call.arguments["intent_name"]?.takeIf { it.isNotBlank() }?.let { KernelAIToolSet.resolveRunIntentName(it) }
+            ?: return rejected(call, IntentOutcome.PARSE_ERROR, SkillResult.modelHint(name, "Missing required parameter: intent_name."))
         // The state argument only selects the toggle; the registered toggle takes no parameters.
         val dndToggle = dndToggleFor(requestedIntent, call.arguments)
         val intentName = dndToggle ?: requestedIntent
-        val extraParams = if (dndToggle != null) emptyMap() else call.arguments - "intent_name"
+        val extraParams = if (dndToggle != null) emptyMap() else KernelAIToolSet.runIntentArguments(intentName, call.arguments - "intent_name")
         // Validate slot values before dispatching — catches invalid already-populated
         // params from direct model tool calls (KernelAIToolSet.runIntent) that bypass
         // ChatViewModel.validateBeforeDispatch, and recovery/anaphoric paths
         val invalid = validationRegistry.validateParams(intentName, extraParams)
         if (invalid != null) {
-            val message = invalid.errorMessage ?: "Invalid value for $intentName. Please try again."
-            return rejected(call, IntentOutcome.FAILURE, SkillResult.Failure("$name/$intentName", message))
+            val failure = invalid.errorMessage?.let { SkillResult.Failure("$name/$intentName", it) }
+                ?: SkillResult.modelHint("$name/$intentName", "Invalid value for $intentName. Please try again.")
+            return rejected(call, IntentOutcome.FAILURE, failure)
         }
-        return handler.handle(intentName, extraParams, call.route)
+        return handler.handle(intentName, extraParams, call.route, call.sourceMessageIds)
     }
 
     /** Records a run_intent rejected before the handler so the export shows the attempt. Never logs the intent name (#1870). */

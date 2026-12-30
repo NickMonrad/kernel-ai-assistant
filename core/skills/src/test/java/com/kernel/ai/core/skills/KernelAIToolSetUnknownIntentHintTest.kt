@@ -35,6 +35,23 @@ class KernelAIToolSetUnknownIntentHintTest {
         )
     }
 
+    // #3325 review: the model's run_intent call reads a recipient given as to, or as phone, as the contact.
+    @Test
+    fun `run_intent send_email and send_sms read a recipient under an alias key as contact`() = runTest {
+        toolSet.resetTurnState("Email demo@example.com saying hello")
+        val call = slot<SkillCall>()
+        coEvery { runIntent.execute(capture(call)) } returns SkillResult.DirectReply("ok")
+
+        toolSet.runIntent("send_email", """{"to":"demo@example.com","body":"saying hello"}""")
+
+        assertEquals("demo@example.com", call.captured.arguments["contact"])
+        assertEquals("saying hello", call.captured.arguments["body"])
+
+        toolSet.runIntent("send_sms", """{"phone":"0215550000","recipient":"Zeph Test","message":"hi"}""")
+
+        assertEquals("0215550000", call.captured.arguments["contact"])
+    }
+
     @Test
     fun `unknown intent returns the load_skill hint with the closest valid names`() = runTest {
         val result = toolSet.runIntent("toggle_bluetoth", "{}")
@@ -66,6 +83,53 @@ class KernelAIToolSetUnknownIntentHintTest {
 
         assertEquals("toggle_hotspot", suggestions.first())
         assertTrue(suggestions.size <= 3)
+    }
+
+    // #3177
+    @Test
+    fun `another verb for a timer sets the timer with its minutes as seconds`() = runTest {
+        listOf("start_timer", "create_timer", "makeTimer", "start_countdown").forEach { invented ->
+            toolSet.resetTurnState("Egg timer, 6 minutes")
+            val call = slot<SkillCall>()
+            coEvery { runIntent.execute(capture(call)) } returns SkillResult.DirectReply("set")
+
+            val result = toolSet.runIntent(invented, """{"duration_minutes": 6}""")
+
+            assertEquals("set", result["result"], invented)
+            assertEquals("set_timer", call.captured.arguments["intent_name"], invented)
+            val given = KernelAIToolSet.runIntentArguments("set_timer", call.captured.arguments)
+            assertEquals("360", given["duration_seconds"], invented)
+        }
+    }
+
+    @Test
+    fun `an invented timer nobody asked for is asked about, not set`() = runTest {
+        toolSet.resetTurnState("The hills were green when we drove home")
+
+        toolSet.runIntent("start_timer", """{"duration_minutes": 6}""")
+
+        assertTrue(toolSet.clockStoppedInTurn())
+        coVerify(exactly = 0) { runIntent.execute(any()) }
+    }
+
+    @Test
+    fun `timer lengths are converted only when they are clear`() {
+        fun seconds(vararg args: Pair<String, String>) = KernelAIToolSet.runIntentArguments("set_timer", mapOf(*args))["duration_seconds"]
+        assertEquals("90", seconds("duration_minutes" to "1.5"))
+        assertEquals("7200", seconds("duration_hours" to "2"))
+        assertEquals("45", seconds("duration_seconds" to "45", "duration_minutes" to "6"))
+        assertEquals(null, seconds("duration_minutes" to "six"))
+        assertEquals(null, seconds("duration_minutes" to "0"))
+        assertEquals(null, seconds("duration_minutes" to "NaN"))
+        assertEquals(null, seconds("duration_hours" to "1", "duration_minutes" to "30"))
+        val event = mapOf("duration_minutes" to "60")
+        assertEquals(event, KernelAIToolSet.runIntentArguments("create_calendar_event", event))
+    }
+
+    @Test
+    fun `an invented name for a call, a message or a delete is never mapped`() {
+        listOf("start_call", "create_call", "create_sms", "make_message", "delete_timer", "delete_alarm", "stop_timer", "create_email")
+            .forEach { assertEquals(it, KernelAIToolSet.resolveRunIntentName(it)) }
     }
 
     @Test
@@ -147,8 +211,8 @@ class KernelAIToolSetUnknownIntentHintTest {
 
     @Test
     fun `a later valid run_intent overwrites the hint failure with success`() = runTest {
-        toolSet.resetTurnState("turn on the hotspot")
-        toolSet.runIntent("unknown_action", "{}")
+        toolSet.resetTurnState("is the stopwatch running")
+        toolSet.runIntent("get_stopwatch", "{}")
         coEvery { runIntent.execute(any()) } returns SkillResult.DirectReply("Stopwatch is not running")
 
         toolSet.runIntent("get_stopwatch_status", "{}")

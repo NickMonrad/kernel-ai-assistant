@@ -39,7 +39,11 @@ class RouterMultiClauseTest {
             joined++
             val clock: LocalDateTime = row.config.clock
             for (clause in result.clauses) {
-                val alone = QuickIntentRouter(clock = { clock }).route(clause.text)
+                val alone = QuickIntentRouter(clock = { clock }).route(clause.text).let { (it as? RouteResult.Clauses)?.emergencyCall ?: it }
+                // A note keeps every word of the message, also those that the model answers (#2956, #2990).
+                val kept = (clause.result as? RouteResult.RegexMatch)?.intent?.params?.get("content").orEmpty()
+                val note = (alone as? RouteResult.RegexMatch)?.intent?.params?.get("content").orEmpty()
+                if (result.handOff != null && note.isNotEmpty() && kept.startsWith("$note. ")) continue
                 assertEquals(
                     RouterGolden.describe(alone),
                     RouterGolden.describe(clause.result),

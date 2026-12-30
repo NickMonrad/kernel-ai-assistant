@@ -34,7 +34,11 @@ object RouterLeads {
         RegexOption.IGNORE_CASE,
     )
 
-    private val FILLER_RE = Regex("""^(?:um|ok|so|right|oh)(?:,\s*|\s+)""", RegexOption.IGNORE_CASE)
+    /** "By the way, call me Nick" tells a name. Without the lead it would be a phone call, so the lead stays and the model answers. */
+    private val FILLER_RE = Regex(
+        """^(?:um|ok|so|right|oh|by\s+the\s+way(?!,?\s+(?:(?:please|just|(?:can|could|would)\s+you)\s+)*call\s+me\b))(?:,\s*|\s+)""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /**
      * "I want to" and "I'd like to" are politeness. "I need to", "I have to" and "I've got to" are not leads: they go to
@@ -169,6 +173,20 @@ object RouterLeads {
 
     private const val SENTENCE_PUNCTUATION = ".!?"
 
+    /** With the ellipsis character, which phones type for three dots. */
+    private const val CLOSING_PUNCTUATION = "$SENTENCE_PUNCTUATION\u2026"
+
+    /**
+     * #3295: [text] without its closing punctuation, or null when there is none to take off. A question mark after one word
+     * ("Email?") asks about the word, so it stays, unless the request had a polite start ("can you skip?").
+     */
+    fun withoutClosingPunctuation(text: String, politeQuestion: Boolean): String? {
+        val words = text.trimEnd { it in CLOSING_PUNCTUATION || it.isWhitespace() }
+        val end = text.substring(words.length)
+        if (words.isEmpty() || end.isBlank()) return null
+        return words.takeUnless { '?' in end && !politeQuestion && words.none(Char::isWhitespace) }
+    }
+
     /** An "a.m." or "p.m." keeps its full stop: that stop is part of the time. */
     private val TIME_ABBREVIATION_END_RE = Regex("""\b[ap]\.m\.$""", RegexOption.IGNORE_CASE)
 
@@ -188,18 +206,24 @@ object RouterLeads {
     /** Slots that hold dictated text (a message body, note or memory). Their punctuation is the user's words. */
     val PAYLOAD_SLOTS: Set<String> = setOf("content", "message", "body", "note", "subject")
 
+    /** More than a sign-off has ("thanks heaps"), and more than the two words before it. */
+    private const val SIGN_OFF_CHARS = 80
+
     private fun stripTrailing(text: String, signOffRe: Regex): String {
         var current = text
-        while (true) {
-            val match = signOffRe.find(current) ?: break
+        // As for the leads: more sign-offs than anyone says are left in. Each step reads only the end of the text.
+        repeat(MAX_LEAD_STEPS) { step ->
+            val end = current.indexOfLast { !it.isWhitespace() && it !in ",.!?;" } + 1
+            val match = signOffRe.find(current, maxOf(0, end - SIGN_OFF_CHARS)) ?: return current
             val before = current.substring(0, match.range.first)
-            if (MESSAGE_BODY_RE.containsMatchIn(before)) break
-            val words = before.trim().split(WHITESPACE_RE).filter { it.isNotEmpty() }.map { it.trimEnd(',', ';').lowercase() }
+            // Later steps read a part of the same words.
+            if (step == 0 && MESSAGE_BODY_RE.containsMatchIn(before)) return current
+            val words = before.trimEnd().takeLast(SIGN_OFF_CHARS).trim().split(WHITESPACE_RE).filter { it.isNotEmpty() }.map { it.trimEnd(',', ';').lowercase() }
             val previous = words.lastOrNull().orEmpty()
-            if (previous in BINDING_WORDS) break
-            if (previous in TURN_TOGGLE_WORDS && words.getOrNull(words.size - 2) == "turn") break
+            if (previous in BINDING_WORDS) return current
+            if (previous in TURN_TOGGLE_WORDS && words.getOrNull(words.size - 2) == "turn") return current
             val next = before.trimEnd(' ', '\t', ',', ';')
-            if (next.isBlank()) break
+            if (next.isBlank()) return current
             current = next
         }
         return current

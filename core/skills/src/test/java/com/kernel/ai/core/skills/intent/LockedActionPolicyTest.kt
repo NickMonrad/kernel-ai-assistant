@@ -90,6 +90,7 @@ class LockedActionPolicyTest {
         )
         assertEquals("Call that person? Say yes to call.", LockedActionPolicy.questionFor("make_call", emptyMap()))
         assertEquals("Forget that? Say yes to forget it.", LockedActionPolicy.questionFor("confirm_forget_memory", emptyMap()))
+        assertEquals("Bring back what I just forgot? Say yes to bring it back.", LockedActionPolicy.questionFor("undo_forget", emptyMap()))
     }
 
     @ParameterizedTest

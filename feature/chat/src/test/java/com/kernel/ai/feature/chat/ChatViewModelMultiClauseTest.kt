@@ -220,7 +220,7 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         assistantContents.clear()
         assistantToolCalls.clear()
         coEvery {
-            conversationRepository.addMessage(any(), "assistant", capture(assistantContents), any(), captureNullable(assistantToolCalls))
+            conversationRepository.addMessage(any(), "assistant", capture(assistantContents), any(), captureNullable(assistantToolCalls), any())
         } returns "assistant-msg"
         every { skillRegistry.get(any()) } answers { skills.firstOrNull { it.name == firstArg<String>() } }
         if (modelReply) {
@@ -284,6 +284,26 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         assertTrue(cards[0].contains("set_timer"))
         assertTrue(cards[1].contains("toggle_flashlight_on"))
         assertTrue(vm.assistantTexts().containsAll(listOf("Timer set for 5 minutes.", "Torch is on.")))
+    }
+
+    @Test
+    fun `#2726 two times in one alarm request set two alarms and the chat names both`() = runTest(dispatcher) {
+        val times = mutableListOf<String?>()
+        val alarm = object : Skill {
+            override val name = "set_alarm"
+            override val description = name
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult {
+                times += call.arguments["time"]
+                return SkillResult.DirectReply("Alarm set for ${call.arguments["time"]}.")
+            }
+        }
+        val text = "set an alarm at 7 a.m. and 8 p.m."
+
+        val vm = sendTurn(realRouter.route(text), listOf(alarm), text = text)
+
+        assertEquals(listOf("7:00", "20:00"), times)
+        assertEquals(listOf("Alarm set for 7:00.", "Alarm set for 20:00."), vm.assistantTexts())
     }
 
     @Test
@@ -761,5 +781,63 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
 
         assertEquals(1, vm.cards().size)
         assertTrue(vm.cards().single().contains(mapOf("message" to "I'm running late", "contact" to "mum").toString()))
+    }
+
+    /** A save skill that records the content each save is asked to store (#2951). */
+    private class RecordingSaveSkill : Skill {
+        override val name = "save_memory"
+        override val description = name
+        override val schema = SkillSchema()
+        val contents = mutableListOf<String>()
+
+        override suspend fun execute(call: SkillCall): SkillResult {
+            val content = call.arguments["content"].orEmpty()
+            contents += content
+            return SkillResult.Success("\u2713 Saved: \"$content\".")
+        }
+    }
+
+    /**
+     * #2951: a remember request with a statement in the same message. The router's own result is sent through the chat, so
+     * the test covers the real routing. One save runs with [expectedContent], one confirmation is shown, nothing is refused,
+     * and the model is not asked to answer.
+     */
+    private fun TestScope.assertRememberSavesOnce(text: String, expectedContent: String) {
+        val save = RecordingSaveSkill()
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+
+        val vm = sendTurn(realRouter.route(text), listOf(save), text = text, modelReply = true)
+
+        assertEquals(listOf(expectedContent), save.contents, text)
+        assertEquals(1, vm.assistantTexts().size, vm.assistantTexts().toString())
+        assertFalse(vm.assistantTexts().any { it.contains("I can't do that in this reply") }, text)
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a request beside a remember request is not saved and reaches the model`() = runTest(dispatcher) {
+        val save = RecordingSaveSkill()
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        val text = "Please remember my shed code is 4417. Search for plumbers in Napier."
+        val vm = sendTurn(realRouter.route(text), listOf(save), text = text, modelReply = true)
+        assertEquals(emptyList<String>(), save.contents, text)
+        assertEquals(1, vm.assistantTexts().size)
+    }
+
+    @Test
+    fun `a remember request with a statement after it saves the whole text once, with one confirmation and no model turn`() =
+        runTest(dispatcher) {
+            assertRememberSavesOnce(
+                "Please remember my shed code is 4417. It is only a test fact.",
+                "my shed code is 4417. It is only a test fact",
+            )
+        }
+
+    @Test
+    fun `a statement before a remember request stays in the saved text, with one save and no model turn`() = runTest(dispatcher) {
+        assertRememberSavesOnce(
+            "It is only a test fact. Please remember my shed padlock code is 4417.",
+            "My shed padlock code is 4417. It is only a test fact",
+        )
     }
 }

@@ -109,4 +109,43 @@ class QuickIntentRouterJoinedForgetTest {
         assertEquals("add_to_list", intent.intentName)
         assertEquals("milk", intent.params["item"])
     }
+
+    /** Scores of the shipped model for the clause alone (tools/minilm-phrase-eval). The gate is 0.85 with a margin of 0.05. */
+    private fun withScores(vararg scores: Pair<String, QuickIntentRouter.IntentClassifier.Classification>) =
+        QuickIntentRouter(classifier = object : QuickIntentRouter.IntentClassifier {
+            override fun classify(input: String) = scores.toMap()[input.lowercase()]
+        })
+
+    private val scored = withScores(
+        "forget the reminder" to QuickIntentRouter.IntentClassifier.Classification("add_reminder", 0.883f),
+        "forget about the reminder" to QuickIntentRouter.IntentClassifier.Classification("add_reminder", 0.870f),
+        "wake up my computer" to QuickIntentRouter.IntentClassifier.Classification("smart_home_on", 0.9f),
+    )
+
+    @ParameterizedTest(name = "the model may not save in \"{0}\"")
+    @ValueSource(
+        strings = [
+            "forget about the reminder and set an alarm for 7am",
+            "Forget the reminder. Set an alarm for 7am.",
+            "set an alarm for 7am and forget the reminder",
+            "set an alarm for 7am and please forget the reminder",
+        ],
+    )
+    fun aForgetClauseThatOnlyTheClassifierKnowsIsHandedOverWithSavesRefused(phrase: String) {
+        val result = assertInstanceOf(RouteResult.Clauses::class.java, scored.route(phrase), phrase)
+        // The alarm still runs, as before.
+        assertEquals(listOf("set_alarm"), result.clauses.mapNotNull { (it.result as? RouteResult.RegexMatch)?.intent?.intentName }, phrase)
+        val forget = result.clauses.map { it.result }.filterIsInstance<RouteResult.FallThrough>().single()
+        val gate = FramedTurnGate(contracts, forget.framedIntents, readOnly = forget.frame != null, ranIntents = setOf("set_alarm"))
+        assertNotNull(gate.refusalForSkill("save_memory"), phrase)
+        assertNotNull(gate.refusalForSkill("run_intent", "save_memory"), phrase)
+        // Only saves are refused: what else the model may do is as before.
+        assertEquals(null, gate.refusalForSkill("run_intent", "cancel_alarm"), phrase)
+    }
+
+    @Test
+    fun aClassifierClauseThatForgetsNothingStaysAsItWas() {
+        val result = assertInstanceOf(RouteResult.Clauses::class.java, scored.route("set an alarm for 7am and wake up my computer"))
+        assertInstanceOf(RouteResult.ClassifierMatch::class.java, result.clauses.last().result)
+    }
 }

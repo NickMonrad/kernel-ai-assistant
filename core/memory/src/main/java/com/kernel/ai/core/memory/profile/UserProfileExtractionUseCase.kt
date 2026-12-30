@@ -2,6 +2,7 @@ package com.kernel.ai.core.memory.profile
 
 import android.util.Log
 import com.kernel.ai.core.inference.InferenceEngine
+import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import java.text.Normalizer
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -97,13 +98,23 @@ Rules for extraction:
     }
 
     /**
+     * #3299: the loaded model runs at default precision ([InferenceEngine.isReducedPrecisionLoad]), so [extract] does not ask
+     * it. A wrong number in the copy would stay, because the copy is stored and the chat prompt prefers it.
+     */
+    val isSkippedForPrecision: Boolean get() = inferenceEngine.isReady.value && inferenceEngine.isReducedPrecisionLoad
+
+    /**
      * Extract structured profile from [freeText] using the on-device LLM.
      *
-     * @return Parsed [UserProfileYaml], or null if the engine is not ready or extraction fails.
+     * @return Parsed [UserProfileYaml], or null if the engine is not ready, [isSkippedForPrecision], or extraction fails.
      */
     suspend fun extract(freeText: String): UserProfileYaml? {
         if (!inferenceEngine.isReady.value) {
             Log.d(TAG, "Profile LLM extraction skipped — engine not ready")
+            return null
+        }
+        if (isSkippedForPrecision) {
+            Log.i(TAG, "Profile LLM extraction skipped — engine loaded at default precision")
             return null
         }
         return try {
@@ -122,13 +133,21 @@ Rules for extraction:
                 it.copy(location = keepLocationFromInput(it.location, freeText))
             }
             if (result != null) {
-                Log.d(TAG, "Profile LLM extraction succeeded:\n${result.toYaml()}")
+                Log.d(
+                    TAG,
+                    if (DebugVerboseLog.active()) "Profile LLM extraction succeeded:\n${result.toYaml()}"
+                    else "Profile LLM extraction succeeded (yamlLen=${result.toYaml().length})",
+                )
             } else {
-                Log.w(TAG, "Profile LLM extraction: JSON parse failed. Raw response:\n$raw")
+                Log.w(
+                    TAG,
+                    if (DebugVerboseLog.active()) "Profile LLM extraction: JSON parse failed. Raw response:\n$raw"
+                    else "Profile LLM extraction: JSON parse failed (rawLen=${raw.length})",
+                )
             }
             result
         } catch (e: Exception) {
-            Log.w(TAG, "Profile LLM extraction failed: ${e.message}")
+            Log.w(TAG, "Profile LLM extraction failed: ${e.javaClass.simpleName}")
             null
         }
     }

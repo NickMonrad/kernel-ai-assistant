@@ -6,7 +6,7 @@
     <string name="app_permissions_intro">Review the permissions and Android access Jandal uses for specific features. Allow requests access here. Special access opens Android settings.</string>
     <string name="locked_action_title">Let Jandal do things while your phone is locked</string>
     <string name="locked_action_summary_off">Off. On a locked phone, Jandal sets timers and saves things, but does not make calls, send messages or delete anything, and does not read personal details.</string>
-    <string name="locked_action_summary_on">On. On a locked phone, Jandal can make calls, send messages and delete things, but only after you say yes out loud. It can also read your calendar, notes, lists, memories and saved dates.</string>
+    <string name="locked_action_summary_on">On. On a locked phone, Jandal can make calls, send messages and delete things, but only after you say yes out loud. It can also read your calendar, notes, lists, memories and saved dates. Contact names may be said aloud to check who you mean.</string>
     <string name="locked_action_explain_title">Let Jandal act while your phone is locked?</string>
     <string name="locked_action_explain_body">With this on, Jandal can act while your phone is locked or the screen is off. Quick actions such as timers, alarms and music run. Saves such as reminders and calendar events run, and Jandal reads back what it saved. Calls, texts, emails and removing saved things always need a spoken yes first. Jandal can also read your calendar, notes, lists, memories and saved dates aloud. You can turn this off here at any time.</string>
     <string name="locked_action_turn_on">Turn on</string>

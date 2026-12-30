@@ -134,3 +134,10 @@ headroom. Measurements on #3264 say otherwise. On the S23U (12 GB, E-4B) `TRIM_M
 - With the screen off the release starts 10 s earlier, at 50 s. On the S23U, Samsung's freezer stops the app 55 to 65 s after
   the screen goes off. In 7 of 9 tries it hit the release or came just before it, and the memory stayed held.
 - The teardown after a release runs under `initializationMutex`.
+- **The summary catch-up (#3069) does not start the delay again.** The 60 s rule comes first. When the release falls due, the
+  catch-up finishes the chat it is on and starts no other. The model is freed right after that. The rest of the backlog waits
+  until the model is loaded and idle again. The running chat is not cut off, because a long chat would then never get its
+  summary and would hold up the others each time.
+- An exception for a charging phone with its screen off was dropped. Samsung's freezer stops the app about a minute after the
+  screen goes off, and the alarm does not wake a sleeping phone. Without a wake lock or a foreground service the model could
+  stay loaded in a frozen app.

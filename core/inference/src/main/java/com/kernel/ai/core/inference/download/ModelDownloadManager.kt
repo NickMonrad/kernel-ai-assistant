@@ -199,6 +199,13 @@ class ModelDownloadManager @Inject constructor(
         DownloadConsent.hasUnfinishedWork(workManager.getWorkInfosForUniqueWork(model.workerTag).get().map { it.state })
     }
 
+    /** True when an unfinished job still has to replace the file on disk (#3100). */
+    private suspend fun hasPendingUpdate(model: KernelModel): Boolean = withContext(Dispatchers.IO) {
+        val file = model.localFile(context)
+        workManager.getWorkInfosForUniqueWork(model.workerTag).get()
+            .any { !it.state.isFinished && isPendingUpdate(it.tags, file) }
+    }
+
     private suspend fun requeueUnfinishedForNetworkChange() {
         KernelModel.entries
             .filter { !it.isBundled && hasUnfinishedWork(it) }
@@ -206,6 +213,8 @@ class ModelDownloadManager @Inject constructor(
                 Log.i(TAG, "Network choice changed: re-queuing ${model.displayName}")
                 startDownload(
                     model,
+                    // An update has its old file on disk. Without force it would keep the old network rule (#3100).
+                    force = hasPendingUpdate(model),
                     source = _downloadSources.value[model] ?: DownloadSource.USER_INITIATED,
                     restartRunning = true,
                 )
@@ -332,6 +341,7 @@ class ModelDownloadManager @Inject constructor(
                 val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
                     .setInputData(dataBuilder.build())
                     .addTag(model.workerTag)
+                    .apply { if (force && model.isDownloaded(context)) addTag(replacesFileTag(model.localFile(context))) }
                     .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                     .setConstraints(
                         Constraints.Builder()
@@ -360,8 +370,8 @@ class ModelDownloadManager @Inject constructor(
             return
         }
         workManager.cancelUniqueWork(model.workerTag)
-        _downloadSources.update { it.toMutableMap().apply { remove(model) } }
-        updateState(model, DownloadState.NotDownloaded)
+        // Reads the disk: after a cancelled update the old model is still there and ready (#3100).
+        refreshState(model)
         Log.i(TAG, "Cancelled download for ${model.displayName}")
     }
 
@@ -484,17 +494,19 @@ class ModelDownloadManager @Inject constructor(
                 val newState: DownloadState = when (info.state) {
                     WorkInfo.State.RUNNING, WorkInfo.State.ENQUEUED -> {
                         // Guard: a stale ENQUEUED job from a previous session must not
-                        // overwrite a file that is already present on disk. Only check
-                        // once per observation session to avoid per-tick filesystem I/O.
+                        // overwrite a file that is already present on disk. An update the
+                        // user asked for always has the old file there, so it is left alone
+                        // (#3100). Only check once per observation session to avoid per-tick
+                        // filesystem I/O.
                         if (!filesystemChecked) {
                             filesystemChecked = true
-                            val (localFile, alreadyPresent) = withContext(Dispatchers.IO) {
-                                val f = model.localFile(context)
-                                f to (f.exists() && f.length() > 0)
+                            val leftover = withContext(Dispatchers.IO) {
+                                model.isDownloaded(context) && !isPendingUpdate(info.tags, model.localFile(context))
                             }
-                            if (alreadyPresent) {
+                            if (leftover) {
                                 Log.i(TAG, "Stale enqueued/running worker but file present — cancelling: ${model.displayName}")
-                                workManager.cancelUniqueWork(model.workerTag)
+                                // By id: an update queued in the meantime under the same name must survive.
+                                workManager.cancelWorkById(info.id)
                                 return@collect
                             }
                         }

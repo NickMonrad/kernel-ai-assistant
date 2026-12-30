@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.google.ai.edge.litertlm.ActivationDataType
+import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.inference.thermal.thermalLogFields
 import com.kernel.ai.core.inference.diagnostics.EngineActivation
 import com.kernel.ai.core.inference.diagnostics.EngineInitReason
@@ -92,6 +93,12 @@ private const val CLOSE_LOCK_WAIT_MS = 2_000L
 private const val DEBUG_GPU_RESTART_SETTING = "pr1756_gpu_restart"
 /** Debug-only global setting (ms): a shorter thinking wall clock, so a device run can force the cut and retry (#2419). */
 private const val DEBUG_THINKING_WALL_CLOCK_SETTING = "pr2419_thinking_wallclock_ms"
+
+/** Debug-only global setting: 1 turns on the thinking cap and the real delimiters `<|channel>thought` / `<channel|>` (#2884). */
+private const val DEBUG_THINKING_CAP_SETTING = "pr2884_thinking_cap"
+
+/** Debug-only global setting: a forced thinking budget in tokens, applied when [DEBUG_THINKING_CAP_SETTING] is 1 (#2884). */
+private const val DEBUG_THINKING_CAP_BUDGET_SETTING = "pr2884_thinking_cap_budget"
 /** Historical #1293 cadence, retained only for the debug comparison. */
 private const val GPU_ENGINE_RESTART_INTERVAL = 5
 /** Mirrors LiteRT-LM's per-conversation tool-call limit. */
@@ -1025,6 +1032,7 @@ private val PROTOCOL_MARKERS_FOR_BOUNDARY = listOf(
 class LiteRtInferenceEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val hardwareProfileDetector: HardwareProfileDetector,
+    private val heyJandalSwitch: HeyJandalSwitch = HeyJandalSwitch { false },
 ) : InferenceEngine {
 
     private val _isReady = MutableStateFlow(false)
@@ -1115,9 +1123,22 @@ class LiteRtInferenceEngine @Inject constructor(
     @Volatile
     private var releasedThisProcess = false
 
+    /** Why the loaded engine has its precision, null without an engine. Set before [isReady] turns true. */
     @Volatile
-    override var isLockedReload = false
-        private set
+    private var loadReason: EngineInitReason? = null
+
+    override val isReducedPrecisionLoad: Boolean
+        get() = when (loadReason) {
+            EngineInitReason.LOCKED_RELOAD, EngineInitReason.SPOKEN_REQUEST, EngineInitReason.HEY_JANDAL_ON -> true
+            else -> false
+        }
+
+    override val canGetNumbersWrong: Boolean
+        get() = isReducedPrecisionLoad || when (loadReason) {
+            EngineInitReason.MEMORY_SHORT, EngineInitReason.FLOAT32_PREVIOUS_INIT_DIED,
+            EngineInitReason.RETRY_AFTER_FLOAT32_FAILURE -> true
+            else -> false
+        }
 
     /** The model currently loaded by the engine, from the resolved [initialize] config. */
     override val loadedModelPath: String? get() = chatConfig?.modelPath
@@ -1270,6 +1291,12 @@ class LiteRtInferenceEngine @Inject constructor(
 
     /** Overrides [NATIVE_SETTLE_TIMEOUT_MS] for the thinking-cut settle so tests can exercise its timeout (#2419). */
     internal var thinkingCutSettleOverrideMs: Long? = null
+
+    /**
+     * Wall clock for the generation watchdog and its send, thought and idle timers (#2919). Defaults to the system clock.
+     * Tests replace it with a clock they advance, so a cut depends on the test's steps, not on how fast the test thread runs.
+     */
+    internal var clockMs: () -> Long = { System.currentTimeMillis() }
 
     /** Overrides [THINKING_WATCHDOG_TICK_MS] so tests do not wait for real one-second ticks (#2490). */
     internal var thinkingWatchdogTickOverrideMs: Long? = null
@@ -1494,7 +1521,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
                         gpuResetCount = 0
                         nativeBroken = false
-                        isLockedReload = created.reason == EngineInitReason.LOCKED_RELOAD
+                        loadReason = created.reason
                         _isReady.value = true
                         activeEngineActivation = created.activation
 
@@ -1624,6 +1651,14 @@ class LiteRtInferenceEngine @Inject constructor(
 
     /** Debug builds only: the [DEBUG_THINKING_WALL_CLOCK_SETTING] override in ms, or null when unset (#2419). */
     private fun debugThinkingWallClockMs(): Long? = debugSettingMs(DEBUG_THINKING_WALL_CLOCK_SETTING)
+
+    /** Debug builds only: the thinking cap is on, with the real Gemma-4 thought delimiters (#2884). Never in a release build. */
+    private fun debugThinkingCapEnabled(): Boolean =
+        BuildConfig.DEBUG && debugSettingMs(DEBUG_THINKING_CAP_SETTING) == 1L
+
+    /** Debug builds only: a forced thinking budget in tokens, or null when unset (#2884). */
+    private fun debugThinkingCapBudget(): Int? =
+        if (BuildConfig.DEBUG && debugThinkingCapEnabled()) debugSettingMs(DEBUG_THINKING_CAP_BUDGET_SETTING)?.toInt() else null
 
     /** Debug builds only: the [DEBUG_IDLE_AFTER_TEXT_SETTING] override in ms, or null when unset (#2595). */
     private fun debugIdleAfterTextMs(): Long? = debugSettingMs(DEBUG_IDLE_AFTER_TEXT_SETTING)
@@ -1788,7 +1823,7 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun shutdown() {
         withContext(LlmDispatcher) {
             _isReady.value = false
-            isLockedReload = false
+            loadReason = null
             _isGenerating.value = false
             // #2665 MEDIUM: the survival timer and proof state belong to the engine being shut down.
             killGuardSurvivalJob?.cancel()
@@ -1840,7 +1875,7 @@ class LiteRtInferenceEngine @Inject constructor(
             }
             if (!_isReady.compareAndSet(true, false)) return // Another caller already claimed the release
             releasedThisProcess = true
-            isLockedReload = false
+            loadReason = null
             _isGenerating.value = false
         } finally {
             generationMutex.unlock()
@@ -1901,6 +1936,21 @@ class LiteRtInferenceEngine @Inject constructor(
             finalRetry = finalRetry,
         )
 
+    override val thinkingCapDebugOverride: Boolean
+        get() = debugThinkingCapEnabled()
+
+    override fun generateWithThinkingBudget(
+        userMessage: String,
+        thinkingTokenBudget: Int,
+        debugTraceId: String?,
+    ): Flow<GenerationResult> =
+        generateInternal(
+            userMessage = userMessage,
+            debugLoadSkillProbeMode = null,
+            debugTraceId = debugTraceId,
+            thinkingTokenBudget = thinkingTokenBudget,
+        )
+
     override fun generateWithDebugTrace(
         userMessage: String,
         debugTraceId: String,
@@ -1935,10 +1985,11 @@ class LiteRtInferenceEngine @Inject constructor(
         debugTraceId: String?,
         thinkingOverride: Boolean? = null,
         finalRetry: Boolean = false,
+        thinkingTokenBudget: Int? = null,
     ): Flow<GenerationResult> = callbackFlow {
-        val lockRequestedAt = System.currentTimeMillis()
+        val lockRequestedAt = clockMs()
         generationMutex.lock()
-        Log.d(TAG, "TTFT_STAGE engine generation_lock_wait_ms=${System.currentTimeMillis() - lockRequestedAt}")
+        Log.d(TAG, "TTFT_STAGE engine generation_lock_wait_ms=${clockMs() - lockRequestedAt}")
         val lockReleased = AtomicBoolean(false)
         var serviceStarted = false
 
@@ -1982,7 +2033,7 @@ class LiteRtInferenceEngine @Inject constructor(
             return@callbackFlow
         }
 
-        val start = System.currentTimeMillis()
+        val start = clockMs()
         var firstTokenMs: Long = -1
         // Read from the watchdog coroutine as well as the native callback thread, so these are atomic (#2419).
         val visibleChunkCount = AtomicInteger(0)
@@ -2050,11 +2101,11 @@ class LiteRtInferenceEngine @Inject constructor(
                 return
             }
             if (firstTokenMs < 0) {
-                firstTokenMs = System.currentTimeMillis() - start
+                firstTokenMs = clockMs() - start
                 Log.i(TAG, "TTFT (Time to First Token): ${firstTokenMs}ms [backend=${_activeBackend.value}]")
             }
             visibleChunkCount.incrementAndGet()
-            lastVisibleMs.set(System.currentTimeMillis())
+            lastVisibleMs.set(clockMs())
             idleAllowanceMs.set(0L)
             trySend(GenerationResult.Token(delta))
         }
@@ -2068,7 +2119,7 @@ class LiteRtInferenceEngine @Inject constructor(
                     !toolInFlight.get() && isIdleAfterTextTimedOut(
                         visibleChunks = visibleChunkCount.get(),
                         lastVisibleMs = lastActivityMs(),
-                        nowMs = System.currentTimeMillis(),
+                        nowMs = clockMs(),
                         limitMs = idleLimitMs(),
                     )
                 },
@@ -2077,13 +2128,13 @@ class LiteRtInferenceEngine @Inject constructor(
                 Log.w(
                     TAG,
                     "thinking_trace watchdog_cut reason=pass_idle_after_text visibleChunks=${visibleChunkCount.get()} " +
-                        "idle_ms=${System.currentTimeMillis() - lastActivityMs()} " +
-                        "elapsed_ms=${System.currentTimeMillis() - start} send_elapsed_ms=${System.currentTimeMillis() - sendStartedMs.get()} " +
+                        "idle_ms=${clockMs() - lastActivityMs()} " +
+                        "elapsed_ms=${clockMs() - start} send_elapsed_ms=${clockMs() - sendStartedMs.get()} " +
                         "side_effect_tool=${sideEffectToolRan.get()}",
                 )
                 trySend(
                     GenerationResult.Complete(
-                        durationMs = System.currentTimeMillis() - start,
+                        durationMs = clockMs() - start,
                         interruptedAfterText = true,
                     ),
                 )
@@ -2109,11 +2160,11 @@ class LiteRtInferenceEngine @Inject constructor(
                     TAG,
                     "thinking_trace watchdog_cut reason=$reason thought_tokens=" +
                         "${maxOf(thinkingCharCount.get(), fedCharsBeforeVisible.get()) / THINKING_CHARS_PER_TOKEN} " +
-                        "elapsed_ms=${System.currentTimeMillis() - start} send_elapsed_ms=${System.currentTimeMillis() - sendStartedMs.get()} " +
+                        "elapsed_ms=${clockMs() - start} send_elapsed_ms=${clockMs() - sendStartedMs.get()} " +
                         "budget_tokens=$THINKING_BUDGET_TOKENS thought_started=${thinkingStartedMs.get() >= 0} " +
                         "side_effect_tool=${sideEffectToolRan.get()} final_retry=$finalRetry visibleChunks=0",
                 )
-                trySend(GenerationResult.Complete(durationMs = System.currentTimeMillis() - start))
+                trySend(GenerationResult.Complete(durationMs = clockMs() - start))
                 close()
             }
         }
@@ -2129,6 +2180,14 @@ class LiteRtInferenceEngine @Inject constructor(
 
         val thinkingContext: Map<String, Any> =
             if (thinkingEnabledForGeneration) mapOf("enable_thinking" to true) else emptyMap()
+        // The cap rides on the initial send only, per send (#2884). A tool continuation carries none, as on dev. Debug builds may force a budget.
+        val capState = thinkingCapState(debugThinkingCapEnabled())
+        val cappedBudget = if (capState.capped && thinkingEnabledForGeneration && !finalRetry) {
+            debugThinkingCapBudget() ?: thinkingTokenBudget
+        } else {
+            null
+        }
+        val initialThinkingConfig = thinkingConfigFor(cappedBudget)
         val stream = ActiveStreamGeneration(conv) { cause -> close(cause) }
         activeStreamGeneration.set(stream)
 
@@ -2152,7 +2211,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         isIdleAfterTextTimedOut(
                             visibleChunks = visibleChunkCount.get(),
                             lastVisibleMs = lastActivityMs(),
-                            nowMs = System.currentTimeMillis(),
+                            nowMs = clockMs(),
                             limitMs = idleLimitMs(),
                         ) &&
                         cutIdleAfterText(stream)
@@ -2161,7 +2220,7 @@ class LiteRtInferenceEngine @Inject constructor(
                     }
                     continue
                 }
-                val now = System.currentTimeMillis()
+                val now = clockMs()
                 if (BuildConfig.DEBUG) {
                     val silentMs = now - lastCallbackMs.get()
                     if (silentMs >= THINKING_SILENCE_WATCHDOG_MS && now - lastSilenceLogMs >= THINKING_SILENCE_WATCHDOG_MS) {
@@ -2229,7 +2288,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 // Budget and clock are per send: a tool continuation starts from zero (#2419).
                 fedCharsBeforeVisible.set(0)
                 thinkingStartedMs.set(-1L)
-                sendStartedMs.set(System.currentTimeMillis())
+                sendStartedMs.set(clockMs())
                 callbackSinceSend.set(false)
                 lastTracedFedChars = 0
                 val settled = CompletableDeferred<Unit>()
@@ -2331,10 +2390,10 @@ class LiteRtInferenceEngine @Inject constructor(
                                         // The tool returned or failed: the send clock restarts from here, so a slow tool
                                         // does not count against the continuation's timeout (#2591). The clock restarts
                                         // before the flag clears, so a cut check never sees a stale start with the flag down.
-                                        sendStartedMs.set(System.currentTimeMillis())
+                                        sendStartedMs.set(clockMs())
                                         callbackSinceSend.set(false)
                                         // The idle clock restarts too: the time a tool ran is not silence (#2595).
-                                        lastVisibleMs.set(System.currentTimeMillis())
+                                        lastVisibleMs.set(clockMs())
                                         // The continuation's first visible token gets the prefill allowance for the tool response (#2603, M2).
                                         idleAllowanceMs.set(if (prefillOverridden) 0L else prefillAllowanceMs(toolResultChars))
                                         toolInFlight.set(false)
@@ -2353,25 +2412,24 @@ class LiteRtInferenceEngine @Inject constructor(
                                         TAG,
                                         "event_seq: $generationId seq=${eventSeq.incrementAndGet()} type=callback " +
                                             "channels=${message.channels.keys.sorted()} " +
-                                            "thought=\"${channelDelta.orEmpty().replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " +
-                                            "raw=\"${raw.replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " +
+                                            (if (DebugVerboseLog.active()) "thought=\"${channelDelta.orEmpty().replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " + "raw=\"${raw.replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " else "thoughtLen=${channelDelta.orEmpty().length} rawLen=${raw.length} ") +
                                             "toolCalls=${message.toolCalls.joinToString(";") { it.name }}",
                                     )
-                                    lastCallbackMs.set(System.currentTimeMillis())
+                                    lastCallbackMs.set(clockMs())
                                     callbackSinceSend.set(true)
                                     if (visibleChunkCount.get() == 0) {
                                         val addedChars = fedCharsForCallback(channelDelta, raw)
                                         val fed = fedCharsBeforeVisible.addAndGet(addedChars)
                                         if (addedChars > 0 && thinkingStartedMs.get() < 0) {
-                                            thinkingStartedMs.set(System.currentTimeMillis())
+                                            thinkingStartedMs.set(clockMs())
                                         }
                                         if (BuildConfig.DEBUG && fed - lastTracedFedChars >= THINKING_TRACE_EVERY_CHARS) {
                                             lastTracedFedChars = fed
                                             Log.i(
                                                 TAG,
                                                 "thinking_trace fed_chars=$fed thinking_chars=${thinkingCharCount.get()} " +
-                                                    "elapsed_ms=${System.currentTimeMillis() - start} " +
-                                                    "since_thought_ms=${System.currentTimeMillis() - thinkingStartedMs.get()}",
+                                                    "elapsed_ms=${clockMs() - start} " +
+                                                    "since_thought_ms=${clockMs() - thinkingStartedMs.get()}",
                                             )
                                         }
                                     }
@@ -2430,11 +2488,15 @@ class LiteRtInferenceEngine @Inject constructor(
                                 stream.finishNormally {
                                     try {
                                         emitEmission(thinkingStateMachine.finish())
-                                        val durationMs = System.currentTimeMillis() - start
+                                        val durationMs = clockMs() - start
                                         val prefillTokenCount = logLiteRtBenchmarkInfo(conv, _activeBackend.value)
                                         val contextTokenCount = readContextTokenCount(conv)
                                         if (thinkingCharCount.get() > 0) {
                                             Log.d("KernelAI", "Thinking tokens: ${thinkingCharCount.get()} chars")
+                                        }
+                                        if (cappedBudget != null) {
+                                            // Length only, never content (#2884).
+                                            Log.i(TAG, "thinking_cap budget=$cappedBudget delimiters=${capState.delimiterName} thought_chars=${thinkingCharCount.get()}")
                                         }
                                         Log.i(
                                             TAG,
@@ -2447,7 +2509,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                             "event_seq: $generationId seq=${eventSeq.incrementAndGet()} type=complete " +
                                                 "callbacks=${visibleChunkCount.get()} thinkingChars=${thinkingCharCount.get()}",
                                         )
-                                        if (BuildConfig.DEBUG) Log.d(TAG, "VoiceTiming lastToken epochMs=${System.currentTimeMillis()}")
+                                        if (BuildConfig.DEBUG) Log.d(TAG, "VoiceTiming lastToken epochMs=${clockMs()}")
                                         trySend(
                                             GenerationResult.Complete(
                                                 durationMs = durationMs,
@@ -2558,6 +2620,7 @@ class LiteRtInferenceEngine @Inject constructor(
                             Contents.of(Content.Text(userMessage)),
                             callback,
                             thinkingContext,
+                            thinkingConfig = initialThinkingConfig,
                         )
                     }
                 }
@@ -3318,10 +3381,10 @@ class LiteRtInferenceEngine @Inject constructor(
         if (killGuardActive) {
             Log.w(TAG, "Previous FLOAT32 init did not reach READY — using default precision (#2665)")
         }
-        // The lock state is read here, at load time. An engine that is loaded or loading keeps its precision.
-        val lockedReload = isLockedReload(tier, hardwareProfile.totalRamBytes, releasedThisProcess) {
-            context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        }
+        // The lock state and the "Hey Jandal" switch are read here, at load time. An engine that is loaded or loading keeps its precision.
+        val reducedPrecisionReason = reducedPrecisionReason(
+            tier, hardwareProfile.totalRamBytes, releasedThisProcess, config.spokenRequest, heyJandalSwitch.isOn(),
+        ) { context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }
         val attempts = planEngineAttempts(
             config.backendType,
             availMem,
@@ -3329,7 +3392,7 @@ class LiteRtInferenceEngine @Inject constructor(
             float32MinAvailMem = float32MinAvailMem,
             debugOverride = debugOverride != null,
             float32PreviousInitDied = killGuardActive,
-            lockedReload = lockedReload,
+            reducedPrecisionReason = reducedPrecisionReason,
         )
 
         val gpuSkipped = config.backendType != BackendType.CPU && attempts.none { it.backend == BackendType.GPU }
@@ -3454,7 +3517,7 @@ class LiteRtInferenceEngine @Inject constructor(
             modelPath = config.modelPath,
             backend = attempt.backend.toBackend(context),
             maxNumTokens = config.maxTokens,
-            cacheDir = context.cacheDir.absolutePath,
+            cacheDir = engineCacheDir(context.cacheDir, File(config.modelPath)),
             activationDataType = attempt.activation,
         )
         // MTP speculative decoding must be enabled BEFORE Engine.initialize() —
@@ -3546,7 +3609,8 @@ class LiteRtInferenceEngine @Inject constructor(
             val thinkingInstruction = "\n\nIMPORTANT: When responding, place your reasoning between <|think|> and <|/think|> tags. Your final answer must come AFTER the <|/think|> tag.\n"
             val enhancedSystemPrompt = (config.systemPrompt ?: "") + thinkingInstruction
             systemInstruction = enhancedSystemPrompt.takeIf { it.isNotBlank() }?.let { Contents.of(Content.Text(it)) }
-            listOf(Channel("thought", "<|think|>", "<|/think|>"))
+            // The same decision as the ViewModel's CAPPED: real Gemma-4 delimiters when the cap is on, production otherwise (#2884).
+            thinkingCapState(debugThinkingCapEnabled()).let { cap -> listOf(Channel("thought", cap.open, cap.close)) }
         } else {
             emptyList()
         }

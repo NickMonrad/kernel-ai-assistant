@@ -11,7 +11,7 @@ Load this when navigating unfamiliar modules.
 | `docs/SPEC_INDEX.md` | Spec authority, categories, and update rules |
 | `docs/SPECIFICATION.md` | Detailed technical spec, module breakdown, API contracts |
 | `docs/UX_PATTERNS.md` | Canonical UI and navigation patterns |
-| `docs/ROADMAP.md` | Product roadmap and phase tracking |
+| `docs/ROADMAP.md` | Product roadmap: themed builds and their order |
 | `CONTRIBUTING.md` | Contributor guidelines |
 
 ### Core modules
@@ -33,6 +33,7 @@ Load this when navigating unfamiliar modules.
 | Path | Purpose |
 |------|---------|
 | `acceptance/boot-restore/`, `acceptance/timer-cancel/` | Device acceptance tests |
+| `acceptance/memory-eval/` | Memory evaluation app, scenarios and scorer ([docs](../../docs/testing/memory-eval.md)) |
 
 ### Feature modules
 | Path | Purpose |

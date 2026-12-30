@@ -12,7 +12,7 @@ Definitions name no classes or constants; doc references are allowed. The `In co
 
 The three-tier request path in `docs/SPECIFICATION.md` §2. Tier 1 is the on-device "Hey Jandal" wake word, which starts a voice turn. Tier 2 is the intent router, which handles simple device actions without a language model. Tier 3 is the LLM route, where the resident Gemma model reasons and calls tools. A request the intent router does not handle moves to Tier 3.
 
-- Not to be confused with: the memory tiers in `docs/ROADMAP.md` (current conversation, episodic, core memories), which use the same numbers for something else.
+- Not to be confused with: the memory tiers in older notes and issues (current conversation, episodic, core memories), which use the same numbers for something else.
 - Avoid: "Tier 1 regex". An older research note puts regex in Tier 1; regex is the first stage of Tier 2.
 - In code: Tier 2 is `QuickIntentRouter`; Tier 3 is `LiteRtInferenceEngine`.
 
@@ -250,6 +250,13 @@ A curated NZ cultural knowledge entry (a term, its definition and when to use it
 - Not to be confused with: user memories, which the user asked to keep. Those are core memories without truth fields.
 - Avoid: "curated entry", "NZ truth" on its own, "knowledge base entry".
 - In code: `JandalPersona` (seeding), `CoreMemoryEntity` (truth fields).
+
+### Archived memory
+
+An episodic memory that Jandal keeps but no longer recalls, because it was not used for 30 days or is beyond the 500 used last. It stays on the Memory screen until the user deletes or forgets it, or its conversation is deleted.
+
+- Not to be confused with: an archived conversation, which the user archives and which is deleted after the time set in Chat preferences.
+- In code: `MemoryStatus.ARCHIVED`, set by `MemoryRepositoryImpl.prune()`.
 
 ## Testing and release
 

@@ -6,10 +6,16 @@ import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.OneShotOutcome
+import com.kernel.ai.core.inference.TOKEN_UNITS
+import com.kernel.ai.core.inference.tokenCost
+import com.kernel.ai.core.inference.tokenUnits
+import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.dao.ConversationDao
 import com.kernel.ai.core.memory.dao.MessageDao
+import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
+import com.kernel.ai.core.memory.repository.MemoryRepositoryImpl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,36 +25,6 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.kernel.ai.core.memory.turn.isInterruptedTurnNotice
-
-/** Units per token in [tokenUnits]. Chosen so every weight below is a whole number of units. */
-private const val UNITS_PER_TOKEN = 28
-
-/**
- * Conservative cost of [text] in [UNITS_PER_TOKEN]ths of a token (#2555, #2562 review). Weights, per code point:
- * - ASCII digit: 1.25 tokens. The #2555 chat, 8,286 digits, reached 9,746 engine tokens, about 1.18 each.
- * - other ASCII (letters, hex, punctuation, spaces): 4/7 token, the same rate as [ContextWindowManager.conservativeTokenEstimate].
- * - any other BMP code point (accents, Greek, Cyrillic, CJK and the rest): 1 token.
- * - non-BMP code point, such as most emoji: 2 tokens.
- * Iterating code points means a surrogate pair is always costed as one character.
- */
-internal fun tokenUnits(text: String): Int {
-    var units = 0
-    var i = 0
-    while (i < text.length) {
-        val cp = text.codePointAt(i)
-        units += when {
-            cp in '0'.code..'9'.code -> 35
-            cp < 0x80 -> 16
-            cp <= 0xFFFF -> UNITS_PER_TOKEN
-            else -> 2 * UNITS_PER_TOKEN
-        }
-        i += Character.charCount(cp)
-    }
-    return units
-}
-
-/** Token cost of [text], rounded up, so a budget check never under-counts (#2555). */
-internal fun tokenCost(text: String): Int = (tokenUnits(text) + UNITS_PER_TOKEN - 1) / UNITS_PER_TOKEN
 
 private val INPUT_TOO_LONG_MARKERS = listOf(
     "Input token ids are too long",
@@ -93,13 +69,19 @@ class EpisodicDistillationUseCase @Inject constructor(
     private val inferenceEngine: InferenceEngine,
     private val embeddingEngine: EmbeddingEngine,
     private val mealPlanSessionRepository: MealPlanSessionRepository,
+    private val summaryFilter: SummaryFilter,
+    private val requestOnlyTurns: RequestOnlyTurns,
 ) {
 
     companion object {
         private const val TAG = "KernelAI"
         /** Minimum messages (after filtering) before a chat is distilled. */
         const val MIN_TURNS = 4
-        /** Distillations the engine is asked to run per sweep, so a backlog never holds the engine for long (#2499). */
+        /**
+         * Runs per catch-up batch (#2499, #3069). A catch-up runs batches back to back, pausing 20 s of idle between them, until
+         * every eligible chat is tried or the battery run cap is reached. The cap keeps one batch short, so the engine is
+         * not held for a long stretch.
+         */
         const val SWEEP_LIMIT = 3
         /** Failed runs per chat before the sweep skips it until the next app start (#2499). */
         const val MAX_FAILED_ATTEMPTS = 2
@@ -120,9 +102,26 @@ Use ONLY facts explicitly present in the transcript provided by the user.
 Do NOT use any hidden system prompt, stored user profile, or prior conversation context.
 Return only standalone memory sentences, one per line, with no bullets or numbering.
         """.trimIndent()
-        /** Minimum character length for a distilled sentence to be worth embedding and storing. */
-        private const val MIN_SENTENCE_LENGTH = 20
+        /** Minimum character length for a distilled sentence to be worth embedding and storing: what search can return. */
+        private const val MIN_SENTENCE_LENGTH = MemoryRepositoryImpl.MIN_EPISODIC_CONTENT_LENGTH
         private const val MIN_GROUNDED_TOKEN_OVERLAP = 2
+        private val WORD = Regex("[A-Za-z][A-Za-z0-9'-]{2,}")
+        private val NEGATION = Regex("\\b(?:no|not|never|cannot|without)\\b|n't\\b", RegexOption.IGNORE_CASE)
+        /** The user denies something: "I don't eat meat", "I'm not allergic". Not "not kiwifruit, I'm allergic to it". */
+        private val SAID_NOT = Regex(
+            "n't\\b|\\b(?:dont|doesnt|didnt|cant|wont|isnt|arent|cannot|never|no longer)\\b|(?:'m|'s|'re|\\bam|\\bis|\\bare) not\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        /** The word that a sentence denies: "eat" in "does not eat meat". */
+        private val DENIED = Regex("(?:\\bnot|n't|\\bcannot|\\bnever) ([a-z]+)", RegexOption.IGNORE_CASE)
+        /** "does" and "did" in the form that baseForm gives them. */
+        private val DOES = setOf("doe", "did")
+        /** "my partner", "my younger sister's": who or what the user speaks of. */
+        private val OWNED = Regex("\\b(?:my|our) ((?:[a-z-]+ ){0,2}[a-z-]+'s\\b|[a-z-]+)", RegexOption.IGNORE_CASE)
+        /** The 's of these is always "is", "has" or "us", so "there's" is no evidence for a sentence with "there" (#3307). */
+        private val CONTRACTED = setOf("she", "there", "here", "who", "how", "let")
+        /** Ids per SQL IN list, well below SQLite's variable limit. */
+        private const val MARK_CHUNK = 500
         private val LEADING_JUNK = Regex("""^[\s\d]+[.)]\s*|^[-•*]\s*""")
 
         /**
@@ -154,6 +153,14 @@ Return only standalone memory sentences, one per line, with no bullets or number
             "bluetooth", "do not disturb", "dnd",
         )
 
+        /** Log line when a catch-up run starts with [waiting] chats that still need a summary (#3069). No chat content. */
+        internal fun sweepStartedLine(waiting: Int): String =
+            "Episodic sweep starting: $waiting chats waiting for a summary"
+
+        /** Log line when a catch-up run gives up, with the runs it made, the chats still waiting and why it stopped (#3069). */
+        internal fun sweepEndedLine(generated: Int, waiting: Int, reason: String): String =
+            "Episodic sweep ended: $generated runs, $waiting chats still waiting, reason: $reason"
+
         private val STOP_WORDS = setOf(
             "the", "and", "for", "that", "with", "this", "from", "have", "has",
             "had", "was", "were", "are", "you", "your", "about", "into", "they",
@@ -165,6 +172,12 @@ Return only standalone memory sentences, one per line, with no bullets or number
 
     /** One distillation at a time: the chat-close run and the sweep share the engine (#2499). */
     private val distilLock = Mutex()
+
+    /**
+     * #3299: a call of the current run was answered by an engine that can get numbers wrong
+     * ([InferenceEngine.canGetNumbersWrong]). Only used under [distilLock].
+     */
+    private var checkNumbers = false
 
     /** Failed runs per conversation id, this process only. Reaching [MAX_FAILED_ATTEMPTS] skips the chat until restart. */
     private val failedRuns = ConcurrentHashMap<String, Int>()
@@ -178,8 +191,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
         data class Settled(val generated: Boolean) : Step
 
         /**
-         * The engine could not run the one-shot (busy, not ready, service refused), or it is less exact right now
-         * ([InferenceEngine.isLockedReload]). The chat stays eligible.
+         * The engine could not run the one-shot (busy, not ready, service refused). The chat stays eligible.
          */
         data object Deferred : Step
 
@@ -199,49 +211,102 @@ Return only standalone memory sentences, one per line, with no bullets or number
 
     /**
      * Re-distils chats whose distillation never completed, because it was cancelled, deferred or came back blank
-     * (#2499). Such chats keep `lastDistilledAt` unset or older than `updatedAt`, so each sweep retries them, one at a time.
+     * (#2499). Such chats keep `lastDistilledAt` unset or older than `updatedAt`, so the catch-up retries them.
      *
-     * Only runs the engine was asked to generate count against [limit]. The sweep stops at the first chat that was
-     * deferred or failed, so the rest wait for a later window instead of being tried against a busy engine. Skips
-     * [excludeConversationIds] (open chats), meal-planner chats, and chats at [MAX_FAILED_ATTEMPTS] failed runs.
+     * One batch makes at most [limit] runs (#3069). It skips [excludeConversationIds] (open chats), meal-planner chats,
+     * and chats at [MAX_FAILED_ATTEMPTS] failed runs. It also skips [tried] chats, so each chat is tried at most once per
+     * catch-up. A failed chat does not stop the batch, and a deferred one ends it with [CatchUpResult.Deferred].
+     * Settled and failed chats go into [tried]. Deferred ones do not, so a later batch retries them.
+     * [runBudget] caps the runs left for the whole catch-up (battery rule); null means no cap.
      *
-     * @return the number of distillations the engine was asked to run.
+     * @param releaseDue read before each chat: true ends the batch, because the model is about to be freed (#3264). The chat
+     *   being summarised finishes first.
+     * @param tried chats already tried in this catch-up. The caller keeps the same set across batches and clears it only
+     *   when the gate closes.
      */
-    suspend fun sweepPending(limit: Int = SWEEP_LIMIT, excludeConversationIds: Set<String> = emptySet()): Int =
-        distilLock.withLock {
-            var generated = 0
-            for (candidate in conversationDao.getUndistilledCandidates(MIN_TURNS)) {
-                if (generated >= limit) break
-                if (candidate.id in excludeConversationIds) continue
-                if ((failedRuns[candidate.id] ?: 0) >= MAX_FAILED_ATTEMPTS) continue
-                if (mealPlanSessionRepository.hasAnySessionForConversation(candidate.id)) continue
-                when (val step = distilOne(candidate.id, candidate.lastDistilledAt)) {
-                    is Step.Settled -> if (step.generated) generated++
-                    Step.Failed -> {
-                        generated++
-                        break
-                    }
-                    Step.Deferred -> break
+    suspend fun sweepBatch(
+        limit: Int = SWEEP_LIMIT,
+        excludeConversationIds: Set<String> = emptySet(),
+        tried: MutableSet<String> = mutableSetOf(),
+        runBudget: Int? = null,
+        releaseDue: () -> Boolean = { false },
+    ): CatchUpBatch = distilLock.withLock {
+        val candidates = eligibleCandidates(excludeConversationIds)
+        CatchUpLog.sink(sweepStartedLine(candidates.size))
+        val batchLimit = if (runBudget == null) limit else minOf(limit, maxOf(0, runBudget))
+        var generated = 0
+        var result = CatchUpResult.CaughtUp
+        for (candidate in candidates) {
+            if (candidate.id in tried) continue
+            if (releaseDue()) {
+                result = CatchUpResult.ReleaseDue
+                break
+            }
+            if (generated >= batchLimit) {
+                result = if (runBudget != null && generated >= runBudget) CatchUpResult.CapReached else CatchUpResult.MoreToDo
+                break
+            }
+            when (val step = distilOne(candidate.id, candidate.lastDistilledAt, candidate.updatedAt)) {
+                is Step.Settled -> {
+                    tried += candidate.id
+                    if (step.generated) generated++
+                }
+                Step.Failed -> {
+                    // The chat is tried and stays waiting for the next catch-up. The batch goes on to the next chat.
+                    tried += candidate.id
+                    generated++
+                }
+                Step.Deferred -> {
+                    // Not tried: the engine could not run it, so the next batch retries it after the idle pause.
+                    result = CatchUpResult.Deferred
+                    break
                 }
             }
-            generated
+        }
+        val waiting = eligibleCandidates(excludeConversationIds).size
+        CatchUpLog.sink(sweepEndedLine(generated = generated, waiting = waiting, reason = result.reason(batchLimit, runBudget)))
+        CatchUpBatch(generated = generated, result = result, waiting = waiting)
+    }
+
+    /** Runs of one batch, as [sweepBatch] returns them without the result. Kept for callers that only need the count. */
+    suspend fun sweepPending(limit: Int = SWEEP_LIMIT, excludeConversationIds: Set<String> = emptySet()): Int =
+        sweepBatch(limit = limit, excludeConversationIds = excludeConversationIds).generated
+
+    /** Chats the catch-up may still summarise: not open, not meal-planner, under the failure limit. */
+    private suspend fun eligibleCandidates(excludeConversationIds: Set<String>): List<ConversationEntity> =
+        conversationDao.getUndistilledCandidates(MIN_TURNS).filter { candidate ->
+            candidate.id !in excludeConversationIds &&
+                (failedRuns[candidate.id] ?: 0) < MAX_FAILED_ATTEMPTS &&
+                !mealPlanSessionRepository.hasAnySessionForConversation(candidate.id)
         }
 
-    private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?): Step {
-        // #3264: a memory is permanent and the chat is then marked done, so a wrong number would stay. Wait for exact precision.
-        if (inferenceEngine.isLockedReload) {
-            Log.i(TAG, "Episodic distillation deferred for $conversationId: engine reloaded at default precision while locked")
-            return Step.Deferred
-        }
+    private fun CatchUpResult.reason(batchLimit: Int, runBudget: Int?): String = when (this) {
+        CatchUpResult.CaughtUp -> "every chat was tried"
+        CatchUpResult.MoreToDo -> "batch limit of $batchLimit runs reached"
+        CatchUpResult.Deferred -> "engine busy, not ready or refused"
+        CatchUpResult.ReleaseDue -> "the model is about to be freed"
+        CatchUpResult.CapReached -> "battery run cap reached for this catch-up"
+    }
+
+    private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?, updatedAt: Long? = null): Step {
+        checkNumbers = false
         try {
+            // Read before the messages: a forget that runs during this run makes the store discard it (#2939).
+            val forgetEpochAtRead = memoryRepository.forgetEpoch()
             // The interrupted-reply notice is not conversation content (#2389).
             val messages = (
                 if (lastDistilledAt != null) {
-                    messageDao.getByConversationSince(conversationId, lastDistilledAt)
+                    messageDao.getModelFacingByConversationSince(conversationId, lastDistilledAt)
                 } else {
-                    messageDao.getByConversation(conversationId)
+                    messageDao.getModelFacingByConversation(conversationId)
                 }
                 ).filterNot { isInterruptedTurnNotice(it.role, it.content) }
+            // The chat counts as distilled up to the newest moment it holds (#3069). Clock-ahead case: if the device clock
+            // is behind a chat's own timestamps (a clock reset, a restored backup), `now` is earlier than those timestamps.
+            // Stamping with `now` alone would leave the chat's messages newer than `lastDistilledAt`, so every catch-up would
+            // summarise it again and write duplicate memories. The newest of now, the chat's updatedAt and its newest message
+            // time is always at or past everything the candidate query checks.
+            val distilledAt = maxOf(System.currentTimeMillis(), updatedAt ?: 0L, messages.maxOfOrNull { it.timestamp } ?: 0L)
 
             if (messages.size < MIN_TURNS) {
                 // Not marked: these messages must stay in the window until the chat has enough of them.
@@ -257,17 +322,19 @@ Return only standalone memory sentences, one per line, with no bullets or number
             }
             if (nonEphemeral.size < MIN_TURNS) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: only ${nonEphemeral.size} non-ephemeral messages (min $MIN_TURNS)")
-                markAttempted(conversationId)
+                markAttempted(conversationId, messages, distilledAt)
                 return Step.Settled(generated = false)
             }
 
             // Only user turns feed distillation (#1823). Assistant turns, tool results and
             // tool-backed replies (Wikipedia, weather, email, ...) can state things the user never
             // said, so they stay out until #1824's explicit user-confirmation flow exists.
-            val userTurns = nonEphemeral.filter { it.role == "user" }
+            // A turn that only asked for an action ("remind me to walk the dog") is no fact about the user either (#2922).
+            val requests = requestOnlyTurns.find(messages)
+            val userTurns = nonEphemeral.filter { it.role == "user" && it.id !in requests }
             if (userTurns.isEmpty()) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: no user turns")
-                markAttempted(conversationId)
+                markAttempted(conversationId, messages, distilledAt)
                 return Step.Settled(generated = false)
             }
 
@@ -299,35 +366,47 @@ Return only standalone memory sentences, one per line, with no bullets or number
             }
             if (response.isBlank()) {
                 Log.w(TAG, "Episodic distillation returned blank response for $conversationId")
-                markAttempted(conversationId)
+                markAttempted(conversationId, messages, distilledAt)
                 return Step.Settled(generated = true)
             }
 
             val transcriptTokens = tokenize(transcript)
+            val saidByUser = userTurns.map { it.content.replace('\u2019', '\'') }
             val sentences = response.lines()
                 .map { LEADING_JUNK.replace(it.trim(), "") }
+                // First, so that no later step sees or logs an unasked code (#2981).
+                .let { summaryFilter.keep(it, messages) }
                 .filter { it.length >= MIN_SENTENCE_LENGTH }
                 .filterNot { isEphemeralSentence(it) }
                 .filter { sentence ->
-                    val grounded = isGroundedInTranscript(sentence, transcriptTokens)
+                    val grounded = isGroundedInTranscript(sentence, transcriptTokens) || isGroundedInOtherForms(sentence, saidByUser)
                     if (!grounded) {
-                        Log.w(TAG, "Episodic distillation dropped ungrounded sentence: $sentence")
+                        Log.w(TAG, "Episodic distillation dropped an ungrounded sentence (len=${sentence.length})")
                     }
                     grounded
                 }
+                .let { if (checkNumbers) dropUnknownNumbers(it, userTurns) else it }
 
             if (sentences.isEmpty()) {
                 Log.w(TAG, "Episodic distillation: no sentences parsed for $conversationId")
-                markAttempted(conversationId)
+                markAttempted(conversationId, messages, distilledAt)
                 return Step.Settled(generated = true)
             }
 
-            sentences.forEach { sentence ->
-                val vector = embeddingEngine.embedDocument(sentence)
-                memoryRepository.addEpisodicMemory(conversationId, sentence, vector)
+            val memories = sentences.map { it to embeddingEngine.embedDocument(it) }
+            // One transaction in the repository: a forget that marked a source message, or ran since the read, discards the
+            // whole run and the chat stays eligible for a later sweep (#2939). A discarded run still used the engine.
+            val stored = memoryRepository.storeDistillation(
+                conversationId = conversationId,
+                sourceMessageIds = messages.map { it.id },
+                forgetEpochAtRead = forgetEpochAtRead,
+                memories = memories,
+                distilledAtMs = distilledAt,
+            )
+            if (!stored) {
+                Log.i(TAG, "Episodic distillation discarded for $conversationId: a forget ran during the run")
+                return Step.Settled(generated = true)
             }
-
-            conversationDao.updateLastDistilledAt(conversationId, System.currentTimeMillis())
             Log.i(TAG, "Episodic distillation complete for $conversationId: ${sentences.size} memories stored")
             return Step.Settled(generated = true)
         } catch (e: CancellationException) {
@@ -378,7 +457,7 @@ $notes
      * pair is split and no text is dropped.
      */
     internal fun splitByCost(line: String, maxTokens: Int): List<String> {
-        val maxUnits = maxTokens * UNITS_PER_TOKEN
+        val maxUnits = maxTokens * TOKEN_UNITS
         val pieces = mutableListOf<String>()
         var start = 0
         var units = 0
@@ -404,7 +483,7 @@ $notes
      * own is split by [splitByCost] first, so no text is dropped.
      */
     internal fun packLines(lines: List<String>, maxTokens: Int): List<String> {
-        val maxUnits = maxTokens * UNITS_PER_TOKEN
+        val maxUnits = maxTokens * TOKEN_UNITS
         val newlineUnits = tokenUnits("\n")
         val groups = mutableListOf<String>()
         val current = StringBuilder()
@@ -534,9 +613,12 @@ $notes
 
     /** One isolated one-shot call, with the engine outcome mapped to a [Reply]. */
     private suspend fun askOnce(conversationId: String, prompt: String, systemPrompt: String): Reply {
+        // Read before and after the call: the engine may be loading before it, or be released after it.
+        if (inferenceEngine.canGetNumbersWrong) checkNumbers = true
         val outcome = withTimeoutOrNull(ONE_SHOT_TIMEOUT_MS) {
             inferenceEngine.generateOnceOutcome(prompt, systemPrompt = systemPrompt, thinkingEnabled = false)
         }
+        if (inferenceEngine.canGetNumbersWrong) checkNumbers = true
         if (outcome == null) {
             // Nothing is dropped: the chat stays eligible, and the run counts toward MAX_FAILED_ATTEMPTS.
             Log.w(TAG, "Episodic distillation call exceeded ${ONE_SHOT_TIMEOUT_MS / 1000}s for $conversationId")
@@ -561,24 +643,35 @@ $notes
      * Records that a finished run produced nothing to store, so the sweep stops retrying this chat (#2499). Only blank or
      * unparseable output reaches here. Busy, not-ready, timed-out and cancelled runs stay eligible.
      */
-    private suspend fun markAttempted(conversationId: String) {
-        conversationDao.updateLastDistilledAt(conversationId, System.currentTimeMillis())
+    private suspend fun markAttempted(conversationId: String, messages: List<MessageEntity>, distilledAt: Long) {
+        // The messages first: if the app dies in between, the chat is only tried again (#1828).
+        messages.map { it.id }.chunked(MARK_CHUNK).forEach { messageDao.markDistilled(it, distilledAt) }
+        conversationDao.updateLastDistilledAt(conversationId, distilledAt)
     }
 
     private fun recordFailure(conversationId: String) {
         failedRuns.merge(conversationId, 1, Int::plus)
     }
 
-    private fun tokenize(text: String): Set<String> =
-        Regex("[A-Za-z][A-Za-z0-9'-]{2,}")
-            .findAll(text.lowercase())
-            .map { it.value.trim('\'', '-') }
-            .filter { it !in STOP_WORDS }
-            .toSet()
+    /** A memory is permanent, so a sentence with a number that the user did not write in [userTurns] is not stored (#3299). */
+    private fun dropUnknownNumbers(sentences: List<String>, userTurns: List<MessageEntity>): List<String> {
+        val known = userTurns.flatMapTo(mutableSetOf()) { SummaryNumbers.inText(it.content) }
+        val kept = sentences.filter { known.containsAll(SummaryNumbers.inText(it)) }
+        if (kept.size < sentences.size) {
+            Log.i(TAG, "Episodic distillation dropped ${sentences.size - kept.size} sentences with a number that is not in the chat")
+        }
+        return kept
+    }
 
-    private fun isGroundedInTranscript(sentence: String, transcriptTokens: Set<String>): Boolean {
+    private fun tokenize(text: String): Set<String> = words(text).filter { it !in STOP_WORDS }.toSet()
+
+    private fun words(text: String): Sequence<String> = WORD.findAll(text.lowercase()).map { it.value.trim('\'', '-') }
+
+    private fun isGroundedInTranscript(sentence: String, transcriptTokens: Set<String>): Boolean =
+        sharesEnough(tokenize(sentence), transcriptTokens)
+
+    private fun sharesEnough(sentenceTokens: Set<String>, transcriptTokens: Set<String>): Boolean {
         if (transcriptTokens.isEmpty()) return false
-        val sentenceTokens = tokenize(sentence)
         if (sentenceTokens.isEmpty()) return false
         val overlap = sentenceTokens.count { it in transcriptTokens }
         val requiredOverlap = maxOf(
@@ -586,5 +679,45 @@ $notes
             kotlin.math.ceil(sentenceTokens.size * 0.3).toInt(),
         )
         return overlap >= requiredOverlap
+    }
+
+    /**
+     * The same check with "partner's" as "partner" and "allergic" as "allergy", for a sentence that fails it word for word (#3307).
+     * Looser words must not let in a wrong version of what the user said. So a message about "my partner" counts only for a sentence
+     * that names the partner, a message with "I don't" counts only for a sentence with a negation, and such a sentence needs a
+     * negation in a message that it shares a word with. After "I don't eat", the "does not" of "does not eat" is no
+     * word to look for. "I don't have any eggs" is no such message, because the user did not say "eat".
+     */
+    private fun isGroundedInOtherForms(sentence: String, saidByUser: List<String>): Boolean {
+        val plain = sentence.replace('\u2019', '\'')
+        val tokens = baseForms(plain)
+        val negated = NEGATION.containsMatchIn(plain)
+        val sources = saidByUser.filter { said ->
+            baseForms(said).any { it in tokens } && (negated || !SAID_NOT.containsMatchIn(said)) &&
+                OWNED.findAll(said).all { owned -> baseForms(owned.groupValues[1]).let { it.isEmpty() || it.any(tokens::contains) } }
+        }
+        val said = sources.flatMapTo(mutableSetOf(), ::baseForms)
+        if (!negated) return sharesEnough(tokens, said)
+        val withoutNot = tokens.filterNotTo(mutableSetOf()) { it in DOES || NEGATION.containsMatchIn(it) }
+        val denied = DENIED.find(plain)?.let { baseForms(it.groupValues[1]) }.orEmpty()
+        val saidSo = sources.any(SAID_NOT::containsMatchIn) && denied.any { it in said }
+        return sources.any(NEGATION::containsMatchIn) &&
+            (sharesEnough(tokens, said) || (saidSo && sharesEnough(withoutNot, said)))
+    }
+
+    private fun baseForms(text: String): Set<String> =
+        words(text).map { word -> word.removeSuffix("'s").let { if (it in CONTRACTED) word else it } }
+            .filter { it.length >= 3 && it !in STOP_WORDS }
+            .map(::baseForm)
+            .toSet()
+
+    /** Plural or third-person "-s", "-ie" and "-ic" endings only. "-ed" and "-ing" stay, to keep the check strict. */
+    private fun baseForm(word: String): String {
+        val single = when {
+            word.length <= 3 || word.endsWith("ss") || word.endsWith("us") || word.endsWith("is") -> word
+            listOf("sses", "shes", "ches", "xes").any(word::endsWith) -> word.dropLast(2)
+            else -> word.removeSuffix("s")
+        }
+        return if ((single.length > 4 && single.endsWith("ie")) || (single.length > 6 && single.endsWith("ic"))) single.dropLast(2) + "y" else single
     }
 }

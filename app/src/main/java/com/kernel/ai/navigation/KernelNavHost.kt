@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Spacer
+import com.kernel.ai.ExternalChatRequest
 import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.memory.entity.FavouriteShortcutEntity
 import com.kernel.ai.core.memory.entity.RecentShortcutEntity
@@ -465,7 +466,8 @@ private fun ChatHandoffCover(pending: Boolean, content: @Composable () -> Unit) 
 
 @Composable
 fun KernelNavHost(
-    initialChatQuery: String? = null,
+    /** #2959: a chat question from outside the app; each delivery has its own serial. */
+    chatRequest: ExternalChatRequest? = null,
     initialQuickActionQuery: String? = null,
     initialQuickActionIsVoice: Boolean = false,
     initialQuickActionHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
@@ -500,10 +502,12 @@ fun KernelNavHost(
     val quickActionHandoffPending = !initialQuickActionQuery.isNullOrBlank() &&
         quickActionSerial != handledQuickActionSerial
 
-    // ADB test harness: navigate to chat from any screen when chat_input extra is delivered
-    LaunchedEffect(initialChatQuery) {
-        if (!initialChatQuery.isNullOrBlank()) {
-            navController.navigate(buildChatRoute(initialQuery = initialChatQuery)) {
+    // ADB test harness and widget/intent: navigate to chat from any screen when chat_input is delivered.
+    // Keyed on the request, not the text, so the same question sent twice opens two chats (#2959).
+    LaunchedEffect(chatRequest) {
+        val request = chatRequest ?: return@LaunchedEffect
+        if (request.query.isNotBlank()) {
+            navController.navigate(buildChatRoute(initialQuery = request.query)) {
                 popUpTo(ROUTE_LIST)
             }
         }

@@ -11,11 +11,11 @@ User input → Tier 2: QuickIntentRouter (regex + MiniLM, <5ms)
 
 |Model|Role|Loading|
 |---|---|---|
-|Gemma-4 E-4B / E-2B|Reasoning + tool calling (~3.4GB), thinking mode|Eager, E-4B first|
+|Gemma-4 E-4B / E-2B|Reasoning + tool calling (~2.5GB E-2B, ~3.5GB E-4B), thinking mode|Eager, E-4B first|
 |Arctic Embed M v1.5|768-dim RAG embeddings, sqlite-vec cosine indexes|Lazy on first RAG query|
 |all-MiniLM-L6-v2 int8|Zero-shot intent classifier|Lazy, null fallback|
 
-Backend fallback: NPU → GPU (Adreno 740) → CPU. Room is the canonical memory store. Short-term memory is the LiteRT KV cache. When it nears the window, the chat resets it and replays the fixed prompt plus the most recent turns that fit (a sliding window). The main trigger is a projected 75% of the window. Older turns stay in Room. RAG can surface them, but same-chat recall is weak today (#2875).
+Backend fallback: NPU → GPU (Adreno 740) → CPU. Room is the canonical memory store. Short-term memory is the LiteRT KV cache. When it nears the window, the chat resets it and replays the fixed prompt plus the most recent turns that fit (a sliding window). The main trigger is a projected 75% of the window. Older turns stay in Room, and same-chat search can bring back relevant ones (#2875). Exact recall is not guaranteed.
 
 Modules: `settings.gradle.kts` is the list; `.docs/agents/repo-map.md` says what each holds.
 
@@ -27,7 +27,7 @@ Modules: `settings.gradle.kts` is the list; `.docs/agents/repo-map.md` says what
 - FunctionGemma-270M is deprecated: do not load it at startup or wire new features to it.
 - `tryExecuteToolCall()`: an unknown skill or malformed JSON falls back to plain text, never a crash.
 - `safeTokenCount()` nudges powers-of-2 token counts down ~2.4% (Adreno reshape buffer bug); route token counts through it.
-- Context: history is trimmed only by the chat's reset paths: the projected-75% proactive reset, the turn-count cap, the tool-turn and pre-send fit checks, and overflow recovery. Each replays the fixed prompt plus the most recent turns that fit the `ContextWindowManager` budget. Dropped turns stay in Room and are not reliably recalled (#2875). Don't add other trimming paths. Compaction design: #1594.
+- Context: history is trimmed only by the chat's reset paths: the projected-75% proactive reset, the turn-count cap, the tool-turn and pre-send fit checks, and overflow recovery. Each replays the fixed prompt plus the most recent turns that fit the `ContextWindowManager` budget. Dropped turns stay in Room, and same-chat search can bring them back (#2875). Exact recall is not guaranteed. Don't add other trimming paths. Summarising older turns inside a long chat (compaction) was considered and dropped (#1594); unlimited chat length is not a goal. Episodic memories made from closed chats are separate and stay.
 - SMS and email go through user-mediated `ACTION_SENDTO` with `smsto:`/`mailto:` URIs, never silent sends or generic share Intents.
 - Wasm is deferred (ADR-0018). When it lands, capabilities come only from Kotlin host bridge functions; no generic `fetch()`.
 - Regex must be Android ICU-compatible: JVM unit tests pass on syntax that crashes on device (#1968). See `.docs/agents/validation.md`.
@@ -62,7 +62,9 @@ Usage is limited. Follow these on every Jandal session and worker.
 - Small review fixes: the coordinator checks them against the diff and merges without a re-review. Big fixes get another Opus round.
 - Medium and high risk keep follow-up rounds as needed. High risk: router, inference and model loading, permissions, anything that changes data or sends messages, release and signing.
 - If unsure of the tier, pick the higher one and say so in the PR body.
-- Merge: a clean independent review plus green CI, then squash-merge (promotion and merge-back PRs: merge commit, see runbook Branches). No approval comment needed. Voice PRs also need listening or device evidence. Report merges to the owner.
+- Merge: a clean independent review plus green CI, then squash-merge (promotion, merge-back and batch PRs: merge commit, see runbook Branches). No approval comment needed. Phone-tested PRs merge in batches, see below. Voice PRs also need listening or device evidence. Report merges to the owner.
+- Phone tests run per batch, not per PR (owner decision, 24 Dec 2026): combine 10 to 15 reviewed changes that are not really risky in one test app, run one set of checks, merge them together. A really risky change is tested and merged by itself. Rules: "Batch testing" in `.docs/agents/risk-based-evidence-policy.md`.
+- Clear the phone-test queue first: when more than about 15 reviewed PRs wait for a phone, start no new features. Safety fixes and work already under way go on. (Agent default; the owner may change it.)
 
 ## Branches, commits, PRs
 

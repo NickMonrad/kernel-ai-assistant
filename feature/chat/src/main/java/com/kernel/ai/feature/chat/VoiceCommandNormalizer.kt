@@ -19,11 +19,11 @@ internal object VoiceCommandNormalizer {
             )
         )
         if (normalized != original) {
-            log("normalized voice command \"$original\" -> \"$normalized\"")
+            log("normalized voice command (len=${original.length}) -> len=${normalized.length}")
         }
         val normalizedListCommand = normalizeListVoiceMishears(normalized)
         if (normalizedListCommand != normalized) {
-            log("normalized list voice command \"$normalized\" -> \"$normalizedListCommand\"")
+            log("normalized list voice command (len=${normalized.length}) -> len=${normalizedListCommand.length}")
         }
         val listEllipsisMatch = VOICE_ADD_TO_LIST_WITHOUT_VERB.matchEntire(normalizedListCommand)
         if (listEllipsisMatch != null) {

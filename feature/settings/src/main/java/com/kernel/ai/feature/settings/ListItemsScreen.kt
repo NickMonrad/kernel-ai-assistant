@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -29,6 +30,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
@@ -110,6 +114,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.Alignment
@@ -2388,7 +2396,8 @@ internal fun ItemDetailsSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var text by remember(item.id) { mutableStateOf(item.text) }
-    var description by remember(item.id) { mutableStateOf(item.description) }
+    val descriptionState = remember(item.id) { TextFieldState(item.description) }
+    val description by remember(descriptionState) { derivedStateOf { descriptionState.text.toString() } }
     var dueAt by remember(item.id) { mutableStateOf(item.dueAt) }
     var isFavourite by remember(item.id) { mutableStateOf(item.isFavourite) }
     var notificationTime by remember(item.id) { mutableStateOf(item.notificationTime) }
@@ -2396,6 +2405,8 @@ internal fun ItemDetailsSheet(
     var descriptionFocused by remember { mutableStateOf(false) }
     var doneExpanded by remember(item.id) { mutableStateOf(true) }
     val descriptionUrls = remember(description) { findListItemUrls(description) }
+    val bodyScrollState = rememberScrollState()
+    val bodyOverscroll = remember(bodyScrollState) { ConsumeBodyOverscroll(bodyScrollState) }
     val openSubItems = subItems.filterNot { it.checked }
     val doneSubItems = subItems.filter { it.checked }
     val showSubItems = canAddSubItem || subItems.isNotEmpty()
@@ -2415,7 +2426,7 @@ internal fun ItemDetailsSheet(
         !quick.hintRetired && !hintDismissedHere
     fun draft(): ListItemEntity = item.copy(
         text = text,
-        description = description,
+        description = descriptionState.text.toString(),
         dueAt = dueAt,
         isFavourite = isFavourite,
         notificationTime = if (notifyEnabled) notificationTime else null,
@@ -2423,7 +2434,7 @@ internal fun ItemDetailsSheet(
 
     fun resetForNextItem(added: Int) {
         text = ""
-        description = ""
+        descriptionState.setTextAndPlaceCursorAtEnd("")
         dueAt = null
         notificationTime = null
         notifyEnabled = false
@@ -2509,7 +2520,9 @@ internal fun ItemDetailsSheet(
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
+                    // Leftover swipes at the body's ends stop here, so they cannot drag or dismiss the sheet (#2932).
+                    .nestedScroll(bodyOverscroll)
+                    .verticalScroll(bodyScrollState),
             ) {
                 OutlinedTextField(
                     value = text,
@@ -2682,16 +2695,19 @@ internal fun ItemDetailsSheet(
                 // Description collapses to one line until focused or filled.
                 Spacer(modifier = Modifier.height(12.dp))
                 val descriptionExpanded = descriptionFocused || description.isNotEmpty()
+                // No inner scroll: a capped field would hand leftover swipes to the sheet (#2932).
+                // The enclosing column scrolls the whole text instead.
                 OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
+                    state = descriptionState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .onFocusChanged { descriptionFocused = it.isFocused }
                         .testTag("list_item_details_description"),
                     placeholder = { Text("Add a description") },
-                    minLines = if (descriptionExpanded) 3 else 1,
-                    maxLines = 8,
+                    lineLimits = TextFieldLineLimits.MultiLine(
+                        minHeightInLines = if (descriptionExpanded) 3 else 1,
+                        maxHeightInLines = Int.MAX_VALUE,
+                    ),
                 )
                 DescriptionUrlActions(
                     urls = descriptionUrls,
@@ -3001,4 +3017,16 @@ private fun QuickEntryCounter(added: Int, descriptionFocused: Boolean) {
                 }
         )
     }
+}
+
+/**
+ * Keeps leftover swipes at a scrolled body's ends from reaching the ModalBottomSheet, whose drag would close it and lose
+ * unsaved edits (#2932). A body that fits (no scroll range) consumes nothing, so dragging it still closes the sheet.
+ */
+private class ConsumeBodyOverscroll(private val scrollState: ScrollState) : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        if (source == NestedScrollSource.UserInput && scrollState.maxValue > 0) available else Offset.Zero
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        if (scrollState.maxValue > 0) available else Velocity.Zero
 }

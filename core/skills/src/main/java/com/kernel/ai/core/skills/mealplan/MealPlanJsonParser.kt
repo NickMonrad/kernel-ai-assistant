@@ -53,8 +53,8 @@ class MealPlanJsonParser @Inject constructor() {
             val item = daysArray.getJSONObject(index)
             MealPlanDraftDay(
                 dayIndex = item.optInt("day_index", -1),
-                title = normalizeKiwiWording(item.optString("title").trim()),
-                summary = normalizeKiwiWording(item.optString("summary").trim()).takeIf { it.isNotBlank() },
+                title = normalizeKiwiWording(item.optNullableString("title").orEmpty()),
+                summary = item.optNullableString("summary")?.let(::normalizeKiwiWording),
                 proteinTags = jsonArrayToStrings(item.optJSONArray("protein_tags")),
             )
         }
@@ -69,7 +69,7 @@ class MealPlanJsonParser @Inject constructor() {
     }
     fun parseRecipeDraft(raw: String, expectedServings: Int): RecipeDraft {
         val obj = parseRootObject(raw)
-        val title = normalizeKiwiWording(obj.optString("title").trim())
+        val title = normalizeKiwiWording(obj.optNullableString("title").orEmpty())
         if (title.isBlank()) {
             throw MealPlanValidationException("Recipe JSON must include a non-blank title.")
         }
@@ -88,7 +88,7 @@ class MealPlanJsonParser @Inject constructor() {
         val ingredients = List(ingredientsArray.length()) { index ->
             when (val item = ingredientsArray.get(index)) {
                 is JSONObject -> {
-                    val originalText = normalizeKiwiWording(item.optString("original_text").trim())
+                    val originalText = normalizeKiwiWording(item.optNullableString("original_text").orEmpty())
                     if (originalText.isBlank()) {
                         throw MealPlanValidationException("Each ingredient must include original_text.")
                     }
@@ -125,7 +125,7 @@ class MealPlanJsonParser @Inject constructor() {
             when (val item = methodArray.get(index)) {
                 is JSONObject -> {
                     val number = item.optInt("step_number", index + 1)
-                    val text = normalizeKiwiWording(item.optString("text").trim())
+                    val text = normalizeKiwiWording(item.optNullableString("text").orEmpty())
                     if (text.isBlank()) {
                         throw MealPlanValidationException("Each method step must include text.")
                     }
@@ -178,7 +178,7 @@ class MealPlanJsonParser @Inject constructor() {
     private fun jsonArrayToStrings(array: JSONArray?): List<String> {
         if (array == null) return emptyList()
         return List(array.length()) { index -> array.optString(index).trim() }
-            .filter { it.isNotBlank() }
+            .filter { it.isNotBlank() && it != "null" }
     }
 
     private fun JSONObject.optNullableString(key: String): String? =

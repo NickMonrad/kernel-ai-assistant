@@ -2,6 +2,8 @@ package com.kernel.ai.core.memory.repository
 
 import com.kernel.ai.core.memory.dao.UserProfileDao
 import com.kernel.ai.core.memory.entity.UserProfileEntity
+import com.kernel.ai.core.memory.profile.ProfileRemovals
+import com.kernel.ai.core.memory.profile.ProfileText
 import com.kernel.ai.core.memory.profile.UserProfileExtractionUseCase
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import io.mockk.coEvery
@@ -12,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -30,6 +33,7 @@ class UserProfileRepositoryTest {
 
     @BeforeEach
     fun setUp() {
+        every { extractionUseCase.isSkippedForPrecision } returns false
         val entityFlow = MutableStateFlow<UserProfileEntity?>(null)
 
         every { dao.observe() } returns entityFlow
@@ -117,5 +121,117 @@ class UserProfileRepositoryTest {
         repository.save(longText)
 
         assertEquals(2000, lastUpserted?.profileText?.length)
+    }
+
+    @Test
+    fun `a stored name null is no name and the rest of the structure stays`() = runTest {
+        coEvery { dao.get() } returns
+            UserProfileEntity(profileText = "I like jazz.", updatedAt = 1L, structuredJson = """{"name":"null","context":["I like jazz"]}""")
+        assertNull(repository.getName())
+        assertEquals(UserProfileYaml(context = listOf("I like jazz")), repository.getStructured())
+    }
+
+    @Test
+    fun `a stored structure with no value left is read from the text again`() = runTest {
+        coEvery { dao.get() } returns
+            UserProfileEntity(profileText = "My name is Tama.", updatedAt = 1L, structuredJson = """{"name":"null"}""")
+        assertNull(repository.getStructured())
+        assertEquals("Tama", repository.getStructuredOrParsed().name)
+    }
+
+    @Test
+    fun `a typed word for no name is no name`() = runTest {
+        for (text in listOf("Name: Unknown", "Name: None", "My name is Null.")) {
+            coEvery { dao.get() } returns UserProfileEntity(profileText = text, updatedAt = 1L)
+            assertNull(repository.getName(), text)
+        }
+    }
+
+    @Test
+    fun `a save that was running during a forget does not put the fact back`() = runTest {
+        coEvery { extractionUseCase.extract(any()) } coAnswers {
+            ProfileRemovals.add(ProfileText.sentences("I like tea. I like jazz.").take(1))
+            UserProfileYaml(rules = listOf("I like tea", "I like jazz"))
+        }
+
+        repository.save("I like tea. I like jazz.")
+
+        assertEquals("I like jazz.", lastUpserted?.profileText)
+        assertEquals(listOf("I like jazz"), repository.getStructured()?.rules)
+
+        // A later save is the user's own new text.
+        coEvery { extractionUseCase.extract(any()) } returns null
+        repository.save("I like tea.")
+        assertEquals("I like tea.", lastUpserted?.profileText)
+    }
+
+    /** #3299: what [UserProfileExtractionUseCase] does while the model runs at default precision. */
+    private fun modelIsAtDefaultPrecision(isTrue: Boolean, copy: UserProfileYaml? = null) {
+        every { extractionUseCase.isSkippedForPrecision } returns isTrue
+        coEvery { extractionUseCase.extract(any()) } returns copy
+    }
+
+    @Test
+    fun `at default precision the text is kept word for word, with no structure, and the name is still found`() = runTest {
+        modelIsAtDefaultPrecision(true)
+        val names = mapOf(
+            "I'm 42, my kids are 7 and 9" to null,
+            "My name is Sam and my kids are 7 and 9." to "Sam",
+            "I'm Sam, a nurse in Hamilton, and I'm allergic to nuts." to "Sam",
+        )
+        for ((text, name) in names) {
+            repository.saveRaw(text)
+            assertNull(repository.getStructured(), text)
+            repository.save(text)
+            assertEquals(text, repository.get())
+            assertNull(repository.getStructured(), text)
+            assertEquals(name, repository.getName(), text)
+        }
+    }
+
+    @Test
+    fun `a long profile at default precision keeps its first characters up to the limit`() = runTest {
+        modelIsAtDefaultPrecision(true)
+        val text = "My name is Sam and my kids are 7 and 9. " + "I like jazz and long walks. ".repeat(100)
+
+        repository.save(text)
+
+        assertEquals(text.take(repository.maxLength), repository.get())
+        assertNull(repository.getStructured())
+        assertEquals("Sam", repository.getName())
+    }
+
+    @Test
+    fun `saving again at default precision drops the old structure, and a later exact save makes a new one`() = runTest {
+        val old = UserProfileYaml(name = "Sam", facts = listOf("kids are 7 and 9"))
+        modelIsAtDefaultPrecision(false, old)
+        repository.save("My name is Sam and my kids are 7 and 9.")
+        assertEquals(old, repository.getStructured())
+
+        // The raw save alone: the caller can be cancelled before the full save ends.
+        val newText = "My name is Sam and my kids are 8 and 10."
+        modelIsAtDefaultPrecision(true)
+        repository.saveRaw(newText)
+        assertNull(repository.getStructured())
+        repository.save(newText)
+        assertNull(repository.getStructured())
+        assertEquals(newText, repository.get())
+
+        val new = UserProfileYaml(name = "Sam", facts = listOf("kids are 8 and 10"))
+        modelIsAtDefaultPrecision(false, new)
+        repository.save(newText)
+        assertEquals(new, repository.getStructured())
+    }
+
+    @Test
+    fun `a forget during a save at default precision leaves the rest of the text and no structure`() = runTest {
+        modelIsAtDefaultPrecision(true)
+        coEvery { extractionUseCase.extract(any()) } coAnswers {
+            ProfileRemovals.add(ProfileText.sentences("I like tea. I like jazz.").take(1))
+            null
+        }
+        repository.save("I like tea. I like jazz.")
+        assertEquals("I like jazz.", repository.get())
+        assertNull(repository.getStructured())
     }
 }

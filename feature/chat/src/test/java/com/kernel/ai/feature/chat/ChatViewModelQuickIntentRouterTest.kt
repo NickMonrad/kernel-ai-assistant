@@ -708,14 +708,14 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
         assertTrue(engineReady.value)
         coVerify(exactly = 0) { userProfileRepository.get() }
         coVerify(exactly = 0) { conversationRepository.getMessagesOnce(any()) }
-        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any()) }
+        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) {
             mealPlanSessionRepository.hasActiveSessionForConversation(any())
         }
         coVerify(exactly = 0) { ragRepository.indexMessage(any(), any(), any()) }
         coVerify(exactly = 0) { conversationRepository.renameConversation(any(), any()) }
         coVerify(exactly = 0) {
-            conversationRepository.addMessage(any(), any(), any(), any(), any())
+            conversationRepository.addMessage(any(), any(), any(), any(), any(), any())
         }
 
         val safeSystemPrompt = systemPrompts.last()
@@ -730,7 +730,7 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
         assertTrue(chatText.contains("12:00"))
         viewModelStore.clear()
         coVerify(exactly = 0) {
-            conversationRepository.addMessage(any(), any(), any(), any(), any())
+            conversationRepository.addMessage(any(), any(), any(), any(), any(), any())
         }
         coVerify(exactly = 0) { mealPlanSessionRepository.hasAnySessionForConversation(any()) }
         coVerify(exactly = 0) { episodicDistillationUseCase.distil(any(), any()) }
@@ -926,7 +926,8 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
             val prompt = prompts.first()
             assertTrue(prompt.contains("turn the heater up a bit"), prompt)
             assertTrue(prompt.contains("[System: Added 'stop the timer' to your to-do list]"), prompt)
-            assertTrue(prompt.contains(nonToolTurnInstruction()), prompt)
+            // #2879: the non-tool instruction now lives in the system prompt, not in each turn.
+            assertFalse(prompt.contains(com.kernel.ai.core.inference.NON_TOOL_TURN_INSTRUCTION), prompt)
             assertFalse(prompt.contains("remember to stop the timer"), prompt)
             coVerify {
                 kernelAIToolSet.withFramedTurnGate<Any?>(match { it != null && it.framedIntents == setOf("cancel_timer") }, any())
@@ -1004,7 +1005,7 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
             assertTrue(prompts.size >= 2, "Expected a blank first pass and a retry, got ${prompts.size}")
             val retry = prompts[1]
             assertTrue(retry.contains("turn the heater up a bit"), retry)
-            assertTrue(retry.contains("[System: ${nonToolTurnInstruction()}]"), retry)
+            assertFalse(retry.contains(com.kernel.ai.core.inference.NON_TOOL_TURN_INSTRUCTION), retry)
             assertFalse(retry.contains("remember to stop the timer"), retry)
         }
 
@@ -1036,9 +1037,9 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
             advanceUntilIdle()
 
             coVerify(exactly = 0) { skillRegistry.get("run_intent") }
-            coVerify(exactly = 0) { skillExecutor.execute(any(), any()) }
+            coVerify(exactly = 0) { skillExecutor.execute(any(), any(), any()) }
             // A later title call may carry the raw text, so take the framed turn's own prompt.
-            val framedPrompt = prompts.last { it.contains(nonToolTurnInstruction()) }
+            val framedPrompt = prompts.last { it.contains("turn the heater up a bit") }
             assertTrue(framedPrompt.contains("turn the heater up a bit"), framedPrompt)
             assertFalse(framedPrompt.contains("add it to my shopping list"), framedPrompt)
         }
@@ -1151,10 +1152,10 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
         advanceUntilIdle()
 
         coVerify(atLeast = 1) {
-            ragRepository.getRelevantContext(query = FramedTurnGate.handOffText(framedFallThrough), conversationId = any(), maxTokens = any())
+            ragRepository.getRelevantContext(query = FramedTurnGate.handOffText(framedFallThrough), conversationId = any(), excludeMessageIds = any(), maxTokens = any())
         }
         coVerify(exactly = 0) {
-            ragRepository.getRelevantContext(query = framedInput, conversationId = any(), maxTokens = any())
+            ragRepository.getRelevantContext(query = framedInput, conversationId = any(), excludeMessageIds = any(), maxTokens = any())
         }
     }
 

@@ -90,6 +90,36 @@ internal object ToolCallExtractor {
         return null
     }
 
+    /** A text-form save_memory call: what it saves, and where the call is in the reply (#2956). */
+    data class SaveMemoryCall(val content: String, val range: IntRange)
+
+    /** The first tool call in [text] when it is a save_memory call, in either format, or null. */
+    fun saveMemoryCall(text: String): SaveMemoryCall? {
+        val native = extractNativeToolCall(text)
+        val json = native ?: extractToolCallJson(text) ?: return null
+        val call = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return null
+        if (call.optString("name") != "save_memory") return null
+        val content = call.optJSONObject("arguments")?.optString("content").orEmpty()
+        val start = if (native != null) text.indexOf("<|tool_call>") else text.indexOf(json)
+        val end = if (native != null) text.indexOf("<tool_call|>", start) + "<tool_call|>".length else start + json.length
+        return SaveMemoryCall(content, start until end)
+    }
+
+    /** [text] without its first tool call, in either format: the model's words to the user (#3167). */
+    fun withoutCall(text: String): String {
+        val native = extractNativeToolCall(text) != null
+        val json = if (native) null else extractToolCallJson(text) ?: return text
+        val start = if (json == null) text.indexOf("<|tool_call>") else text.indexOf(json)
+        val end = if (json == null) text.indexOf("<tool_call|>", start) + "<tool_call|>".length else start + json.length
+        return text.removeRange(start, end).replace(EMPTY_FENCE_RE, "").trim()
+    }
+
+    /** The intent of the run_intent call [json], or null for another tool. */
+    fun intentName(json: String): String? =
+        runCatching { org.json.JSONObject(json).optJSONObject("arguments")?.optString("intent_name") }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    private val EMPTY_FENCE_RE = Regex("```(?:json)?\\s*```")
+
     /** Converts camelCase to snake_case for mapping native tool names to SkillRegistry names. */
     fun camelToSnake(name: String): String =
         name.replace(Regex("([A-Z])")) { "_${it.value.lowercase()}" }.trimStart('_')

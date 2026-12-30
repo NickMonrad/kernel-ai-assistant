@@ -25,10 +25,12 @@ import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.natives.ForgetAsk
 import com.kernel.ai.core.skills.natives.ForgetMemoryCandidate
 import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
+import com.kernel.ai.core.skills.natives.ForgetPlan
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
@@ -178,9 +180,10 @@ class ChatViewModelLockedActionTest {
             intentCalls += call.arguments
             return when (call.arguments["intent_name"]) {
                 "forget_memory" -> {
-                    val matches = ForgetMemoryMatcher.matches(call.arguments["query"].orEmpty(), memories)
-                    forgetPending.offer(matches)
-                    SkillResult.DirectReply(if (matches.isEmpty()) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.question(matches))
+                    val matches = ForgetMemoryMatcher.coreMatches(call.arguments["query"].orEmpty(), memories, setOf("nick"))
+                    val ask = ForgetAsk(ForgetPlan(call.arguments["query"].orEmpty(), memories = matches))
+                    forgetPending.offer(ask)
+                    SkillResult.DirectReply(if (matches.isEmpty()) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.question(ask))
                 }
                 "confirm_forget_memory" -> {
                     val ids = call.arguments[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").filter { it.isNotEmpty() }
@@ -188,9 +191,14 @@ class ChatViewModelLockedActionTest {
                         ForgetMemoryPending.Hold.Expired -> SkillResult.DirectReply(ForgetMemoryReplies.EXPIRED)
                         ForgetMemoryPending.Hold.None -> SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
                         is ForgetMemoryPending.Hold.Held -> {
-                            val chosen = ForgetMemoryMatcher.selection(hold.candidates, call.arguments[ForgetMemoryPending.PARAM_CHOICE])
+                            val choice = call.arguments[ForgetMemoryPending.PARAM_CHOICE]
+                            val chosen = if (choice == null) {
+                                hold.ask.offered.takeUnless { hold.ask.mustChoose }
+                            } else {
+                                ForgetMemoryMatcher.selection(hold.ask.offered, choice)
+                            }
                             if (chosen == null) {
-                                SkillResult.DirectReply(ForgetMemoryReplies.question(hold.candidates))
+                                SkillResult.DirectReply(ForgetMemoryReplies.question(hold.ask))
                             } else {
                                 forgetPending.clear()
                                 deletedIds += chosen.map { it.id }
@@ -220,6 +228,11 @@ class ChatViewModelLockedActionTest {
         // Thinking-off sends (#2419) share the scripted generate() queue.
         every { inferenceEngine.generateWithoutThinking(any(), any(), any()) } answers {
             val traceId = secondArg<String?>()
+            if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
+        }
+        // Capped passes (#2884) share the scripted queue with generate(), as the thinking-off sends do.
+        every { inferenceEngine.generateWithThinkingBudget(any(), any(), any()) } answers {
+            val traceId = thirdArg<String?>()
             if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
         }
         Dispatchers.setMain(dispatcher)
@@ -252,7 +265,7 @@ class ChatViewModelLockedActionTest {
             ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L)
         }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returns "msg"
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returns "msg"
         every { conversationRepository.observeConversationById(any()) } answers {
             flowOf(ConversationEntity(id = firstArg(), title = null, createdAt = 1L, updatedAt = 1L))
         }
@@ -357,6 +370,7 @@ class ChatViewModelLockedActionTest {
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = offers,
         forgetMemoryPending = forgetPending,
+            savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
     )
 
     /** Sends [text] and lets the ViewModel's coroutine run to its next suspension (no virtual time). */
@@ -465,7 +479,7 @@ class ChatViewModelLockedActionTest {
     fun `locked with the setting OFF, RAG context does not reach the prompt`() = runTest(dispatcher) {
         optInNow = false
         prompts.clear()
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "SECRET_RAG_FACT"
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "SECRET_RAG_FACT"
         scriptModel("Hi.")
         val vm = createViewModel()
         advanceUntilIdle()
@@ -473,7 +487,7 @@ class ChatViewModelLockedActionTest {
         send(vm, "tell me a short fact about Rome")
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any()) }
+        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) }
         assertTrue(prompts.isNotEmpty(), "the model should still run for an ordinary question")
         assertFalse(prompts.any { it.contains("SECRET_RAG_FACT") })
     }
@@ -482,7 +496,7 @@ class ChatViewModelLockedActionTest {
     fun `locked with the setting ON, RAG context does reach the prompt (control)`() = runTest(dispatcher) {
         optInNow = true
         prompts.clear()
-        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns "SECRET_RAG_FACT"
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "SECRET_RAG_FACT"
         scriptModel("Hi.")
         val vm = createViewModel()
         advanceUntilIdle()
@@ -849,7 +863,7 @@ class ChatViewModelLockedActionTest {
             assertTrue(text.contains(LockedActionReplies.CANCELLED), text)
             assertTrue(prompts.isEmpty(), "a held no must not reach the model")
             assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
-            coVerify { conversationRepository.addMessage("conv-hold", "assistant", LockedActionReplies.CANCELLED, any(), any()) }
+            coVerify { conversationRepository.addMessage("conv-hold", "assistant", LockedActionReplies.CANCELLED, any(), any(), any()) }
         }
 
     @Test
@@ -892,6 +906,20 @@ class ChatViewModelLockedActionTest {
         coVerify { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == LockedActionReplies.CANCELLED }) }
         assertFalse(LockedActionGate.isHeldIn("conv-hold"))
         assertTrue(intentCalls.none { it["intent_name"] == "remove_important_date" })
+    }
+
+    @Test
+    fun `locked, a refused spoken question opens no answer mic and still runs the lapse (#2372)`() = runTest(dispatcher) {
+        var micOpens = 0
+        LockedActionGate.install(locked = { lockedNow }, optIn = { optInNow }, openAnswerMic = { micOpens++; true })
+        val vm = askedInHandoffChat()
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingRefused)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        assertEquals(0, micOpens, "a question that was never heard opens no mic")
+        assertTrue(vm.getConversationAsText().contains(LockedActionReplies.CANCELLED), vm.getConversationAsText())
     }
 
     /** #2837: a silent capture on the chat mic, the error the chat mic emits when nothing was heard. */
