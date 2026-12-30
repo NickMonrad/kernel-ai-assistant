@@ -1,6 +1,6 @@
 # Jandal AI roadmap
 
-> **Last updated:** 2026-12-29
+> **Last updated:** 2026-12-30
 
 This page says what we plan to build next, in what order, and what is already done. Got an idea? [Open an issue](https://github.com/NickMonrad/kernel-ai-assistant/issues/new).
 
@@ -168,6 +168,18 @@ The rest of the build:
 
 **Depends on:** the permission question from Build 22 and the overnight work from Build 17. Android limits what an app may do in the background. Delayed actions don't need the model, so they can ship even if schedules slip.
 
+## Build 23.5 — your own skills
+
+[Milestone](https://github.com/NickMonrad/kernel-ai-assistant/milestone/37)
+
+> “I can teach Jandal something new.”
+
+- Teach Jandal a skill by describing it in plain words, then change it, turn it off or delete it ([#177](https://github.com/NickMonrad/kernel-ai-assistant/issues/177)).
+- Connect outside tools through MCP ([#944](https://github.com/NickMonrad/kernel-ai-assistant/issues/944)).
+- **Under the hood:** compare the ways to extend Jandal first, and what each is allowed to do ([#2244](https://github.com/NickMonrad/kernel-ai-assistant/issues/2244)).
+
+**Depends on:** the permission question from Build 22, and the Home Assistant work in Build 23, which uses MCP first. A skill can only use what Jandal can already do. There is no skill store, and other people's code doesn't run in Jandal ([ADR-0018](adr/0018-extension-strategy.md)).
+
 ## Build 24 — private and secure
 
 [Milestone](https://github.com/NickMonrad/kernel-ai-assistant/milestone/33)
@@ -217,13 +229,13 @@ Both trials end in a decision, not a feature.
 
 We want these, but they have no build and no order. They sit in the [Tech Debt & Research](https://github.com/NickMonrad/kernel-ai-assistant/milestone/8) milestone.
 
-- **Email and other services:** read your email ([#1812](https://github.com/NickMonrad/kernel-ai-assistant/issues/1812)), a daily summary of important email ([#1835](https://github.com/NickMonrad/kernel-ai-assistant/issues/1835)), other messaging apps ([#638](https://github.com/NickMonrad/kernel-ai-assistant/issues/638)), notes sync with Nextcloud ([#1552](https://github.com/NickMonrad/kernel-ai-assistant/issues/1552)), and outside tools through MCP ([#944](https://github.com/NickMonrad/kernel-ai-assistant/issues/944), [#2244](https://github.com/NickMonrad/kernel-ai-assistant/issues/2244)).
+- **Email and other services:** read your email ([#1812](https://github.com/NickMonrad/kernel-ai-assistant/issues/1812)), a daily summary of important email ([#1835](https://github.com/NickMonrad/kernel-ai-assistant/issues/1835)), other messaging apps ([#638](https://github.com/NickMonrad/kernel-ai-assistant/issues/638)), and notes sync with Nextcloud ([#1552](https://github.com/NickMonrad/kernel-ai-assistant/issues/1552)).
 - **Talking more naturally:** driving mode and Android Auto ([#1759](https://github.com/NickMonrad/kernel-ai-assistant/issues/1759)), interrupting Jandal ([#1381](https://github.com/NickMonrad/kernel-ai-assistant/issues/1381), [#1874](https://github.com/NickMonrad/kernel-ai-assistant/issues/1874)), teaching it your words ([#1862](https://github.com/NickMonrad/kernel-ai-assistant/issues/1862)), live conversation ([#64](https://github.com/NickMonrad/kernel-ai-assistant/issues/64)), and Hey Jandal with the screen off or the phone locked ([#1027](https://github.com/NickMonrad/kernel-ai-assistant/issues/1027), [#2098](https://github.com/NickMonrad/kernel-ai-assistant/issues/2098), [#1003](https://github.com/NickMonrad/kernel-ai-assistant/issues/1003)).
 - **Pictures and media:** making and editing pictures on your own computer ([#3280](https://github.com/NickMonrad/kernel-ai-assistant/issues/3280)), podcasts ([#587](https://github.com/NickMonrad/kernel-ai-assistant/issues/587)), and Plex if it can work ([#594](https://github.com/NickMonrad/kernel-ai-assistant/issues/594)).
 - **More voices:** Scylla's Band ([#2050](https://github.com/NickMonrad/kernel-ai-assistant/issues/2050)), LinnetTTS ([#2103](https://github.com/NickMonrad/kernel-ai-assistant/issues/2103)), a smaller Kokoro ([#2105](https://github.com/NickMonrad/kernel-ai-assistant/issues/2105)), newer Piper voices ([#2019](https://github.com/NickMonrad/kernel-ai-assistant/issues/2019)), voice cloning ([#1556](https://github.com/NickMonrad/kernel-ai-assistant/issues/1556)), and real te reo Māori pronunciation ([#2277](https://github.com/NickMonrad/kernel-ai-assistant/issues/2277)).
 - **Small extras:** full-screen list reminders ([#1328](https://github.com/NickMonrad/kernel-ai-assistant/issues/1328)), time zones for a future time ([#1515](https://github.com/NickMonrad/kernel-ai-assistant/issues/1515)), reminders at a place ([#1520](https://github.com/NickMonrad/kernel-ai-assistant/issues/1520)), birthdays in your calendar ([#2649](https://github.com/NickMonrad/kernel-ai-assistant/issues/2649)), unit converter improvements ([#860](https://github.com/NickMonrad/kernel-ai-assistant/issues/860), [#866](https://github.com/NickMonrad/kernel-ai-assistant/issues/866)), learning something new ([#949](https://github.com/NickMonrad/kernel-ai-assistant/issues/949)), progress during a long task ([#1247](https://github.com/NickMonrad/kernel-ai-assistant/issues/1247)), nicer result cards ([#1249](https://github.com/NickMonrad/kernel-ai-assistant/issues/1249)), a better thinking bubble ([#964](https://github.com/NickMonrad/kernel-ai-assistant/issues/964)), saved documents ([#235](https://github.com/NickMonrad/kernel-ai-assistant/issues/235)), and reusing an earlier answer when you ask much the same question ([#49](https://github.com/NickMonrad/kernel-ai-assistant/issues/49)).
 - **Smaller models:** a chat model of about 0.6B for small phones, once a good one exists ([#699](https://github.com/NickMonrad/kernel-ai-assistant/issues/699)), and LFM3 on another engine ([#1755](https://github.com/NickMonrad/kernel-ai-assistant/issues/1755)).
-- **Skill store:** a store ([#29](https://github.com/NickMonrad/kernel-ai-assistant/issues/29)), making your own skill ([#177](https://github.com/NickMonrad/kernel-ai-assistant/issues/177)), and the whole plan ([#706](https://github.com/NickMonrad/kernel-ai-assistant/issues/706)). Running other people's code in a Wasm sandbox is deferred. See [ADR-0018](adr/0018-extension-strategy.md).
+- **Skill store:** a store ([#29](https://github.com/NickMonrad/kernel-ai-assistant/issues/29)) and the whole plan ([#706](https://github.com/NickMonrad/kernel-ai-assistant/issues/706)). Making your own skill is in Build 23.5. Running other people's code in a Wasm sandbox is deferred. See [ADR-0018](adr/0018-extension-strategy.md).
 
 ## Not planned
 
