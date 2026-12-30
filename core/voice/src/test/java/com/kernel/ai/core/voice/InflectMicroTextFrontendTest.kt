@@ -22,7 +22,7 @@ class InflectMicroTextFrontendTest {
         assertEquals("Meet at Jandle.", InflectMicroTextFrontend.normalize("Meet at Jandal.", false))
         assertEquals("Pih-toe-nee is home.", InflectMicroTextFrontend.normalize("Petone is home.", false))
         assertEquals("Ow-tee-a-ro-a is home.", InflectMicroTextFrontend.normalize("Aotearoa is home.", false))
-        assertEquals("Far-noe, all of you.", InflectMicroTextFrontend.normalize("whānau, all of you.", false))
+        assertEquals("Fah-noe, all of you.", InflectMicroTextFrontend.normalize("whānau, all of you.", false))
     }
 
     @Test

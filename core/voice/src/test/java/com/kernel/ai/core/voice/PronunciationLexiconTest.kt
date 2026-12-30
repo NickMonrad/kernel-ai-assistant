@@ -71,6 +71,47 @@ class PronunciationLexiconTest {
     }
 
     @Test
+    fun `inflect uses the owner's 30 Dec picks from the shipped lexicon, with and without macrons`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").readText()))
+        val inflect = listOf(
+            "Kāpiti" to "Kah-pitty", "Kapiti" to "Kah-pitty",
+            "whānau" to "Fah-noe", "whanau" to "Fah-noe",
+            "Te Anau" to "tee ah-no", "te anau" to "tee ah-no",
+            "Whakatāne" to "Fukka-ta-nay", "Whakatane" to "Fukka-ta-nay",
+            "Pāpāmoa" to "Pappa-moa", "Papamoa" to "Pappa-moa",
+            "Rangiora" to "Rung-ee-ora",
+            "Rotorua" to "Ro-toe-roo-ah",
+            "tamariki" to "tummer-ree-kee",
+            "Whangamatā" to "Fung-a-muh-tah", "Whangamata" to "Fung-a-muh-tah",
+            "Whangaparāoa" to "Fung-a-puh-rowa", "Whangaparaoa" to "Fung-a-puh-rowa",
+            "Whitianga" to "Fitty-ung-ah",
+        )
+        for ((written, said) in inflect) {
+            assertEquals(said, PronunciationLexicon.apply(written, Engine.INFLECT), written)
+        }
+        // Mōrena and marae already reach Inflect with the owner's spelling, so they have no inflect entry.
+        assertEquals("maw-reh-nuh", PronunciationLexicon.apply("Mōrena", Engine.INFLECT))
+        assertEquals("muh-ry", PronunciationLexicon.apply("marae", Engine.INFLECT))
+        // Phrases: the owner's words inside a longer phrase.
+        assertEquals("Para-puh-ram Beach", PronunciationLexicon.apply("Paraparaumu Beach", Engine.INFLECT))
+        assertEquals("Kah-pitty Coast", PronunciationLexicon.apply("Kāpiti Coast", Engine.INFLECT))
+        assertEquals("Fukka-ta-nay Heads", PronunciationLexicon.apply("Whakatāne Heads", Engine.INFLECT))
+        assertEquals("Welcome to tee ah-no.", PronunciationLexicon.apply("Welcome to Te Anau.", Engine.INFLECT))
+        assertEquals("uh-tuh mah-dih-eh", PronunciationLexicon.apply("ata mārie", Engine.INFLECT))
+    }
+
+    @Test
+    fun `the inflect picks leave piper and kokoro unchanged`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").readText()))
+        assertEquals("Car-pity", PronunciationLexicon.apply("Kāpiti", Engine.PIPER))
+        assertEquals("tah-mah-ree-kee", PronunciationLexicon.apply("tamariki", Engine.PIPER))
+        assertEquals("Fukka-tarn-ee", PronunciationLexicon.apply("Whakatāne", Engine.PIPER))
+        assertEquals("Fukka-ta-nay", PronunciationLexicon.apply("Whakatāne", Engine.KOKORO, Accent.US))
+        assertEquals("Whitianga", PronunciationLexicon.apply("Whitianga", Engine.PIPER))
+        assertEquals("Whitianga", PronunciationLexicon.apply("Whitianga", Engine.KOKORO, Accent.GB))
+    }
+
+    @Test
     fun `inflect keeps the whole-word and macron rules`() {
         PronunciationLexicon.install(listOf(Entry("whānau", "fah-now", verify = false)))
         assertEquals("fah-now, all of you", inflect("Whanau, all of you"))
@@ -526,7 +567,7 @@ class PronunciationLexiconTest {
         val several = entries.groupBy { it.word }.filterValues { it.size > 1 }
         assertEquals(
             pipedSplit.keys + setOf(
-                "Aotearoa", "Ruapehu", "Kāpiti", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe", "katoa", "koutou",
+                "Aotearoa", "Ruapehu", "Kāpiti", "Pāpāmoa", "Rangiora", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe", "katoa", "koutou",
                 // #2274 round-2 picks: Piper and Kokoro entries for the same word.
                 "mōrena", "haere", "mai", "nau", "puku", "mā", "wā", "hāngī", "hapū",
                 // #2274 round-3 to round-6 picks and the #2498 phrase entries: Piper and Kokoro entries for one word.
