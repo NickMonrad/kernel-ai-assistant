@@ -3978,6 +3978,12 @@ class NativeIntentHandler @Inject constructor(
         }
         val time = params["time"]?.trim()?.takeIf { it.isNotBlank() }
         if (time != null) return cancelAlarmAtTime(time, ambiguous = params["time_ambiguous"] == "true")
+        if (params["all"]?.equals("true", ignoreCase = true) == true) {
+            val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }
+            if (alarms.isEmpty()) return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
+            runBlocking { clockRepository.cancelAlarms(alarms.map { it.id }) }
+            return SkillResult.Success("Cancelled ${alarms.size} alarm${if (alarms.size == 1) "" else "s"}.")
+        }
         val nextAlarm = runBlocking { clockRepository.cancelNextAlarm() }
             ?: return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
         return SkillResult.Success(

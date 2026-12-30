@@ -4410,6 +4410,58 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `cancel_alarm all cancels every alarm that is on`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(
+                cancelTestAlarm("alarm-gym", "Gym", 19, 30),
+                cancelTestAlarm("alarm-wake", "Wake", 7, 0),
+                cancelTestAlarm("alarm-repeat", null, 6, 15),
+            ),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("all" to "true"))
+
+        assertEquals(SkillResult.Success("Cancelled 3 alarms."), result)
+        coVerify(exactly = 1) {
+            clockRepository.cancelAlarms(listOf("alarm-gym", "alarm-wake", "alarm-repeat"))
+        }
+        coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
+    fun `cancel_alarm all with one alarm says one alarm`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("all" to "true"))
+
+        assertEquals(SkillResult.Success("Cancelled 1 alarm."), result)
+        coVerify(exactly = 1) { clockRepository.cancelAlarms(listOf("alarm-wake")) }
+    }
+
+    @Test
+    fun `cancel_alarm all with no alarms set reports nothing to cancel`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(emptyList())
+
+        val result = handleIntent("cancel_alarm", mapOf("all" to "true"))
+
+        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarms to cancel"), result)
+        coVerify(exactly = 0) { clockRepository.cancelAlarms(any()) }
+        coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
+    fun `cancel_alarm without all still cancels only the next alarm`() {
+        coEvery { clockRepository.cancelNextAlarm() } returns null
+
+        handleIntent("cancel_alarm", emptyMap())
+
+        coVerify(exactly = 1) { clockRepository.cancelNextAlarm() }
+        coVerify(exactly = 0) { clockRepository.cancelAlarms(any()) }
+    }
+
+    @Test
     fun `cancel_alarm at a spoken time cancels the alarm set for that time`() {
         every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
             listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30), cancelTestAlarm("alarm-wake", "Wake", 7, 0)),

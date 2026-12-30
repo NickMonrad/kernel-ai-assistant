@@ -633,6 +633,15 @@ class QuickIntentRouter(
         return RouteResult.RegexMatch(MatchedIntent(intentName = "cancel_alarm", params = params, source = "regex"))
     }
 
+    // #3157 — "all / every / both" cancels every alarm only for a plain command. A past-tense or question lead
+    // ("did you cancel all my alarms") keeps the old next-alarm cancel rather than cancelling every alarm.
+    private val ALL_CANCEL_PAST_LEAD_RE = Regex("""\b(?:did|didn'?t|was|were|have|has)\b""", RegexOption.IGNORE_CASE)
+
+    private fun allCancelVetoed(input: String, verbStart: Int): Boolean {
+        val clauseBefore = input.substring(0, verbStart).takeLastWhile { it !in ".!?,;:" }
+        return timerCancelVetoed(input, verbStart) || ALL_CANCEL_PAST_LEAD_RE.containsMatchIn(clauseBefore)
+    }
+
     /** The alarm-cancel clause, unless its verb follows "remind me to" or "set … to" (a create names it as the task). */
     private fun alarmCancelClause(text: String): MatchResult? {
         val clause = ALARM_CANCEL_CLAUSE_RE.find(text) ?: return null
@@ -1605,10 +1614,16 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_alarm",
             regex = Regex(
-                """(?:cancel|delete|remove|dismiss|clear|turn\s+off|stop|get\s+rid\s+of)\s+(?:(?:all\s+)?my\s+|the\s+|an?\s+|all\s+)?(?:\S+\s+)*alarms?(?!\s+ringing\b)""",
+                """(?:cancel|delete|remove|dismiss|clear|turn\s+off|stop|get\s+rid\s+of)\s+(?:(all|every|both)\s+(?:(?:of\s+)?(?:my|the)\s+)?|(?:my|the)\s+|an?\s+)?(?:\S+\s+)*alarms?(?!\s+ringing\b)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, _ -> emptyMap() },
+            paramExtractor = { match, input ->
+                if (match.groupValues[1].isNotEmpty() && !allCancelVetoed(input, match.range.first)) {
+                    mapOf("all" to "true")
+                } else {
+                    emptyMap()
+                }
+            },
         ),
 
         // ── Cancel Timer ──
@@ -1618,7 +1633,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer",
             regex = Regex(
-                """turn\s+off\s+(?:(all|both|my|our|the|that|a)\s+)?(timers?|countdowns?)""",
+                """turn\s+off\s+(?:(all|both|every|my|our|the|that|a)\s+(?:(?:of\s+)?(?:my|our|the)\s+)?)?(timers?|countdowns?)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -1626,7 +1641,7 @@ class QuickIntentRouter(
                 val noun = match.groupValues[2]
                 when {
                     quantifier.equals("both", ignoreCase = true) -> mapOf("count" to "2")
-                    quantifier.equals("all", ignoreCase = true) ||
+                    quantifier.equals("all", ignoreCase = true) || quantifier.equals("every", ignoreCase = true) ||
                         noun.endsWith("s", ignoreCase = true) -> mapOf("all" to "true")
                     else -> emptyMap()
                 }
@@ -1636,7 +1651,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer",
             regex = Regex(
-                """(?:turn|switch)\s+(?:(all|both|my|our|the|that|a)\s+)?(timers?|countdowns?)\s+off\b""",
+                """(?:turn|switch)\s+(?:(all|both|every|my|our|the|that|a)\s+(?:(?:of\s+)?(?:my|our|the)\s+)?)?(timers?|countdowns?)\s+off\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -1644,7 +1659,7 @@ class QuickIntentRouter(
                 val noun = match.groupValues[2]
                 when {
                     quantifier.equals("both", ignoreCase = true) -> mapOf("count" to "2")
-                    quantifier.equals("all", ignoreCase = true) ||
+                    quantifier.equals("all", ignoreCase = true) || quantifier.equals("every", ignoreCase = true) ||
                         noun.endsWith("s", ignoreCase = true) -> mapOf("all" to "true")
                     else -> emptyMap()
                 }
@@ -1665,7 +1680,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer_named",
             regex = Regex(
-                """(?:cancel|stop|dismiss|delete|remove|clear|get\s+rid\s+of)\s+(?:my\s+)?(?!(?:my|the|our|that)\s+timer\b)(\w[\w\s]+?)\s+timer\b""",
+                """(?:cancel|stop|dismiss|delete|remove|clear|get\s+rid\s+of)\s+(?:my\s+)?(?!(?:my|the|our|that|every)\s+timer\b)(\w[\w\s]+?)\s+timer\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -1676,7 +1691,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer",
             regex = Regex(
-                """(?:cancel|stop|clear|delete|end|dismiss|remove|get\s+rid\s+of)\s+(?:(all|both|my|our|the|that|a)\s+)?(timers?|countdowns?)""",
+                """(?:cancel|stop|clear|delete|end|dismiss|remove|get\s+rid\s+of)\s+(?:(all|both|every|my|our|the|that|a)\s+(?:(?:of\s+)?(?:my|our|the)\s+)?)?(timers?|countdowns?)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -1684,7 +1699,7 @@ class QuickIntentRouter(
                 val noun = match.groupValues[2]
                 when {
                     quantifier.equals("both", ignoreCase = true) -> mapOf("count" to "2")
-                    quantifier.equals("all", ignoreCase = true) ||
+                    quantifier.equals("all", ignoreCase = true) || quantifier.equals("every", ignoreCase = true) ||
                         noun.endsWith("s", ignoreCase = true) -> mapOf("all" to "true")
                     else -> emptyMap()
                 }
