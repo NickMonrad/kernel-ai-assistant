@@ -97,4 +97,4 @@ Jandal AI is not directed at children. Its Google Play target audience is 18 and
 
 Jandal AI is open-source software developed at [github.com/NickMonrad/kernel-ai-assistant](https://github.com/NickMonrad/kernel-ai-assistant). For privacy questions or requests, email **[jandal.ai.support@gmail.com](mailto:jandal.ai.support@gmail.com)**.
 
-_Effective date: 21 December 2026._
+_Effective date: 30 December 2026._
