@@ -60,6 +60,18 @@ class ReminderDateAnswerTest {
         "tmrw at 9,tomorrow,9:00",
         "remind me tomorrow at 9,tomorrow,9:00",
         "tomorrow at 9 in the morning,tomorrow,9:00",
+        // Words that do not matter (review of #3349).
+        "tomorrow maybe 9,tomorrow,9:00", "tomorrow at like 9,tomorrow,9:00", "tomorrow 8am before school,tomorrow,8:00", "thursday at 7 for bin night,thursday,19:00",
+        "friday bin night at 7,friday,19:00", "first thing tomorrow at 9,tomorrow,9:00", "how about 9 tomorrow morning,tomorrow,9:00", "the 5th maybe at 9,5th,9:00",
+        "tomorrow's 9am,tomorrow,9:00", "11 tomorrow night,tomorrow,23:00", "7 on thursday night,thursday,19:00", "friday after 5pm,friday,17:00",
+        // Minutes without a colon.
+        "tomorrow 930am,tomorrow,9:30", "tomorrow at 930,tomorrow,9:30", "5 march 930am,5 March,9:30", "830 tomorrow morning,tomorrow,8:30",
+        // The number after the day and month is a clock.
+        "20 january 7 30,20 January,19:30", "5 jan 10 30,5 January,10:30", "20 january 7 30 pm,20 January,19:30", "the fifth of january 7 30,5 January,19:30",
+        "jan 5 10 30,5 January,10:30", "5 january 27 at 9am,5 January 2027,9:00", "jan 5 27 at 9am,5 January 2027,9:00",
+        // A day and a date that agree.
+        "monday 4th at 9am,4th,9:00", "friday 1st at 9am,1st,9:00", "twenty first at 9am,21st,9:00", "tomorrow the 30th at 9am,30th,9:00", "tomorrow wednesday at 9am,tomorrow,9:00",
+        "half-past nine tomorrow,tomorrow,9:30",
     )
     fun `an answer with a day and a clock sets both`(answer: String, day: String, time: String) {
         val p = done(time(answer))
@@ -79,9 +91,12 @@ class ReminderDateAnswerTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "no", "nah", "20 percent", "not 20", "not friday", "8pm or 9pm", "8 or 9", "in march at 5", "31st of april at 5", "31/4 at 9am", "thursday 5 march at 9am",
+            "no", "20 percent", "not 20", "not friday", "8pm or 9pm", "8 or 9", "in march at 5", "31st of april at 5", "31/4 at 9am", "thursday 5 march at 9am",
             "5 march and 6 march at 9am", "5 march or 6 march", "friday or saturday at 9", "friday next week at 9am", "room 9", "5 people", "cancel the 8pm one",
-            "call me on 021 555 0199", "at lunchtime", "at work", "every weekday at 9am", "between 7 and 8", "later", "at 5 march",
+            "call me on 021 555 0199", "at lunchtime", "at work", "between 7 and 8", "later", "at 5 march",
+            "9 no 10", "what's the weather at 9", "what's the weather at 9pm", "I have 9 cats", "at 9 mill road", "9% of it", "9am isn't good", "9am, actually 10am", "9am for 3 of us",
+            "7 to 8 pm", "6 to 7 pm", "2 to 3 pm", "friday 7 to 8 pm", "7pm to 8pm", "7-8pm", "monday 5th at 9am", "today the 30th at 9am", "tomorrow friday at 9am",
+            "turn on the lights at 9", "remind me to feed the dog at 5pm", "9am every other friday", "xmas at 9am",
         ],
     )
     fun `an answer that is not a day or a clock sets nothing and is asked again`(answer: String) {
@@ -98,9 +113,45 @@ class ReminderDateAnswerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["never mind", "no thanks", "cancel", "stop"])
+    @ValueSource(strings = ["never mind", "no thanks", "cancel", "stop", "no thank you", "nah", "nope", "don't worry", "don\u2019t worry about it", "actually never mind"])
     fun `a cancel word ends the question`(answer: String) {
         assertInstanceOf(SlotFillResult.Cancelled::class.java, time(answer))
+    }
+
+    @Test
+    fun `nah and don't worry can be a message, so they end only the time question`() {
+        for (text in listOf("nah", "don't worry")) {
+            assertEquals(false, isSlotCancelReply(text))
+            assertEquals(false, isSlotCancelReply(text, "send_sms", "message"))
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "like 9,09:00", "hmm 9am,9:00", "I reckon 9,09:00", "nah 9am,9:00", "wait 10am,10:00", "can you do 9am,9:00", "9am if you can,9:00", "9 on the dot,09:00", "9am before work,9:00",
+        "9am so I'm not late,9:00", "first thing at 9,09:00", "9 instead,09:00", "will 9 do,09:00", "9 with the kids,09:00", "the first bus at 9am,9:00", "remind me to ring mum at 5pm,17:00", "remind me about it at 9am,9:00",
+        "930am,9:30", "930,09:30", "at 930,09:30", "745pm,19:45", "after 5pm,17:00", "5 to 8,07:55", "10 to 8,07:50", "20 to 8,07:40", "7 to 8,19:00", "does 9am work,9:00", "9 p m,21:00", "7 30 p m,19:30", "half-past nine,09:30",
+    )
+    fun `other words do not matter when there is one clear clock`(answer: String, time: String) {
+        assertEquals(time, done(time(answer))["time"])
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "weekdays at 9am,29,tomorrow,9:00", "every weekday at 9am,29,tomorrow,9:00", "weekday at 9am,29,tomorrow,9:00", "weekdays at 9pm,29,today,21:00", "monday to friday at 9am,29,tomorrow,9:00",
+        "weekdays at 9am,1,monday,9:00", "weekdays at 9pm,1,today,21:00", "weekdays at 9am,2,monday,9:00", "weekdays at 9am,3,tomorrow,9:00",
+    )
+    fun `weekdays are set once on the next weekday`(answer: String, dayOfMonth: Int, day: String, time: String) {
+        val at = if (dayOfMonth == 29) now else LocalDateTime.of(2027, 1, dayOfMonth, 20, 0)
+        manager.startSlotFill("c", PendingSlotRequest("add_reminder", mapOf("item" to "ring mum"), SlotSpec("time", "When?")))
+        val p = done(manager.onUserReply("c", answer, now = at))
+        assertEquals(listOf(day, time, answer.substringBefore(" at")), listOf(p["day"], p["time"], p[RepeatWords.PARAM]))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["09:0", "9:5", "09:00:00", "21:00", "930am", "9.30 pm"])
+    fun `a time from a direct command is valid`(value: String) {
+        assertTrue(ReminderTimeValidator.validate("add_reminder", "time", value).isValid)
     }
 
     @ParameterizedTest

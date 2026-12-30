@@ -4,86 +4,174 @@ import com.kernel.ai.core.skills.RepeatWords
 import com.kernel.ai.core.skills.RequestedDay
 import com.kernel.ai.core.skills.SpokenDates
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor.Companion.FullDate
+import com.kernel.ai.core.skills.intent.SpokenDayOrdinals
+import com.kernel.ai.core.skills.natives.resolveTime
 import com.kernel.ai.core.skills.normalizeSpokenClock
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 /**
- * Reads the answer to "What time should I remind you …?" (#2996, #3012). Only an answer that is a day, a clock or both is read. A number
- * of a date, a percentage or a "not" is never an hour, so everything else is refused and asked again.
+ * Reads the answer to "What time should I remind you …?" (#2996, #3012). It is read when it has one clear clock and at most one day. A second
+ * clock, a number that is not part of the clock or the date ("20 percent"), a range, a "not" beside the clock or a date that cannot be read
+ * makes it unclear, and the question is asked again. Other words do not matter: "9am if you can". A bare "9" could be a count, so it needs
+ * [FILLERS] before it and an ending or a joining word after it.
  */
 internal object ReminderAnswer {
 
     private const val WEEKDAY = "(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:s|nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)"
     private const val MONTH = "(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)"
     private const val PART = "(?:morning|arvo|afternoon|evening|night)"
-    private const val HOUR = "(?:\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
-    private const val MINUTES = "(?:oh\\s+\\w+|(?:twenty|thirty|forty|fifty)(?:\\s+(?:one|two|three|four|five|six|seven|eight|nine))?|\\w+teen|ten|eleven|twelve|five|\\d{1,2})"
-    private const val CLOCK = "(?:(?:a\\s+)?(?:half|quarter)\\s+(?:past\\s+|to\\s+)?$HOUR|$MINUTES\\s+(?:minutes?\\s+)?(?:past|to)\\s+$HOUR|" +
-        "$HOUR(?:[:.]\\d{2}|\\s+(?:\\d{2}|$MINUTES))?|\\d{4}|(?:(?:12|twelve)\\s+)?(?:noon|midday|midnight))(?:\\s*(?:[ap]\\.?m\\.?|o['\u2019]?\\s?clock|hours|hrs|-?ish|sharp))*"
+    private const val UNIT = "(?:one|two|three|four|five|six|seven|eight|nine)"
+    private const val HOUR = "(?:$UNIT|ten|eleven|twelve|\\d{1,2})"
+    private const val MINUTE_WORD = "(?:oh $UNIT|(?:twenty|thirty|forty|fifty)(?:[ -]$UNIT)?|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|ten|eleven|twelve)"
 
-    /** Words before the answer that say nothing about when: "yeah, make it …", "remind me …". */
-    private const val LEAD = "(?:hey jandal|yes|yeah|yep|yup|ok|okay|um+|uh+|ah|oh|er|well|so|no|sorry|actually|please|just|maybe|probably|perhaps|sure|say|let['\u2019]?s (?:say|do|go with)|" +
-        "go with|how about|what about|i['\u2019]?d like|i think|i said|i meant|make (?:it|that)|set (?:it|that)|do it|it['\u2019]?s|(?:can|could|will|would) you|remind me|(?:set|make) (?:me )?an? (?:reminder|alarm))"
-    private val LEAD_RE = Regex("^(?:$LEAD(?:\\s+|$))+", RegexOption.IGNORE_CASE)
-    private val ENDING_RE = Regex(
-        "\\s+(?:please|pls|thanks|thank you|cheers|mate|jandal|then|exactly|would be (?:good|great|fine|perfect)|(?:is|sounds) (?:good|great|fine|ok|okay|perfect)|works(?: for me)?|will do|or so|i think)$",
-        RegexOption.IGNORE_CASE,
+    /** The minutes in "10 to 8". "7 to 8 pm" is a range, so of the digits below 13 only 5 and 10 are minutes. */
+    private const val MINUTES = "(?:(?:a )?(?:quarter|half)|(?:5|10|1[3-9]|[2-5]\\d|five|$MINUTE_WORD)(?: minutes?)?)"
+    private const val SUFFIX = "(?: ?(?:[ap]\\.?m\\b\\.?|o['\u2019]? ?clock\\b|hours\\b|hrs\\b|-?ish\\b))"
+
+    /** Group 1 is a clock that cannot be a count: "9am", "9:30", "half past 9", "noon". Group 2 can be one: "9", "930", "9 30", and "7 to 8", read as its start. */
+    private val CLOCK = Regex(
+        "(?<![\\w$\u00a3\u20ac#:./-])(?:" +
+            "((?:(?:12|twelve) )?(?:noon|midday|midnight)|(?:$MINUTES to|(?:$MINUTES|\\d{1,2}|$UNIT)(?: minutes?)? past|half) $HOUR$SUFFIX*|" +
+            "(?:\\d{1,2}[:.][0-5]\\d|\\d{1,2} [0-5]\\d|\\d{1,2}[0-5]\\d|$HOUR $MINUTE_WORD|$HOUR)$SUFFIX+|\\d{1,2}[:.][0-5]\\d)|" +
+            "($HOUR to $HOUR(?!$SUFFIX)|\\d{1,2} [0-5]\\d|\\d{1,2}[0-5]\\d|$HOUR $MINUTE_WORD|$HOUR))(?![\\w%]|[:./-]\\w)",
+    )
+    private val NUMBER = Regex("\\d|\\b(?:$UNIT|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|thirty|forty|fifty|hundred|half|quarter|noon|midday|midnight)\\b")
+    private val DAY = Regex("\\b(?:today|tonight|tomorrow|(?:(?:this|next|coming) )?($WEEKDAY))\\b")
+
+    /** "In the morning", "this arvo", and "morning" beside a day or before the clock. Not "bin night". */
+    private val DAY_PART = Regex("\\b(?:(?:early )?in the |this |at )$PART\\b|(?<=day |tomorrow )$PART\\b|\\b$PART(?= (?:at )?\\d)")
+
+    /** Words of a day that is not read here, or that make the day a different one: "friday next week", "every second day", "in march". */
+    private val OTHER_DAY = Regex(
+        "\\b(?:yesterday|last|week|weekend|weekdays?|fortnight|month|every|each|christmas|xmas|new year['\u2019]?s?|easter|anzac|waitangi|matariki|boxing day|birthday)\\b|" +
+            "\\b(?:in|of|early|late|mid|end of) $MONTH\\b|\\b(?:january|february|march|april|june|july|august|september|october|november|december)\\b",
     )
 
-    /** "9am for work", "at 2 to pick up hana": what it is for, not when. */
-    private val PURPOSE_RE = Regex("\\s+(?:for(?!\\s+\\d)|to(?!\\s+$HOUR\\b)|called|so|because|when)\\s+[a-z][a-z'\u2019 ]*$", RegexOption.IGNORE_CASE)
-    private val WHEN_WORD = Regex(
-        "\\b(?:today|tonight|tomorrow|yesterday|every|each|not|or|week|weekend|month|noon|midday|midnight|$PART$|$WEEKDAY|$MONTH|" +
-            "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\b",
-        RegexOption.IGNORE_CASE,
+    /** "Not 9", "anything but friday", "9am is too early", "9am won't work". Not "9am so I'm not late" or "9am, no worries". */
+    private const val NOT = "(?:not|never|except|but|[a-z]+n['\u2019]t)"
+    private val NOT_BEFORE = Regex("\\b$NOT (?:(?:at|on|by|before|after|until|till|this|the|do|be) )*$")
+    private val NOT_AFTER = Regex("^ (?:(?:is|was|will|it) )*(?:too|never|not|no(?! (?:later|worries|problem|matter))|[a-z]+n['\u2019]t)\\b")
+
+    /** A question or another request, not an answer: "what's the weather at 9", "cancel the 8pm one", "remind me to call mum at 5pm". */
+    private val REQUEST = Regex(
+        "^(?:what(?! about| if)|when(?! i| we)|where|who|why|how(?! about)|which|cancel|stop|delete|remove|clear|change|turn|play|pause|(?:call|ring|phone|text|message|email|tell|show)(?! it| me\\b)|" +
+            "send|open|start (?:an?|the|my)|add|read|navigate|find|search|remember|is (?:it|there)|are|do i|does(?! (?:\\d|$HOUR\\b))|did|am i|" +
+            "remind me (?:to|about|that)(?! (?:it|this|that)\\b)|(?:set|make|create) (?:me )?(?:an? |the |my )?(?:timer|(?:reminder|alarm) (?:to|about|that)))\\b",
     )
 
-    private const val JOIN = "(?:(?:on|at|by|for|from|about|around|say|the)\\s+)*"
-    private val NEXT = Regex(
-        "^$JOIN(?:(today|tonight|tomorrow|(?:(?:this|next|coming)\\s+)?$WEEKDAY)|((?:in\\s+the|this|at)\\s+$PART|$PART)|($CLOCK))(?=\\s|$)\\s*",
-        RegexOption.IGNORE_CASE,
+    /** Words before a bare "9" that do not make it a count. */
+    private val FILLERS = (
+        "hey jandal yes yeah yep yup ok okay k um umm uh ah oh er hm hmm hmmm mm well so right no nah nope sorry actually please just maybe probably perhaps possibly sure " +
+            "say said lets let's go with how about what 'bout bout i i'd i'll like reckon think guess suppose mean meant want need wanna make call set put do try it it's its that that's is be can could will " +
+            "would you me at by for from around roughly approximately before after till until on in the this a an remind reminder alarm time wait hang hold second sec cool great good fine perfect early late " +
+            "bright and then or also either sometime we dunno bang"
+        ).split(" ").toSet()
+
+    /** "Dinner at 9": a word that only a time follows here. */
+    private val TIME_WORD_BEFORE = Regex("\\b(?:at|by|around|before|after|until|till) (?:like |about |around )?$")
+
+    /** What can follow a bare "9". "9 cats" and "9 mill road" cannot be a time. */
+    private val AFTER_BARE = Regex(
+        "^(?:$| (?:for|to|on|in|at|by|so|because|cos|cause|if|when|then|before|after|and|but|as|while|or|please|pls|thanks|thank|cheers|mate|with|jandal|ok|okay|yeah|sharp|exactly|ish|maybe|" +
+            "probably|instead|eh|bro|do|work|would|will|should|is|sounds|works|suits|i|i'd|i'll|it's|that's|today|tonight|tomorrow|this|next|every|the|$WEEKDAY|$PART)\\b)",
     )
 
-    /** True when the whole of [answer] is one day, one clock or both, with a part of the day, and polite words around them. */
-    fun isWhole(answer: String): Boolean {
-        val plain = answer.trim().replace(COMMA, " ").replace(SPACES, " ").trimEnd('.', '!', '?').trim()
-        var rest = plain.replace(LEAD_RE, "")
-        while (ENDING_RE.containsMatchIn(rest)) rest = rest.replace(ENDING_RE, "")
-        return isWhen(rest) || PURPOSE_RE.find(rest)?.let { !WHEN_WORD.containsMatchIn(it.value) && isWhen(rest.substring(0, it.range.first)) } == true
-    }
-
-    private fun isWhen(text: String): Boolean {
-        var rest = text
-        val seen = mutableSetOf<Int>()
-        while (rest.isNotEmpty()) {
-            val next = NEXT.find(rest) ?: return false
-            val kind = (1..3).first { next.groupValues[it].isNotEmpty() }
-            if (!seen.add(kind) && kind != PART_OF_DAY) return false
-            rest = rest.substring(next.range.last + 1)
-        }
-        return seen.isNotEmpty()
-    }
-
-    private const val PART_OF_DAY = 2
-    private val COMMA = Regex(",|[.!?](?=\\s)")
     private val SPACES = Regex("\\s+")
-    private val NUMBER = Regex("\\d|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midday|midnight|half|quarter)\\b", RegexOption.IGNORE_CASE)
+    private val PUNCTUATION = Regex(",|[.!?](?=\\s)")
+    private val SPACED_MERIDIEM = Regex("(?<=\\d )([ap]) m\\b|(?<=\\d)([ap]) m\\b", RegexOption.IGNORE_CASE)
+    private val HALF_PAST = Regex("\\b(half|quarter)-(past|to)\\b", RegexOption.IGNORE_CASE)
+    private val TOMORROW = Regex("\\b(?:tomoz|tmrw|tmr)\\b", RegexOption.IGNORE_CASE)
 
-    /** The day in these is not the one that would be read: "not friday", "friday or saturday", "friday next week", "a friday in march". */
-    private val OTHER_DAY = Regex("\\b(?:not|or|except|never|week|fortnight|month)\\b|n['\u2019]t\\b|\\b(?:in|of|early|late|mid|end of)\\s+$MONTH\\b", RegexOption.IGNORE_CASE)
+    private const val DIGIT_ORDINAL = "\\d{1,2}(?:st|nd|rd|th)\\b(?! (?:of )?$MONTH\\b)"
+
+    /** "The first bus" is not a date, so an ordinal in words needs a clock or the end after it. */
+    private const val WORD_ORDINAL = "${SpokenDayOrdinals.PATTERN}(?=$| (?:at|by|around|about|in the|please|\\d|$HOUR)\\b)"
+    private const val AFTER_WEEKDAY = "(?<!\\bmon |\\btue |\\btues |\\bwed |\\bweds |\\bthu |\\bthur |\\bthurs |\\bfri |\\bsat |\\bsun |day )"
+    private val WITHOUT_THE = Regex("(?<!the |of |$MONTH |twenty |thirty |[\\w-])(?=$DIGIT_ORDINAL)|(?:^|(?<=\\bon |day ))(?=$WORD_ORDINAL)", RegexOption.IGNORE_CASE)
+    private val WITHOUT_ON = Regex("$AFTER_WEEKDAY(?<!\\bon )\\b(?=the (?:$DIGIT_ORDINAL|$WORD_ORDINAL)|(?<![\\d/])\\d{1,2}/\\d{1,2}(?![\\d/%]| (?:an?|of)\\b))", RegexOption.IGNORE_CASE)
+
+    /** [answer] with plain spaces and one form for each word, and "monday 4th" as "monday the 4th", so that its date is found. */
+    fun datedText(answer: String): String = withDates(answer.trim().replace("@", " at ").replace(PUNCTUATION, " ").replace(SPACES, " ").trim().trimEnd('.', '!', '?')
+        .replace(SPACED_MERIDIEM, "$1$2m").replace(HALF_PAST, "$1 $2").replace(TOMORROW, "tomorrow").replace(WITHOUT_THE, "the ").replace(WITHOUT_ON, "on "))
+
+    /** "The first bus at 9am" and "on the 5th floor" have no date: without "the" they are not read as one. */
+    private fun withDates(text: String): String = OF_A_THING.replace(text) { match ->
+        val next = match.groupValues[2].lowercase()
+        val isDate = if (match.groupValues[1].first().isDigit()) next !in PLACES else next in FILLERS || next[0].isDigit() || DATE_FOLLOWER.matches(next)
+        if (isDate) match.value else match.groupValues[1] + " " + match.groupValues[2]
+    }
+
+    private val OF_A_THING = Regex("\\bthe (\\d{1,2}(?:st|nd|rd|th)|${SpokenDayOrdinals.PATTERN}) ([\\w'\u2019]+)", RegexOption.IGNORE_CASE)
+    private val DATE_FOLLOWER = Regex("$HOUR|of|$MONTH|today|tomorrow|$WEEKDAY|half|quarter|noon|midday|midnight|morning|please|thanks")
+    private val PLACES = setOf("floor", "street", "avenue", "level", "grade", "time")
 
     /**
-     * True when [answer] must not be read: it has a number that is not a clock ("20 percent", "8pm or 9pm"), or a day that is not meant.
-     * "Tomorrow at lunchtime" has no number, so its day is kept and the time is asked.
+     * The day and the clock of [text] in the words that the patterns read, or null when it is unclear. [text] itself when it has no number:
+     * "tomorrow at lunchtime" keeps its day. [date] is the date that stands as [dateWord] in [text].
      */
-    fun refuses(answer: String): Boolean = !isWhole(answer) && (NUMBER.containsMatchIn(answer) || OTHER_DAY.containsMatchIn(answer))
+    private fun plain(text: String, today: LocalDate, date: LocalDate? = null, dateWord: String? = null): String? {
+        val said = normalizeSpokenClock(text).lowercase().replace('\u2019', '\'').replace(SPACES, " ").trim()
+        val start = said.split(" ").dropWhile { it in FILLERS && it !in REQUEST_STARTS }.joinToString(" ")
+        val clocks = CLOCK.findAll(said).toList()
+        val rest = clocks.foldRight(said) { clock, left -> left.replaceRange(clock.range, "|") }
+        if (OTHER_DAY.containsMatchIn(rest) || NUMBER.containsMatchIn(rest) || clocks.size > 1) return null
+        val day = oneDay(said, today, date, dateWord) ?: return null
+        val clock = clocks.singleOrNull() ?: return text.takeUnless { isNot(said, DAY.find(said)?.range) || " or " in said }
+        if (REQUEST.containsMatchIn(start) || REQUEST.containsMatchIn(said) || isNot(said, clock.range) || isNot(said, DAY.find(said)?.range)) return null
+        if (clock.groupValues[1].isEmpty() && !isBareClock(said, clock.range)) return null
+        val parts = DAY_PART.findAll(said).toList()
+        if (parts.map { PART_WORD.find(it.value)!!.value.replace("arvo", "afternoon") }.distinct().size > 1) return null
+        val part = parts.firstOrNull()
+        // "11 tomorrow night" is "tomorrow night at 11", and "9 at night" stays as it is.
+        val isBefore = part != null && (part.range.first < clock.range.first || ' ' !in part.value)
+        val (before, after) = if (isBefore) part?.value.orEmpty() to "" else "" to part?.value.orEmpty()
+        return listOf(day, before, "at ${clock.value.replace(SHORT_CLOCK, "$1:$2")}", after).filter { it.isNotEmpty() }.joinToString(" ")
+    }
 
-    private val TOMORROW = Regex("\\b(?:tomoz|tmrw|tmr)\\b", RegexOption.IGNORE_CASE)
-    private val BARE_ORDINAL = Regex("^(?=\\d{1,2}(?:st|nd|rd|th)\\b(?!\\s+(?:of\\s+)?$MONTH))", RegexOption.IGNORE_CASE)
+    /** "930" is 9:30. */
+    private val SHORT_CLOCK = Regex("^(\\d)([0-5]\\d)(?!\\d)")
+    private val PART_WORD = Regex("$PART$")
+    private val REQUEST_STARTS = setOf("what", "how", "call", "remind", "set", "make", "is", "do")
 
-    /** [answer] without its polite start, and "20th at 9" as "the 20th at 9", so that its date is found. */
-    fun datedText(answer: String): String = answer.trim().replace(COMMA, " ").replace("@", " at ").replace(SPACES, " ").replace(LEAD_RE, "")
-        .replace(TOMORROW, "tomorrow").replace(BARE_ORDINAL, "the ")
+    private fun isNot(said: String, range: IntRange?): Boolean =
+        range != null && (NOT_BEFORE.containsMatchIn(said.substring(0, range.first)) || NOT_AFTER.containsMatchIn(said.substring(range.last + 1)))
+
+    private fun isBareClock(said: String, range: IntRange): Boolean {
+        if (!AFTER_BARE.containsMatchIn(said.substring(range.last + 1))) return false
+        if (TIME_WORD_BEFORE.containsMatchIn(said.substring(0, range.first))) return true
+        val before = DAY_PART.replace(DAY.replace(said.substring(0, range.first) + "9", " "), " ").removeSuffix("9")
+        return before.split(" ").all { it.isEmpty() || it in FILLERS }
+    }
+
+    /** The day word of [said], empty when it has none, or null when its days are not the same: "friday or saturday", but "tomorrow friday". */
+    private fun oneDay(said: String, today: LocalDate, date: LocalDate?, dateWord: String?): String? {
+        val days = DAY.findAll(said).toList()
+        val own = days.firstOrNull { it.value == dateWord }
+        val shown = own ?: days.firstOrNull { it.groupValues[1].isEmpty() } ?: days.firstOrNull() ?: return ""
+        val shownDate = if (own != null) date else dateOf(shown, today)
+        val isSame = days.all { day ->
+            day === shown || day.value == shown.value || (day.groupValues[1].isNotEmpty() && shownDate != null && isWeekday(day.groupValues[1], shownDate)) ||
+                (shownDate != null && dateOf(day, today) == shownDate)
+        }
+        return shown.value.takeIf { isSame }
+    }
+
+    /** The date of "today", "tonight" or "tomorrow". A weekday has none: which one it means is for the reader. */
+    private fun dateOf(day: MatchResult, today: LocalDate): LocalDate? = when {
+        day.groupValues[1].isNotEmpty() -> null
+        day.value == "tomorrow" -> today.plusDays(1)
+        else -> today
+    }
+
+    private fun isWeekday(said: String, date: LocalDate): Boolean = date.dayOfWeek.name.startsWith(said.take(3), ignoreCase = true)
+
+    private val CLOCK_VALUE = Regex("^\\d[\\d:.]*\\s*(?:[ap]\\.?\\s?m\\.?)?$", RegexOption.IGNORE_CASE)
+
+    /** True when [value], a time that a slot was given, is a clock and not a number of something else. */
+    fun isClock(value: String, today: LocalDate = LocalDate.now()): Boolean =
+        CLOCK_VALUE.matches(value.trim()) || plain(datedText(value), today)?.let { CLOCK.containsMatchIn(it) } == true
 
     /** The one date that [text] names, or null when it has none, more than one, one that does not exist or one with a wrong weekday. */
     fun dateIn(text: String, today: LocalDate): FullDate? =
@@ -149,24 +237,47 @@ internal object ReminderAnswer {
         return SpokenDates.find(text, today).foldRight(text) { said, rest -> rest.removeRange(said.range) }.replace(SPACES, " ").trim()
     }
 
-    /** The answer to the time question. [readWhen] reads a day and a clock without a date. */
-    fun time(answer: String, today: LocalDate, readWhen: (String) -> Map<String, String>): ReminderSlotReply {
-        val once = RepeatWords.once(datedText(answer))
-        // "5 march at noon": a noon that is not alone is read as its clock.
-        val text = (once?.first ?: datedText(answer)).replace(NOON, "12 pm")
+    /**
+     * The answer to the time question. [readWhen] reads a day and a clock without a date. [item] is what the reminder is about: a person can
+     * say it again, "remind me to call mum at 5pm".
+     */
+    fun time(answer: String, now: LocalDateTime, item: String?, readWhen: (String) -> Map<String, String>): ReminderSlotReply {
+        val today = now.toLocalDate()
         val refused = ReminderSlotReply(value = answer.trim(), schedule = emptyMap())
-        val dates = SpokenDates.find(text, today)
-        val schedule = if (dates.isEmpty()) {
-            if (refuses(normalizeSpokenClock(text))) return refused
-            readWhen(text)
+        val said = if (item.isNullOrBlank()) answer else answer.replace(Regex("(?:\\bto )?\\b" + Regex.escape(item.trim()) + "\\b", RegexOption.IGNORE_CASE), " ")
+        val dated = datedText(said)
+        RepeatWords.weekdays(dated)?.let { (text, said) ->
+            val clock = plain(text, today)?.takeIf { CLOCK.containsMatchIn(it) && !DAY.containsMatchIn(it) } ?: return refused
+            return ReminderSlotReply(value = null, schedule = nextWeekday(clock, now, readWhen) + (RepeatWords.PARAM to said))
+        }
+        val once = RepeatWords.once(dated)
+        // "5 march at noon": a noon that is not alone is read as its clock.
+        val text = (once?.first ?: dated).replace(NOON, "12 pm")
+        val schedule = if (SpokenDates.find(text, today).isEmpty()) {
+            readWhen(plain(text, today) ?: return refused)
         } else {
             val said = dateIn(text, today) ?: return refused
-            val (plain, weekday) = withWeekday(text, said)
-            if (refuses(normalizeSpokenClock(plain))) return refused
-            val read = readWhen(plain)
+            val (swapped, weekday) = withWeekday(text, said)
+            val read = readWhen(plain(swapped, today, said.date, weekday) ?: return refused)
             read + ("day" to (dayFor(said, weekday, read["day"]) ?: return refused))
         }
         val marked = if (once == null) schedule else schedule + (RepeatWords.PARAM to once.second)
         return if (marked.isEmpty()) refused else ReminderSlotReply(value = null, schedule = marked)
+    }
+
+    /** "Weekdays at 9am": [clock] on the next day from Monday to Friday that it has not passed on. */
+    private fun nextWeekday(clock: String, now: LocalDateTime, readWhen: (String) -> Map<String, String>): Map<String, String> {
+        val days = (0L..4L).map { now.toLocalDate().plusDays(it) }.filter { it.dayOfWeek < DayOfWeek.SATURDAY }
+        for (date in days) {
+            val word = when (date) {
+                now.toLocalDate() -> "today"
+                now.toLocalDate().plusDays(1) -> "tomorrow"
+                else -> date.dayOfWeek.name.lowercase()
+            }
+            val read = readWhen("$word $clock")
+            val time = read["time"]?.let { resolveTime(it) }
+            if (word != "today" || (time != null && time > now.toLocalTime())) return read + ("day" to word)
+        }
+        return emptyMap()
     }
 }

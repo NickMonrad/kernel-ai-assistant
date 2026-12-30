@@ -304,7 +304,7 @@ fun parseReminderSlotReply(
             if (missingSlot == "time" && dayConflicts(existingDay)) return ReminderSlotReply(value = trimmed, schedule = emptyMap())
             return ReminderSlotReply(value = null, schedule = reminderScheduleParams(relative.clock, relative.day, false, now))
         }
-        return ReminderAnswer.time(trimmed, now.toLocalDate()) { parseReminderPhraseSchedule(normalizeSpokenClock(it), existingDay, now, existingParams[DAY_PART_PARAM]) }
+        return ReminderAnswer.time(trimmed, now, existingParams["item"]) { parseReminderPhraseSchedule(normalizeSpokenClock(it), existingDay, now, existingParams[DAY_PART_PARAM]) }
     }
     val phrase = spoken.trimEnd('.', '!', '?')
     if (isReminderSchedulePhrase(phrase)) {

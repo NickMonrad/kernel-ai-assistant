@@ -60,6 +60,12 @@ internal object RepeatWords {
         return answer.replaceRange(said.range, plain).trim() to said.value.lowercase()
     }
 
+    private val WEEKDAYS = Regex("\\b(?:(?:on|every|each) )?(?:weekdays?|monday (?:to|through|till) friday)\\b", RegexOption.IGNORE_CASE)
+
+    /** The answer "weekdays at 9am" as "at 9am", with the words for [PARAM]. Null when [answer] does not say weekdays. */
+    fun weekdays(answer: String): Pair<String, String>? =
+        WEEKDAYS.find(answer)?.let { answer.removeRange(it.range).trim() to it.value.lowercase() }
+
     private val EVERY_IN_TASK = Regex("\\b(?:every|each) (?:day|($DAY))(?=\\s*(?:(?:at|by)\\b|[.!?]*$))", RegexOption.IGNORE_CASE)
 
     /** [once] for a task with its day at the end: "ring mum every friday at 6pm". Not "check if they open every friday". */

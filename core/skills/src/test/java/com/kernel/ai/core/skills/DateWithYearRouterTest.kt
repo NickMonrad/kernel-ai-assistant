@@ -282,4 +282,22 @@ class DateWithYearRouterTest {
         assertEquals("dad's birthday", params("don't forget dad's birthday on 5 May 2027", "save_important_date")["label"])
         assertEquals("set an alarm for 7am on 2 March 2027", params("text Sam to set an alarm for 7am on 2 March 2027", "send_sms")["message"])
     }
+
+    /** The day stands before the month, so the number after it is a clock: these were 7 January 2030 and 10 January 2030. */
+    @ParameterizedTest
+    @CsvSource(
+        "remind me to ring mum on 20 january 7 30 pm,20 January",
+        "remind me to ring mum on 5 jan 10 30 am,5 January",
+        "remind me to ring mum on 5 january 27 at 9am,5 January 2027",
+        "remind me to ring mum on january 5 27 at 9am,5 January 2027",
+        "remind me to ring mum at 9 january 5 27,5 January 2027",
+    )
+    fun `a clock after the month is not a year`(phrase: String, day: String) {
+        val params = when (val route = route(phrase)) {
+            is QuickIntentRouter.RouteResult.RegexMatch -> route.intent.params
+            is QuickIntentRouter.RouteResult.NeedsSlot -> route.intent.params
+            else -> emptyMap()
+        }
+        assertEquals(day, params["day"], "$phrase $params")
+    }
 }

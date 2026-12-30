@@ -2113,7 +2113,7 @@ class ActionsViewModel @Inject constructor(
             ?.let { ReminderSlotReply(value = null, schedule = it) }
         // H1: a cancel word ends the question only when the slot's own parsing reads nothing as an answer ("no thanks"
         // answers the tonight yes/no question). A spoken cancel is confirmed aloud, as the sheet's mode allows.
-        if (reminderReply?.schedule.isNullOrEmpty() && (isSlotCancelReply(text) || (isPlace && isPlaceCancelReply(text)))) {
+        if (reminderReply?.schedule.isNullOrEmpty() && (isSlotCancelReply(text, pending.request.intentName, pending.request.missingSlot.name) || (isPlace && isPlaceCancelReply(text)))) {
             val cancelMode = if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode
             endOpenQuestion(text, SLOT_CANCELLED_REPLY, cancelMode)
             return

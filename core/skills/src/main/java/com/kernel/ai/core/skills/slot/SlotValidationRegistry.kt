@@ -199,8 +199,8 @@ class NonEmptyStringValidator(
  */
 object ReminderTimeValidator : SlotValidator {
     override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult =
-        // "20 percent" is not 20:00 (#3012): the whole value is a clock.
-        if (resolveTime(value.trim()) != null && ReminderAnswer.isWhole(value)) {
+        // "20 percent" is not 20:00 (#3012).
+        if (resolveTime(value.trim()) != null && ReminderAnswer.isClock(value)) {
             SlotValidationResult.valid()
         } else {
             SlotValidationResult.invalid(ReminderAnswer.question(value))
