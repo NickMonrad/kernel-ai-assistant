@@ -299,7 +299,7 @@ class NativeIntentHandler @Inject constructor(
                 "create_list" -> createList(params)
                 "get_list_items" -> getListItems(params)
                 "remove_from_list" -> removeFromList(params)
-                "add_reminder" -> addReminder(params)
+                "add_reminder" -> addReminder(withReminderAliases(intentName, params).mapValues { it.value.orEmpty() })
                 "smart_home_on", "smart_home_off" -> handleSmartHome()
                 "get_weather" -> getWeather(params)
                 "get_date_diff" -> getDateDiff(params)
@@ -396,6 +396,27 @@ class NativeIntentHandler @Inject constructor(
             }
             if (contact == null && body == null) return params
             return params + listOfNotNull(contact?.let { "contact" to it }, body?.let { "body" to it })
+        }
+
+        /** #3330: the keys a reminder's task, day and time may come under. Canonical keys win when non-blank. */
+        private val REMINDER_ALIAS_KEYS = mapOf(
+            "item" to listOf("reminder_content", "title"),
+            "day" to listOf("reminder_date", "date"),
+            "time" to listOf("reminder_time"),
+        )
+
+        /**
+         * #3330: the reminder's task, day and time, read from the keys a model may use. Uses the same plain-text check as
+         * [withSendAliases] so blank values and JSON lists/objects are ignored. Returns [params] with canonical keys filled
+         * only when blank; nothing is removed or changed otherwise.
+         */
+        internal fun withReminderAliases(intentName: String, params: Map<String, String?>): Map<String, String?> {
+            if (intentName != "add_reminder") return params
+            val additions = REMINDER_ALIAS_KEYS.mapNotNull { (canonical, aliases) ->
+                if (!params[canonical].isNullOrBlank()) null
+                else aliases.firstNotNullOfOrNull { plainAliasValue(params[it]) }?.let { canonical to it }
+            }
+            return if (additions.isEmpty()) params else params + additions
         }
 
         private fun plainAliasValue(value: String?): String? {

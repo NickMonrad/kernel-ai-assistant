@@ -1341,8 +1341,12 @@ class KernelAIToolSet @Inject constructor(
             Log.w(TAG, "ToolSet: runIntent blank params parse, using empty: ${e.javaClass.simpleName}")
         }
 
-        // #3325: a send's recipient and body given under other keys are read as contact and body before any check below sees them.
-        args.putAll(NativeIntentHandler.withSendAliases(resolvedIntentName.orEmpty(), args).mapValues { it.value.orEmpty() })
+        // #3325 / #3330: read send and reminder alias keys before any check below sees the arguments.
+        val normalizedArgs = NativeIntentHandler.withReminderAliases(
+            resolvedIntentName.orEmpty(),
+            NativeIntentHandler.withSendAliases(resolvedIntentName.orEmpty(), args),
+        )
+        args.putAll(normalizedArgs.mapValues { it.value.orEmpty() })
 
         // #2424 — an invented intent name gets a hint the model can act on (load_skill, or a near valid name).
         // Only the first one per turn; a second unknown name falls through to the user-facing failure.
