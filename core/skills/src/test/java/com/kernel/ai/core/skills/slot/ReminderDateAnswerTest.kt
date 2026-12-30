@@ -32,6 +32,8 @@ class ReminderDateAnswerTest {
     @CsvSource(
         "5 march at 9am,5 March,9:00",
         "the 5th at 9,5th,9:00",
+        "on the 5th at 8am,5th,8:00",
+        "on the fifth at eight,5th,8:00",
         "9 on the 5th,5th,9:00",
         "5th at 9,5th,9:00",
         "20 march at 5,20 March,17:00",
@@ -136,6 +138,7 @@ class ReminderDateAnswerTest {
         "book flights for 1 march tomorrow at 9am,book flights for 1 march,tomorrow",
         "check the 5 march booking at 9am,check the 5 march booking,",
         "take 1/2 a tablet at 9am,take 1/2 a tablet,",
+        "change training to tuesdays at 9am,change training to tuesdays,",
     )
     fun `the task answer with a date and a clock`(answer: String, item: String, day: String?) {
         val p = done(answer("item", answer))

@@ -27,24 +27,24 @@ internal object RepeatWords {
     private val NAMED = Regex("\\b(?:called|named|labell?ed) (?!.*$EVERY).*", RegexOption.IGNORE_CASE)
     private val EVERY_AT_END = Regex("\\s*\\b(?:every|each)$", RegexOption.IGNORE_CASE)
 
-    private val DAYS = Regex("(?<!\\b(?:every|each|most|some|all) )\\b(?:(?:on|for) )?($DAY)s\\b(?=\\s*(?:(?:at|by|for|to)\\b|[.!?]*$))", RegexOption.IGNORE_CASE)
+    private val DAYS = Regex("(?<!\\b(?:every|each|most|some|all) )\\b(on |for )?($DAY)s\\b(?=\\s*(?:(?:at|by|for|to|in the (?:morning|arvo|afternoon|evening))\\b|[.!?]*$))", RegexOption.IGNORE_CASE)
     private val OTHER_DAY = Regex("\\b(?:today|tonight|tomorrow|$DAY)\\b", RegexOption.IGNORE_CASE)
     private val ANY_DAYS = Regex("\\b${DAY}s\\b", RegexOption.IGNORE_CASE)
 
     /**
      * "On tuesdays at 6pm" as "on tuesday at 6pm", so it is the next Tuesday and not tomorrow. [marked] still sees the user's words.
-     * "Check if they open on tuesdays" and "on tuesdays and fridays" stay.
+     * "On tuesdays and fridays" stays, and so do the days of the task ([isOfTask]).
      */
     fun withOneDay(input: String): String {
         if (input.length > RouterClauses.PASTE_CHARS || !RequestedDay.SET_WITH.containsMatchIn(input)) return input
         return oneDayOf(input)?.first ?: input
     }
 
-    /** [text] with its "on tuesdays" as "on tuesday", and the words said. Null when it has none, or more than one day. */
+    /** [text] with its "on tuesdays" as "on tuesday", and the words said. Null when it has none, more than one day, or a day of the task. */
     fun oneDayOf(text: String): Pair<String, String>? {
         val days = DAYS.find(text.replace(NAMED, "")) ?: return null
-        if (ANY_DAYS.findAll(text).count() > 1 || OTHER_DAY.containsMatchIn(text) || RequestedDay.isDateInItem(text, days.range)) return null
-        return text.replaceRange(days.range, "on ${days.groupValues[1]}") to days.value.lowercase()
+        if (ANY_DAYS.findAll(text).count() > 1 || OTHER_DAY.containsMatchIn(text) || isOfTask(text, days.range)) return null
+        return text.replaceRange(days.range, days.groupValues[1].ifEmpty { "on " } + days.groupValues[2]) to days.value.lowercase()
     }
 
     private val EVERY_DAY = Regex("\\b(?:(?:every|each) (?:(day)|(morning|arvo|afternoon|evening|night)|($DAY)s?)|(daily)|(?:on )?($DAY)s)\\b", RegexOption.IGNORE_CASE)
@@ -69,12 +69,35 @@ internal object RepeatWords {
         return text.replaceRange(said.range, said.groupValues[1]).replace(Regex(" {2,}"), " ").trim() to said.value.lowercase()
     }
 
-    /** [result] with [PARAM] when it is an alarm or a reminder that [input] wants to repeat, and without a lone "every" in its words. */
+    /**
+     * True when the "fridays" at [range] belong to the task: "at 5pm to ask about working on fridays" (the time comes before the task),
+     * "change training to fridays", "check if they open on fridays".
+     */
+    private fun isOfTask(text: String, range: IntRange): Boolean {
+        val before = text.substring(0, range.last + 1).substringBeforeLast(' ', "") + " "
+        val word = RequestedDay.joiningWord(before.trim().removeSuffix(" on"), before)
+        // "An alarm at 7am for fridays" rings then. "Remind me to book the hall for fridays" does not say so.
+        val isJoined = word != null && (word !in setOf("for", "by") || !RequestedDay.SET_WITH.containsMatchIn(before) || RequestedDay.TASK_START.containsMatchIn(before))
+        return isJoined || RequestedDay.isNotTheDay(text, range) || RequestedDay.isDateInItem(text, range)
+    }
+
+    /** "On tuesdays and fridays at 6pm": more than one day that the request rings on, and none of them read. */
+    private fun hasUnreadDays(input: String, params: Map<String, String>): Boolean {
+        val plain = input.replace(NAMED, "")
+        val days = ANY_DAYS.findAll(plain).map { it.range }.toList()
+        return "day" !in params && days.size > 1 && DAYS.find(plain, days.last().first) != null && days.none { isOfTask(plain, it) }
+    }
+
+    /**
+     * [result] with [PARAM] when it is an alarm or a reminder that [input] wants to repeat, and without a lone "every" in its words. With
+     * more than one day it goes to the model.
+     */
     fun marked(input: String, result: RouteResult): RouteResult {
         val intent = (result as? RouteResult.RegexMatch)?.intent ?: (result as? RouteResult.NeedsSlot)?.intent ?: return result
+        if (intent.intentName in DatedRequest.INTENTS && hasUnreadDays(input, intent.params)) return RouteResult.FallThrough(input = input.trim())
         val said = when (intent.intentName) {
             "set_alarm" -> ALARM.find(input.replace(NAMED, ""))
-            "add_reminder" -> REMINDER.find(input)?.takeUnless { RequestedDay.isDateInItem(input, it.range) }
+            "add_reminder" -> REMINDER.find(input)?.takeUnless { if (ANY_DAYS.containsMatchIn(it.value)) isOfTask(input, it.range) else RequestedDay.isDateInItem(input, it.range) }
             else -> null
         } ?: return result
         val params = intent.params.mapValues { (key, value) -> if (key == "label" || key == "item") value.replace(EVERY_AT_END, "") else value }

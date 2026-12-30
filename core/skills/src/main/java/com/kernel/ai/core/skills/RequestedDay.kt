@@ -177,7 +177,7 @@ internal sealed interface RequestedDay {
         )
 
         /** Not the "to" of "ten to nine". */
-        private val TASK_START = Regex(
+        val TASK_START = Regex(
             " (?:to(?! (?:\\d|one\\b|two\\b|three\\b|four\\b|five\\b|six\\b|seven\\b|eight\\b|nine\\b|ten\\b|eleven\\b|twelve\\b))|about|that) ",
             RegexOption.IGNORE_CASE,
         )
