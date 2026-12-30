@@ -235,6 +235,9 @@ class DateWithoutYearRouterTest {
         "remind me to water the ferns tuesdays at 6pm,tuesday,18:00",
         "remind me on tuesdays at 6pm to water the ferns,tuesday,18:00",
         "remind me to water the ferns at 6pm on tuesdays,tuesday,18:00",
+        "remind me at 6pm on tuesdays to water the ferns,tuesday,18:00",
+        "remind me to water the ferns on tuesdays in the arvo at 6,tuesday,18:00",
+        "set an alarm for tuesdays in the morning at 7,tuesday,7:00",
         "set an alarm for 7am on fridays,friday,7:00",
         "set an alarm at 7am for fridays,friday,7:00",
         "set an alarm for 7am tuesdays,tuesday,7:00",
@@ -246,13 +249,37 @@ class DateWithoutYearRouterTest {
         if ("item" in p) assertEquals("water the ferns", p["item"])
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        "remind me at 5pm to ask about working on fridays,ask about working on fridays",
+        "remind me at 5pm to ask about fridays,ask about fridays",
+        "remind me at 5pm to check if they open on tuesdays,check if they open on tuesdays",
+        "remind me at 5pm to ask about mondays and fridays,ask about mondays and fridays",
+        "remind me to change training to tuesdays at 5pm,change training to tuesdays",
+        "remind me to swap from mondays to tuesdays at 5pm,swap from mondays to tuesdays",
+        "remind me to email hemi about swapping to fridays at 5pm,email hemi about swapping to fridays",
+        "remind me to buy the sundays paper at 5pm,buy the sundays paper",
+    )
+    fun `tuesdays of the task stay in the title, without a repeat`(phrase: String, item: String) {
+        val p = params(phrase)
+        assertEquals(listOf(item, null, "17:00", null), listOf(p["item"], p["day"], p["time"], p[RepeatWords.PARAM]))
+    }
+
     @Test
-    fun `tuesdays that are not the day stay`() {
+    fun `a name with tuesdays stays`() {
         assertEquals("taco tuesdays", params("set an alarm for 7am called taco tuesdays")["label"])
-        assertNull(params("remind me to buy the sundays paper at 5pm")["day"])
-        val open = params("remind me at 5pm to check if they open on tuesdays")
-        assertEquals(listOf("check if they open on tuesdays", null, null), listOf(open["item"], open["day"], open[RepeatWords.PARAM]))
-        assertNull(params("remind me to water the ferns on tuesdays and fridays at 6pm")["day"])
+        assertEquals("mondays and fridays", params("set an alarm for 7am called mondays and fridays")["label"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "remind me to water the ferns on tuesdays and fridays at 6pm", "remind me on tuesdays and fridays at 6pm to water the ferns",
+            "remind me to water the ferns at 6pm on tuesdays, thursdays and saturdays", "set an alarm for 7am on mondays and fridays",
+        ],
+    )
+    fun `more than one day goes to the model`(phrase: String) {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(phrase), phrase)
     }
 
     @ParameterizedTest
