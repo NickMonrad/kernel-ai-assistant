@@ -783,6 +783,22 @@ class MemoryRepositoryImpl @Inject constructor(
         kiwiMemoryDao.deleteBySource(source)
     }
 
+    override suspend fun insertKiwiRowsWithVectors(rows: List<Pair<KiwiMemoryEntity, FloatArray>>) {
+        if (rows.isEmpty()) return
+        val dimensions = rows.first().second.size
+        require(dimensions > 0 && rows.all { it.second.size == dimensions }) { "Seed vectors must share one dimension" }
+        val rowIds = kiwiMemoryDao.insertAll(rows.map { it.first })
+        ensureKiwiVecTable(dimensions)
+        rows.forEachIndexed { index, (_, vector) ->
+            val rowId = rowIds[index]
+            // OnConflict IGNORE returns -1 for a row whose id already exists; the seed replaces those beforehand.
+            check(rowId > 0) { "Kiwi seed row was not stored" }
+            vectorStore.upsert(KIWI_VEC_TABLE, rowId, vector)
+            kiwiMemoryDao.markVectorized(rowId)
+        }
+        Log.i(TAG, "Stored ${rows.size} kiwi seed rows with vectors")
+    }
+
     override suspend fun resetKiwiVecTable() {
         if (!indexMigration.ensureCurrent()) {
             kiwiMemoryDao.markAllUnvectorized()

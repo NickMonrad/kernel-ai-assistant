@@ -3,6 +3,7 @@ package com.kernel.ai.feature.chat
 import android.util.Log
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.JandalPersona
+import com.kernel.ai.core.inference.NzShippedVectors
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +35,7 @@ class NzTruthSeedingService @Inject constructor(
     private val jandalPersona: JandalPersona,
     private val memoryRepository: MemoryRepository,
     private val embeddingEngine: EmbeddingEngine,
+    private val shippedVectors: NzShippedVectors,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -50,7 +52,7 @@ class NzTruthSeedingService @Inject constructor(
         scope.launch { doSeedIfNeeded() }
     }
 
-    private suspend fun doSeedIfNeeded() {
+    internal suspend fun doSeedIfNeeded() {
         _isSeeding.value = true
         try {
             mutex.withLock {
@@ -62,6 +64,39 @@ class NzTruthSeedingService @Inject constructor(
                     if (seededCount > 0) return
                     Log.w(TAG, "truths_seeded flag was set but DB has 0 jandal_persona kiwi memories — re-seeding")
                     jandalPersona.resetTruthsSeeded()
+                }
+
+                // Vectors first: the shipped ones (#3331) need no engine. A fact with neither leaves the stored seed as it is,
+                // no flag is set, and the next start tries again.
+                val truths = jandalPersona.nzTruths
+                if (truths.isEmpty()) {
+                    Log.w(TAG, "No NZ truth entries loaded; not seeding")
+                    return
+                }
+                val rows = ArrayList<Pair<KiwiMemoryEntity, FloatArray>>(truths.size)
+                var shipped = 0
+                for (truth in truths) {
+                    val fromAsset = shippedVectors.vectorFor(truth.id, truth.vectorText)
+                    val vector = fromAsset ?: embeddingEngine.embedDocument(truth.vectorText).takeIf { it.isNotEmpty() }
+                    if (vector == null) {
+                        Log.w(TAG, "No vector for ${truth.id} (engine not ready); seeding will retry on the next start")
+                        return
+                    }
+                    if (fromAsset != null) shipped++
+                    val now = System.currentTimeMillis()
+                    rows += KiwiMemoryEntity(
+                        id = truth.id,
+                        content = truth.vectorText,
+                        source = JandalPersona.SOURCE,
+                        category = "agent_identity",
+                        term = truth.term,
+                        definition = truth.definition,
+                        triggerContext = truth.triggerContext,
+                        vibeLevel = truth.vibeLevel,
+                        metadataJson = truth.metadataJson,
+                        createdAt = now,
+                        lastAccessedAt = now,
+                    ) to vector
                 }
 
                 // Wipe any stale entries from a previous seed-guard version before re-seeding.
@@ -80,30 +115,10 @@ class NzTruthSeedingService @Inject constructor(
                 // Always reset the kiwi vec table to purge ghost entries from any previous seeding cycles.
                 memoryRepository.resetKiwiVecTable()
 
-                var seeded = 0
-                jandalPersona.nzTruths.forEach { truth ->
-                    val vector = embeddingEngine.embedDocument(truth.vectorText).takeIf { it.isNotEmpty() }
-                        ?: return@forEach // skip if engine not ready
-                    val now = System.currentTimeMillis()
-                    val entity = KiwiMemoryEntity(
-                        id = truth.id,
-                        content = truth.vectorText,
-                        source = JandalPersona.SOURCE,
-                        category = "agent_identity",
-                        term = truth.term,
-                        definition = truth.definition,
-                        triggerContext = truth.triggerContext,
-                        vibeLevel = truth.vibeLevel,
-                        metadataJson = truth.metadataJson,
-                        createdAt = now,
-                        lastAccessedAt = now,
-                    )
-                    memoryRepository.upsertKiwiMemory(entity, vector)
-                    seeded++
-                }
-
+                // One batch: every row and vector, or none. The flag below is the commit marker.
+                memoryRepository.insertKiwiRowsWithVectors(rows)
                 jandalPersona.markTruthsSeeded()
-                Log.i(TAG, "Seeded $seeded NZ truth memories into kiwi_memories table")
+                Log.i(TAG, "Seeded ${rows.size} NZ truth memories ($shipped from shipped vectors)")
             }
         } finally {
             _isSeeding.value = false

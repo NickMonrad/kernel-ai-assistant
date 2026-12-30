@@ -83,6 +83,12 @@ interface MemoryRepository {
 
     /** Upsert a kiwi memory entity and its embedding vector into the kiwi vec table. */
     suspend fun upsertKiwiMemory(entity: KiwiMemoryEntity, embeddingVector: FloatArray)
+    /**
+     * Stores seed rows with their vectors (#3331). The rows go in as one Room insert, so all of them or none are stored.
+     * The vectors are written whatever the index state: a later rebuild re-embeds from the stored text. The caller sets
+     * its seeded flag only after this returns, so a kill part-way leaves a seed that the next start replaces.
+     */
+    suspend fun insertKiwiRowsWithVectors(rows: List<Pair<KiwiMemoryEntity, FloatArray>>)
     /** Delete all kiwi memories from a given source (e.g. "jandal_persona") for clean re-seeding. */
     suspend fun deleteAllKiwiMemoriesBySource(source: String)
     /**

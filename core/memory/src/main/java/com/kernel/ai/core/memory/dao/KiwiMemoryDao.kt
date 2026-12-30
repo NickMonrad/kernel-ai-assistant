@@ -15,6 +15,10 @@ interface KiwiMemoryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(entity: KiwiMemoryEntity): Long
 
+    /** One insert for a whole seed batch (#3331). Room runs a list insert in a single transaction. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(entities: List<KiwiMemoryEntity>): List<Long>
+
     @Query("SELECT * FROM kiwi_memories ORDER BY lastAccessedAt DESC")
     suspend fun getAll(): List<KiwiMemoryEntity>
 
