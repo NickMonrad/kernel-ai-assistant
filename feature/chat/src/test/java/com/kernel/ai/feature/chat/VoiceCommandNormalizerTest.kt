@@ -501,4 +501,23 @@ class VoiceCommandNormalizerTest {
         }
         assertEquals(480, count)
     }
+
+    // #3346: read voice-misheard "time"/"tim" as "timer" only after timer verbs with unambiguous context.
+    @Test
+    fun `voice time and tim repair to timer after timer verbs without altering clock phrases`() {
+        assertEquals("start a timer for 5 minutes", VoiceCommandNormalizer.normalize("start a time for 5 minutes"))
+        assertEquals("start a timer for 5 minutes", VoiceCommandNormalizer.normalize("start a tim for 5 minutes"))
+        assertEquals("set a timer for 5 minutes", VoiceCommandNormalizer.normalize("set a time for 5 minutes"))
+        assertEquals("cancel the timer", VoiceCommandNormalizer.normalize("cancel the time"))
+        assertEquals("stop the timer", VoiceCommandNormalizer.normalize("stop the time"))
+        assertEquals("pause the timer", VoiceCommandNormalizer.normalize("pause the time"))
+        assertEquals("resume the timer", VoiceCommandNormalizer.normalize("resume the time"))
+        assertEquals("stop my timer please", VoiceCommandNormalizer.normalize("stop my time please"))
+        assertEquals("cancel the timer", VoiceCommandNormalizer.normalize("cancel the tim"))
+
+        assertEquals("what time is it", VoiceCommandNormalizer.normalize("what time is it"))
+        assertEquals("set the time", VoiceCommandNormalizer.normalize("set the time"))
+        assertEquals("cancel the time off", VoiceCommandNormalizer.normalize("cancel the time off"))
+        assertEquals("start time is 9", VoiceCommandNormalizer.normalize("start time is 9"))
+    }
 }

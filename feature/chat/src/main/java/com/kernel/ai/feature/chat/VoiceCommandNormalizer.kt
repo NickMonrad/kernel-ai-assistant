@@ -468,6 +468,10 @@ internal object VoiceCommandNormalizer {
         Regex("""\bcancel\s+the\s+time\s+of\b""", RegexOption.IGNORE_CASE) to "cancel the timer",
         Regex("""\bminute\s+time\b""", RegexOption.IGNORE_CASE) to "minute timer",
         Regex("""\bstart\s+time\s+for\b""", RegexOption.IGNORE_CASE) to "start timer for",
+        // #3346: voice STT sometimes drops the final "r" of "timer" ("time"/"tim"). Keep "set the time",
+        // "what time is it", "cancel the time off" and "start time is 9" unchanged.
+        Regex("""\b((?:start|set)\s+a)\s+time?\s+(for\b)""", RegexOption.IGNORE_CASE) to "$1 timer $2",
+        Regex("""\b((?:cancel|stop|pause|resume)\s+(?:the|my|this|that))\s+time?(?=\s*(?:[.,!?]|$|\b(?:please|now)\b))""", RegexOption.IGNORE_CASE) to "$1 timer",
         Regex("""\bwhy\s+fine\b""", RegexOption.IGNORE_CASE) to "wifi",
         Regex("""\bwhy\s+fi\b""", RegexOption.IGNORE_CASE) to "wifi",
         Regex("""\bday\s+in\s+day\b""", RegexOption.IGNORE_CASE) to "dnd",
