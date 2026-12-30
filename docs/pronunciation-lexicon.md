@@ -1,6 +1,6 @@
 # Pronunciation lexicon (#1852)
 
-Whole-word respellings applied to text before the Piper and Kokoro voices speak it.
+Whole-word respellings applied to text before the Piper, Inflect and Kokoro voices speak it. Inflect (#2685) uses the same eSpeak data as Piper but its phonemizer is set to `en-us`, so Piper respellings are read as American English there.
 
 ## Where it lives
 
@@ -20,11 +20,11 @@ Whole-word respellings applied to text before the Piper and Kokoro voices speak 
 - `word`: the written form. Matched case-insensitively.
 - `say`: the respelling the voice reads. Must be non-blank.
 - `verify`: `true` marks an entry the owner has not listened to yet. It is still applied.
-- `engine`: `"piper"` or `"kokoro"`. Absent means both. Use it where the two voices need different spellings.
+- `engine`: `"piper"`, `"inflect"` or `"kokoro"`. Absent means all three. Use it where the voices need different spellings. Inflect reads untagged and `"piper"` entries; an `"inflect"` entry beats a `"piper"` one for the same word.
 - `accent`: `"gb"` or `"us"`. Absent means both. Matched against the Kokoro voice's locale: Emma and Daniel are `en-gb`, Heart is `en-us`. Piper has no accent, so an accent entry never applies to Piper. Rounds 5-6 use `us` for Heart only. Round 8 (#2226) adds `us` phonemes for Heart on Jandal, Jandals, Rotorua, Tokoroa and whānau, and a `gb` phonemes entry for Tokoroa. Round 9 (#2226) adds `gb` phonemes on Jandal, Jandals, Taumarunui and whānau: gb (Emma and Daniel; picked on Emma). Round 10 (#2226, 2026-12-01) adds tēnā and koe: untagged `say` for Piper (te-nah, kweh) plus `us` and `gb` phonemes (`tˈenɑː`, `kwˈe`) for Kokoro, taken from eSpeak NG `-v mi` IPA (eː to e, aː to ɑː). Round 11 and round 14 (#2226, 2026-12-01) add katoa and koutou: untagged `say` for Piper (kah-taw-ah, koh-toh) plus `us` and `gb` phonemes for Kokoro: Heart koutou `kˈOtO` and katoa `kɑtˈoːə` (round 14 take 3); Emma koutou `kˈQtQ` and katoa `kɑːtˈɔːə` (round 11 take 4).
 - An unknown `engine` or `accent` value fails the whole file, as a missing `say` does: the lexicon is empty and speech falls back to the written words.
 - When entries for the same word and voice differ in specificity, the most specific wins: an entry with `accent` beats one with `engine`, which beats an untagged entry. For Kokoro, a `phonemes` entry counts as `engine`; for Piper it ranks as untagged, so its `say` competes like any other entry. Two entries of the same rank: the first in file order wins.
-- `"engine": "piper"` together with `"accent"` is rejected: accent is Kokoro-only. The file fails like an unknown value.
+- `"engine": "piper"` or `"engine": "inflect"` together with `"accent"` is rejected: accent is Kokoro-only. The file fails like an unknown value. The same holds for `phonemes` with `"piper"` or `"inflect"`.
 - `phonemes` (#2226): optional Kokoro-only IPA override for one word, written in the Kokoro symbol table (`KokoroTts`). Kokoro speaks these phonemes in place of the word, and the written word stays in the text so phonemis still locates it. Piper ignores the override and speaks `say`. An override is one word of letters, marks and digits (no spaces, hyphens, apostrophes or slashes), with Kokoro sound symbols only: punctuation, spaces, the stand-alone combining tilde and intonation arrows fail. A blank value, any other symbol, or `"engine": "piper"` fails the file. A possessive `'s` after the word reads as `z` after the phonemes. Plurals are separate words and need their own entry.
 - Phrases (#2498): `word` may be a phrase such as `tēnā koutou`. Its `phonemes` then take one space-separated token for each word, in order, and Kokoro speaks the phrase with them. Words of the phrase keep their own entries elsewhere (`koutou` in `kia ora koutou` is unchanged). A phrase entry needs a `say`. Piper speaks the `say` of an untagged or `engine: "piper"` phrase; accent-tagged phrase entries never reach Piper. Phrase entries win over single words, longest first.
   - A phrase's phonemes apply only when phonemis locates its words. If it locates none, the words fall back to their word entries.
@@ -159,7 +159,7 @@ Use this to add or fix a spoken pronunciation. Steps 1-3 and 6 are edits; 4-5 ar
 5. **Owner picks by ear.** Ask the owner for the private Voice Trials page link (one section per round; Pick buttons save to the page's db). Never put audio in git, PRs or issue comments; it stays under `~/private-acoustic-fixtures/`.
 6. **Add the pick to `core/voice/src/lexicon/assets/pronunciation_lexicon.json`:**
    - Kokoro entry: `word`, `say` (required and non-blank; the respelling the voices outside this entry's scope speak), `phonemes`, `accent`, `"verify": false`, and a `source` naming the round, the owner and the date, e.g. `#2226 round 9: owner pick by ear, 2026-11-30 (Kokoro Emma)`.
-   - Piper and Inflect entry: the nearest NZ English respelling in `say`, with `"engine": "piper"` and no `accent` or `phonemes`. Accent-tagged entries never reach Piper.
+   - Piper and Inflect entry: the nearest NZ English respelling in `say`, with `"engine": "piper"` and no `accent` or `phonemes`. Accent-tagged entries never reach Piper. Do not tag a Piper-and-Inflect entry `"inflect"`: that changes only Inflect, and an `"inflect"` tag on a Cori entry would stop Cori from speaking it. Use `"inflect"` only for a separate Inflect-only spelling, which the owner picks by ear.
    - Add unit tests for the new entry and for any new matching behaviour.
 7. **Final check before merge.** Render the shipped build on the S23U and the S21. Publish a "Final check before merge" section on the Voice Trials page (ask the owner for the link). The owner marks each voice right or not right; the agent never marks a voice. Merge only when the owner has marked every changed voice right.
 

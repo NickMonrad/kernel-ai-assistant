@@ -14,6 +14,18 @@ class InflectMicroTextFrontendTest {
     }
 
     @Test
+    fun normalize_speaks_the_shipped_lexicon_respellings_on_inflect() {
+        PronunciationLexicon.install(
+            PronunciationLexicon.parse(java.io.File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").readText()),
+        )
+        // Cori respellings that Inflect now reads (#2685): untagged and "piper" entries, no "kokoro" entries.
+        assertEquals("Meet at Jandle.", InflectMicroTextFrontend.normalize("Meet at Jandal.", false))
+        assertEquals("Pih-toe-nee is home.", InflectMicroTextFrontend.normalize("Petone is home.", false))
+        assertEquals("Ow-tee-a-ro-a is home.", InflectMicroTextFrontend.normalize("Aotearoa is home.", false))
+        assertEquals("Far-noe, all of you.", InflectMicroTextFrontend.normalize("whānau, all of you.", false))
+    }
+
+    @Test
     fun normalize_applies_the_inflect_lexicon_before_expansion() {
         PronunciationLexicon.install(listOf(Entry("Jandal", "Jan dahl", verify = false)))
         assertEquals("Meet at Jan dahl.", InflectMicroTextFrontend.normalize("Meet at Jandal.", false))

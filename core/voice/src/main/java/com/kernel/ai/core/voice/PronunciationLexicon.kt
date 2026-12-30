@@ -41,9 +41,9 @@ internal object PronunciationLexicon {
     const val KEEP_PHONEME = "_"
 
     /**
-     * Which voice reads the text. Piper and Kokoro keep separate respellings where they differ. Inflect (#2685) shares
-     * Piper's eSpeak data, so it reads untagged and `"piper"` entries, with an `"inflect"` entry winning over them.
-     * Kokoro-tagged entries and phoneme overrides never reach Inflect.
+     * Which voice reads the text. Piper and Kokoro keep separate respellings where they differ. Inflect (#2685) uses the
+     * same eSpeak data as Piper, but its phonemizer is set to the en-us voice, not en-gb. It reads untagged and `"piper"`
+     * entries, with an `"inflect"` entry winning over them. Kokoro-tagged entries and phoneme overrides never reach Inflect.
      */
     enum class Engine(val wire: String) { PIPER("piper"), KOKORO("kokoro"), INFLECT("inflect") }
 
