@@ -7,7 +7,7 @@ Whole-word respellings applied to text before the Piper and Kokoro voices speak 
 - Data: `core/voice/src/lexicon/assets/pronunciation_lexicon.json`. The module keeps the
   `#769` override that clears `src/main/assets`, and adds this directory as an extra asset source.
 - Code: `core/voice/src/main/java/com/kernel/ai/core/voice/PronunciationLexicon.kt`.
-  Applied in `SherpaSpeechText.prepare` (`Engine.PIPER`) and `KokoroTextFrontend.phonemizerInput` (`Engine.KOKORO`, with the accent of the voice locale), after `SpeechCardText` and before number and date expansion.
+  Applied in `SherpaSpeechText.prepare` (`Engine.PIPER`), `KokoroTextFrontend.phonemizerInput` (`Engine.KOKORO`, with the accent of the voice locale) and `InflectMicroTextFrontend.normalize` (`Engine.INFLECT`, #2685), after `SpeechCardText` and before number and date expansion. Inflect reads untagged, `"piper"` and `"inflect"` entries; an `"inflect"` entry beats a `"piper"` one for the same word, and `"kokoro"` entries, accents and `phonemes` never reach Inflect.
 - R8: `core/voice/consumer-rules.pro` keeps the Gson-read `RawFile` / `RawEntry` fields. Without
   it, release builds rename the fields and every entry parses as null.
 

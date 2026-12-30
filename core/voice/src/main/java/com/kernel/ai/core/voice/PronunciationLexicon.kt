@@ -9,7 +9,7 @@ import java.text.Normalizer
 import java.util.regex.Pattern
 
 /**
- * Whole-word respellings applied to text before the Piper and Kokoro voices speak it (#1852).
+ * Whole-word respellings applied to text before the Piper, Inflect and Kokoro voices speak it (#1852, #2685).
  *
  * Data: `core/voice/src/lexicon/assets/pronunciation_lexicon.json`. Format and how to add entries:
  * `docs/pronunciation-lexicon.md`.
@@ -20,7 +20,7 @@ import java.util.regex.Pattern
  * one pass, longest word first. Entries with `verify: true` are applied too; the flag marks them
  * for owner review.
  *
- * An entry can name an engine (`"engine": "piper"` or `"kokoro"`) or a Kokoro accent (`"accent": "gb"`
+ * An entry can name an engine (`"engine": "piper"`, `"inflect"` or `"kokoro"`) or a Kokoro accent (`"accent": "gb"`
  * or `"us"`); absent means both. Piper passes no accent, so accent-tagged entries never reach it, and a
  * `"piper"` entry with an accent is rejected. For the same word, an accent entry overrides an engine entry,
  * which overrides an untagged entry.
@@ -40,8 +40,12 @@ internal object PronunciationLexicon {
      */
     const val KEEP_PHONEME = "_"
 
-    /** Which voice reads the text. Piper and Kokoro keep separate respellings where they differ. */
-    enum class Engine(val wire: String) { PIPER("piper"), KOKORO("kokoro") }
+    /**
+     * Which voice reads the text. Piper and Kokoro keep separate respellings where they differ. Inflect (#2685) shares
+     * Piper's eSpeak data, so it reads untagged and `"piper"` entries, with an `"inflect"` entry winning over them.
+     * Kokoro-tagged entries and phoneme overrides never reach Inflect.
+     */
+    enum class Engine(val wire: String) { PIPER("piper"), KOKORO("kokoro"), INFLECT("inflect") }
 
     /** Kokoro voice accent, from the voice locale. Piper has none, so accent-tagged entries never reach it. */
     enum class Accent(val wire: String) { GB("gb"), US("us") }
@@ -59,7 +63,8 @@ internal object PronunciationLexicon {
         val phonemes: String? = null,
     ) {
         fun appliesTo(engine: Engine, accent: Accent?): Boolean =
-            (this.engine == null || this.engine == engine) && (this.accent == null || this.accent == accent)
+            (this.engine == null || this.engine == engine || (engine == Engine.INFLECT && this.engine == Engine.PIPER)) &&
+                (this.accent == null || this.accent == accent)
     }
 
     // Field names are read by Gson reflection. @SerializedName plus the keep rule in
@@ -107,9 +112,9 @@ internal object PronunciationLexicon {
             require(word.isNotEmpty() && say.isNotEmpty()) { "lexicon entry needs non-blank word and say" }
             val engine = parseEngine(raw.engine)
             val accent = parseAccent(raw.accent)
-            require(engine != Engine.PIPER || accent == null) { "lexicon entry \"$word\": accent is Kokoro-only" }
+            require(engine == null || engine == Engine.KOKORO || accent == null) { "lexicon entry \"$word\": accent is Kokoro-only" }
             val phonemes = raw.phonemes?.let { parsePhonemes(word, it) }
-            require(engine != Engine.PIPER || phonemes == null) { "lexicon entry \"$word\": phonemes are Kokoro-only" }
+            require(engine == null || engine == Engine.KOKORO || phonemes == null) { "lexicon entry \"$word\": phonemes are Kokoro-only" }
             Entry(
                 word = word,
                 say = say,
@@ -235,13 +240,15 @@ internal object PronunciationLexicon {
     }
 
     /**
-     * Lower ranks come first: accent-tagged, then engine-tagged, then untagged. A phoneme override counts as
-     * engine-tagged only for Kokoro; for Piper it ranks as untagged, so its `say` competes like any other entry.
+     * Lower ranks come first: accent-tagged, then the engine's own tag, then (Inflect only) a Piper tag, then untagged.
+     * A phoneme override counts as engine-tagged only for Kokoro; for Piper it ranks as untagged, so its `say` competes
+     * like any other entry. For Inflect a `"piper"` entry ranks below its own `"inflect"` entry but above untagged ones.
      */
     private fun rank(entry: Entry, engine: Engine): Int = when {
         entry.accent != null -> 0
-        entry.engine != null || (engine == Engine.KOKORO && entry.phonemes != null) -> 1
-        else -> 2
+        entry.engine == engine || (engine == Engine.KOKORO && entry.phonemes != null) -> 1
+        engine == Engine.INFLECT && entry.engine == Engine.PIPER -> 2
+        else -> 3
     }
 
     /** Lookup key: folded words joined by one space, so any whitespace between words finds the entry. */

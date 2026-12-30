@@ -35,6 +35,63 @@ class PronunciationLexiconTest {
     /** Kokoro path with the American accent, as the Heart voice uses. */
     private fun kokoroUs(text: String): String = PronunciationLexicon.apply(text, Engine.KOKORO, Accent.US)
 
+    /** Inflect path (#2685): [InflectMicroTextFrontend.normalize] applies the lexicon with [Engine.INFLECT], no accent. */
+    private fun inflect(text: String): String = PronunciationLexicon.apply(text, Engine.INFLECT)
+
+    @Test
+    fun `inflect applies untagged and piper entries, and an inflect entry wins over both`() {
+        PronunciationLexicon.install(
+            listOf(
+                Entry("Aotearoa", "Ow-teh-aro-a", verify = false),
+                Entry("Petone", "Pih-toe-nee", verify = false, engine = Engine.PIPER),
+                Entry("Petone", "Pit-ohn-ee", verify = false, engine = Engine.INFLECT),
+                Entry("Taupō", "Toe-paw", verify = false, engine = Engine.PIPER),
+                Entry("Taupō", "Tow-po", verify = false),
+            ),
+        )
+        assertEquals("Ow-teh-aro-a is home", inflect("Aotearoa is home"))
+        assertEquals("Pit-ohn-ee", inflect("Petone"))
+        assertEquals("Toe-paw", inflect("Taupo"))
+    }
+
+    @Test
+    fun `inflect ignores kokoro entries and accent entries, and never reads phonemes`() {
+        PronunciationLexicon.install(
+            listOf(
+                Entry("Petone", "Pit-oh-nee", verify = false, engine = Engine.KOKORO),
+                Entry("Waiheke", "Why-heh-kee", verify = false, accent = Accent.US),
+                Entry("Jandal", "Jan-dal", verify = false, engine = Engine.KOKORO, phonemes = "ʤˈændəl"),
+            ),
+        )
+        assertEquals("Petone", inflect("Petone"))
+        assertEquals("Waiheke", inflect("Waiheke"))
+        assertEquals("Jandal", inflect("Jandal"))
+        assertEquals(null, PronunciationLexicon.phonemesFor("Jandal", Engine.INFLECT, null))
+        assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Jandal", Engine.INFLECT, null))
+    }
+
+    @Test
+    fun `inflect keeps the whole-word and macron rules`() {
+        PronunciationLexicon.install(listOf(Entry("whānau", "fah-now", verify = false)))
+        assertEquals("fah-now, all of you", inflect("Whanau, all of you"))
+        assertEquals("whanaus", inflect("whanaus"))
+        assertEquals("Te fah-now", inflect("Te whānau"))
+    }
+
+    @Test
+    fun `inflect and piper engine entries and accent rules are checked when the file parses`() {
+        val entries = PronunciationLexicon.parse(
+            """{"entries":[{"word":"Petone","say":"Pit-ohn-ee","engine":"inflect"}]}""",
+        )
+        assertEquals(listOf(Entry("Petone", "Pit-ohn-ee", verify = false, engine = Engine.INFLECT)), entries)
+        assertThrows(IllegalArgumentException::class.java) {
+            PronunciationLexicon.parse("""{"entries":[{"word":"Petone","say":"x","engine":"inflect","accent":"gb"}]}""")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PronunciationLexicon.parse("""{"entries":[{"word":"Jandal","say":"x","engine":"inflect","phonemes":"ʤˈændəl"}]}""")
+        }
+    }
+
     @Test
     fun `parses word, say and verify and defaults verify to false`() {
         val entries = PronunciationLexicon.parse(
