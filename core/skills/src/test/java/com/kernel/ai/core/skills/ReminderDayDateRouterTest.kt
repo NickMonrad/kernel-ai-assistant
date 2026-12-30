@@ -247,8 +247,8 @@ class ReminderDayDateRouterTest {
     }
 
     @Test
-    fun `an unreadable month name keeps its date for the handler to ask`() {
-        assertEquals("Sept 3rd", params(monday10, "remind me to pay rent on sept 3 at 9")["day"])
+    fun `sept is read as September (#2826)`() {
+        assertEquals("3 September", params(monday10, "remind me to pay rent on sept 3 at 9")["day"])
     }
 
     /** Sun 1 Feb 2026 10:00: "friday the 13th" is a real Friday here (13 Feb 2026). */

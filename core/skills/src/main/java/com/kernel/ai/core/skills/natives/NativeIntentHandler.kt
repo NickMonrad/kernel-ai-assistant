@@ -60,6 +60,7 @@ import com.kernel.ai.core.skills.DAY_CONFLICT_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.EmergencyCall
+import com.kernel.ai.core.skills.RepeatWords
 import com.kernel.ai.core.skills.RequestedDay
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.ForgetWording
@@ -1143,7 +1144,7 @@ class NativeIntentHandler @Inject constructor(
                             "The alarm may not persist across device restarts."
                     }
                 }.joinToString(" ")
-                val confirmation = "Alarm set for $formattedTime${if (label != null) " — $label" else ""}."
+                val confirmation = "Alarm set for $formattedTime${if (label != null) " — $label" else ""}." + RepeatWords.alarmNote(params)
                 val message = buildString {
                     append(confirmation)
                     if (warningText.isNotEmpty()) append(" $warningText")
@@ -4154,7 +4155,7 @@ class NativeIntentHandler @Inject constructor(
         val listPhrase = if (persistedListName.endsWith("list", ignoreCase = true)) persistedListName else "$persistedListName list"
         ListsDataChanged.broadcast(context)
         return SkillResult.DirectReply(
-            "Added \"$item\" to your $listPhrase, with a reminder $dayPhrase at $timeDisplay.",
+            "Added \"$item\" to your $listPhrase, with a reminder $dayPhrase at $timeDisplay." + RepeatWords.reminderNote(params),
             presentation = ToolPresentation.Status(
                 icon = "⏰",
                 title = item,

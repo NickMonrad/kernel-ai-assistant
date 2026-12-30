@@ -3846,6 +3846,12 @@ class NativeIntentHandlerTest {
         assertEquals(success.content, success.spokenSummary)
         coVerify(exactly = 1) { clockRepository.createAlarm(any()) }
         verify(exactly = 0) { context.startActivity(any()) }
+
+        // #3012: "every friday" rings once, and the reply says so.
+        assertTrue("rings once" !in success.content)
+        val repeat = handleIntent("set_alarm", mapOf("time" to "07:00", "repeat_said" to "every friday")) as SkillResult.Success
+        assertTrue(repeat.content.endsWith(" It rings once. You can make it repeat on the Alarms screen."), repeat.content)
+        assertEquals(repeat.content, repeat.spokenSummary)
     }
 
     @Test
@@ -7227,6 +7233,20 @@ class NativeIntentHandlerTest {
             val result = handleIntent("add_reminder", mapOf("item" to "dentist", "day" to "tomorrow", "time" to "9:00"))
             assertEquals(
                 "Added \"dentist\" to your to-do list, with a reminder tomorrow at 9:00 am.",
+                assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
+            )
+        }
+
+        @Test
+        fun `add_reminder says that it cannot repeat (#3012)`() {
+            val insertedItemSlot = slot<ListItemEntity>()
+            coEvery { listItemDao.insert(capture(insertedItemSlot)) } just Runs
+            coEvery { listItemDao.getByList(1L) } answers {
+                if (insertedItemSlot.isCaptured) listOf(insertedItemSlot.captured.copy(id = 42L)) else emptyList()
+            }
+            val result = handleIntent("add_reminder", mapOf("item" to "dentist", "day" to "tomorrow", "time" to "9:00", "repeat_said" to "every day"))
+            assertEquals(
+                "Added \"dentist\" to your to-do list, with a reminder tomorrow at 9:00 am. It's just the once: I can't repeat reminders yet.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }

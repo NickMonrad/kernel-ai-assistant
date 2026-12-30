@@ -6884,7 +6884,9 @@ class QuickIntentRouter(
     /** The route of a whole turn, before the #2956 step. Internal for the test that compares the two. */
     internal fun routeTurn(input: String): RouteResult = emergencyCallFirst(input, routeWithoutCall(input))
 
-    private fun routeWithoutCall(original: String): RouteResult {
+    private fun routeWithoutCall(original: String): RouteResult = ClockWords.placed(original, routeAsHalfHour(original), ::routeAsHalfHour)
+
+    private fun routeAsHalfHour(original: String): RouteResult {
         val own = routeStripped(original)
         // #2999: "half 5" in the time position of a reminder or alarm routes as "5:30". The user's own sentence routes first.
         // The rewrite is used only when the own sentence is a fall-through, or a reminder or alarm still missing its time
@@ -6908,7 +6910,7 @@ class QuickIntentRouter(
         }
     }
 
-    private val REMINDER_INTENTS = setOf("add_reminder", "set_alarm")
+    private val REMINDER_INTENTS = DatedRequest.INTENTS
 
     private fun routeStripped(input: String): RouteResult = routeFullDate(input, ::routeTurnText) ?: routeTurnText(input)
 
@@ -7072,65 +7074,15 @@ class QuickIntentRouter(
      * Today's single-request route: the lead step, the value-aware regex route, the smart-home guard and the payload
      * command block. A clause routes through here too, so each clause gets the result it would get said alone.
      */
-    internal fun routeSingle(input: String): RouteResult = routeFullDate(input, ::routeSingleText) ?: routeSingleText(input)
+    internal fun routeSingle(input: String): RouteResult =
+        RepeatWords.marked(input, routeFullDate(input, ::routeSingleText) ?: routeSingleText(input))
 
     private fun routeSingleText(input: String): RouteResult =
         routeDaysAhead(input) ?: correctedTimeRoute(input) ?: routeSingleUncorrected(input)
 
-    /**
-     * #3322: a reminder or an alarm for "1 March 2027" was set for tomorrow, because no pattern read the year. The date is read as a
-     * weekday, which every pattern knows (as in #3240), and the answer gets the date back. When the date is not read as the day, a
-     * reminder or alarm without a day of its own goes to the model, so it is never set for another day. Null when [input] has no date
-     * with a year: every other sentence keeps its route.
-     */
-    private fun routeFullDate(input: String, route: (String) -> RouteResult): RouteResult? {
-        if (input.length > RouterClauses.PASTE_CHARS) return null
-        val isRequest = RequestedDay.SET_WITH.containsMatchIn(input)
-        if (!isRequest && !input.contains("forget", ignoreCase = true)) return null
-        val dates = CalendarSlotExtractor.datesWithYear(input, clock().toLocalDate())
-            .filter { FULL_DATE_END_RE.containsMatchIn(input.substring(it.range.last + 1)) }
-        if (dates.isEmpty()) return null
-        val said = dates.singleOrNull()
-        val weekday = WEEKDAY_WORDS_FOR_DATE.first { day -> dates.none { it.weekday == day } && !input.contains(day, ignoreCase = true) }
-        val texts = said?.let { withWeekday(input, it.range, weekday) }.orEmpty()
-        if (texts.any { RouterClauses.split(it).size > 1 }) return null
-
-        val own = route(input)
-        val ownIntent = intentOf(own)
-        val isSet = ownIntent?.intentName in REMINDER_INTENTS
-        // "Don't forget Dad's birthday on 5 May 2027" is a date to keep.
-        if (!isRequest && ownIntent?.intentName == "save_important_date") return own
-        // "Tonight at 9 to confirm the booking on 1 March 2027", "every day at 9am until 5 January 2027": the date is not when it rings.
-        if (dates.any { RequestedDay.isNotTheDay(input, it.range) }) return own
-        val rest = dates.foldRight(input) { date, text -> text.replaceRange(date.range, " ") }
-        if (isSet && ownIntent?.params?.get("day")?.let { rest.contains(it, ignoreCase = true) } == true) return own
-        // "Tell Mum I'm back on 1 March 2027". But "don't forget the trip is on 1 March 2027 at 9am" is never set for tomorrow.
-        if (said != null && RequestedDay.isDateInItem(input, said.range)) {
-            return if (isSet && !isRequest) RouteResult.FallThrough(input = input.trim()) else own
-        }
-
-        val routed = texts.asSequence().map(route).firstOrNull { result ->
-            intentOf(result)?.let { it.intentName in REMINDER_INTENTS && it.params["day"] == weekday && it.params.none { (key, value) -> key != "day" && value.contains(weekday, ignoreCase = true) } } == true
-        }
-        val intent = routed?.let(::intentOf)
-        val itemEnd = RequestedDay.DATE_OF_ITEM.find(intent?.params?.get("item").orEmpty())?.groupValues?.get(1)?.lowercase()
-        if (said != null && intent != null && itemEnd == null) {
-            val conflict = said.weekday?.let { weekdayConflict("$it ${said.text}", said.date) }
-            val dated = intent.copy(params = intent.params + ("day" to said.text) + (conflict?.let { mapOf(DAY_CONFLICT_PARAM to it) } ?: emptyMap()))
-            return if (routed is RouteResult.NeedsSlot) routed.copy(intent = dated) else RouteResult.RegexMatch(dated)
-        }
-        // "Pay the invoice from 1 March 2025" names the invoice. "Book flights for 1 March 2027" can mean either, so it is never guessed.
-        val isKept = !isSet || itemEnd in setOf("from", "dated", "since") || (itemEnd != null && own is RouteResult.NeedsSlot)
-        return if (isKept) own else RouteResult.FallThrough(input = input.trim())
-    }
-
-    /** [input] with [weekday] in place of the date at [range], in the word orders that the patterns read: "on monday at 9am", "monday at 9am". */
-    private fun withWeekday(input: String, range: IntRange, weekday: String): List<String> {
-        // "At 9am, 1 March 2027" and "1 March 2027, at 9am": the comma belongs to the date. "1 March 2027 9am" has no "at".
-        val before = input.substring(0, range.first).replace(COMMA_AT_END_RE, " ").replaceFirst(ADD_REMINDER_RE, "set ")
-        val after = input.substring(range.last + 1).replace(COMMA_BEFORE_TIME_RE, " ").replace(TIME_WITHOUT_AT_RE, " at ")
-        return listOf(before, before.replace(ON_AT_END_RE, " ")).distinct().map { it + weekday + after }
-    }
+    /** #3322, #2826: a reminder or an alarm for a date is set for that date, see [DatedRequest]. Null when [input] has none. */
+    private fun routeFullDate(input: String, route: (String) -> RouteResult): RouteResult? =
+        DatedRequest(clock().toLocalDate(), route, ::weekdayConflict).route(input)
 
     private fun intentOf(result: RouteResult): MatchedIntent? =
         (result as? RouteResult.RegexMatch)?.intent ?: (result as? RouteResult.NeedsSlot)?.intent
@@ -9312,15 +9264,25 @@ class QuickIntentRouter(
             val dayPartNextToHour: String? = null,
         )
 
+        private val ALARM_DAY_WORD_RE = Regex(
+            """\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+
         internal fun parseClockTime(raw: String): ClockTime {
             val params = mutableMapOf<String, String>()
-            val cleaned = normalizeCompactAlarmText(normalizeClockPhrases(normalizeSpokenClock(raw.lowercase().trim())))
+            val cleaned = normalizeCompactAlarmText(normalizeClockPhrases(normalizeSpokenClock(ClockWords.withFourDigitClock(raw.lowercase().trim()))))
                 .replace(Regex("""\s*(o'clock|oclock)"""), "")
                 .trim()
 
             // Try patterns: "10pm", "10:30pm", "22:00", "9:05 am", "7"
             val timeRegex = Regex("""(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.?m\.?|p\.?m\.?)?""")
             val match = timeRegex.find(cleaned) ?: return ClockTime(params, false)
+            // #2826: "2575" and "130" are no clock, and "8pm or 9pm" is two. The hour is not guessed: the time is asked, and the day is kept.
+            if (cleaned.getOrNull(match.range.first + match.groupValues[1].length)?.isDigit() == true) return ClockTime(params, false)
+            if (ClockWords.isOneOfTwo(cleaned, match.range)) {
+                return ClockTime(ALARM_DAY_WORD_RE.find(cleaned)?.let { mapOf("day" to normalizeDayName(it.value)) }.orEmpty(), false)
+            }
 
             val rawHours = match.groupValues[1].toIntOrNull() ?: return ClockTime(params, false)
             val minutes = match.groupValues[2].toIntOrNull() ?: 0
@@ -9370,16 +9332,12 @@ class QuickIntentRouter(
             params["time"] = "${hours}:${minutes.toString().padStart(2, '0')}"
 
             // Extract day name (today, tomorrow, weekday names including abbreviations)
-            val dayRegex = Regex(
-                """\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun)\b""",
-                RegexOption.IGNORE_CASE,
-            )
             val trailingForLabelMatch = TRAILING_ALARM_LABEL_REGEX
                 .findAll(cleaned)
                 .firstOrNull { it.range.first > match.range.last }
             val trailingForLabelCandidate = trailingForLabelMatch?.groups?.get(1)?.value?.trim()
             val trailingForLabelRange = trailingForLabelMatch?.groups?.get(1)?.range
-            val dayMatch = dayRegex.findAll(cleaned).firstOrNull { candidateDay ->
+            val dayMatch = ALARM_DAY_WORD_RE.findAll(cleaned).firstOrNull { candidateDay ->
                 val isInsidePurpose = trailingForLabelRange?.contains(candidateDay.range.first) == true
                 !isInsidePurpose ||
                     trailingForLabelCandidate?.let { isTemporalAlarmLabelCandidate(it) } == true
@@ -9727,22 +9685,10 @@ class QuickIntentRouter(
             }
         }
 
-        /** What follows the date a reminder or an alarm is set for (#3322). "The 1 March 2027 booking" is part of the task. */
-        private val FULL_DATE_END_RE = Regex(
-            """^\s*(?:$|[.!?,;\d]|(?:at|by|in|to|that|for|and|then|noon|midnight|morning|afternoon|evening|night|called|named|please|pls|thanks|thank|cheers|ta|remind|set|wake)\b)""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val COMMA_AT_END_RE = Regex(""",\s+$""")
-        private val COMMA_BEFORE_TIME_RE = Regex("""^\s*,\s*(?=(?:at|by)\b|\d)""", RegexOption.IGNORE_CASE)
-
-        private val TIME_WITHOUT_AT_RE = Regex("""^\s+(?=\d)""")
-        private val ON_AT_END_RE = Regex("""\s+on\s+$""", RegexOption.IGNORE_CASE)
-        private val ADD_REMINDER_RE = Regex("""\badd\s+(?=(?:an?\s+)?reminder\b)""", RegexOption.IGNORE_CASE)
-
-        private val WEEKDAY_WORDS_FOR_DATE = setOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+        internal val WEEKDAY_WORDS_FOR_DATE = setOf("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
         /** The English ordinal of [day] (1 to 31): "1st", "2nd", "3rd", "11th", "20th". */
-        private fun ordinalOf(day: Int): String = when {
+        internal fun ordinalOf(day: Int): String = when {
             day in 11..13 -> "${day}th"
             day % 10 == 1 -> "${day}st"
             day % 10 == 2 -> "${day}nd"

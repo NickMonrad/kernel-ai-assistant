@@ -34,6 +34,8 @@ class RemindNoRegressionProbeTest {
             rows++
             // The rows were recorded before Clauses had takenBack (#2956) and FallThrough had later (#2703). Only an empty one is dropped.
             val actual = router.route(phrase).toString().replace(", takenBack=null)", ")").replace(", later=null)", ")")
+                // Nor did a reminder say that it can't repeat (#3012). The rest of the route is still compared.
+                .replace(Regex(", ${RepeatWords.PARAM}=[a-z ]+"), "")
             if (actual != expected) failures += "$phrase\n  expected: $expected\n  actual:   $actual"
         }
         assertEquals(emptyList<String>(), failures, "$rows rows; regressions or changes:\n" + failures.joinToString("\n"))

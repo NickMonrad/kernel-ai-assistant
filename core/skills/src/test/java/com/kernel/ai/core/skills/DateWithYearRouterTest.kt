@@ -183,9 +183,9 @@ class DateWithYearRouterTest {
         assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(phrase), phrase)
     }
 
-    /** Each sentence with the route it had before #3322 (`dev` at 9a0ae4280). Better readings of these are #2996 and #2826. */
+    /** Each sentence with its route. The rows date from before #3322; #2826 changed the ones that lost their date or saved a task as a memory. */
     @Test
-    fun `a date without a year keeps the route it had`() {
+    fun `a date without a year keeps its route`() {
         val rows = javaClass.getResource("/router/dates_without_year.tsv")!!.readText().trim().lines().map { it.split("\t") }
         assertTrue(rows.size > 200)
         val changed = rows.filter { (phrase, before) -> describe(checkedRouter.route(phrase)) != before }
@@ -257,7 +257,7 @@ class DateWithYearRouterTest {
 
     @ParameterizedTest
     @CsvSource(
-        "remind me to call mum at 2030,call mum,20:00",
+        "remind me to call mum at 2030,call mum,20:30",
         "remind me to buy a 2027 diary at 5pm,buy a 2027 diary,17:00",
         "remind me to buy 2 mars bars at 5pm,buy 2 mars bars,17:00",
     )

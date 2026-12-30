@@ -1,5 +1,5 @@
-remind me to take my antibiotics every day at 9am until 5 January	RegexMatch add_reminder {hours=9, item=take my antibiotics every day, minutes=0, time=9:00}
-set an alarm for 7am every weekday until 5 January	RegexMatch set_alarm {hours=7, minutes=0, time=7:00}
+remind me to take my antibiotics every day at 9am until 5 January	RegexMatch add_reminder {hours=9, item=take my antibiotics every day, minutes=0, repeat_said=every day, time=9:00}
+set an alarm for 7am every weekday until 5 January	RegexMatch set_alarm {hours=7, minutes=0, repeat_said=every weekday, time=7:00}
 set a reminder for 9pm to buy a card for mum's birthday on 5 January	RegexMatch add_reminder {hours=21, item=buy a card for mum's birthday on 5 January, minutes=0, time=21:00}
 set a reminder at 9pm to pay the deposit for the trip on 5 January	RegexMatch add_reminder {hours=21, item=pay the deposit for the trip on 5 January, minutes=0, time=21:00}
 remind me tonight at 9 to confirm the booking on 1 March	RegexMatch add_reminder {day=today, day_cue=tonight, item=confirm the booking on 1 March, time=21:00}
@@ -7,34 +7,34 @@ remind me in 20 minutes to check the flight on 1 March	RegexMatch add_reminder {
 remind me at 5pm to confirm the booking on 1 March	RegexMatch add_reminder {day=1st March, hours=17, item=confirm the booking, minutes=0, time=17:00}
 don't forget the school trip is on 1 March at 9am	RegexMatch add_reminder {day=1st March, hours=9, item=the school trip is, minutes=0, time=9:00}
 remind me to leave the heater on 24/7 at 5pm	RegexMatch add_reminder {hours=17, item=leave the heater on 24/7, minutes=0, time=17:00}
-remind me to renew my licence on 1/3 at 9am	RegexMatch add_reminder {hours=9, item=renew my licence on 1/3, minutes=0, time=9:00}
+remind me to renew my licence on 1/3 at 9am	RegexMatch add_reminder {day=1 March, hours=9, item=renew my licence, minutes=0, time=9:00}
 set an alarm for 7am on 5 March	FallThrough
-set an alarm for 7am on Tuesday 2 March	RegexMatch set_alarm {day=tuesday, hours=7, minutes=0, time=7:00}
+set an alarm for 7am on Tuesday 2 March	RegexMatch set_alarm {day=2 March 2027, hours=7, minutes=0, time=7:00}
 set an alarm for 7am on 2 March and remind me to call mum	FallThrough
 add a reminder to renew my licence at 9am on 1 March	RegexMatch add_reminder {day=1st March, hours=9, item=renew my licence, minutes=0, time=9:00}
-remind me to renew my licence at 9am 1 March	RegexMatch add_reminder {hours=9, item=renew my licence, minutes=0, time=9:00}
+remind me to renew my licence at 9am 1 March	RegexMatch add_reminder {day=1 March, hours=9, item=renew my licence, minutes=0, time=9:00}
 add a calendar event dentist on sept 20th at 3pm	NeedsSlot create_calendar_event {raw_query=add a calendar event dentist on sept 20th at 3pm, time=3pm, title=Calendar Event Dentist}
-remind me on sept 20th at 9am to call mum	RegexMatch add_reminder {day=Sept 20th, hours=9, item=call mum, minutes=0, time=9:00}
-remind me to ring the vet on 5 January for 9pm	NeedsSlot add_reminder {item=ring the vet on 5 January for 9pm}
-remind me to ring the vet on the 3rd of May for 9pm	NeedsSlot add_reminder {item=ring the vet on the 3rd of May for 9pm}
-remind me to ring the vet on 5 March for 9pm	NeedsSlot add_reminder {item=ring the vet on 5 March for 9pm}
-remind me to ring the vet on March 5th for 9pm	NeedsSlot add_reminder {item=ring the vet on March 5th for 9pm}
-remind me to ring the vet on 1/3 for 9pm	NeedsSlot add_reminder {item=ring the vet on 1/3 for 9pm}
-remind me to ring the vet on the 20th for 9pm	NeedsSlot add_reminder {item=ring the vet on the 20th for 9pm}
-remind me to ring the vet on Friday 1 January for 9pm	NeedsSlot add_reminder {item=ring the vet on Friday 1 January for 9pm}
-remind me to ring the vet 5 April for 9pm	NeedsSlot add_reminder {item=ring the vet 5 April for 9pm}
+remind me on sept 20th at 9am to call mum	RegexMatch add_reminder {day=20 September, hours=9, item=call mum, minutes=0, time=9:00}
+remind me to ring the vet on 5 January for 9pm	RegexMatch add_reminder {day=5 January, hours=21, item=ring the vet, minutes=0, time=21:00}
+remind me to ring the vet on the 3rd of May for 9pm	RegexMatch add_reminder {day=3 May, hours=21, item=ring the vet, minutes=0, time=21:00}
+remind me to ring the vet on 5 March for 9pm	RegexMatch add_reminder {day=5 March, hours=21, item=ring the vet, minutes=0, time=21:00}
+remind me to ring the vet on March 5th for 9pm	RegexMatch add_reminder {day=5 March, hours=21, item=ring the vet, minutes=0, time=21:00}
+remind me to ring the vet on 1/3 for 9pm	RegexMatch add_reminder {day=1 March, hours=21, item=ring the vet, minutes=0, time=21:00}
+remind me to ring the vet on the 20th for 9pm	RegexMatch add_reminder {day=20th, hours=21, item=ring the vet, minutes=0, time=21:00}
+remind me to ring the vet on Friday 1 January for 9pm	RegexMatch add_reminder {day=1 January, hours=21, item=ring the vet, minutes=0, time=21:00}
+remind me to ring the vet 5 April for 9pm	RegexMatch add_reminder {day=5 April, hours=21, item=ring the vet, minutes=0, time=21:00}
 remind me to ring the vet until 5 January for 9pm	NeedsSlot add_reminder {item=ring the vet until 5 January for 9pm}
-remind me to ring the vet on 20 sept for 9pm	NeedsSlot add_reminder {item=ring the vet on 20 sept for 9pm}
-remind me to book the boat for the trip on 5 January for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on 5 January for 9pm}
-remind me to book the boat for the trip on the 3rd of May for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on the 3rd of May for 9pm}
-remind me to book the boat for the trip on 5 March for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on 5 March for 9pm}
-remind me to book the boat for the trip on March 5th for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on March 5th for 9pm}
-remind me to book the boat for the trip on 1/3 for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on 1/3 for 9pm}
-remind me to book the boat for the trip on the 20th for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on the 20th for 9pm}
-remind me to book the boat for the trip on Friday 1 January for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on Friday 1 January for 9pm}
-remind me to book the boat for the trip 5 April for 9pm	NeedsSlot add_reminder {item=book the boat for the trip 5 April for 9pm}
+remind me to ring the vet on 20 sept for 9pm	RegexMatch add_reminder {day=20 September, hours=21, item=ring the vet, minutes=0, time=21:00}
+remind me to book the boat for the trip on 5 January for 9pm	RegexMatch add_reminder {day=5 January, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+remind me to book the boat for the trip on the 3rd of May for 9pm	RegexMatch add_reminder {day=3 May, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+remind me to book the boat for the trip on 5 March for 9pm	RegexMatch add_reminder {day=5 March, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+remind me to book the boat for the trip on March 5th for 9pm	RegexMatch add_reminder {day=5 March, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+remind me to book the boat for the trip on 1/3 for 9pm	RegexMatch add_reminder {day=1 March, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+remind me to book the boat for the trip on the 20th for 9pm	RegexMatch add_reminder {day=20th, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+remind me to book the boat for the trip on Friday 1 January for 9pm	RegexMatch add_reminder {day=1 January, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+remind me to book the boat for the trip 5 April for 9pm	RegexMatch add_reminder {day=5 April, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
 remind me to book the boat for the trip until 5 January for 9pm	NeedsSlot add_reminder {item=book the boat for the trip until 5 January for 9pm}
-remind me to book the boat for the trip on 20 sept for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on 20 sept for 9pm}
+remind me to book the boat for the trip on 20 sept for 9pm	RegexMatch add_reminder {day=20 September, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
 remind me on 5 January for 9pm to ring the vet	FallThrough
 remind me on the 3rd of May for 9pm to ring the vet	FallThrough
 remind me on 5 March for 9pm to ring the vet	FallThrough
@@ -75,26 +75,26 @@ remind me for 9pm on Friday 1 January to book the boat for the trip	FallThrough
 remind me for 9pm 5 April to book the boat for the trip	FallThrough
 remind me for 9pm until 5 January to book the boat for the trip	FallThrough
 remind me for 9pm on 20 sept to book the boat for the trip	FallThrough
-set a reminder to ring the vet on 5 January for 9pm	NeedsSlot add_reminder {item=ring the vet on 5 January for 9pm}
-set a reminder to ring the vet on the 3rd of May for 9pm	NeedsSlot add_reminder {item=ring the vet on the 3rd of May for 9pm}
-set a reminder to ring the vet on 5 March for 9pm	NeedsSlot add_reminder {item=ring the vet on 5 March for 9pm}
-set a reminder to ring the vet on March 5th for 9pm	NeedsSlot add_reminder {item=ring the vet on March 5th for 9pm}
-set a reminder to ring the vet on 1/3 for 9pm	NeedsSlot add_reminder {item=ring the vet on 1/3 for 9pm}
-set a reminder to ring the vet on the 20th for 9pm	NeedsSlot add_reminder {item=ring the vet on the 20th for 9pm}
-set a reminder to ring the vet on Friday 1 January for 9pm	NeedsSlot add_reminder {item=ring the vet on Friday 1 January for 9pm}
-set a reminder to ring the vet 5 April for 9pm	NeedsSlot add_reminder {item=ring the vet 5 April for 9pm}
+set a reminder to ring the vet on 5 January for 9pm	RegexMatch add_reminder {day=5 January, hours=21, item=ring the vet, minutes=0, time=21:00}
+set a reminder to ring the vet on the 3rd of May for 9pm	RegexMatch add_reminder {day=3 May, hours=21, item=ring the vet, minutes=0, time=21:00}
+set a reminder to ring the vet on 5 March for 9pm	RegexMatch add_reminder {day=5 March, hours=21, item=ring the vet, minutes=0, time=21:00}
+set a reminder to ring the vet on March 5th for 9pm	RegexMatch add_reminder {day=5 March, hours=21, item=ring the vet, minutes=0, time=21:00}
+set a reminder to ring the vet on 1/3 for 9pm	RegexMatch add_reminder {day=1 March, hours=21, item=ring the vet, minutes=0, time=21:00}
+set a reminder to ring the vet on the 20th for 9pm	RegexMatch add_reminder {day=20th, hours=21, item=ring the vet, minutes=0, time=21:00}
+set a reminder to ring the vet on Friday 1 January for 9pm	RegexMatch add_reminder {day=1 January, hours=21, item=ring the vet, minutes=0, time=21:00}
+set a reminder to ring the vet 5 April for 9pm	RegexMatch add_reminder {day=5 April, hours=21, item=ring the vet, minutes=0, time=21:00}
 set a reminder to ring the vet until 5 January for 9pm	NeedsSlot add_reminder {item=ring the vet until 5 January for 9pm}
-set a reminder to ring the vet on 20 sept for 9pm	NeedsSlot add_reminder {item=ring the vet on 20 sept for 9pm}
-set a reminder to book the boat for the trip on 5 January for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on 5 January for 9pm}
-set a reminder to book the boat for the trip on the 3rd of May for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on the 3rd of May for 9pm}
-set a reminder to book the boat for the trip on 5 March for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on 5 March for 9pm}
-set a reminder to book the boat for the trip on March 5th for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on March 5th for 9pm}
-set a reminder to book the boat for the trip on 1/3 for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on 1/3 for 9pm}
-set a reminder to book the boat for the trip on the 20th for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on the 20th for 9pm}
-set a reminder to book the boat for the trip on Friday 1 January for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on Friday 1 January for 9pm}
-set a reminder to book the boat for the trip 5 April for 9pm	NeedsSlot add_reminder {item=book the boat for the trip 5 April for 9pm}
+set a reminder to ring the vet on 20 sept for 9pm	RegexMatch add_reminder {day=20 September, hours=21, item=ring the vet, minutes=0, time=21:00}
+set a reminder to book the boat for the trip on 5 January for 9pm	RegexMatch add_reminder {day=5 January, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+set a reminder to book the boat for the trip on the 3rd of May for 9pm	RegexMatch add_reminder {day=3 May, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+set a reminder to book the boat for the trip on 5 March for 9pm	RegexMatch add_reminder {day=5 March, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+set a reminder to book the boat for the trip on March 5th for 9pm	RegexMatch add_reminder {day=5 March, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+set a reminder to book the boat for the trip on 1/3 for 9pm	RegexMatch add_reminder {day=1 March, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+set a reminder to book the boat for the trip on the 20th for 9pm	RegexMatch add_reminder {day=20th, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+set a reminder to book the boat for the trip on Friday 1 January for 9pm	RegexMatch add_reminder {day=1 January, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+set a reminder to book the boat for the trip 5 April for 9pm	RegexMatch add_reminder {day=5 April, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
 set a reminder to book the boat for the trip until 5 January for 9pm	NeedsSlot add_reminder {item=book the boat for the trip until 5 January for 9pm}
-set a reminder to book the boat for the trip on 20 sept for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on 20 sept for 9pm}
+set a reminder to book the boat for the trip on 20 sept for 9pm	RegexMatch add_reminder {day=20 September, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
 set a reminder for 9pm to ring the vet on 5 January	RegexMatch add_reminder {hours=21, item=ring the vet on 5 January, minutes=0, time=21:00}
 set a reminder for 9pm to ring the vet on the 3rd of May	RegexMatch add_reminder {hours=21, item=ring the vet on the 3rd of May, minutes=0, time=21:00}
 set a reminder for 9pm to ring the vet on 5 March	RegexMatch add_reminder {hours=21, item=ring the vet on 5 March, minutes=0, time=21:00}
@@ -127,15 +127,15 @@ set an alarm for 9pm on 5 March	FallThrough
 set an alarm at 9am on March 5th	FallThrough
 set an alarm at 5 on March 5th	FallThrough
 set an alarm for 9pm on March 5th	FallThrough
-set an alarm at 9am on 1/3	RegexMatch set_alarm {hours=9, minutes=0, time=9:00}
-set an alarm at 5 on 1/3	NeedsSlot set_alarm {bare_time=05:00}
-set an alarm for 9pm on 1/3	RegexMatch set_alarm {hours=21, minutes=0, time=21:00}
+set an alarm at 9am on 1/3	RegexMatch set_alarm {day=1 March 2027, hours=9, minutes=0, time=9:00}
+set an alarm at 5 on 1/3	NeedsSlot set_alarm {bare_time=05:00, day=1 March 2027}
+set an alarm for 9pm on 1/3	RegexMatch set_alarm {day=1 March 2027, hours=21, minutes=0, time=21:00}
 set an alarm at 9am on the 20th	FallThrough
 set an alarm at 5 on the 20th	FallThrough
 set an alarm for 9pm on the 20th	FallThrough
-set an alarm at 9am on Friday 1 January	RegexMatch set_alarm {day=friday, hours=9, minutes=0, time=9:00}
-set an alarm at 5 on Friday 1 January	NeedsSlot set_alarm {bare_time=05:00, day=friday}
-set an alarm for 9pm on Friday 1 January	RegexMatch set_alarm {day=friday, hours=21, minutes=0, time=21:00}
+set an alarm at 9am on Friday 1 January	RegexMatch set_alarm {day=1 January 2027, hours=9, minutes=0, time=9:00}
+set an alarm at 5 on Friday 1 January	NeedsSlot set_alarm {bare_time=05:00, day=1 January 2027}
+set an alarm for 9pm on Friday 1 January	RegexMatch set_alarm {day=1 January 2027, hours=21, minutes=0, time=21:00}
 set an alarm at 9am 5 April	FallThrough
 set an alarm at 5 5 April	FallThrough
 set an alarm for 9pm 5 April	FallThrough
@@ -187,14 +187,14 @@ wake me up for 9pm on 5 March	FallThrough
 wake me up at 9am on March 5th	FallThrough
 wake me up at 5 on March 5th	FallThrough
 wake me up for 9pm on March 5th	FallThrough
-wake me up at 9am on 1/3	RegexMatch set_alarm {hours=9, minutes=0, time=9:00}
-wake me up at 5 on 1/3	RegexMatch set_alarm {hours=5, minutes=0, time=5:00}
+wake me up at 9am on 1/3	RegexMatch set_alarm {day=1 March 2027, hours=9, minutes=0, time=9:00}
+wake me up at 5 on 1/3	RegexMatch set_alarm {day=1 March 2027, hours=5, minutes=0, time=5:00}
 wake me up for 9pm on 1/3	FallThrough
 wake me up at 9am on the 20th	FallThrough
 wake me up at 5 on the 20th	FallThrough
 wake me up for 9pm on the 20th	FallThrough
-wake me up at 9am on Friday 1 January	RegexMatch set_alarm {day=friday, hours=9, minutes=0, time=9:00}
-wake me up at 5 on Friday 1 January	RegexMatch set_alarm {day=friday, hours=5, minutes=0, time=5:00}
+wake me up at 9am on Friday 1 January	RegexMatch set_alarm {day=1 January 2027, hours=9, minutes=0, time=9:00}
+wake me up at 5 on Friday 1 January	RegexMatch set_alarm {day=1 January 2027, hours=5, minutes=0, time=5:00}
 wake me up for 9pm on Friday 1 January	FallThrough
 wake me up at 9am 5 April	FallThrough
 wake me up at 5 5 April	FallThrough
@@ -205,43 +205,43 @@ wake me up for 9pm until 5 January	FallThrough
 wake me up at 9am on 20 sept	FallThrough
 wake me up at 5 on 20 sept	FallThrough
 wake me up for 9pm on 20 sept	FallThrough
-add a reminder to ring the vet for 9pm on 5 January	NeedsSlot add_reminder {item=ring the vet for 9pm on 5 January}
-add a reminder to ring the vet for 9pm on the 3rd of May	NeedsSlot add_reminder {item=ring the vet for 9pm on the 3rd of May}
-add a reminder to ring the vet for 9pm on 5 March	NeedsSlot add_reminder {item=ring the vet for 9pm on 5 March}
-add a reminder to ring the vet for 9pm on March 5th	NeedsSlot add_reminder {item=ring the vet for 9pm on March 5th}
-add a reminder to ring the vet for 9pm on 1/3	NeedsSlot add_reminder {item=ring the vet for 9pm on 1/3}
-add a reminder to ring the vet for 9pm on the 20th	NeedsSlot add_reminder {item=ring the vet for 9pm on the 20th}
+add a reminder to ring the vet for 9pm on 5 January	NeedsSlot add_reminder {day=5 January, item=ring the vet for 9pm}
+add a reminder to ring the vet for 9pm on the 3rd of May	NeedsSlot add_reminder {day=3 May, item=ring the vet for 9pm}
+add a reminder to ring the vet for 9pm on 5 March	NeedsSlot add_reminder {day=5 March, item=ring the vet for 9pm}
+add a reminder to ring the vet for 9pm on March 5th	NeedsSlot add_reminder {day=5 March, item=ring the vet for 9pm}
+add a reminder to ring the vet for 9pm on 1/3	NeedsSlot add_reminder {day=1 March, item=ring the vet for 9pm}
+add a reminder to ring the vet for 9pm on the 20th	NeedsSlot add_reminder {day=20th, item=ring the vet for 9pm}
 add a reminder to ring the vet for 9pm on Friday 1 January	FallThrough
-add a reminder to ring the vet for 9pm 5 April	NeedsSlot add_reminder {item=ring the vet for 9pm 5 April}
+add a reminder to ring the vet for 9pm 5 April	NeedsSlot add_reminder {day=5 April, item=ring the vet for 9pm}
 add a reminder to ring the vet for 9pm until 5 January	NeedsSlot add_reminder {item=ring the vet for 9pm until 5 January}
-add a reminder to ring the vet for 9pm on 20 sept	NeedsSlot add_reminder {item=ring the vet for 9pm on 20 sept}
-add a reminder to book the boat for the trip for 9pm on 5 January	NeedsSlot add_reminder {item=book the boat for the trip for 9pm on 5 January}
-add a reminder to book the boat for the trip for 9pm on the 3rd of May	NeedsSlot add_reminder {item=book the boat for the trip for 9pm on the 3rd of May}
-add a reminder to book the boat for the trip for 9pm on 5 March	NeedsSlot add_reminder {item=book the boat for the trip for 9pm on 5 March}
-add a reminder to book the boat for the trip for 9pm on March 5th	NeedsSlot add_reminder {item=book the boat for the trip for 9pm on March 5th}
-add a reminder to book the boat for the trip for 9pm on 1/3	NeedsSlot add_reminder {item=book the boat for the trip for 9pm on 1/3}
-add a reminder to book the boat for the trip for 9pm on the 20th	NeedsSlot add_reminder {item=book the boat for the trip for 9pm on the 20th}
+add a reminder to ring the vet for 9pm on 20 sept	NeedsSlot add_reminder {day=20 September, item=ring the vet for 9pm}
+add a reminder to book the boat for the trip for 9pm on 5 January	NeedsSlot add_reminder {day=5 January, item=book the boat for the trip for 9pm}
+add a reminder to book the boat for the trip for 9pm on the 3rd of May	NeedsSlot add_reminder {day=3 May, item=book the boat for the trip for 9pm}
+add a reminder to book the boat for the trip for 9pm on 5 March	NeedsSlot add_reminder {day=5 March, item=book the boat for the trip for 9pm}
+add a reminder to book the boat for the trip for 9pm on March 5th	NeedsSlot add_reminder {day=5 March, item=book the boat for the trip for 9pm}
+add a reminder to book the boat for the trip for 9pm on 1/3	NeedsSlot add_reminder {day=1 March, item=book the boat for the trip for 9pm}
+add a reminder to book the boat for the trip for 9pm on the 20th	NeedsSlot add_reminder {day=20th, item=book the boat for the trip for 9pm}
 add a reminder to book the boat for the trip for 9pm on Friday 1 January	FallThrough
-add a reminder to book the boat for the trip for 9pm 5 April	NeedsSlot add_reminder {item=book the boat for the trip for 9pm 5 April}
+add a reminder to book the boat for the trip for 9pm 5 April	NeedsSlot add_reminder {day=5 April, item=book the boat for the trip for 9pm}
 add a reminder to book the boat for the trip for 9pm until 5 January	NeedsSlot add_reminder {item=book the boat for the trip for 9pm until 5 January}
-add a reminder to book the boat for the trip for 9pm on 20 sept	NeedsSlot add_reminder {item=book the boat for the trip for 9pm on 20 sept}
-don't forget to ring the vet on 5 January for 9pm	RegexMatch save_memory {content=to ring the vet on 5 January for 9pm}
-don't forget to ring the vet on the 3rd of May for 9pm	NeedsSlot add_reminder {item=ring the vet on the 3rd of May for 9pm}
-don't forget to ring the vet on 5 March for 9pm	RegexMatch save_memory {content=to ring the vet on 5 March for 9pm}
-don't forget to ring the vet on March 5th for 9pm	RegexMatch save_memory {content=to ring the vet on March 5th for 9pm}
-don't forget to ring the vet on 1/3 for 9pm	RegexMatch save_memory {content=to ring the vet on 1/3 for 9pm}
-don't forget to ring the vet on the 20th for 9pm	NeedsSlot add_reminder {item=ring the vet on the 20th for 9pm}
-don't forget to ring the vet on Friday 1 January for 9pm	RegexMatch save_memory {content=to ring the vet on Friday 1 January for 9pm}
-don't forget to ring the vet 5 April for 9pm	RegexMatch save_memory {content=to ring the vet 5 April for 9pm}
+add a reminder to book the boat for the trip for 9pm on 20 sept	NeedsSlot add_reminder {day=20 September, item=book the boat for the trip for 9pm}
+don't forget to ring the vet on 5 January for 9pm	RegexMatch add_reminder {day=5 January, hours=21, item=ring the vet, minutes=0, time=21:00}
+don't forget to ring the vet on the 3rd of May for 9pm	RegexMatch add_reminder {day=3 May, hours=21, item=ring the vet, minutes=0, time=21:00}
+don't forget to ring the vet on 5 March for 9pm	RegexMatch add_reminder {day=5 March, hours=21, item=ring the vet, minutes=0, time=21:00}
+don't forget to ring the vet on March 5th for 9pm	RegexMatch add_reminder {day=5 March, hours=21, item=ring the vet, minutes=0, time=21:00}
+don't forget to ring the vet on 1/3 for 9pm	RegexMatch add_reminder {day=1 March, hours=21, item=ring the vet, minutes=0, time=21:00}
+don't forget to ring the vet on the 20th for 9pm	RegexMatch add_reminder {day=20th, hours=21, item=ring the vet, minutes=0, time=21:00}
+don't forget to ring the vet on Friday 1 January for 9pm	RegexMatch add_reminder {day=1 January, hours=21, item=ring the vet, minutes=0, time=21:00}
+don't forget to ring the vet 5 April for 9pm	RegexMatch add_reminder {day=5 April, hours=21, item=ring the vet, minutes=0, time=21:00}
 don't forget to ring the vet until 5 January for 9pm	RegexMatch save_memory {content=to ring the vet until 5 January for 9pm}
-don't forget to ring the vet on 20 sept for 9pm	RegexMatch save_memory {content=to ring the vet on 20 sept for 9pm}
-don't forget to book the boat for the trip on 5 January for 9pm	RegexMatch save_memory {content=to book the boat for the trip on 5 January for 9pm}
-don't forget to book the boat for the trip on the 3rd of May for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on the 3rd of May for 9pm}
-don't forget to book the boat for the trip on 5 March for 9pm	RegexMatch save_memory {content=to book the boat for the trip on 5 March for 9pm}
-don't forget to book the boat for the trip on March 5th for 9pm	RegexMatch save_memory {content=to book the boat for the trip on March 5th for 9pm}
-don't forget to book the boat for the trip on 1/3 for 9pm	RegexMatch save_memory {content=to book the boat for the trip on 1/3 for 9pm}
-don't forget to book the boat for the trip on the 20th for 9pm	NeedsSlot add_reminder {item=book the boat for the trip on the 20th for 9pm}
-don't forget to book the boat for the trip on Friday 1 January for 9pm	RegexMatch save_memory {content=to book the boat for the trip on Friday 1 January for 9pm}
-don't forget to book the boat for the trip 5 April for 9pm	RegexMatch save_memory {content=to book the boat for the trip 5 April for 9pm}
+don't forget to ring the vet on 20 sept for 9pm	RegexMatch add_reminder {day=20 September, hours=21, item=ring the vet, minutes=0, time=21:00}
+don't forget to book the boat for the trip on 5 January for 9pm	RegexMatch add_reminder {day=5 January, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+don't forget to book the boat for the trip on the 3rd of May for 9pm	RegexMatch add_reminder {day=3 May, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+don't forget to book the boat for the trip on 5 March for 9pm	RegexMatch add_reminder {day=5 March, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+don't forget to book the boat for the trip on March 5th for 9pm	RegexMatch add_reminder {day=5 March, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+don't forget to book the boat for the trip on 1/3 for 9pm	RegexMatch add_reminder {day=1 March, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+don't forget to book the boat for the trip on the 20th for 9pm	RegexMatch add_reminder {day=20th, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+don't forget to book the boat for the trip on Friday 1 January for 9pm	RegexMatch add_reminder {day=1 January, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
+don't forget to book the boat for the trip 5 April for 9pm	RegexMatch add_reminder {day=5 April, hours=21, item=book the boat for the trip, minutes=0, time=21:00}
 don't forget to book the boat for the trip until 5 January for 9pm	RegexMatch save_memory {content=to book the boat for the trip until 5 January for 9pm}
-don't forget to book the boat for the trip on 20 sept for 9pm	RegexMatch save_memory {content=to book the boat for the trip on 20 sept for 9pm}
+don't forget to book the boat for the trip on 20 sept for 9pm	RegexMatch add_reminder {day=20 September, hours=21, item=book the boat for the trip, minutes=0, time=21:00}

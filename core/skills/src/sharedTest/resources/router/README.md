@@ -109,6 +109,8 @@ the pass rate per pattern, split tuned vs hold-out. The full catalogue and expec
 | `pattern:signoff` | a trailing sign-off or courtesy word (chur, cheers, ta, eh, yeah, mate, thanks, …) |
 | `pattern:daypart` | a day-part word (arvo, morning, afternoon, …) |
 | `pattern:alarm_times` | two or three plain times in one alarm request ("set an alarm for 7am and 8pm") are one alarm each (#2726) |
+| `pattern:date_no_year` | a reminder or an alarm for a date without a year ("5 March", "1/3", "the 20th") is set for the next such date, or for none (#2826) |
+| `pattern:clock_as_said` | a clock that was read as another time ("at 2030", "12 in the morning", "8pm or 9pm", "every Friday at 8pm") is read as said, or asked (#2826, #3047, #3012) |
 | `pattern:clock_idiom` | an idiomatic clock time (half six, half seven, …) |
 | `pattern:slang_noun` | a slang noun (chilly bin, esky, togs, dairy, ute, brolly, …) |
 | `pattern:item_time` | a time at the end of a reminder that belongs to something in the item ("the shop shuts at 5:30") is asked about (#3035) |
