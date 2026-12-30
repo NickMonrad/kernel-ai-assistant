@@ -654,9 +654,17 @@ class ChatViewModelRetryStateMachineTest {
         coEvery { inferenceEngine.generate(any()) } answers { toolChainFlow(tokens = listOf(call)) }
         send(viewModel, "cancel all the alarms I don't use")
         assertEquals(refusal, savedContents.last())
+        for ((message, args) in listOf("cancel all my alarms except the gym one" to ""","label":"gym"""", "cancel all the alarms I don't use" to "")) {
+            coEvery { inferenceEngine.generate(any()) } answers {
+                toolChainFlow(tokens = listOf("""{"name":"run_intent","arguments":{"intent_name":"cancel_alarm"$args}}"""))
+            }
+            send(viewModel, message)
+            assertEquals(refusal, savedContents.last(), "$message $args")
+        }
         assertEquals(emptyList<String>(), asText)
         coVerify(exactly = 0) { skillRegistry.get("run_intent")!!.execute(any()) }
 
+        coEvery { inferenceEngine.generate(any()) } answers { toolChainFlow(tokens = listOf(call)) }
         send(viewModel, "all of them")
         assertEquals(1, asText.size, "the answer to the refusal is plain")
     }

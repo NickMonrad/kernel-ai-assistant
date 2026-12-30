@@ -1472,9 +1472,10 @@ class KernelAIToolSet @Inject constructor(
         return true
     }
 
-    /** #3157: `all` or `count` without a plain request for it, and after that every cancel that names no alarm or timer, so they don't go one by one. */
+    /** #3157: `all` or `count` without a plain request for it, any cancel for "all except …", and after that every cancel that names no alarm or timer, so they don't go one by one. */
     private fun cancelRefused(intentName: String, args: Map<String, String>): Boolean =
         PlainAllCancel.refusesCall(intentName, args, turnUserMessage, turnPreviousAssistantReply) ||
+            PlainAllCancel.refusesOne(intentName, args, turnUserMessage) ||
             (turnRefusedCancel != null && intentName in RouterFrames.CANCEL_INTENTS && listOf("label", "time", "name").all { args[it].isNullOrBlank() })
 
     /** After a refused cancel (#3157): [reply] without the sentences that say something was cancelled, and without [otherDenial], which [clockQuestion] repeats. */

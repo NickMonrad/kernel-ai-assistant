@@ -153,6 +153,28 @@ class PlainAllCancelTest {
     }
 
     @Test
+    fun `the model may cancel one only when that can't be the one to keep`() {
+        val gym = mapOf("label" to "gym")
+        fun refused(message: String, args: Map<String, String> = gym, intent: String = "cancel_alarm") = PlainAllCancel.refusesOne(intent, args, message)
+        for (message in listOf(
+            "cancel all my alarms except the gym one", "cancel every alarm but the gym one", "turn all my alarms off apart from gym", "Cancel all my alarms. Keep the gym one.",
+            "cancel all my alarms and leave the gym one on", "Cancel all my alarms. Don't cancel the gym one.", "cancel both alarms, not the gym one", "all except the gym one",
+            "keep the gym alarm and cancel all the others", "leave the gym alarm on but turn all the others off", "cancel everything except the gym alarm", "cancel my alarms except the gym one",
+        )) {
+            assertTrue(refused(message), message)
+            assertTrue(refused(message, mapOf("time" to "07:00")), message)
+        }
+        assertTrue(refused("cancel the timers except the pasta one", mapOf("name" to "pasta"), "cancel_timer_named"))
+        for (message in listOf("cancel all my gym alarms", "cancel the gym alarm but keep the 7am one", "cancel the gym alarm but keep all the others", "don't cancel the 7am alarm, cancel the gym one")) {
+            assertFalse(refused(message), message)
+        }
+        for (message in listOf("cancel all my gym alarms", "cancel all the alarms i don't use", "did you cancel my alarm?", "does airplane mode turn off all my alarms", "Cancel all my alarms. Wait.")) {
+            assertTrue(refused(message, emptyMap()), message)
+        }
+        for (message in listOf("cancel my alarm", "i overslept, cancel my alarm", "cancel my every day alarm")) assertFalse(refused(message, emptyMap()), message)
+    }
+
+    @Test
     fun `the model's words that something is cancelled are found`() {
         for (claim in listOf("I've cancelled all your alarms.", "All your alarms are turned off.", "I'll cancel them now.")) assertTrue(PlainAllCancel.claimsCancelled(claim), claim)
         for (other in listOf("I haven't cancelled anything.", "Which alarm should be cancelled?", "Enjoy your holiday!")) assertFalse(PlainAllCancel.claimsCancelled(other), other)

@@ -26,7 +26,7 @@ internal object PlainAllCancel {
     private val OPENINGS = Regex("(?:(?:^|[ ,]+)$OPENING)*[ ,]*$")
     private val CLOSINGS = Regex("^(?:[ ,]+$CLOSING\\b)*")
     private val COURTESY_BEFORE = Regex("$OPENING(?:[ ,]+$OPENING)*")
-    private val COURTESY_AFTER = Regex("(?:$CLOSING|yes|yeah|ok|okay|wait|actually)(?:[ ,]+$CLOSING)*")
+    private val COURTESY_AFTER = Regex("(?:$CLOSING|yes|yeah|ok|okay)(?:[ ,]+$CLOSING)*")
 
     // ---- A finished reason ------------------------------------------------------------------------------------------
 
@@ -40,7 +40,7 @@ internal object PlainAllCancel {
         "nights?|noon|midday|midnight|until|till|next|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\\d\\S*)"
 
     /** The reason speaks of particular alarms or of a time. */
-    private val PARTICULAR = Regex("\\b(?:$DAY|$NOUN|ones?|keep\\w*|leav\\w+|leave|except\\w*|but|called|named|other\\w*|if|when|sa(?:y|ys|id)|told|asked|mean|meant|" +
+    private val PARTICULAR = Regex("\\b(?:$DAY|$NOUN|ones?|keep\\w*|leav\\w+|leave|except\\w*|but|called|named|other\\w*|if|when|sa(?:y|ys|id)|told|asked|mean|meant|only|just|sure|" +
         "(?:need|want|use|using)(?! (?:them|it|to)\\b))\\b")
     private val SO = Regex("^,|\\bso\\b")
     private val BECAUSE = Regex("^(?:, ?(?:because |cos |since |as )?|(?:because|cos|since|as) )")
@@ -176,6 +176,24 @@ internal object PlainAllCancel {
         val isTimer = intentName != "cancel_alarm"
         val said = message.orEmpty()
         return requests(said).none { it.isTimer == isTimer && !(isAll && it.isBoth) } && !answersForAll(said, previousReply.orEmpty(), isTimer, isAll)
+    }
+
+    private val NAMES_ONE = listOf("label", "time", "name", "all", "count")
+    private const val ALL_WORD = "(?:all|every|both|each|everything)"
+    private const val LIMIT = "(?:except\\w*|excluding|but|keep\\w*|leave|leaving|apart from|other than|besides|(?:don't|not) (?:$VERB|turn|touch|the|my))"
+    private const val PLURAL = "$WHICH(?:alarms|timers|countdowns)"
+    private val LIMITS_ALL = Regex(
+        "(?s)\\b(?:$ALL_WORD|$VERB $PLURAL)\\b.*\\b$LIMIT\\b|\\b$LIMIT\\b.*\\b(?:$VERB|turn|switch|shut) (?:$ALL_WORD|$PLURAL)\\b",
+    )
+
+    /**
+     * True when no cancel of the model may run on [message], also not one by label or time: "all my alarms except the gym one" could
+     * end with the gym alarm cancelled. Without a label or time the call takes the next alarm, so it needs a request for one alarm.
+     */
+    fun refusesOne(intentName: String, args: Map<String, String>, message: String?): Boolean {
+        if (intentName !in RouterFrames.CANCEL_INTENTS || message == null) return false
+        if (LIMITS_ALL.containsMatchIn(ClockRequest.normalize(message))) return true
+        return NAMES_ONE.all { args[it].isNullOrBlank() } && refuses(message, MatchedIntent(intentName, emptyMap(), source = "model"))
     }
 
     private fun answersForAll(message: String, previousReply: String, isTimer: Boolean, isAll: Boolean): Boolean {
