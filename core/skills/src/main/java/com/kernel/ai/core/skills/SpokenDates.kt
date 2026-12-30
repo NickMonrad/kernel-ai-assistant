@@ -9,6 +9,7 @@ import java.time.DateTimeException
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
+import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -31,8 +32,8 @@ internal object SpokenDates {
     private val MONTH_DAY = Regex("\\b$MONTH\\s+(?:the\\s+)?$DAY\\b(?![:.]\\d|\\s*[ap]\\.?m\\b|\\s*o['\u2019]?clock)", RegexOption.IGNORE_CASE)
 
     /** What stands before "1/3" or "the 20th" when it is a day. "1/2 a tablet", "3/4 cup" and "the 3rd floor" have a different place. */
-    private const val BEFORE = "(?:\\b(?:on|for|by|until|till|$WEEKDAY,?)|\\d\\s?[ap]\\.?m\\.?,?|^)\\s*"
-    private val DAY_ONLY = Regex("$BEFORE\\b(the\\s+($ORDINAL))\\b", RegexOption.IGNORE_CASE)
+    private const val BEFORE = "(?:\\b(?:on|${RequestedDay.JOINING_WORDS}|$WEEKDAY,?)|\\d\\s?[ap]\\.?m\\.?,?|^)\\s*"
+    private val DAY_ONLY = Regex("$BEFORE\\b(the\\s+($ORDINAL)(?:\\s+(?:of\\s+)?(the|this|every|each|next)\\s+month)?)\\b", RegexOption.IGNORE_CASE)
     private val IN_DIGITS = Regex("$BEFORE(?<![\\d/])((?!24/7)(\\d{1,2})/(\\d{1,2}))(?![\\d/-]|\\.\\d)", RegexOption.IGNORE_CASE)
 
     private val WEEKDAY_BEFORE = Regex("\\b(?:(?:this|next)\\s+)?($WEEKDAY),?\\s+$", RegexOption.IGNORE_CASE)
@@ -48,6 +49,11 @@ internal object SpokenDates {
         val monthDay = MONTH_DAY.findAll(input).map { dayAndMonth(input, it.range, it.groupValues[2], it.groupValues[1], today) }
         val dayOnly = DAY_ONLY.findAll(input).map { match ->
             val day = dayOf(match.groupValues[2])
+            // "The 20th of the month" and "of every month" are the next 20th. "Of next month" is not always the next one.
+            if (match.groupValues[3].equals("next", ignoreCase = true)) {
+                val month = YearMonth.from(today).plusMonths(1)
+                return@map date(input, match.groups[1]!!.range, day, "$day ${monthName(month.monthValue)}") { month.atDay(day) }
+            }
             date(input, match.groups[1]!!.range, day, QuickIntentRouter.ordinalOf(day)) { nextDayOfMonth(day, today) }
         }
         val inDigits = IN_DIGITS.findAll(input).map { match ->

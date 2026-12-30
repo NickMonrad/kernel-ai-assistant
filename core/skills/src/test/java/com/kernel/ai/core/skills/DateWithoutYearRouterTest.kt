@@ -196,6 +196,117 @@ class DateWithoutYearRouterTest {
         assertEquals("daily", params("set a daily alarm for 7am")[RepeatWords.PARAM])
     }
 
+    /** The date belongs to the task: asked with the whole title, or set for the next such time when a clock is given. Never for the date. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "move the dentist to 5 march", "ask tama about 5 march", "push the wof back to 5 march", "push the wof back to the 20th",
+            "pay the rego due 20 january", "pay the rego due on the 20th", "print the photos of 5 march", "use the voucher expiring 5 march",
+            "do the timesheet for the week ending 5 march", "change the booking to 5 march 2027", "move the dentist to 5/3",
+        ],
+    )
+    fun `a date that a word joins to the task stays in the title`(task: String) {
+        val asked = asked("remind me to $task")
+        assertEquals("time", asked.missingSlot.name)
+        assertEquals(mapOf("item" to task), asked.intent.params)
+        val p = params("remind me to $task at 9am")
+        assertEquals(listOf(task, null, "9:00"), listOf(p["item"], p["day"], p["time"]))
+    }
+
+    @Test
+    fun `don't forget to tell mum about a date is not a reminder for that date`() {
+        assertEquals("to tell mum about 5 march", params("don't forget to tell mum about 5 march")["content"])
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "log in on 5 march at 9am,log in",
+        "drop by on 5 march at 9am,drop by",
+        "bring the ute around on 5 march at 9am,bring the ute around",
+        "tell mum when to start on 5 march at 9am,tell mum when to start",
+        "drive from auckland to taupo on 5 march at 9am,drive from auckland to taupo",
+    )
+    fun `on and a date after a small word is still the day`(phrase: String, item: String) {
+        val p = params("remind me to $phrase")
+        assertEquals(item, p["item"])
+        assertTrue(p["day"] in setOf("5 March", "5th March"), "$p")
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "ring the vet on 5 march please,5 March,",
+        "ring the vet on the 20th please,20th,",
+        "ring the vet on the 20th pls,20th,",
+        "'ring the vet on 5 march, thanks',5 March,",
+        "ring the vet on 5 march 2027 please,5 March 2027,",
+        "ring the vet on 5 march in the morning,5 March,morning",
+        "ring the vet on the 20th in the evening,20th,evening",
+        "ring the vet on the 20th in the arvo,20th,afternoon",
+        "ring the vet on the 20th in the afternoon please,20th,afternoon",
+    )
+    fun `a courtesy word or a part of the day after the date keeps the question and the day`(task: String, day: String, part: String?) {
+        val asked = asked("remind me to $task")
+        assertEquals("time", asked.missingSlot.name)
+        assertEquals(listOf("ring the vet", day, part), listOf("item", "day", DAY_PART_PARAM).map { asked.intent.params[it] })
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "remind me to pay the bill by the 20th at 5pm,20th",
+        "remind me to pay the bill by the 20th at 5,20th",
+        "remind me to pay the bill by 5 march at 5pm,5th March",
+        "remind me to pay the bill by 5 march 2027 at 5pm,5 March 2027",
+    )
+    fun `by a date with a clock rings then`(phrase: String, day: String) {
+        val p = params(phrase)
+        assertEquals("pay the bill" to day, p["item"] to p["day"])
+        assertTrue(p.getValue("time").startsWith("17:00"))
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "on the 1st of every month at 9am,1st,every month",
+        "on the first of each month at nine am,1st,each month",
+        "on the 20th every month at 9am,20th,every month",
+        "at 9am on the 1st of every month,1st,every month",
+        "on the 20th of the month at 9am,20th,",
+        "on the 20th of this month at 9am,20th,",
+        "on the 20th of next month at 9am,20 January,",
+    )
+    fun `a day of the month is the next such day`(tail: String, day: String, repeat: String?) {
+        val p = params("remind me to pay rent $tail")
+        assertEquals(listOf("pay rent", day, "9:00", repeat), listOf(p["item"], p["day"], p["time"], p[RepeatWords.PARAM]))
+    }
+
+    @Test
+    fun `of next month is that month`() {
+        fun read(text: String, today: LocalDate) = SpokenDates.find(text, today).single().let { it.text to it.date }
+        assertEquals("20 January" to LocalDate.of(2027, 1, 20), read("on the 20th of next month", LocalDate.of(2026, 12, 5)))
+        assertEquals("31 February" to null, read("on the 31st of next month", LocalDate.of(2027, 1, 5)))
+        assertEquals("20th" to LocalDate.of(2027, 2, 20), read("on the 20th of the month", LocalDate.of(2027, 1, 25)))
+    }
+
+    @Test
+    fun `about and that keep the 20th`() {
+        assertEquals(mapOf("item" to "the bins go out", "day" to "20th"), asked("remind me on the 20th that the bins go out").intent.params)
+        assertEquals(mapOf("item" to "mum's birthday", "day" to "20th"), asked("remind me about mum's birthday on the 20th").intent.params)
+    }
+
+    @Test
+    fun `other words for a repeat are marked, and a name is not`() {
+        for ((phrase, said) in mapOf(
+            "remind me to take my pills daily at 9am" to "daily",
+            "remind me to pack lunches on weekdays at 7am" to "on weekdays",
+            "remind me to water the plants on tuesdays at 6pm" to "on tuesdays",
+            "set a weekday alarm for 7am" to "weekday",
+            "set an alarm for 7am monday to friday" to "monday to friday",
+            "set an alarm for 7am every day called gym" to "every day",
+            "set an alarm for 7am called weekly meeting" to null,
+            "remind me to read the daily news at 9am" to null,
+            "remind me to send the monday to friday roster at 5pm" to null,
+        )) assertEquals(said, params(phrase)[RepeatWords.PARAM], phrase)
+    }
+
     @Test
     fun `the reader gives the next such date`() {
         fun read(text: String, today: LocalDate = now.toLocalDate()) = SpokenDates.find(text, today).map { it.date }

@@ -145,6 +145,26 @@ internal sealed interface RequestedDay {
 
         /** "Pay the invoice from <date>", "book flights for <date>": the date may be the task's own (#3322). */
         val DATE_OF_ITEM = Regex("\\b(from|dated|since|for|until|till|before|after|by)$", RegexOption.IGNORE_CASE)
+
+        /** Words that tie a date to the task also with "on" between them: "the rego due (on) <date>", "the voucher expiring (on) <date>". */
+        private const val DUE_WORDS = "dated|due|ending|expiring|expires"
+
+        /** Words that make a date part of the task (#2826): "move the dentist to <date>", "the photos of <date>". */
+        private const val TASK_WORDS = "from|since|to|about|of|regarding|between|ends|starting|starts|beginning|begins|closing|closes|finishing|finishes|$DUE_WORDS"
+
+        /** Every word that can join a date to the words before it. "Before", "for" and "around" can also say when it rings. */
+        const val JOINING_WORDS = "$TASK_WORDS|for|until|till|before|after|by|around"
+        private val JOINING_AT_END = Regex("\\b($JOINING_WORDS)$", RegexOption.IGNORE_CASE)
+        val DATES_THE_TASK = Regex(TASK_WORDS, RegexOption.IGNORE_CASE)
+        private val DUE_AT_END = Regex("\\b($DUE_WORDS)$", RegexOption.IGNORE_CASE)
+        private val ON_AT_END = Regex("\\bon\\s*$", RegexOption.IGNORE_CASE)
+
+        /**
+         * The word that joins the date after [before] to a title that was cut to [item], or null when the date stands on its own. "Drop by on
+         * <date>" and "log in on <date>" have a date of their own.
+         */
+        fun joiningWord(item: String, before: String): String? =
+            (if (ON_AT_END.containsMatchIn(before)) DUE_AT_END else JOINING_AT_END).find(item.trim())?.groupValues?.get(1)?.lowercase()
         private val UNTIL_AT_END = Regex("\\b(?:(?:un)?till?|(?:up|through) to)(?: the)? $", RegexOption.IGNORE_CASE)
 
         /** "At 5pm remind me to …". Not "good morning, remind me to …" or "one more thing, remind me to …". */

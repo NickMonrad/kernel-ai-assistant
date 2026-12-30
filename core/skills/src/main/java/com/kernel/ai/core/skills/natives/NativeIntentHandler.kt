@@ -5756,9 +5756,11 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
                 resolveRecurringDate(java.time.Month.from(t).value, java.time.MonthDay.from(t).dayOfMonth, today)
             },
     )
+    // The formats know "March" only, and an answer or a model call can say "5 march" (#2826).
+    val monthInCapitals = MONTH_WORD_RE.replace(normalized) { it.value.replaceFirstChar(Char::uppercase) }
     for ((fmt, resolver) in formatters) {
         try {
-            val parsed = fmt.parse(input)
+            val parsed = fmt.parse(monthInCapitals)
             return resolver?.invoke(parsed) ?: LocalDate.from(parsed)
         } catch (_: DateTimeParseException) { /* try next */ }
         catch (_: java.time.DateTimeException) { /* try next */ }
@@ -5768,6 +5770,8 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
     return CalendarSlotExtractor.datesWithYear(dateStr, today).singleOrNull()
         ?.takeIf { it.range.first == dateStr.indexOfFirst { c -> !c.isWhitespace() } && dateStr.substring(it.range.last + 1).trim(' ', '.', ',').isEmpty() }?.date
 }
+
+private val MONTH_WORD_RE = Regex("""\b[a-z]{3,}""")
 
 /**
  * A date format that reads a year: `uuuu` rather than `yyyy`, in STRICT resolution, so "29 Feb 27" is refused rather

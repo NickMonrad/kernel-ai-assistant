@@ -7237,6 +7237,51 @@ class NativeIntentHandlerTest {
             )
         }
 
+        /** #2826: router, answer, handler, stored date. The answer path lower-cases the day. */
+        @ParameterizedTest
+        @CsvSource(
+            "remind me to renew my licence on 5 March,9am,2027-03-05",
+            "remind me to renew my licence on march 5,at 9am,2027-03-05",
+            "remind me to renew my licence on the fifth of march,nine am,2027-03-05",
+            "remind me to renew my licence on 5 march please,9 in the morning,2027-03-05",
+            "remind me to renew my licence on 1/3,9am,2027-03-01",
+            "remind me to renew my licence on 5 march in the morning,9,2027-03-05",
+            "remind me to renew my licence on sept 20,9am,2027-09-20",
+            "remind me to renew my licence on 5 March 2028,9am,2028-03-05",
+            "remind me to renew my licence on the 20th,9am,2027-01-20",
+            "remind me to renew my licence on the twentieth,nine am,2027-01-20",
+            "remind me to renew my licence on the 1st of every month,9am,2027-01-01",
+            "don't forget to renew my licence on 5 march,9am,2027-03-05",
+        )
+        fun `a date without a time is stored for that date after the answer`(phrase: String, answer: String, date: String) {
+            val now = LocalDateTime.of(2026, 12, 29, 20, 0)
+            val need = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, QuickIntentRouter(clock = { now }).route(phrase))
+            val slots = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+            slots.startSlotFill("r", com.kernel.ai.core.skills.slot.PendingSlotRequest(need.intent.intentName, need.intent.params, need.missingSlot))
+            val done = assertInstanceOf(com.kernel.ai.core.skills.slot.SlotFillResult.Completed::class.java, slots.onUserReply("r", answer, now = now))
+            val stored = slot<ListItemEntity>()
+            coEvery { listItemDao.insert(capture(stored)) } just Runs
+            coEvery { listItemDao.getByList(1L) } answers { if (stored.isCaptured) listOf(stored.captured.copy(id = 42L)) else emptyList() }
+            val zone = java.time.ZoneId.systemDefault()
+            handleIntent(handlerAt(now), "add_reminder", done.params)
+            assertTrue(stored.isCaptured, "$phrase: ${done.params}")
+            assertEquals("renew my licence", stored.captured.text)
+            assertEquals(
+                java.time.LocalDate.parse(date).atTime(9, 0),
+                java.time.Instant.ofEpochMilli(requireNotNull(stored.captured.dueAt)).atZone(zone).toLocalDateTime(),
+            )
+        }
+
+        @Test
+        fun `a month in any case is a date`() {
+            val clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-29T00:00:00Z"), java.time.ZoneOffset.UTC)
+            for (said in listOf("5 March", "5 march", "5 MARCH", "march 5", "5 mar", "5 of march", "5th march")) {
+                assertEquals(java.time.LocalDate.of(2027, 3, 5), resolveCalendarDate(said, clock), said)
+            }
+            assertEquals(java.time.LocalDate.of(2028, 3, 5), resolveCalendarDate("5 march 2028", clock))
+            assertEquals(null, resolveCalendarDate("31 june", clock))
+        }
+
         @Test
         fun `add_reminder says that it cannot repeat (#3012)`() {
             val insertedItemSlot = slot<ListItemEntity>()
