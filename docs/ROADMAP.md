@@ -10,9 +10,9 @@ Each build has one theme and one GitHub milestone. The milestone holds the full 
 
 ## Where things stand
 
-- Version 0.1.30 is on Google Play. 0.1.29 was Jandal's first public release, on 26 December 2026. [#1014](https://github.com/NickMonrad/kernel-ai-assistant/issues/1014) and [#2678](https://github.com/NickMonrad/kernel-ai-assistant/issues/2678) track the launch.
-- Build 15 is being worked on now.
-- Builds 16 to 26 are planned in the order below. The order can change, and there are no release dates. The only fixed date is Google's deadline of 15 February 2027 for two items in Build 18. The lists below are goals, not what the app does today.
+- Version 0.1.31 is on Google Play. 0.1.29 was Jandal's first public release, on 26 December 2026. [#1014](https://github.com/NickMonrad/kernel-ai-assistant/issues/1014) and [#2678](https://github.com/NickMonrad/kernel-ai-assistant/issues/2678) track the launch.
+- Build 15 is out in 0.1.31. Build 16 is being worked on now.
+- Builds 17 to 26 are planned in the order below. The order can change, and there are no release dates. The only fixed date is Google's deadline of 15 February 2027 for two items in Build 18. The lists below are goals, not what the app does today.
 
 ---
 
