@@ -155,7 +155,6 @@ class DateWithYearRouterTest {
     @CsvSource(
         "remind me tomorrow at 9am to book flights for 1 March 2027,book flights for 1 March 2027,tomorrow",
         "remind me to pay the invoice dated 1 March 2025 tomorrow at 9am,pay the invoice dated 1 March 2025,tomorrow",
-        "remind me to pay the invoice from 1 March 2025 at 5pm,pay the invoice from 1 March 2025,",
         "remind me to check the 1 March 2027 booking at 5pm,check the 1 March 2027 booking,",
         "remind me at 5pm to book a table for 1 March 2027,book a table for 1 March 2027,",
         "remind me at 5pm to tell mum I'm back on 1 March 2027,tell mum I'm back on 1 March 2027,",
@@ -166,6 +165,16 @@ class DateWithYearRouterTest {
         assertEquals(day, p["day"])
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        "remind me to pay the invoice from 1 March 2025 at 5pm,pay the invoice from 1 March 2025",
+        "remind me to book flights for 1 March 2027 at 9am,book flights for 1 March 2027",
+    )
+    fun `a clock beside the date of the task is asked`(phrase: String, item: String) {
+        val asked = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, route(phrase), phrase)
+        assertEquals("time" to mapOf("item" to item), asked.missingSlot.name to asked.intent.params)
+    }
+
     @Test
     fun `a date in the reason for an alarm is not its day`() {
         assertNull(params("set an alarm for 7am because the exam is on 1 March 2027", "set_alarm")["day"])
@@ -174,7 +183,6 @@ class DateWithYearRouterTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "remind me to book flights for 1 March 2027 at 9am",
             "set an alarm for 7am on 2 March 2027 and remind me to call mum",
             "remind me to call mum on 1 March 2027 and 5 March 2027 at 9am",
         ],

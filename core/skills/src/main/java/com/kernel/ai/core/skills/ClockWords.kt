@@ -14,7 +14,7 @@ internal object ClockWords {
     /** [phrase], a time phrase in lower case, with "2030" as "20:30". It was read as its first two digits, 20:00. */
     fun withFourDigitClock(phrase: String): String = FOUR_DIGITS.replace(phrase, "$1$2:$3")
 
-    private const val CLOCK = "(?:\\d{1,2}(?!\\d)|(?:$HOUR|noon|midday|midnight|half|quarter)\\b)"
+    const val CLOCK = "(?:\\d{1,2}(?!\\d)|(?:$HOUR|noon|midday|midnight|half|quarter)\\b)"
     private val OR_CLOCK = Regex("^ ?(?:(?:today|tonight|tomorrow) )?or (?:at |maybe )?$CLOCK")
     private val CLOCK_OR = Regex("\\b(?:$HOUR|noon|midday|midnight) or (?:at |maybe )?$")
 
@@ -28,6 +28,16 @@ internal object ClockWords {
 
     /** "For seven on friday" as "for 7 on friday". */
     fun withHourDigits(text: String): String = HOUR_BEFORE_DAY.replace(text) { "${it.groupValues[1]} ${spokenHourWord(it.groupValues[2])}" }
+
+    private val DAY_IN_THE_PART = Regex(
+        "\\b((?:tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day) )in the (morning|arvo|afternoon|evening)(?= at $CLOCK)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "On friday in the morning at 9" as "on friday morning at 9", which the patterns read. */
+    fun withPartBesideDay(text: String): String = DAY_IN_THE_PART.replace(text) { "${it.groupValues[1]}${plainPart(it.groupValues[2])}" }
+
+    fun plainPart(part: String): String = if (part.equals("arvo", ignoreCase = true)) "afternoon" else part
 
     /** "At quarter to five tonight" at the end is "tonight at quarter to five", which the patterns read. */
     private val CLOCK_THEN_DAY = Regex(

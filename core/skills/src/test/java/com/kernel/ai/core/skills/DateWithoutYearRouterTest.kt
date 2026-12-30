@@ -116,13 +116,9 @@ class DateWithoutYearRouterTest {
     }
 
     @Test
-    fun `the date of an invoice stays in the task, and one that can mean either is not guessed`() {
-        val p = params("remind me to pay the invoice from 1 March at 5pm")
-        assertEquals("pay the invoice from 1 March", p["item"])
-        assertNull(p["day"])
-        for (phrase in listOf("remind me to book flights for 1 March at 5pm", "remind me on 5 march and 6 march at 9am to feed the cat")) {
-            assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(phrase), phrase)
-        }
+    fun `two days are not guessed`() {
+        val phrase = "remind me on 5 march and 6 march at 9am to feed the cat"
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(phrase), phrase)
     }
 
     @Test
@@ -196,21 +192,80 @@ class DateWithoutYearRouterTest {
         assertEquals("daily", params("set a daily alarm for 7am")[RepeatWords.PARAM])
     }
 
-    /** The date belongs to the task: asked with the whole title, or set for the next such time when a clock is given. Never for the date. */
+    /** The date belongs to the task, or can: the reminder asks when, with the whole title. A clock is not used, because it can be for either day. */
     @ParameterizedTest
     @ValueSource(
         strings = [
             "move the dentist to 5 march", "ask tama about 5 march", "push the wof back to 5 march", "push the wof back to the 20th",
             "pay the rego due 20 january", "pay the rego due on the 20th", "print the photos of 5 march", "use the voucher expiring 5 march",
             "do the timesheet for the week ending 5 march", "change the booking to 5 march 2027", "move the dentist to 5/3",
+            "start my tablets from 5 march", "feed the cat starting 5 march", "pay board from 5 march", "pay board from 5 march 2027",
+            "book flights for 1 march", "sort the bbq before the 20th", "pay the invoice from 1 March", "feed the cat from 5 march to 9 march",
         ],
     )
     fun `a date that a word joins to the task stays in the title`(task: String) {
-        val asked = asked("remind me to $task")
-        assertEquals("time", asked.missingSlot.name)
-        assertEquals(mapOf("item" to task), asked.intent.params)
-        val p = params("remind me to $task at 9am")
-        assertEquals(listOf(task, null, "9:00"), listOf(p["item"], p["day"], p["time"]))
+        for (clock in listOf("", " at 9am", " at 9")) {
+            val asked = asked("remind me to $task$clock")
+            assertEquals("time", asked.missingSlot.name)
+            assertEquals(mapOf("item" to task), asked.intent.params, clock)
+        }
+    }
+
+    @Test
+    fun `a clock or a day before the task is still the reminder's own`() {
+        assertEquals("email about 5 march" to "17:00", params("remind me at 5pm to email about 5 march").let { it["item"] to it["time"] })
+        val friday = params("remind me on friday at 9am to move the hui to 5 march")
+        assertEquals(listOf("move the hui to 5 march", "friday", "9:00"), listOf(friday["item"], friday["day"], friday["time"]))
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "remind me on 5 march 2027 at 9am that the rego is due,the rego is due,5 March 2027",
+        "remind me on the 20th at 9am that the rent is due,the rent is due,20th",
+        "remind me on 5 march at 9am that my warrant expires,my warrant expires,5 March",
+    )
+    fun `due after the date does not take the date`(phrase: String, item: String, day: String) {
+        val p = params(phrase)
+        assertEquals(listOf(item, day, "9:00"), listOf(p["item"], p["day"], p["time"]))
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "remind me to water the ferns on tuesdays at 6pm,tuesday,18:00",
+        "remind me to water the ferns tuesdays at 6pm,tuesday,18:00",
+        "remind me on tuesdays at 6pm to water the ferns,tuesday,18:00",
+        "remind me to water the ferns at 6pm on tuesdays,tuesday,18:00",
+        "set an alarm for 7am on fridays,friday,7:00",
+        "set an alarm at 7am for fridays,friday,7:00",
+        "set an alarm for 7am tuesdays,tuesday,7:00",
+    )
+    fun `on tuesdays is the next Tuesday, once`(phrase: String, day: String, time: String) {
+        val p = params(phrase)
+        assertEquals(listOf(day, time, null), listOf(p["day"], p["time"], p["label"]))
+        assertTrue(p[RepeatWords.PARAM].orEmpty().endsWith("${day}s"), "$p")
+        if ("item" in p) assertEquals("water the ferns", p["item"])
+    }
+
+    @Test
+    fun `tuesdays that are not the day stay`() {
+        assertEquals("taco tuesdays", params("set an alarm for 7am called taco tuesdays")["label"])
+        assertNull(params("remind me to buy the sundays paper at 5pm")["day"])
+        val open = params("remind me at 5pm to check if they open on tuesdays")
+        assertEquals(listOf("check if they open on tuesdays", null, null), listOf(open["item"], open["day"], open[RepeatWords.PARAM]))
+        assertNull(params("remind me to water the ferns on tuesdays and fridays at 6pm")["day"])
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "on friday in the morning at 9,friday,9:00",
+        "on friday in the evening at 8,friday,20:00",
+        "tomorrow in the arvo at 3,tomorrow,15:00",
+        "on the 5th in the morning at 9,5th,9:00",
+        "on 5 march in the evening at 7,5 March,19:00",
+    )
+    fun `a part of the day before the clock is read`(tail: String, day: String, time: String) {
+        val p = params("remind me to ring kahu $tail")
+        assertEquals(listOf("ring kahu", day, time), listOf(p["item"], p["day"], p["time"]))
     }
 
     @Test

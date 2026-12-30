@@ -7075,7 +7075,9 @@ class QuickIntentRouter(
      * command block. A clause routes through here too, so each clause gets the result it would get said alone.
      */
     internal fun routeSingle(input: String): RouteResult =
-        RepeatWords.marked(input, routeFullDate(input, ::routeSingleText) ?: routeSingleText(input))
+        with(ClockWords.withPartBesideDay(RepeatWords.withOneDay(input))) {
+            RepeatWords.marked(input, routeFullDate(this, ::routeSingleText) ?: routeSingleText(this))
+        }
 
     private fun routeSingleText(input: String): RouteResult =
         routeDaysAhead(input) ?: correctedTimeRoute(input) ?: routeSingleUncorrected(input)

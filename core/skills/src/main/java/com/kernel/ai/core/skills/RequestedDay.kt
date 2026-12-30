@@ -155,7 +155,6 @@ internal sealed interface RequestedDay {
         /** Every word that can join a date to the words before it. "Before", "for" and "around" can also say when it rings. */
         const val JOINING_WORDS = "$TASK_WORDS|for|until|till|before|after|by|around"
         private val JOINING_AT_END = Regex("\\b($JOINING_WORDS)$", RegexOption.IGNORE_CASE)
-        val DATES_THE_TASK = Regex(TASK_WORDS, RegexOption.IGNORE_CASE)
         private val DUE_AT_END = Regex("\\b($DUE_WORDS)$", RegexOption.IGNORE_CASE)
         private val ON_AT_END = Regex("\\bon\\s*$", RegexOption.IGNORE_CASE)
 
@@ -165,6 +164,9 @@ internal sealed interface RequestedDay {
          */
         fun joiningWord(item: String, before: String): String? =
             (if (ON_AT_END.containsMatchIn(before)) DUE_AT_END else JOINING_AT_END).find(item.trim())?.groupValues?.get(1)?.lowercase()
+                // "On the 20th that the rent is due": the word is not beside the date.
+                ?.takeIf { before.replace(ON_AT_END, "").trimEnd().endsWith(" $it", ignoreCase = true) }
+
         private val UNTIL_AT_END = Regex("\\b(?:(?:un)?till?|(?:up|through) to)(?: the)? $", RegexOption.IGNORE_CASE)
 
         /** "At 5pm remind me to …". Not "good morning, remind me to …" or "one more thing, remind me to …". */

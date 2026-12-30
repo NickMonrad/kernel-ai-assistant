@@ -17,7 +17,7 @@ internal object RepeatWords {
 
     /** "On tuesdays", "monday to friday at 7", "daily at 9am". Not "the daily news" or "the monday to friday roster". */
     private const val AT_OR_END = "(?=\\s*(?:(?:at|on|for|called|named)\\b|[.!?]*$))"
-    private const val OFTEN = "$EVERY|\\bon (?:weekdays|weekends|${DAY}s)\\b|\\b(?:daily|nightly|weekly|fortnightly|monthly|$DAY (?:to|through|till) $DAY)$AT_OR_END"
+    private const val OFTEN = "$EVERY|\\bon (?:weekdays|weekends|${DAY}s)\\b|\\b(?:daily|nightly|weekly|fortnightly|monthly|${DAY}s|$DAY (?:to|through|till) $DAY)$AT_OR_END"
     private val REMINDER = Regex(OFTEN, RegexOption.IGNORE_CASE)
 
     /** An alarm has no task, so "daily" and "on weekdays" are its repeat too. */
@@ -27,12 +27,27 @@ internal object RepeatWords {
     private val NAMED = Regex("\\b(?:called|named|labell?ed) (?!.*$EVERY).*", RegexOption.IGNORE_CASE)
     private val EVERY_AT_END = Regex("\\s*\\b(?:every|each)$", RegexOption.IGNORE_CASE)
 
+    private val DAYS = Regex("(?<!\\b(?:every|each|most|some|all) )\\b(?:(?:on|for) )?($DAY)s\\b(?=\\s*(?:(?:at|by|for|to)\\b|[.!?]*$))", RegexOption.IGNORE_CASE)
+    private val OTHER_DAY = Regex("\\b(?:today|tonight|tomorrow|$DAY)\\b", RegexOption.IGNORE_CASE)
+    private val ANY_DAYS = Regex("\\b${DAY}s\\b", RegexOption.IGNORE_CASE)
+
+    /**
+     * "On tuesdays at 6pm" as "on tuesday at 6pm", so it is the next Tuesday and not tomorrow. [marked] still sees the user's words.
+     * "Check if they open on tuesdays" and "on tuesdays and fridays" stay.
+     */
+    fun withOneDay(input: String): String {
+        if (input.length > RouterClauses.PASTE_CHARS || !RequestedDay.SET_WITH.containsMatchIn(input)) return input
+        val days = DAYS.find(input.replace(NAMED, "")) ?: return input
+        if (ANY_DAYS.findAll(input).count() > 1 || OTHER_DAY.containsMatchIn(input) || RequestedDay.isDateInItem(input, days.range)) return input
+        return input.replaceRange(days.range, "on ${days.groupValues[1]}")
+    }
+
     /** [result] with [PARAM] when it is an alarm or a reminder that [input] wants to repeat, and without a lone "every" in its words. */
     fun marked(input: String, result: RouteResult): RouteResult {
         val intent = (result as? RouteResult.RegexMatch)?.intent ?: (result as? RouteResult.NeedsSlot)?.intent ?: return result
         val said = when (intent.intentName) {
             "set_alarm" -> ALARM.find(input.replace(NAMED, ""))
-            "add_reminder" -> REMINDER.find(input)
+            "add_reminder" -> REMINDER.find(input)?.takeUnless { RequestedDay.isDateInItem(input, it.range) }
             else -> null
         } ?: return result
         val params = intent.params.mapValues { (key, value) -> if (key == "label" || key == "item") value.replace(EVERY_AT_END, "") else value }

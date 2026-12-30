@@ -5,6 +5,7 @@ import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor.Companion.FullDate
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -63,11 +64,12 @@ internal class DatedRequest(
             val dated = withoutBy(intent).copy(params = withoutBy(intent).params + ("day" to dayText(said, intent)) + (question?.let { mapOf(DAY_CONFLICT_PARAM to it) } ?: emptyMap()))
             return if (routed is RouteResult.NeedsSlot) routed.copy(intent = dated) else RouteResult.RegexMatch(dated)
         }
-        // "Pay the invoice from 1 March 2025" names the invoice. "Book flights for 1 March 2027" can mean either, so it is never guessed.
-        // A question stays a question: it has all the words, so the user sees what was not read. "Remind me about 5 March" is about the date.
+        // "Remind me about 5 March" is about the date.
         val isAboutDate = said != null && ownIntent?.params?.get("item").equals(input.substring(said.range), ignoreCase = true)
-        val isKept = !isSet || own is RouteResult.NeedsSlot || isAboutDate || itemEnd?.let(RequestedDay.DATES_THE_TASK::matches) == true
-        return if (isKept) own else RouteResult.FallThrough(input = input.trim())
+        // A question for the time stays a question: it has all the words, so the user sees what was not read.
+        val isAsked = own is RouteResult.NeedsSlot && BARE_TIME_PARAM !in own.intent.params
+        if (!isSet || isAsked) return own
+        return (if (itemEnd != null || isAboutDate) askWhen(input, dates) else null) ?: RouteResult.FallThrough(input = input.trim())
     }
 
     /** What a date without a year adds (#2826). Null when the rules for every date go on. */
@@ -83,23 +85,23 @@ internal class DatedRequest(
         if (!isRead) return null
         // "Pay the invoice from 1 March at 5pm" was cut to "pay the invoice from" and set for 1 March.
         val end = itemEnd(ownIntent, input, dates.last()) ?: return own
-        val said = dates.singleOrNull()
-        return when {
-            said != null && isDeadline(end, ownIntent) -> with(withoutBy(ownIntent)) {
-                if (own is RouteResult.NeedsSlot) own.copy(intent = this) else RouteResult.RegexMatch(this)
-            }
-            said != null && RequestedDay.DATES_THE_TASK.matches(end) -> withDateInItem(input, said)
-            else -> null
-        } ?: RouteResult.FallThrough(input = input.trim())
+        if (dates.size == 1 && isDeadline(end, ownIntent)) {
+            return with(withoutBy(ownIntent)) { if (own is RouteResult.NeedsSlot) own.copy(intent = this) else RouteResult.RegexMatch(this) }
+        }
+        return askWhen(input, dates) ?: RouteResult.FallThrough(input = input.trim())
     }
 
-    /** The route of [input] with the date kept in the item as it was said. */
-    private fun withDateInItem(input: String, said: FullDate): RouteResult? {
-        val words = input.substring(said.range)
-        val routed = readText(input.replaceRange(said.range, RequestedDay.HIDDEN))
-        val intent = intentOf(routed)?.takeIf { it.params["item"]?.contains(RequestedDay.HIDDEN) == true } ?: return null
-        val restored = intent.copy(params = intent.params.mapValues { (_, value) -> value.replace(RequestedDay.HIDDEN, words) })
-        return if (routed is RouteResult.NeedsSlot) routed.copy(intent = restored) else RouteResult.RegexMatch(restored)
+    /**
+     * "Pay board from 5 March at 5pm" can be for 5 March or for the next 5pm, so the clock is dropped and the reminder asks when, with the
+     * whole title. Null when the dates are not in the title.
+     */
+    private fun askWhen(input: String, dates: List<FullDate>): RouteResult? {
+        val hidden = dates.foldRight(input) { date, text -> text.replaceRange(date.range, RequestedDay.HIDDEN) }
+        val item = intentOf(readText(hidden))?.takeIf { it.intentName == "add_reminder" }?.params?.get("item") ?: return null
+        if (item.split(RequestedDay.HIDDEN).size != dates.size + 1) return null
+        val title = dates.fold(item) { text, date -> text.replaceFirst(RequestedDay.HIDDEN, input.substring(date.range)) }
+        val question = CONTRACTS.nextMissingSlot("add_reminder", mapOf("item" to title)) ?: return null
+        return RouteResult.NeedsSlot(MatchedIntent("add_reminder", mapOf("item" to title)), question)
     }
 
     /** An alarm takes the date with its year: the check of its day accepts no other date. */
@@ -128,7 +130,7 @@ internal class DatedRequest(
     private fun withWeekday(input: String, range: IntRange, weekday: String): List<String> {
         // "At 9am, 1 March 2027" and "1 March 2027, at 9am": the comma belongs to the date. "1 March 2027 9am" has no "at".
         val before = input.substring(0, range.first).replace(COMMA_AT_END_RE, " ").replaceFirst(ADD_REMINDER_RE, "set ")
-        val after = input.substring(range.last + 1).replace(COURTESY_RE, "").replace(IN_THE_PART_RE) { if (it.groupValues[1].equals("arvo", ignoreCase = true)) " afternoon" else " ${it.groupValues[1]}" }.replace(COMMA_BEFORE_TIME_RE, " ").replace(TIME_WITHOUT_AT_RE, " at ")
+        val after = input.substring(range.last + 1).replace(COURTESY_RE, "").replace(IN_THE_PART_RE) { " ${ClockWords.plainPart(it.groupValues[1])}" }.replace(COMMA_BEFORE_TIME_RE, " ").replace(TIME_WITHOUT_AT_RE, " at ")
         // "Could you set a reminder to X on monday at 9" is read as "remind me to X on monday at 9".
         return listOf(before, before.replace(ON_AT_END_RE, " "), before.replaceFirst(SET_REMINDER_RE, "remind me ")).distinct()
             .map { ClockWords.withHourDigits(it + weekday + after) }
@@ -139,6 +141,7 @@ internal class DatedRequest(
 
     companion object {
         val INTENTS = setOf("add_reminder", "set_alarm")
+        private val CONTRACTS = IntentContractRegistry()
         private val WITH_YEAR = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)
 
         /** What follows the date a reminder or an alarm is set for (#3322). "The 1 March 2027 booking" is part of the task. */
@@ -152,7 +155,7 @@ internal class DatedRequest(
         private val COURTESY_RE = Regex("""[\s,]*\b(?:please|pls|plz|thanks|thank\s+you|cheers|ta)[\s.!]*$""", RegexOption.IGNORE_CASE)
 
         /** "On 5 March in the morning" is "on 5 March morning". */
-        private val IN_THE_PART_RE = Regex("""^\s+in\s+the\s+(morning|arvo|afternoon|evening)(?=[\s.!?]*$)""", RegexOption.IGNORE_CASE)
+        private val IN_THE_PART_RE = Regex("""^\s+in\s+the\s+(morning|arvo|afternoon|evening)(?=[\s.!?]*$|\s+at\s+${ClockWords.CLOCK})""", RegexOption.IGNORE_CASE)
         private val BY_AT_END_RE = Regex("""\s+by$""", RegexOption.IGNORE_CASE)
         private val ON_AT_END_RE = Regex("""\s+on\s+$""", RegexOption.IGNORE_CASE)
         private val ADD_REMINDER_RE = Regex("""\badd\s+(?=(?:an?\s+)?reminder\b)""", RegexOption.IGNORE_CASE)

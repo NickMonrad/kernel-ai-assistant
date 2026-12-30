@@ -7252,24 +7252,39 @@ class NativeIntentHandlerTest {
             "remind me to renew my licence on the twentieth,nine am,2027-01-20",
             "remind me to renew my licence on the 1st of every month,9am,2027-01-01",
             "don't forget to renew my licence on 5 march,9am,2027-03-05",
+            "remind me on 5 march 2027 that my licence is due,9am,2027-03-05",
+            "remind me on the 20th that my licence is due,9am,2027-01-20",
+            "remind me on 5 march that my licence expires,9am,2027-03-05",
+            "remind me to renew my licence on tuesdays,9am,2027-01-05",
+            "remind me to renew my licence on 5 march in the morning at 9,,2027-03-05",
+            "remind me to renew my licence on friday in the morning at 9,,2027-01-01",
+            "remind me to renew my licence on tuesdays at 9am,,2027-01-05",
+            "remind me on 5 march 2027 at 9am that my licence is due,,2027-03-05",
+            "remind me to renew my licence from 5 march at 8am,tomorrow at 9am,2026-12-30",
+            "remind me to move my licence test to 5 march at 8am,friday at 9am,2027-01-01",
         )
-        fun `a date without a time is stored for that date after the answer`(phrase: String, answer: String, date: String) {
+        fun `a date without a time is stored for that date after the answer`(phrase: String, answer: String?, date: String) {
             val now = LocalDateTime.of(2026, 12, 29, 20, 0)
-            val need = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, QuickIntentRouter(clock = { now }).route(phrase))
-            val slots = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
-            slots.startSlotFill("r", com.kernel.ai.core.skills.slot.PendingSlotRequest(need.intent.intentName, need.intent.params, need.missingSlot))
-            val done = assertInstanceOf(com.kernel.ai.core.skills.slot.SlotFillResult.Completed::class.java, slots.onUserReply("r", answer, now = now))
+            val routed = QuickIntentRouter(clock = { now }).route(phrase)
+            val params = if (answer == null) assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, routed).intent.params else answered(routed, answer, now)
             val stored = slot<ListItemEntity>()
             coEvery { listItemDao.insert(capture(stored)) } just Runs
             coEvery { listItemDao.getByList(1L) } answers { if (stored.isCaptured) listOf(stored.captured.copy(id = 42L)) else emptyList() }
-            val zone = java.time.ZoneId.systemDefault()
-            handleIntent(handlerAt(now), "add_reminder", done.params)
-            assertTrue(stored.isCaptured, "$phrase: ${done.params}")
-            assertEquals("renew my licence", stored.captured.text)
+            handleIntent(handlerAt(now), "add_reminder", params)
+            assertTrue(stored.isCaptured, "$phrase: $params")
+            assertEquals(params["item"], stored.captured.text)
+            assertTrue(stored.captured.text.contains("licence") && !stored.captured.text.contains("9"), stored.captured.text)
             assertEquals(
                 java.time.LocalDate.parse(date).atTime(9, 0),
-                java.time.Instant.ofEpochMilli(requireNotNull(stored.captured.dueAt)).atZone(zone).toLocalDateTime(),
+                java.time.Instant.ofEpochMilli(requireNotNull(stored.captured.dueAt)).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime(),
             )
+        }
+
+        private fun answered(routed: QuickIntentRouter.RouteResult, answer: String, now: LocalDateTime): Map<String, String> {
+            val need = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, routed)
+            val slots = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+            slots.startSlotFill("r", com.kernel.ai.core.skills.slot.PendingSlotRequest(need.intent.intentName, need.intent.params, need.missingSlot))
+            return assertInstanceOf(com.kernel.ai.core.skills.slot.SlotFillResult.Completed::class.java, slots.onUserReply("r", answer, now = now)).params
         }
 
         @Test
