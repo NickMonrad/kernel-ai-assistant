@@ -264,7 +264,7 @@ class RunIntentSkillTest {
 
     @Test
     fun `run_intent discovery instructions fit bounded context`() {
-        assertTrue(skill.fullInstructions.length <= 4550)
+        assertTrue(skill.fullInstructions.length <= 4500)
         assertTrue(skill.examples.size <= 4)
     }
 

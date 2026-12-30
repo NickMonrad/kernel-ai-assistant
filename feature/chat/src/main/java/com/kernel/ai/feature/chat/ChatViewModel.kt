@@ -880,10 +880,11 @@ class ChatViewModel @Inject constructor(
                 !done.isNullOrBlank() -> done
                 rawForSpeech(modelReply, shapeOnly = false) -> calendarRefusalFallback().orEmpty()
                 else -> calendarRefusalReply(modelReply) ?: ClockRequest.withoutClaims(modelReply)
-                    .let { ClockRequest.withoutClaims(it, CalendarEventRequest::claimsCalendarChange) }.ifBlank { calendarRefusalFallback().orEmpty() }
+                    .let { ClockRequest.withoutClaims(it, CalendarEventRequest::claimsCalendarChange) }
+                    .let { tools.withoutRefusedCancel(it, otherDenial = UnexecutedDataChange.REMOVE.honestReply) }.ifBlank { calendarRefusalFallback().orEmpty() }
             }
             // The lock-screen mic takes answers only for a held locked action (#2673).
-            val question = tools.clockQuestion().let { if (it.isNotEmpty() && LockedActionGate.isLockedNow()) "$it Unlock your phone to answer." else it }
+            val question = tools.clockQuestion().let { if (tools.heldClockCall() != null && LockedActionGate.isLockedNow()) "$it Unlock your phone to answer." else it }
             withSaveReport("", listOf(answer, question).filter { it.isNotBlank() }.joinToString("\n\n").ifEmpty { "No worries. I haven't set anything new." })
         }
 

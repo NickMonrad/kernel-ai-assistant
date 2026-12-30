@@ -565,13 +565,6 @@ class QuickIntentRouter(
         return timerCancelVetoed(text, verb.range.first)
     }
 
-    /** #3157 — "all" and "every" cancel every alarm, "both" asks for exactly two (count), and a bare cancel has no quantifier. */
-    private fun alarmQuantifierParams(quantifier: String): Map<String, String> = when (quantifier.lowercase()) {
-        "" -> emptyMap()
-        "both" -> mapOf("count" to "2")
-        else -> mapOf("all" to "true")
-    }
-
     // #2217 — an alarm cancel names the alarm by its clock time: "cancel the alarm for 19:30", "delete the 7:30 alarm",
     // "remove my 6 am alarm", "cancel the alarm at half past six". The handler matches the alarm at that time. A cancel
     // with no time stays the next-alarm cancel.
@@ -1612,19 +1605,10 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_alarm",
             regex = Regex(
-                """(?:cancel|delete|remove|dismiss|clear|turn\s+off|stop|get\s+rid\s+of)\s+(?:(all|every|both)\s+(?:(?:of\s+)?(?:my|the)\s+)?|(?:my|the)\s+|an?\s+)?(?:\S+\s+)*alarms?(?!\s+ringing\b)""",
+                """(?:cancel|delete|remove|dismiss|clear|turn\s+off|stop|get\s+rid\s+of)\s+(?:(?:all\s+)?my\s+|the\s+|an?\s+|all\s+)?(?:\S+\s+)*alarms?(?!\s+ringing\b)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> alarmQuantifierParams(match.groupValues[1]) },
-        ),
-        // #3157 — "turn all my alarms off" and "switch both my alarms off", as the timer patterns already allow.
-        IntentPattern(
-            intentName = "cancel_alarm",
-            regex = Regex(
-                """(?:turn|switch)\s+(all|both|every)\s+(?:single\s+)?(?:(?:of\s+)?(?:my|the|our|these|those)\s+)?alarms?\s+off\b""",
-                RegexOption.IGNORE_CASE,
-            ),
-            paramExtractor = { match, _ -> alarmQuantifierParams(match.groupValues[1]) },
+            paramExtractor = { match, _ -> PlainAllCancel.paramsOf(match.value) },
         ),
 
         // ── Cancel Timer ──
@@ -1634,7 +1618,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer",
             regex = Regex(
-                """turn\s+off\s+(?:(all|both|every|my|our|the|that|a)\s+(?:(?:of\s+)?(?:my|our|the)\s+)?)?(timers?|countdowns?)""",
+                """turn\s+off\s+(?:(all|both|my|our|the|that|a)\s+)?(timers?|countdowns?)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -1642,7 +1626,7 @@ class QuickIntentRouter(
                 val noun = match.groupValues[2]
                 when {
                     quantifier.equals("both", ignoreCase = true) -> mapOf("count" to "2")
-                    quantifier.equals("all", ignoreCase = true) || quantifier.equals("every", ignoreCase = true) ||
+                    quantifier.equals("all", ignoreCase = true) ||
                         noun.endsWith("s", ignoreCase = true) -> mapOf("all" to "true")
                     else -> emptyMap()
                 }
@@ -1652,7 +1636,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer",
             regex = Regex(
-                """(?:turn|switch)\s+(?:(all|both|every|my|our|the|that|a)\s+(?:(?:of\s+)?(?:my|our|the)\s+)?)?(timers?|countdowns?)\s+off\b""",
+                """(?:turn|switch)\s+(?:(all|both|my|our|the|that|a)\s+)?(timers?|countdowns?)\s+off\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -1660,7 +1644,7 @@ class QuickIntentRouter(
                 val noun = match.groupValues[2]
                 when {
                     quantifier.equals("both", ignoreCase = true) -> mapOf("count" to "2")
-                    quantifier.equals("all", ignoreCase = true) || quantifier.equals("every", ignoreCase = true) ||
+                    quantifier.equals("all", ignoreCase = true) ||
                         noun.endsWith("s", ignoreCase = true) -> mapOf("all" to "true")
                     else -> emptyMap()
                 }
@@ -1681,7 +1665,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer_named",
             regex = Regex(
-                """(?:cancel|stop|dismiss|delete|remove|clear|get\s+rid\s+of)\s+(?:my\s+)?(?!(?:my|the|our|that|every)\s+timer\b)(\w[\w\s]+?)\s+timer\b""",
+                """(?:cancel|stop|dismiss|delete|remove|clear|get\s+rid\s+of)\s+(?:my\s+)?(?!(?:my|the|our|that)\s+timer\b)(\w[\w\s]+?)\s+timer\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -1692,7 +1676,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer",
             regex = Regex(
-                """(?:cancel|stop|clear|delete|end|dismiss|remove|get\s+rid\s+of)\s+(?:(all|both|every|my|our|the|that|a)\s+(?:(?:of\s+)?(?:my|our|the)\s+)?)?(timers?|countdowns?)""",
+                """(?:cancel|stop|clear|delete|end|dismiss|remove|get\s+rid\s+of)\s+(?:(all|both|my|our|the|that|a)\s+)?(timers?|countdowns?)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -1700,7 +1684,7 @@ class QuickIntentRouter(
                 val noun = match.groupValues[2]
                 when {
                     quantifier.equals("both", ignoreCase = true) -> mapOf("count" to "2")
-                    quantifier.equals("all", ignoreCase = true) || quantifier.equals("every", ignoreCase = true) ||
+                    quantifier.equals("all", ignoreCase = true) ||
                         noun.endsWith("s", ignoreCase = true) -> mapOf("all" to "true")
                     else -> emptyMap()
                 }
@@ -6023,12 +6007,6 @@ class QuickIntentRouter(
             ) {
                 return RouteResult.FallThrough(input = routeInput)
             }
-            // #3157 — a plain all, every or both cancel (PlainAllCancel) and a past-tense question fall through whole.
-            if (pattern.intentName in PlainAllCancel.INTENTS &&
-                PlainAllCancel.vetoes(trimmed, match.range.first, match.range.last + 1)
-            ) {
-                return RouteResult.FallThrough(input = routeInput)
-            }
             // #1453 — weather parameter-semantic normalisation: every deterministic
             // get_weather match shares one conservative normaliser so forecast
             // horizons, "tomorrow", "this week", and named locations survive
@@ -6258,9 +6236,14 @@ class QuickIntentRouter(
      * else routes as one request ([routeSingle]).
      */
     fun route(rawInput: String): RouteResult {
-        // #3157 — "Cancel all my alarms. Actually just the next one": the all is taken back, so nothing runs.
-        if (PlainAllCancel.correctedAfterAll(rawInput)) return RouteResult.FallThrough(input = rawInput)
-        val route = routeNow(rawInput)
+        // #3157: an unclear "cancel all" goes to the model. A call for help is never held back.
+        val route = routeNow(rawInput).let {
+            if (hasEmergencyCall(it) || !PlainAllCancel.refuses(rawInput, it)) return@let it
+            // After words that were taken back the model may answer, but not act.
+            val hasTakenBack = (it is RouteResult.Clauses && (it.skipped.isNotEmpty() || it.takenBack != null)) ||
+                RememberTurn.sentences(rawInput).any { sentence -> RememberTurn.commandTakeBack(sentence.text) != null }
+            RouteResult.FallThrough(input = rawInput.trim(), frame = FallThroughFrame.UnsafeClauses.takeIf { hasTakenBack })
+        }
         return if (frameBypass()) route else laterAction.apply(rawInput, route)
     }
 
@@ -8677,6 +8660,8 @@ class QuickIntentRouter(
         val fractionNormalized = normalizeNumericCookingFractions(
             normalizeWrittenCookingFractions(normalizeAndFractions(forgetToReminderRewrite(listTailFixed))),
         )
+
+        PlainAllCancel.intentOf(trimmed)?.let { return RouteResult.RegexMatch(it) }
 
         // Stage 1: Regex — two-pass to prevent catch-all patterns from stealing matches.
         //   Pass 1: specific patterns (isFallback = false) — tried in declaration order.

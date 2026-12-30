@@ -242,6 +242,7 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
     fun `a false removal is not shown before the question about a held alarm`() = runTest(dispatcher) {
         every { kernelAIToolSet.clockStoppedInTurn() } returns true
         every { kernelAIToolSet.clockQuestion() } returns "Do you want an alarm for 7 am?"
+        every { kernelAIToolSet.withoutRefusedCancel(any(), any()) } answers { firstArg() }
         modelReplies("I've cancelled your 6am alarm.")
         assertEquals("${UnexecutedDataChange.REMOVE.honestReply}\n\nDo you want an alarm for 7 am?", storedReplyTo("I'll get up at 7 tomorrow").first)
     }

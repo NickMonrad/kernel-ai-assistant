@@ -129,7 +129,8 @@ class RouterRegexAndroidSafetyTest {
     private fun fromReflection(): List<Checked> =
         regexFields(RouterFrames, RouterFrames::class.java) +
             regexFields(RouterLeads, RouterLeads::class.java) +
-            regexFields(QuickIntentRouter(), QuickIntentRouter::class.java)
+            regexFields(QuickIntentRouter(), QuickIntentRouter::class.java) +
+            regexFields(PlainAllCancel, PlainAllCancel::class.java)
 
     /** The problems with one pattern: a compile failure, a U flag, or a property neither engine knows. */
     private fun problems(where: String, pattern: String, flags: Int?): List<String> {

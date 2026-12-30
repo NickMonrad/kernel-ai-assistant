@@ -4512,6 +4512,23 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `cancel_alarm with any other count asks and cancels nothing`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30), cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
+        )
+
+        for (count in listOf("3", "1", "two or three")) {
+            val result = handleIntent("cancel_alarm", mapOf("count" to count))
+            assertEquals(
+                SkillResult.DirectReply("I found 2 active alarms, so I didn't cancel any. Which alarm should I cancel? To cancel every alarm, say \"cancel all my alarms\"."),
+                result,
+            )
+        }
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+        coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
     fun `cancel_alarm without all still cancels only the next alarm`() {
         coEvery { clockRepository.cancelNextAlarm() } returns null
 

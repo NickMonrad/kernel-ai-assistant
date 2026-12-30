@@ -3968,8 +3968,7 @@ class NativeIntentHandler @Inject constructor(
 
     private fun cancelAlarm(params: Map<String, String>): SkillResult {
         val all = params["all"]?.equals("true", ignoreCase = true) == true
-        val count = params["count"]?.toIntOrNull()
-        if (all || count != null) return cancelAllAlarms(params, all, count)
+        if (all || !params["count"].isNullOrBlank()) return cancelAllAlarms(params, all)
         val label = params["label"]?.takeIf { it.isNotBlank() }
         if (label != null) {
             val cancelled = runBlocking { clockRepository.cancelAlarmsByLabel(label) }
@@ -3990,10 +3989,10 @@ class NativeIntentHandler @Inject constructor(
 
     /**
      * #3157 — "all", "every" and "both" alarms. Only the alarms that are on count (a switched-off alarm stays). "all" must
-     * stand alone: any other value refuses it, and cancels nothing. "both" needs exactly two alarms, and cancels nothing
-     * otherwise. The count is the number really cancelled.
+     * stand alone: any other value refuses it, and cancels nothing. "both" needs exactly two alarms. Any other count asks, and
+     * cancels nothing. The reply gives the number really cancelled.
      */
-    private fun cancelAllAlarms(params: Map<String, String>, all: Boolean, count: Int?): SkillResult {
+    private fun cancelAllAlarms(params: Map<String, String>, all: Boolean): SkillResult {
         val limited = params.any { (key, value) -> key !in setOf("all", "count") && value.isNotBlank() }
         if (limited) {
             return SkillResult.DirectReply(
@@ -4002,8 +4001,8 @@ class NativeIntentHandler @Inject constructor(
         }
         val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }.filter { it.enabled }
         if (alarms.isEmpty()) return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
-        if (count == 2 && alarms.size != 2) return alarmCountClarification(alarms.size)
-        if (!all && count != 2) return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
+        val count = params["count"]?.ifBlank { null }
+        if (count != null && (count.trim() != "2" || alarms.size != 2)) return alarmCountClarification(alarms.size, isBoth = count.trim() == "2")
         val cancelled = alarms.count { alarm ->
             runCatching { runBlocking { clockRepository.cancelAlarm(alarm.id) } }.isSuccess
         }
@@ -4015,10 +4014,10 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
-    private fun alarmCountClarification(found: Int): SkillResult.DirectReply =
+    private fun alarmCountClarification(found: Int, isBoth: Boolean): SkillResult.DirectReply =
         SkillResult.DirectReply(
-            "I found $found active alarms, so I didn't cancel any: \"both\" requires exactly two. " +
-                "Say \"all\" to cancel every alarm, or name the alarm.",
+            "I found $found active ${if (found == 1) "alarm" else "alarms"}, so I didn't cancel any${if (isBoth) ": \"both\" requires exactly two" else ""}. " +
+                "Which alarm should I cancel? To cancel every alarm, say \"cancel all my alarms\".",
         )
 
     /**
