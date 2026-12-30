@@ -565,6 +565,13 @@ class QuickIntentRouter(
         return timerCancelVetoed(text, verb.range.first)
     }
 
+    /** #3157 — "all" and "every" cancel every alarm, "both" asks for exactly two (count), and a bare cancel has no quantifier. */
+    private fun alarmQuantifierParams(quantifier: String): Map<String, String> = when (quantifier.lowercase()) {
+        "" -> emptyMap()
+        "both" -> mapOf("count" to "2")
+        else -> mapOf("all" to "true")
+    }
+
     // #2217 — an alarm cancel names the alarm by its clock time: "cancel the alarm for 19:30", "delete the 7:30 alarm",
     // "remove my 6 am alarm", "cancel the alarm at half past six". The handler matches the alarm at that time. A cancel
     // with no time stays the next-alarm cancel.
@@ -631,15 +638,6 @@ class QuickIntentRouter(
             !COMPACT_CLOCK_RE.matches(spoken)
         val params = if (ambiguous) mapOf("time" to time, "time_ambiguous" to "true") else mapOf("time" to time)
         return RouteResult.RegexMatch(MatchedIntent(intentName = "cancel_alarm", params = params, source = "regex"))
-    }
-
-    // #3157 — "all / every / both" cancels every alarm only for a plain command. A past-tense or question lead
-    // ("did you cancel all my alarms") keeps the old next-alarm cancel rather than cancelling every alarm.
-    private val ALL_CANCEL_PAST_LEAD_RE = Regex("""\b(?:did|didn'?t|was|were|have|has)\b""", RegexOption.IGNORE_CASE)
-
-    private fun allCancelVetoed(input: String, verbStart: Int): Boolean {
-        val clauseBefore = input.substring(0, verbStart).takeLastWhile { it !in ".!?,;:" }
-        return timerCancelVetoed(input, verbStart) || ALL_CANCEL_PAST_LEAD_RE.containsMatchIn(clauseBefore)
     }
 
     /** The alarm-cancel clause, unless its verb follows "remind me to" or "set … to" (a create names it as the task). */
@@ -1617,13 +1615,16 @@ class QuickIntentRouter(
                 """(?:cancel|delete|remove|dismiss|clear|turn\s+off|stop|get\s+rid\s+of)\s+(?:(all|every|both)\s+(?:(?:of\s+)?(?:my|the)\s+)?|(?:my|the)\s+|an?\s+)?(?:\S+\s+)*alarms?(?!\s+ringing\b)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, input ->
-                if (match.groupValues[1].isNotEmpty() && !allCancelVetoed(input, match.range.first)) {
-                    mapOf("all" to "true")
-                } else {
-                    emptyMap()
-                }
-            },
+            paramExtractor = { match, _ -> alarmQuantifierParams(match.groupValues[1]) },
+        ),
+        // #3157 — "turn all my alarms off" and "switch both my alarms off", as the timer patterns already allow.
+        IntentPattern(
+            intentName = "cancel_alarm",
+            regex = Regex(
+                """(?:turn|switch)\s+(all|both|every)\s+(?:single\s+)?(?:(?:of\s+)?(?:my|the|our|these|those)\s+)?alarms?\s+off\b""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ -> alarmQuantifierParams(match.groupValues[1]) },
         ),
 
         // ── Cancel Timer ──
@@ -6022,6 +6023,12 @@ class QuickIntentRouter(
             ) {
                 return RouteResult.FallThrough(input = routeInput)
             }
+            // #3157 — a plain all, every or both cancel (PlainAllCancel) and a past-tense question fall through whole.
+            if (pattern.intentName in PlainAllCancel.INTENTS &&
+                PlainAllCancel.vetoes(trimmed, match.range.first, match.range.last + 1)
+            ) {
+                return RouteResult.FallThrough(input = routeInput)
+            }
             // #1453 — weather parameter-semantic normalisation: every deterministic
             // get_weather match shares one conservative normaliser so forecast
             // horizons, "tomorrow", "this week", and named locations survive
@@ -6251,6 +6258,8 @@ class QuickIntentRouter(
      * else routes as one request ([routeSingle]).
      */
     fun route(rawInput: String): RouteResult {
+        // #3157 — "Cancel all my alarms. Actually just the next one": the all is taken back, so nothing runs.
+        if (PlainAllCancel.correctedAfterAll(rawInput)) return RouteResult.FallThrough(input = rawInput)
         val route = routeNow(rawInput)
         return if (frameBypass()) route else laterAction.apply(rawInput, route)
     }

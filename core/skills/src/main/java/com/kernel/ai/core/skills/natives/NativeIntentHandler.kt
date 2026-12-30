@@ -181,7 +181,7 @@ interface ClockAlertController {
  *   remove_from_list        — Remove an item from a list (params: item, list_name?, fallback_list_name?)
  *   add_reminder            — Creates a reminder notification (params: item, day, time)
  *   smart_home_on/off       — Stub pending HA/Google Home (#311/#312) (params: device)
- *   cancel_alarm            — App-owned alarm cancellation (params: label?)
+ *   cancel_alarm            — App-owned alarm cancellation (params: label?; all? and count? 2 for "all" and "both" alarms, see cancelAllAlarms)
  *   get_weather             — Opens Google search for weather (params: location?)
  *   get_system_info         — Returns storage and RAM info — returns DirectReply
  *   get_date_diff           — Native date arithmetic: days/weeks until or since a date (params: target_date, from_date?) — returns DirectReply
@@ -3967,6 +3967,9 @@ class NativeIntentHandler @Inject constructor(
     // ── Cancel Alarm ──────────────────────────────────────────────────────────
 
     private fun cancelAlarm(params: Map<String, String>): SkillResult {
+        val all = params["all"]?.equals("true", ignoreCase = true) == true
+        val count = params["count"]?.toIntOrNull()
+        if (all || count != null) return cancelAllAlarms(params, all, count)
         val label = params["label"]?.takeIf { it.isNotBlank() }
         if (label != null) {
             val cancelled = runBlocking { clockRepository.cancelAlarmsByLabel(label) }
@@ -3978,18 +3981,45 @@ class NativeIntentHandler @Inject constructor(
         }
         val time = params["time"]?.trim()?.takeIf { it.isNotBlank() }
         if (time != null) return cancelAlarmAtTime(time, ambiguous = params["time_ambiguous"] == "true")
-        if (params["all"]?.equals("true", ignoreCase = true) == true) {
-            val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }
-            if (alarms.isEmpty()) return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
-            runBlocking { clockRepository.cancelAlarms(alarms.map { it.id }) }
-            return SkillResult.Success("Cancelled ${alarms.size} alarm${if (alarms.size == 1) "" else "s"}.")
-        }
         val nextAlarm = runBlocking { clockRepository.cancelNextAlarm() }
             ?: return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
         return SkillResult.Success(
             "Cancelled next app alarm${nextAlarm.label?.let { value -> ": $value" } ?: ""}.",
         )
     }
+
+    /**
+     * #3157 — "all", "every" and "both" alarms. Only the alarms that are on count (a switched-off alarm stays). "all" must
+     * stand alone: any other value refuses it, and cancels nothing. "both" needs exactly two alarms, and cancels nothing
+     * otherwise. The count is the number really cancelled.
+     */
+    private fun cancelAllAlarms(params: Map<String, String>, all: Boolean, count: Int?): SkillResult {
+        val limited = params.any { (key, value) -> key !in setOf("all", "count") && value.isNotBlank() }
+        if (limited) {
+            return SkillResult.DirectReply(
+                "I didn't cancel any alarms: \"all\" only works for every alarm, with no exception, day or name.",
+            )
+        }
+        val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }.filter { it.enabled }
+        if (alarms.isEmpty()) return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
+        if (count == 2 && alarms.size != 2) return alarmCountClarification(alarms.size)
+        if (!all && count != 2) return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
+        val cancelled = alarms.count { alarm ->
+            runCatching { runBlocking { clockRepository.cancelAlarm(alarm.id) } }.isSuccess
+        }
+        val noun = if (alarms.size == 1) "alarm" else "alarms"
+        return when {
+            cancelled == 0 -> SkillResult.Failure("cancel_alarm", "Couldn't cancel the app alarms")
+            cancelled == alarms.size -> SkillResult.Success("Cancelled $cancelled $noun.")
+            else -> SkillResult.Success("Cancelled $cancelled of ${alarms.size} $noun.")
+        }
+    }
+
+    private fun alarmCountClarification(found: Int): SkillResult.DirectReply =
+        SkillResult.DirectReply(
+            "I found $found active alarms, so I didn't cancel any: \"both\" requires exactly two. " +
+                "Say \"all\" to cancel every alarm, or name the alarm.",
+        )
 
     /**
      * #2217 — cancels the app alarm set for [time] (HH:mm). An [ambiguous] bare hour also matches the am and the pm

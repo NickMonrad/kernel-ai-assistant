@@ -1286,6 +1286,16 @@ class KernelAIToolSet @Inject constructor(
         lastCallIsAction = isAction(resolvedIntentName) && !namesLookUp(resolvedIntentName)
         Log.d(TAG, "ToolSet: runIntent(${resolvedIntentName?.let { UnknownIntentReplies.loggableName(it) } ?: "unknown"}, paramsLen=${parameters.length})")
 
+        // #3157 — the model's "all" cancels every alarm or timer only when the user's own message is a plain all cancel.
+        if (resolvedIntentName in setOf("cancel_alarm", "cancel_timer") &&
+            parameters.contains("\"all\"") && !PlainAllCancel.plainAllRequest(turnUserMessage)
+        ) {
+            recordRunIntentRejected(IntentOutcome.FAILURE)
+            return mapOf(
+                "status" to "error",
+                "error" to "I didn't cancel anything: \"all\" needs the user to ask for every alarm or timer, with no exception, day or name.",
+            )
+        }
         // #3053: the same check runs for a text tool call (ChatViewModel), so a refused create never reaches the skill.
         if (resolvedIntentName == "create_calendar_event" && calendarCreateRefused(resolvedIntentName)) {
             Log.i(TAG, "ToolSet: create_calendar_event refused, the user did not ask for an event")

@@ -4410,45 +4410,105 @@ class NativeIntentHandlerTest {
     }
 
     @Test
-    fun `cancel_alarm all cancels every alarm that is on`() {
+    fun `cancel_alarm all cancels every alarm that is on and counts them`() {
         every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
             listOf(
                 cancelTestAlarm("alarm-gym", "Gym", 19, 30),
                 cancelTestAlarm("alarm-wake", "Wake", 7, 0),
-                cancelTestAlarm("alarm-repeat", null, 6, 15),
+                cancelTestAlarm("alarm-repeat", null, 6, 15, repeating = true),
             ),
         )
 
         val result = handleIntent("cancel_alarm", mapOf("all" to "true"))
 
         assertEquals(SkillResult.Success("Cancelled 3 alarms."), result)
-        coVerify(exactly = 1) {
-            clockRepository.cancelAlarms(listOf("alarm-gym", "alarm-wake", "alarm-repeat"))
-        }
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-gym") }
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-wake") }
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-repeat") }
         coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
     }
 
     @Test
-    fun `cancel_alarm all with one alarm says one alarm`() {
+    fun `cancel_alarm all leaves a switched-off alarm alone`() {
         every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
-            listOf(cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
+            listOf(
+                cancelTestAlarm("alarm-wake", "Wake", 7, 0),
+                cancelTestAlarm("alarm-off", "Off", 8, 0).copy(enabled = false),
+            ),
         )
 
         val result = handleIntent("cancel_alarm", mapOf("all" to "true"))
 
         assertEquals(SkillResult.Success("Cancelled 1 alarm."), result)
-        coVerify(exactly = 1) { clockRepository.cancelAlarms(listOf("alarm-wake")) }
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-wake") }
+        coVerify(exactly = 0) { clockRepository.cancelAlarm("alarm-off") }
     }
 
     @Test
-    fun `cancel_alarm all with no alarms set reports nothing to cancel`() {
+    fun `cancel_alarm all with no alarms on reports nothing to cancel`() {
         every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(emptyList())
 
         val result = handleIntent("cancel_alarm", mapOf("all" to "true"))
 
         assertEquals(SkillResult.Failure("cancel_alarm", "No app alarms to cancel"), result)
-        coVerify(exactly = 0) { clockRepository.cancelAlarms(any()) }
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
         coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
+    fun `cancel_alarm all reports only the alarms really cancelled when one fails`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30), cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
+        )
+        coEvery { clockRepository.cancelAlarm("alarm-gym") } throws IllegalStateException("boom")
+
+        val result = handleIntent("cancel_alarm", mapOf("all" to "true"))
+
+        assertEquals(SkillResult.Success("Cancelled 1 of 2 alarms."), result)
+    }
+
+    @Test
+    fun `cancel_alarm all with another value refuses and cancels nothing`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30), cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("all" to "true", "label" to "Gym"))
+
+        assertTrue(result is SkillResult.DirectReply)
+        assertTrue((result as SkillResult.DirectReply).content.startsWith("I didn't cancel any alarms"))
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+        coVerify(exactly = 0) { clockRepository.cancelAlarmsByLabel(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm both cancels exactly two alarms`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30), cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("count" to "2"))
+
+        assertEquals(SkillResult.Success("Cancelled 2 alarms."), result)
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-gym") }
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-wake") }
+    }
+
+    @Test
+    fun `cancel_alarm both with three alarms asks and cancels nothing`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(
+                cancelTestAlarm("alarm-gym", "Gym", 19, 30),
+                cancelTestAlarm("alarm-wake", "Wake", 7, 0),
+                cancelTestAlarm("alarm-dinner", "Dinner", 18, 0),
+            ),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("count" to "2"))
+
+        assertTrue(result is SkillResult.DirectReply)
+        assertTrue((result as SkillResult.DirectReply).content.startsWith("I found 3 active alarms, so I didn't cancel any"))
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
     }
 
     @Test
@@ -4599,6 +4659,7 @@ class NativeIntentHandlerTest {
         hour: Int,
         minute: Int,
         triggerDate: java.time.LocalDate? = null,
+        repeating: Boolean = false,
     ) = ClockAlarm(
         id = id,
         label = label,
@@ -4606,7 +4667,11 @@ class NativeIntentHandlerTest {
         enabled = true,
         hour = hour,
         minute = minute,
-        repeatRule = com.kernel.ai.core.memory.clock.AlarmRepeatRule.OneOff(19_000L),
+        repeatRule = if (repeating) {
+            com.kernel.ai.core.memory.clock.AlarmRepeatRule.Daily
+        } else {
+            com.kernel.ai.core.memory.clock.AlarmRepeatRule.OneOff(19_000L)
+        },
         timeZoneId = java.time.ZoneId.systemDefault().id,
         triggerAtMillis = triggerDate?.atTime(hour, minute)?.atZone(java.time.ZoneId.systemDefault())
             ?.toInstant()?.toEpochMilli() ?: 1_700_000_000_000L,
