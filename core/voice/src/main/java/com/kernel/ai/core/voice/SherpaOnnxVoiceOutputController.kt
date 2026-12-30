@@ -448,6 +448,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     private suspend fun measureWarmUpRtfs(shouldContinue: () -> Boolean): SpeedGateWarmUp = withContext(Dispatchers.IO) {
         val deadlineNs = System.nanoTime() + SHERPA_SPEED_GATE_MEASURE_TIMEOUT_MS * 1_000_000L
         val voice = SHERPA_SPEED_GATE_VOICE
+        if (!shouldContinue()) return@withContext SpeedGateWarmUp.NotReady
         val engine = try {
             loadStandaloneEngine(voice)
         } catch (e: CancellationException) {
@@ -462,6 +463,9 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         // A native call still running when this returns may keep using the model; its late result then frees the model.
         val inFlight = AtomicBoolean(false)
         try {
+            // The load above is not interruptible: a load or answer that started during it stops the warm-up here, before any
+            // synthesis, and the finally below frees the model (#3331).
+            if (!shouldContinue()) return@withContext SpeedGateWarmUp.NotReady
             val sid = effectiveSid(voice.speakerCount, activeSpeakerId.value)
             val rtfs = ArrayList<Double>(SHERPA_SPEED_GATE_WARM_UP_SENTENCES.size)
             for (sentence in SHERPA_SPEED_GATE_WARM_UP_SENTENCES) {
