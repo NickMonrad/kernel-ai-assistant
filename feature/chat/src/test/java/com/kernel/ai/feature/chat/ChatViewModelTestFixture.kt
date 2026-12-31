@@ -262,8 +262,9 @@ abstract class ChatViewModelTestFixture {
     protected fun createViewModel(
         router: QuickIntentRouter = realRouter,
         savedNames: com.kernel.ai.core.skills.natives.SavedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
+        conversationId: String = "conv-existing",
     ): ChatViewModel = ChatViewModel(
-        savedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-existing")),
+        savedStateHandle = SavedStateHandle(mapOf("conversationId" to conversationId)),
         speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,

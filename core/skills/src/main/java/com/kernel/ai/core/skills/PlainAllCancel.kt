@@ -98,6 +98,7 @@ internal object PlainAllCancel {
     // ---- The fixed reply (#3157) ------------------------------------------------------------------------------------
 
     private val ALL_WORDS = setOf("all", "every", "both")
+    private val COUNT_QUESTION_WORDS = Regex("cancel all of them", RegexOption.IGNORE_CASE)
     private val ALL_WORD_RE = Regex("\\b(?:all|every|both)\\b")
     private val CONDITION = Regex("\\b(?:when|whenever|if|once|after|before|unless|as soon as)\\b")
     private val LEADING_OPENINGS = Regex("^(?:$OPENING[ ,]+)*")
@@ -139,10 +140,7 @@ internal object PlainAllCancel {
         return null
     }
 
-    /** The question that follows "both" with another count, and its answer: a yes or "all of them" cancels them, a no cancels nothing (#3157). */
-    const val COUNT_QUESTION = "Do you want me to cancel all of them?"
-
-    /** A yes, or "all of them", to [COUNT_QUESTION]. */
+    /** A yes, or "all of them", to the question after "both" with another count (#3157). Only a chat's own held question takes it. */
     fun answersAllOfThem(text: String): Boolean = ClockRequest.isYes(text) || ALL_OF_THEM.matches(clean(text))
 
     // ---- The router -------------------------------------------------------------------------------------------------
@@ -247,6 +245,8 @@ internal object PlainAllCancel {
     }
 
     private fun answersForAll(message: String, previousReply: String, isTimer: Boolean, isAll: Boolean): Boolean {
+        // #3157: a question about all of them, from the model or the app, is answered only by the chat's held question, never here.
+        if (COUNT_QUESTION_WORDS.containsMatchIn(previousReply)) return false
         val said = clean(message)
         val isYes = ClockRequest.isYes(message)
         if (!isYes && (!ALL_OF_THEM.matches(said) || (isAll && "both" in said))) return false

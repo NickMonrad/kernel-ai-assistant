@@ -488,10 +488,7 @@ class KernelAIToolSet @Inject constructor(
         /** The source of a call that waits for a yes (#3141). */
         const val HELD_CLOCK_SOURCE = "clock_hold"
 
-        /** #3157: the question after "both" with another count of alarms, which a yes or "all of them" answers. */
-        const val CANCEL_COUNT_QUESTION = PlainAllCancel.COUNT_QUESTION
-
-        /** #3157: a yes or "all of them", to [CANCEL_COUNT_QUESTION]. */
+        /** #3157: a yes or "all of them" to the question after "both" with another count of alarms. */
         fun answersCancelCountQuestion(text: String): Boolean = PlainAllCancel.answersAllOfThem(text)
         private const val CLOCK_STOPPED = "Nothing was set. Answer the user's message normally and do not say that anything was set. The app asks about it itself."
         private const val CANCEL_REFUSED = "Nothing was cancelled: the user did not plainly ask for every alarm or timer. Cancel only one that the user names, by its label or time. Don't say that anything was cancelled."

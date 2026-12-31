@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** #3157: what the router answers for a request to cancel all alarms or timers that is not plain, and what it leaves alone. */
@@ -58,5 +59,12 @@ class PlainAllCancelReplyTest {
         val route = router.route("cancel both my alarms") as RouteResult.RegexMatch
         assertEquals(mapOf("count" to "2"), route.intent.params)
         assertNull(refused("cancel both my alarms"))
+    }
+
+    @Test
+    fun `a yes to a question the model wrote does not cancel all of them`() {
+        val question = "You have 3 alarms on. Do you want me to cancel all of them?"
+        assertTrue(PlainAllCancel.refusesCall("cancel_alarm", mapOf("all" to "true"), "yes", question))
+        assertTrue(PlainAllCancel.refusesCall("cancel_alarm", mapOf("all" to "true"), "all of them", question))
     }
 }

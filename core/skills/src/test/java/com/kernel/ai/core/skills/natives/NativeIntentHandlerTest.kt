@@ -4506,7 +4506,13 @@ class NativeIntentHandlerTest {
 
         val result = handleIntent("cancel_alarm", mapOf("count" to "2"))
 
-        assertEquals(SkillResult.DirectReply("You have 3 alarms on. Do you want me to cancel all of them?"), result)
+        assertEquals(
+            SkillResult.DirectReply(
+                "You have 3 alarms on, so I haven't cancelled any. To cancel every alarm, say \"cancel all my alarms\".",
+                cancelCountOffer = SkillResult.DirectReply.CancelCountOffer("You have 3 alarms on. Do you want me to cancel all of them?"),
+            ),
+            result,
+        )
         coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
     }
 
@@ -4518,7 +4524,13 @@ class NativeIntentHandlerTest {
 
         val result = handleIntent("cancel_alarm", mapOf("count" to "2"))
 
-        assertEquals(SkillResult.DirectReply("You have 1 alarm on. Do you want me to cancel all of them?"), result)
+        assertEquals(
+            SkillResult.DirectReply(
+                "You have 1 alarm on, so I haven't cancelled any. To cancel every alarm, say \"cancel all my alarms\".",
+                cancelCountOffer = SkillResult.DirectReply.CancelCountOffer("You have 1 alarm on. Do you want me to cancel it?"),
+            ),
+            result,
+        )
         coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
     }
 
@@ -4541,7 +4553,10 @@ class NativeIntentHandlerTest {
         for (count in listOf("3", "1", "two or three")) {
             val result = handleIntent("cancel_alarm", mapOf("count" to count))
             assertEquals(
-                SkillResult.DirectReply("You have 2 alarms on. Do you want me to cancel all of them?"),
+                SkillResult.DirectReply(
+                    "You have 2 alarms on, so I haven't cancelled any. To cancel every alarm, say \"cancel all my alarms\".",
+                    cancelCountOffer = SkillResult.DirectReply.CancelCountOffer("You have 2 alarms on. Do you want me to cancel all of them?"),
+                ),
                 result,
             )
         }

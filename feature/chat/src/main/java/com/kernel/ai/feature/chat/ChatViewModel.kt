@@ -915,12 +915,12 @@ class ChatViewModel @Inject constructor(
     private fun clockQuestionIsOpen(): Boolean =
         pendingConfirmationIntent?.source.let { it == KernelAIToolSet.HELD_CLOCK_SOURCE || it == LATER_SOURCE }
 
-    /** A yes, or for a forget question a yes or a which-one choice, dispatches the held intent (#2584). */
     /** #3157: the held question whether to cancel all alarms after "both" with another count. */
     private fun isCancelCountQuestion(pending: QuickIntentRouter.MatchedIntent?): Boolean =
         pending != null && pending.source == KernelAIToolSet.HELD_CLOCK_SOURCE && pending.intentName == "cancel_alarm" &&
             pending.params == mapOf("all" to "true")
 
+    /** A yes, or for a forget question a yes or a which-one choice, dispatches the held intent (#2584). */
     private fun confirmsPendingIntent(pending: QuickIntentRouter.MatchedIntent, text: String): Boolean =
         QuickIntentRouter.isAffirmation(text) ||
             (pending.source in setOf(KernelAIToolSet.HELD_CLOCK_SOURCE, LATER_SOURCE) && ClockRequest.isYes(text)) ||
@@ -2856,6 +2856,8 @@ class ChatViewModel @Inject constructor(
         toolCallJson: String? = null,
         messageId: String = UUID.randomUUID().toString(),
     ): String {
+        // #3157: a tool name is never stored as a reply either.
+        if (RAW_TOOL_NAME.matches(content.trim())) return storeReply(convId, UnknownIntentReplies.GENERIC_REPLY, thinking, toolCallJson, messageId)
         val runs = OutsideContent.runs()
         val outside = outsideRunsStored.get() != runs
         val storedCall = toolCallJson ?: messageCallOf(convId)
@@ -3572,11 +3574,6 @@ class ChatViewModel @Inject constructor(
         if (RAW_TOOL_NAME.matches(content.trim())) {
             return appendAssistantMessage(convId, UnknownIntentReplies.GENERIC_REPLY, shouldIndex, spokenSummary, speak, persist)
         }
-        // #3157: "both" with another count of alarms asks whether to cancel all of them. A yes or "all of them" then does.
-        if (content.endsWith(KernelAIToolSet.CANCEL_COUNT_QUESTION)) {
-            pendingConfirmationIntent = QuickIntentRouter.MatchedIntent("cancel_alarm", mapOf("all" to "true"), source = KernelAIToolSet.HELD_CLOCK_SOURCE)
-            heldClockChat = convId
-        }
         val msgId = UUID.randomUUID().toString()
         val msg = ChatMessage(
             id = msgId,
@@ -3753,6 +3750,12 @@ class ChatViewModel @Inject constructor(
         persist: Boolean = true,
         indexed: Boolean = true,
     ) {
+        // #3157: a tool name is never shown as a reply, whichever path it came by.
+        if (RAW_TOOL_NAME.matches(content.trim())) {
+            return appendAssistantMessageWithToolCall(
+                convId, UnknownIntentReplies.GENERIC_REPLY, skillName, requestJson, isSuccess, presentation, spokenSummary, speak, persist, indexed,
+            )
+        }
         val msgId = UUID.randomUUID().toString()
         val toolCall = ToolCallInfo(
             skillName = skillName,
@@ -5838,9 +5841,14 @@ class ChatViewModel @Inject constructor(
                                 // and bypass the LLM entirely to avoid number/unit corruption.
                                 Log.d("KernelAI", "DirectReply: len=${skillResult.content.length}")
                                 if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_direct_reply: ${skillResult.content}")
+                                // #3157: only this chat path takes a yes, so only here is the question shown and its cancel held.
+                                skillResult.cancelCountOffer?.let {
+                                    pendingConfirmationIntent = QuickIntentRouter.MatchedIntent("cancel_alarm", mapOf("all" to "true"), source = KernelAIToolSet.HELD_CLOCK_SOURCE)
+                                    heldClockChat = convId
+                                }
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
-                                    content = skillResult.content,
+                                    content = skillResult.cancelCountOffer?.chatReply ?: skillResult.content,
                                     skillName = matchedIntent.intentName,
                                     requestJson = callParams.toString(),
                                     isSuccess = true,

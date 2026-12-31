@@ -4018,9 +4018,19 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
-    /** #3157: "both" with other than two alarms on says how many there are and asks; a yes or "all of them" then cancels them (chat). */
-    private fun alarmCountClarification(found: Int): SkillResult.DirectReply =
-        SkillResult.DirectReply("You have $found ${if (found == 1) "alarm" else "alarms"} on. ${PlainAllCancel.COUNT_QUESTION}")
+    /**
+     * #3157: "both" with other than two alarms on cancels nothing and says how many there are. A chat that can take an answer asks
+     * [SkillResult.DirectReply.CancelCountOffer.chatReply] and then cancels all of them on a yes.
+     */
+    private fun alarmCountClarification(found: Int): SkillResult.DirectReply {
+        val noun = if (found == 1) "alarm" else "alarms"
+        return SkillResult.DirectReply(
+            content = "You have $found $noun on, so I haven't cancelled any. To cancel every alarm, say \"cancel all my alarms\".",
+            cancelCountOffer = SkillResult.DirectReply.CancelCountOffer(
+                if (found == 1) "You have 1 alarm on. Do you want me to cancel it?" else "You have $found alarms on. Do you want me to cancel all of them?",
+            ),
+        )
+    }
 
     /**
      * #2217 — cancels the app alarm set for [time] (HH:mm). An [ambiguous] bare hour also matches the am and the pm
