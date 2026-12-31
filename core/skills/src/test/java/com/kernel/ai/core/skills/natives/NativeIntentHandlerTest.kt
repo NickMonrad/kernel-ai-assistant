@@ -4506,8 +4506,29 @@ class NativeIntentHandlerTest {
 
         val result = handleIntent("cancel_alarm", mapOf("count" to "2"))
 
-        assertTrue(result is SkillResult.DirectReply)
-        assertTrue((result as SkillResult.DirectReply).content.startsWith("I found 3 active alarms, so I didn't cancel any"))
+        assertEquals(SkillResult.DirectReply("You have 3 alarms on. Do you want me to cancel all of them?"), result)
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm both with one alarm asks and cancels nothing`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("count" to "2"))
+
+        assertEquals(SkillResult.DirectReply("You have 1 alarm on. Do you want me to cancel all of them?"), result)
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm both with no alarms on says so and cancels nothing`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(emptyList())
+
+        val result = handleIntent("cancel_alarm", mapOf("count" to "2"))
+
+        assertEquals(SkillResult.DirectReply("You have no alarms on, so I haven't cancelled anything."), result)
         coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
     }
 
@@ -4520,7 +4541,7 @@ class NativeIntentHandlerTest {
         for (count in listOf("3", "1", "two or three")) {
             val result = handleIntent("cancel_alarm", mapOf("count" to count))
             assertEquals(
-                SkillResult.DirectReply("I found 2 active alarms, so I didn't cancel any. Which alarm should I cancel? To cancel every alarm, say \"cancel all my alarms\"."),
+                SkillResult.DirectReply("You have 2 alarms on. Do you want me to cancel all of them?"),
                 result,
             )
         }

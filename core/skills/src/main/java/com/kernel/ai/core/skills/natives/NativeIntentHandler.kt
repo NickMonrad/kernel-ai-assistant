@@ -56,6 +56,7 @@ import com.kernel.ai.core.memory.notification.ListNotificationScheduler
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
+import com.kernel.ai.core.skills.PlainAllCancel
 import com.kernel.ai.core.skills.DAY_CONFLICT_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.hasEveningCue
@@ -4000,9 +4001,12 @@ class NativeIntentHandler @Inject constructor(
             )
         }
         val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }.filter { it.enabled }
-        if (alarms.isEmpty()) return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
         val count = params["count"]?.ifBlank { null }
-        if (count != null && (count.trim() != "2" || alarms.size != 2)) return alarmCountClarification(alarms.size, isBoth = count.trim() == "2")
+        if (alarms.isEmpty()) {
+            return if (count == null) SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
+            else SkillResult.DirectReply("You have no alarms on, so I haven't cancelled anything.")
+        }
+        if (count != null && (count.trim() != "2" || alarms.size != 2)) return alarmCountClarification(alarms.size)
         val cancelled = alarms.count { alarm ->
             runCatching { runBlocking { clockRepository.cancelAlarm(alarm.id) } }.isSuccess
         }
@@ -4014,11 +4018,9 @@ class NativeIntentHandler @Inject constructor(
         }
     }
 
-    private fun alarmCountClarification(found: Int, isBoth: Boolean): SkillResult.DirectReply =
-        SkillResult.DirectReply(
-            "I found $found active ${if (found == 1) "alarm" else "alarms"}, so I didn't cancel any${if (isBoth) ": \"both\" requires exactly two" else ""}. " +
-                "Which alarm should I cancel? To cancel every alarm, say \"cancel all my alarms\".",
-        )
+    /** #3157: "both" with other than two alarms on says how many there are and asks; a yes or "all of them" then cancels them (chat). */
+    private fun alarmCountClarification(found: Int): SkillResult.DirectReply =
+        SkillResult.DirectReply("You have $found ${if (found == 1) "alarm" else "alarms"} on. ${PlainAllCancel.COUNT_QUESTION}")
 
     /**
      * #2217 — cancels the app alarm set for [time] (HH:mm). An [ambiguous] bare hour also matches the am and the pm

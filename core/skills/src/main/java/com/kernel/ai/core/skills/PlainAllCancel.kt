@@ -95,6 +95,56 @@ internal object PlainAllCancel {
         return requests.none { (if (it.isTimer) TIMER else ALARM).containsMatchIn(part) } || (!isBefore && SETS.containsMatchIn(part))
     }
 
+    // ---- The fixed reply (#3157) ------------------------------------------------------------------------------------
+
+    private val ALL_WORDS = setOf("all", "every", "both")
+    private val ALL_WORD_RE = Regex("\\b(?:all|every|both)\\b")
+    private val CONDITION = Regex("\\b(?:when|whenever|if|once|after|before|unless|as soon as)\\b")
+    private val LEADING_OPENINGS = Regex("^(?:$OPENING[ ,]+)*")
+    /** "and" or "then" that starts another command; "and timers" names the same noun and is no command. */
+    private val ANOTHER_COMMAND = Regex("\\b(?:and|then|also|plus|or) (?!(?:the |my |all |every |both )?(?:timers?|alarms?|countdowns?)\\b)")
+
+    /** The one place for what Jandal says when it does not cancel all alarms or timers. */
+    private fun notCancelled(alarm: Boolean, timer: Boolean): String {
+        val kinds = listOfNotNull("alarm".takeIf { alarm }, "timer".takeIf { timer })
+        val hints = kinds.joinToString(" ") { "To cancel every $it, say \"cancel all my ${it}s\"." }
+        val example = if (alarm) "\"cancel the 7 am alarm\"" + (if (timer) " or \"cancel the pasta timer\"" else "") else "\"cancel the pasta timer\""
+        return "I haven't cancelled anything. $hints To cancel one, name it, like $example."
+    }
+
+    /**
+     * What Jandal says to a request to cancel all alarms or timers that PlainAllCancel does not accept as plain (#3157): nothing
+     * was cancelled, and how to ask. Null when [message] is no such request, so it goes on as it did: a question, a statement
+     * about the past, a label between "all" and the noun, a request for one, another command beside it, quoted or dictated words,
+     * or a condition ("when I wake up"). The caller checks the route and the emergency.
+     */
+    fun notCancelledReply(message: String): String? {
+        if (message.length > RouterClauses.PASTE_CHARS || message.any { it == '"' || it == '\u201C' || it == '\u201D' } || '?' in message) return null
+        // A cheap test first: the nested patterns below are costly on long input, and most messages have no "all" of alarms or timers.
+        if (!ALL_WORD_RE.containsMatchIn(message) || !(ALARM.containsMatchIn(message) || TIMER.containsMatchIn(message))) return null
+        // A one-word part such as "Wait." is no command; a second command (with its words) is.
+        if (asksIfDone(message) || parts(message).count { RouterClauses.hasHead(it) && clean(it).contains(' ') } > 1) return null
+        for (part in parts(message)) {
+            val said = clean(part)
+            if (CONDITION.containsMatchIn(said)) return null
+            val match = CANCEL.find(said) ?: continue
+            val words = match.groupValues.drop(1).filter { it.isNotEmpty() }
+            if (words.first() !in ALL_WORDS) return null
+            val lead = said.substring(0, match.range.first).replace(LEADING_OPENINGS, "").trim(' ', ',')
+            if (lead.isNotEmpty() && !REASON_BEFORE.containsMatchIn(lead)) return null
+            if (ANOTHER_COMMAND.containsMatchIn(said.substring(match.range.last + 1))) return null
+            val tail = said.substring(match.range.first)
+            return notCancelled(alarm = ALARM.containsMatchIn(tail), timer = TIMER.containsMatchIn(tail)).takeIf { ALARM.containsMatchIn(tail) || TIMER.containsMatchIn(tail) }
+        }
+        return null
+    }
+
+    /** The question that follows "both" with another count, and its answer: a yes or "all of them" cancels them, a no cancels nothing (#3157). */
+    const val COUNT_QUESTION = "Do you want me to cancel all of them?"
+
+    /** A yes, or "all of them", to [COUNT_QUESTION]. */
+    fun answersAllOfThem(text: String): Boolean = ClockRequest.isYes(text) || ALL_OF_THEM.matches(clean(text))
+
     // ---- The router -------------------------------------------------------------------------------------------------
 
     /** The cancel that [text] asks for, or null when it is no plain request or holds another command. "Both" asks for exactly two. */

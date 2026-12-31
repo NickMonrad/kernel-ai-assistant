@@ -1964,7 +1964,9 @@ class ActionsViewModel @Inject constructor(
                 when (routeResult) {
                     // A joined request (Clauses) is not produced until a2.2; it hands off to chat like a fall-through.
                     is QuickIntentRouter.RouteResult.FallThrough, is QuickIntentRouter.RouteResult.Clauses -> {
+                        // #3157: a request to cancel all that is not plain is answered here, with nothing run.
                         val reply = (routeResult as? QuickIntentRouter.RouteResult.Clauses)?.replyOnly
+                            ?: (routeResult as? QuickIntentRouter.RouteResult.FallThrough)?.refusedCancel
                         val saves = savesBesideHandOff(routeResult)
                         if (saves != null) {
                             holdPassedOn = saveThenHandOffToChat(normalizedQuery, saves, inputMode, holdSeq)

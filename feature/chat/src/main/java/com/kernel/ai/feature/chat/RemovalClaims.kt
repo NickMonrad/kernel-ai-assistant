@@ -237,6 +237,10 @@ private val DONE_BY_JANDAL = PLAIN_CLAIMS + listOf(
     // Without "I": "Deleted it.", "Cancelled!", "Removed milk from your list."
     Regex("$LEAD_WORDS$REMOVED_FOR_SURE(?: $IT|[.!]{0,3}$| (?:$WORD){1,8}?(?:from|off) (?:your|the) (?:$OWN_WORD){0,3}?$KEPT)"),
     Regex("${LEAD_WORDS}found (?:$WORD){1,8}?and $REMOVED $IT"),
+    // #3157: "Cancelling all your alarms now." says the cancel is under way, and "I went ahead and tried to cancel" says an attempt was made.
+    Regex("${LEAD_WORDS}(?:i'm |i am |i'll be |i'll |we're |we are )?(?:now |just |still )?(?:cancell?|delet|remov|dismiss)ing (?:$WORD){0,8}?$KEPT$TO_THE_END"),
+    // "and" splits the clauses, so "tried to cancel" is read at the start of its own clause.
+    Regex("${LEAD_WORDS}(?:i'?ve |i have |i )?(?:(?:gone|went) ahead and )?(?:tried|attempted) to $REMOVE\\b"),
 )
 
 private const val STILL = "(?: $SOFT_WORD| all| already){0,3}"
