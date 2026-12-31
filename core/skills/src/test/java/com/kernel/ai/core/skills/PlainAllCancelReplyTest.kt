@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -66,5 +67,25 @@ class PlainAllCancelReplyTest {
         val question = "You have 3 alarms on. Do you want me to cancel all of them?"
         assertTrue(PlainAllCancel.refusesCall("cancel_alarm", mapOf("all" to "true"), "yes", question))
         assertTrue(PlainAllCancel.refusesCall("cancel_alarm", mapOf("all" to "true"), "all of them", question))
+    }
+
+    @Test
+    fun `both is no yes to the question about all of them (#3157)`() {
+        assertFalse(PlainAllCancel.answersAllOfThem("both"))
+        assertFalse(PlainAllCancel.answersAllOfThem("both of them"))
+        assertFalse(PlainAllCancel.answersAllOfThem("cancel both"))
+    }
+
+    @Test
+    fun `yes and all of them still answer the question about all of them (#3157)`() {
+        assertTrue(PlainAllCancel.answersAllOfThem("yes"))
+        assertTrue(PlainAllCancel.answersAllOfThem("all of them"))
+    }
+
+    @Test
+    fun `a question about how to cancel all alarms is no request to cancel them (#3157)`() {
+        assertNull(PlainAllCancel.notCancelledReply("the fire alarms keep beeping, how do I turn off all alarms"))
+        assertNull(PlainAllCancel.notCancelledReply("the fire alarms keep beeping, what do I do to cancel all alarms"))
+        assertNull(PlainAllCancel.notCancelledReply("the fire alarms keep beeping, why can't I cancel all alarms"))
     }
 }

@@ -866,6 +866,9 @@ class ChatViewModel @Inject constructor(
         }
         // #3157: "cancel all my alarms" that is not plain gets the fixed reply, and the model is not asked.
         (route as? QuickIntentRouter.RouteResult.FallThrough)?.refusedCancel?.let { reply ->
+            // The user moved on: an older question (a held confirmation or a forget-memory hold) must not take a later yes.
+            pendingConfirmationIntent = null
+            forgetMemoryPending?.clear()
             appendAssistantMessage(convId, reply, shouldIndex = false)
             return true
         }
@@ -2857,7 +2860,7 @@ class ChatViewModel @Inject constructor(
         messageId: String = UUID.randomUUID().toString(),
     ): String {
         // #3157: a tool name is never stored as a reply either.
-        if (RAW_TOOL_NAME.matches(content.trim())) return storeReply(convId, UnknownIntentReplies.GENERIC_REPLY, thinking, toolCallJson, messageId)
+        if (isRawToolName(content.trim())) return storeReply(convId, UnknownIntentReplies.GENERIC_REPLY, thinking, toolCallJson, messageId)
         val runs = OutsideContent.runs()
         val outside = outsideRunsStored.get() != runs
         val storedCall = toolCallJson ?: messageCallOf(convId)
@@ -3571,7 +3574,7 @@ class ChatViewModel @Inject constructor(
         persist: Boolean = true,
     ): String? {
         // #3157: a tool name is never shown as a reply. The model sometimes writes one in place of a call.
-        if (RAW_TOOL_NAME.matches(content.trim())) {
+        if (isRawToolName(content.trim())) {
             return appendAssistantMessage(convId, UnknownIntentReplies.GENERIC_REPLY, shouldIndex, spokenSummary, speak, persist)
         }
         val msgId = UUID.randomUUID().toString()
@@ -3751,7 +3754,7 @@ class ChatViewModel @Inject constructor(
         indexed: Boolean = true,
     ) {
         // #3157: a tool name is never shown as a reply, whichever path it came by.
-        if (RAW_TOOL_NAME.matches(content.trim())) {
+        if (isRawToolName(content.trim())) {
             return appendAssistantMessageWithToolCall(
                 convId, UnknownIntentReplies.GENERIC_REPLY, skillName, requestJson, isSuccess, presentation, spokenSummary, speak, persist, indexed,
             )
@@ -9537,6 +9540,10 @@ private const val LATER_SOURCE = "later_action"
 
 /** #3157: a snake_case tool or intent name such as "cancel_alarm", which is never a reply to show. */
 private val RAW_TOOL_NAME = Regex("[a-z]+(?:_[a-z0-9]+)+")
+
+/** A reply that is only the app's own tool or intent name (#2583), not any snake_case word such as "user_name". */
+private fun isRawToolName(text: String): Boolean =
+    RAW_TOOL_NAME.matches(text) && (text in com.kernel.ai.core.skills.RawToolCallNames.all || text in com.kernel.ai.core.skills.RawToolCallNames.intents)
 private const val LATER_REQUEST = "request"
 
 /** Replay reasons for rebuilds not caused by the context filling up. They use the RARE budget (#1703). */

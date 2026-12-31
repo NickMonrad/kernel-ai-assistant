@@ -20,4 +20,10 @@ class RemovalClaimsCancelAllTest {
         assertFalse(claimsRemoval("I can't cancel everything at once.", asked))
         assertFalse(claimsRemoval("I don't have a specific command right now to cancel all alarms at once.", asked))
     }
+
+    @Test
+    fun `a failed or limited try to cancel is no claim (#3157)`() {
+        assertFalse(claimsRemoval("I tried to cancel it, but there was no alarm at 7.", asked))
+        assertFalse(claimsRemoval("I tried to cancel the 7am alarm, but it failed.", asked))
+    }
 }

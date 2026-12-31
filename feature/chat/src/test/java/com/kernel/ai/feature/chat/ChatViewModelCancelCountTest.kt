@@ -164,4 +164,11 @@ class ChatViewModelCancelCountTest : ChatViewModelTestFixture() {
         send("tell me about my week")
         assertFalse(shown.contains("cancel_alarm"), shown.toString())
     }
+
+    @Test
+    fun `a snake case word that is no tool name is shown (#3157)`() = runTest(dispatcher) {
+        modelAnswer = "user_name"
+        send("put user name in snake case")
+        assertTrue(shown.contains("user_name"), shown.toString())
+    }
 }

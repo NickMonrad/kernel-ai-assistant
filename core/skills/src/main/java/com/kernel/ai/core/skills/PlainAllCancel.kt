@@ -102,6 +102,7 @@ internal object PlainAllCancel {
     private val ALL_WORD_RE = Regex("\\b(?:all|every|both)\\b")
     private val CONDITION = Regex("\\b(?:when|whenever|if|once|after|before|unless|as soon as)\\b")
     private val LEADING_OPENINGS = Regex("^(?:$OPENING[ ,]+)*")
+    private val QUESTION_WORD = Regex("\\b(?:how|what|why)\\b")
     /** "and" or "then" that starts another command; "and timers" names the same noun and is no command. */
     private val ANOTHER_COMMAND = Regex("\\b(?:and|then|also|plus|or) (?!(?:the |my |all |every |both )?(?:timers?|alarms?|countdowns?)\\b)")
 
@@ -131,7 +132,10 @@ internal object PlainAllCancel {
             val match = CANCEL.find(said) ?: continue
             val words = match.groupValues.drop(1).filter { it.isNotEmpty() }
             if (words.first() !in ALL_WORDS) return null
-            val lead = said.substring(0, match.range.first).replace(LEADING_OPENINGS, "").trim(' ', ',')
+            val before = said.substring(0, match.range.first)
+            // A question about how, what or why to cancel is no request to cancel: "..., how do I turn off all alarms".
+            if (QUESTION_WORD.containsMatchIn(before)) return null
+            val lead = before.replace(LEADING_OPENINGS, "").trim(' ', ',')
             if (lead.isNotEmpty() && !REASON_BEFORE.containsMatchIn(lead)) return null
             if (ANOTHER_COMMAND.containsMatchIn(said.substring(match.range.last + 1))) return null
             val tail = said.substring(match.range.first)
@@ -141,7 +145,11 @@ internal object PlainAllCancel {
     }
 
     /** A yes, or "all of them", to the question after "both" with another count (#3157). Only a chat's own held question takes it. */
-    fun answersAllOfThem(text: String): Boolean = ClockRequest.isYes(text) || ALL_OF_THEM.matches(clean(text))
+    fun answersAllOfThem(text: String): Boolean {
+        val said = clean(text)
+        // "both" asks for exactly two, as answersForAll says, so it is no yes to the question about all of them.
+        return ClockRequest.isYes(text) || (ALL_OF_THEM.matches(said) && "both" !in said)
+    }
 
     // ---- The router -------------------------------------------------------------------------------------------------
 
