@@ -10,6 +10,8 @@ package com.kernel.ai.core.skills.intent
  */
 internal val POLICY_CONTRACTS: List<IntentContract> = listOf(
     // ── CLOCK ────────────────────────────────────────────────────────────────
+    // Moves an alarm in place, as setting and cancelling one do, so LOW too: it works on a locked phone.
+    policy("change_alarm", "Change Alarm", IntentRiskLevel.LOW, mutates = true, IntentKind.CLOCK),
     policy("cancel_alarm", "Cancel Alarm", IntentRiskLevel.LOW, mutates = true, IntentKind.CLOCK),
     policy("cancel_timer", "Cancel Timer", IntentRiskLevel.LOW, mutates = true, IntentKind.CLOCK),
     policy("cancel_timer_named", "Cancel Named Timer", IntentRiskLevel.LOW, mutates = true, IntentKind.CLOCK),

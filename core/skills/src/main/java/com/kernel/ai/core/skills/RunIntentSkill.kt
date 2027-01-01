@@ -58,6 +58,7 @@ class RunIntentSkill @Inject constructor(
             )),
             RunIntentModelCategory("ALARMS AND TIMERS", listOf(
                 RunIntentModelAction("set_alarm", "time, day?, label?"),
+                RunIntentModelAction("change_alarm", "time, old_time?, label?"),
                 RunIntentModelAction("cancel_alarm", "label?, all? for every alarm"),
                 RunIntentModelAction("set_timer", "duration_seconds, label?"),
                 RunIntentModelAction("cancel_timer", "all? true only for explicit all timers; count? 2 for explicit both timers"),

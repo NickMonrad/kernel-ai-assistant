@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.AlarmChange
 import com.kernel.ai.core.skills.BARE_SPOKEN_PARAM
 import com.kernel.ai.core.skills.BARE_TIME_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
@@ -366,11 +367,17 @@ fun scheduleSlotReply(
     existingParams: Map<String, String>,
     now: LocalDateTime = LocalDateTime.now(),
 ): ReminderSlotReply? =
-    if (intentName == "add_reminder" || (intentName == "set_alarm" && missingSlot == TIME_OF_DAY_SLOT)) {
+    if (intentName == "add_reminder" || (intentName in ALARM_TIME_INTENTS && missingSlot == TIME_OF_DAY_SLOT)) {
         parseReminderSlotReply(message, missingSlot, existingParams, now)
     } else {
         null
     }
+
+private val ALARM_TIME_INTENTS = setOf("set_alarm", AlarmChange.INTENT)
+
+/** The alarm time question again, after an answer that is no time. */
+fun alarmTimeReask(intentName: String): String =
+    "$SLOT_RETRY_APOLOGY " + if (intentName == AlarmChange.INTENT) "What time should I move it to?" else "What time should I set the alarm for?"
 
 /** A bare 24-hour alarm answer, "20" or "at 20" (#2993): 13 to 23, read as that clock on the hour. */
 private val BARE_24_HOUR_ALARM_RE = Regex("""(?:at\s+)?(1[3-9]|2[0-3])""")
@@ -386,6 +393,10 @@ fun bareAlarmTimeSchedule(
     now: LocalDateTime = LocalDateTime.now(),
     existingParams: Map<String, String> = emptyMap(),
 ): Map<String, String>? {
+    // #3326: the handler knows the alarm, so it decides whether "8" has to be asked.
+    if (intentName == AlarmChange.INTENT) {
+        return bareAlarmTimeSchedule("set_alarm", missingSlot, message, now, existingParams)?.let(AlarmChange::timeAnswer)
+    }
     if (intentName != "set_alarm" || missingSlot != "time") return null
     // #3240: "8am the day after tomorrow" keeps its day. "In two days" is still asked again (#2982).
     // Read first: the length check below takes "the day" for a length.
@@ -443,7 +454,7 @@ private val MORNING_TWELVE_RE = Regex(
  * refused length. The filler does not store it: a cancel-led reply cancels, anything else asks the time again.
  */
 fun refusesAlarmTimeReply(intentName: String, missingSlot: String, message: String, now: LocalDateTime): Boolean {
-    if (intentName != "set_alarm" || missingSlot != "time") return false
+    if (intentName !in ALARM_TIME_INTENTS || missingSlot != "time") return false
     // A reply with no number in it ("what's the weather", "never mind") has no wrong time to refuse: it takes the path it
     // takes on dev, so its wording and state do not change.
     if (!NUMBER_IN_REPLY.containsMatchIn(message)) return false
@@ -801,4 +812,4 @@ private val DATE_SLOT_TRAILING_VALUE = Regex(
     """(?i).*(?:\b(?:is|on|for)\b)\s+((?:\d{1,2}(?:st|nd|rd|th)?(?:\s+of)?\s+[a-zA-Z]+(?:\s+\d{4})?|[a-zA-Z]+\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|today|tomorrow|tonight|(?:this|next)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|month|year)|monday|tuesday|wednesday|thursday|friday|saturday|sunday))$""",
 )
 
-private fun clockAt(now: LocalDateTime): Clock = Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+internal fun clockAt(now: LocalDateTime): Clock = Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC)

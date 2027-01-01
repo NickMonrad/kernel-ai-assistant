@@ -810,7 +810,7 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
 
         assertEquals(listOf(expectedContent), save.contents, text)
         assertEquals(1, vm.assistantTexts().size, vm.assistantTexts().toString())
-        assertFalse(vm.assistantTexts().any { it.contains("I can't do that in this reply") }, text)
+        assertFalse(vm.assistantTexts().any { it.contains(FramedTurnGate.REFUSAL) }, text)
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
 

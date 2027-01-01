@@ -116,7 +116,7 @@ class FramedTurnGate(
 
     companion object {
         /** Shown to the user when a framed turn's tool call is refused. Plain words, nothing about internals. */
-        const val REFUSAL = "I can't do that in this reply. Ask for it in its own message and I'll help then."
+        const val REFUSAL = "I haven't done that. Ask me for it on its own and I'll help."
 
         /** The refusal beside a command that ran (#3167). True whatever the model tried, and no advice on how to ask. */
         const val NOTHING_ELSE_DONE = "I haven't done anything else."

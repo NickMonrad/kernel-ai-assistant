@@ -326,7 +326,7 @@ class KernelAIToolSet @Inject constructor(
             "add_reminder" to listOf("item"),
             "create_calendar_event" to listOf("title", "description"),
         )
-        private val CLOCK_SETTING_INTENTS = setOf("set_alarm", "set_timer", "add_reminder")
+        private val CLOCK_SETTING_INTENTS = setOf("set_alarm", "change_alarm", "set_timer", "add_reminder")
         /** These keep the user's words only when the words are on the list: not "I'm vegan" in "add milk and remember I'm vegan". */
         internal val LIST_INTENTS = setOf("add_to_list", "bulk_add_to_list", "create_list")
         /** Tools that change device or memory state. Only their successes may be confirmed to the user (#2473). */
@@ -1381,6 +1381,12 @@ class KernelAIToolSet @Inject constructor(
             args.putAll(timerArgs)
         }
 
+        // #3326: the message asks for an alarm to move, so no alarm is added or cancelled.
+        alarmChangeFromMessage(resolvedIntentName, args)?.let {
+            args.clear()
+            args.putAll(it)
+        }
+
         // #2424 — an invented intent name gets a hint the model can act on (load_skill, or a near valid name).
         // Only the first one per turn; a second unknown name falls through to the user-facing failure.
         if (isUnknownRunIntentName(resolvedIntentName) &&
@@ -1434,7 +1440,7 @@ class KernelAIToolSet @Inject constructor(
         }
 
         // #3141: the same check runs for a text tool call (ChatViewModel).
-        if (clockCallStopped(resolvedIntentName, args)) {
+        if (clockCallStopped(args.getValue("intent_name"), args)) {
             Log.i(TAG, "ToolSet: $resolvedIntentName not run, asked=${turnHeldClock != null}")
             recordRunIntentRejected(IntentOutcome.FAILURE)
             val stopped = lastToolResult ?: CLOCK_STOPPED
@@ -1478,6 +1484,17 @@ class KernelAIToolSet @Inject constructor(
         turnTimerFix = (modelled ?: ClockRequest.NO_TIMER_LENGTH) to said
         Log.i(TAG, "ToolSet: set_timer length taken from the message, the model's call differed")
         return (args - TIMER_LENGTH_KEYS) + ("duration_seconds" to said.toString())
+    }
+
+    /**
+     * #3326: the arguments of a call that sets or cancels an alarm, when the user's message asks for an alarm to move: the same call as
+     * change_alarm. So the user never ends with two alarms, or with none. Null when the call stays as the model made it. Shared by the tool
+     * call ([runIntent]) and the text tool call (ChatViewModel).
+     */
+    fun alarmChangeFromMessage(intentName: String?, args: Map<String, String>): Map<String, String>? {
+        val message = turnUserMessage?.takeIf { intentName in setOf("set_alarm", "cancel_alarm") && AlarmChange.asksForChange(it) } ?: return null
+        Log.i(TAG, "ToolSet: $intentName run as ${AlarmChange.INTENT}, the message asks for an alarm to move")
+        return AlarmChange.fromModelCall(message, intentName.orEmpty(), args, java.time.LocalDateTime.now()) + ("intent_name" to AlarmChange.INTENT)
     }
 
     /** #3347: a new send drops the last turn's correction, so a reply of the next turn (even a refused one) never repeats it. */
@@ -1524,6 +1541,7 @@ class KernelAIToolSet @Inject constructor(
             if (turnRefusedCancel == null) turnRefusedCancel = intentName
             return stopClockCall(CANCEL_REFUSED)
         }
+        if (intentName == AlarmChange.INTENT && !AlarmChange.mayModelChange(turnUserMessage, turnPreviousAssistantReply)) return stopClockCall(CLOCK_STOPPED)
         val decision = when {
             ClockRequest.isClockIntent(intentName) -> ClockRequest.decide(intentName, runIntentArguments(intentName, args) - "intent_name", turnUserMessage, turnPreviousAssistantReply)
             // #3149: a calendar event is asked about only for its day.

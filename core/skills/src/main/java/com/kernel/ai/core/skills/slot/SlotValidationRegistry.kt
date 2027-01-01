@@ -127,6 +127,7 @@ class SlotValidationRegistry @Inject constructor() {
             Triple("set_timer", "duration_seconds", TimerDurationValidator),
             Triple("set_timer", "label", NonEmptyStringValidator("What should I call this timer?")),
             Triple("set_alarm", "time", AlarmTimeValidator),
+            Triple("change_alarm", "time", AlarmTimeValidator),
             Triple("add_reminder", "time", ReminderTimeValidator),
             Triple("set_alarm", "day", AlarmDayValidator),
             Triple("get_weather", "location", WeatherLocationValidator),
