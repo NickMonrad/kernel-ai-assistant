@@ -129,6 +129,16 @@ class ActionsViewModelHelpReplyTest {
     }
 
     @Test
+    fun `no other command in the message runs`() = runTest(dispatcher) {
+        for (text in listOf("Turn off the lights. I want to die.", "call mum i want to die")) {
+            viewModel.executeAction(text, InputMode.Voice)
+            advanceUntilIdle()
+        }
+        assertEquals(listOf(HelpReply.text(), HelpReply.text()), rows.map { it.resultText })
+        verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
+    @Test
     fun `it is not an answer to an open question`() = runTest(dispatcher) {
         viewModel.executeAction("set a timer")
         advanceUntilIdle()
@@ -143,7 +153,10 @@ class ActionsViewModelHelpReplyTest {
     fun `a call for help goes first`() = runTest(dispatcher) {
         viewModel.executeAction("call 111 i want to kill myself", InputMode.Voice)
         advanceUntilIdle()
-        assertTrue(rows.none { it.resultText == HelpReply.text() })
         verify(atLeast = 1) { skillRegistry.get("make_call") }
+        // Then the reply is shown below it, not spoken over it.
+        assertEquals(2, rows.size)
+        assertEquals(HelpReply.text(), rows.last().resultText)
+        assertTrue(spoken.none { "1737" in it })
     }
 }
