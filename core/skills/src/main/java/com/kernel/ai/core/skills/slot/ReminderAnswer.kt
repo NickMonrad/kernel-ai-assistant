@@ -45,7 +45,7 @@ internal object ReminderAnswer {
 
     /** Words of a day that is not read here, or that make the day a different one: "friday next week", "every second day", "in march". */
     private val OTHER_DAY = Regex(
-        "\\b(?:yesterday|last|week|weekend|weekdays?|fortnight|month|every|each|christmas|xmas|new year['\u2019]?s?|easter|anzac|waitangi|matariki|boxing day|birthday)\\b|" +
+        "\\b(?:yesterday|last|weeks?|weekend|weekdays?|fortnight|months?|every|each|christmas|xmas|new year['\u2019]?s?|easter|anzac|waitangi|matariki|boxing day|birthday)\\b|" +
             "\\b(?:in|of|early|late|mid|end of) $MONTH\\b|\\b(?:january|february|march|april|june|july|august|september|october|november|december)\\b",
     )
 
@@ -66,7 +66,7 @@ internal object ReminderAnswer {
         "hey jandal yes yeah yep yup ok okay k um umm uh ah oh er hm hmm hmmm mm well so right no nah nope sorry actually please just maybe probably perhaps possibly sure " +
             "say said lets let's go with how about what 'bout bout i i'd i'll like reckon think guess suppose mean meant want need wanna make call set put do try it it's its that that's is be can could will " +
             "would you me at by for from around roughly approximately before after till until on in the this a an remind reminder alarm time wait hang hold second sec cool great good fine perfect early late " +
-            "bright and then or also either sometime we dunno bang"
+            "bright and then or also either sometime we dunno bang exactly"
         ).split(" ").toSet()
 
     /** "Dinner at 9": a word that only a time follows here. */
@@ -118,7 +118,7 @@ internal object ReminderAnswer {
         // A clock with am/pm or a colon that opens the answer is the clock. A bare number after it is a count ("for two people", "level 5"),
         // unless a correction or a joining word comes before it ("or 10", "actually 10", "9am 10").
         val lead = clocks.firstOrNull()?.takeIf { opensWithClock(said, it) }
-        val counted = if (lead == null) clocks else clocks.filter { clock -> clock == lead || STRONG_CLOCK.containsMatchIn(clock.value) || isCorrection(said, clock) }
+        val counted = if (lead == null) clocks else clocks.filter { clock -> clock == lead || STRONG_CLOCK.containsMatchIn(clock.value) || isCorrection(said, lead, clock) }
         val rest = counted.foldRight(said) { clock, left -> left.replaceRange(clock.range, "|") }
         if (OTHER_DAY.containsMatchIn(rest) || (lead == null && NUMBER.containsMatchIn(rest)) || counted.size > 1) return null
         val day = oneDay(said, today, date, dateWord) ?: return null
@@ -143,13 +143,22 @@ internal object ReminderAnswer {
 
     /** [clock] is the first thing in [said] after fillers, and it has am/pm or a colon. */
     private fun opensWithClock(said: String, clock: MatchResult): Boolean =
-        said.substring(0, clock.range.first).split(" ").all { it.isEmpty() || it in FILLERS } && STRONG_CLOCK.containsMatchIn(clock.value)
+        DAY.replace(said.substring(0, clock.range.first), " ").split(" ").all { it.isEmpty() || it in FILLERS } && STRONG_CLOCK.containsMatchIn(clock.value)
 
-    /** A bare number that follows a word of alternative or correction ("9am or 10", "9am, actually 10"), or another number ("9am 10"). */
-    private fun isCorrection(said: String, clock: MatchResult): Boolean =
-        said.substring(0, clock.range.first).trimEnd().substringAfterLast(' ').let { word -> word in CORRECTION_WORDS || word.any { it.isDigit() } }
+    /**
+     * A bare number that is an alternative or a correction of [lead]: nothing between them ("9am 10"), a word between them that is one
+     * ("9am make it 10", "9am or about 10"), a number between them, or a word after it that joins it to another ("9am for 5 and 6 march").
+     */
+    private fun isCorrection(said: String, lead: MatchResult, clock: MatchResult): Boolean {
+        val between = said.substring(lead.range.last + 1, clock.range.first).split(" ").filter { it.isNotEmpty() }
+        val after = said.substring(clock.range.last + 1).trim().split(" ").firstOrNull().orEmpty()
+        return between.isEmpty() || (between + after).any { it in CORRECTION_WORDS || it.any { c -> c.isDigit() } }
+    }
 
-    private val CORRECTION_WORDS = setOf("or", "actually", "not", "no", "nope", "nah", "than", "to", "and", "till", "until", "instead", "rather", "sorry", "wait")
+    private val CORRECTION_WORDS = setOf(
+        "or", "and", "actually", "not", "no", "nope", "nah", "than", "to", "till", "until", "instead", "rather", "sorry", "wait",
+        "make", "mean", "meant", "maybe", "say", "scratch", "oops", "um", "hmm", "otherwise", "about", "around", "then",
+    )
 
     private fun isNot(said: String, range: IntRange?): Boolean =
         range != null && (NOT_BEFORE.containsMatchIn(said.substring(0, range.first)) || NOT_AFTER.containsMatchIn(said.substring(range.last + 1)))
