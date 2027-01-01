@@ -633,7 +633,10 @@ fun withRetryApology(question: String): String = retryApologyPrefix(question) + 
 fun firstMissingSlot(requiredSlots: Map<String, SlotSpec>, params: Map<String, String>): SlotSpec? {
     val timeOfDay = pendingTimeOfDaySlot(params) ?: pendingCalendarAmPmSlot(params)
     val missing = requiredSlots.entries
-        .firstOrNull { (key, _) -> params[key].isNullOrBlank() && !(timeOfDay != null && key == "time") }
+        .firstOrNull { (key, _) ->
+            // #3329: an email that has its text needs no subject. Only send_email has one.
+            params[key].isNullOrBlank() && !(timeOfDay != null && key == "time") && !(key == "subject" && !params["body"].isNullOrBlank())
+        }
         ?.value
         ?: timeOfDay
     // #2810: the reminder time question joins the item with "to" or "about" depending on whether the item is a verb

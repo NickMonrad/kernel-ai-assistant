@@ -620,16 +620,21 @@ class NativeIntentHandler @Inject constructor(
         }
 
         val encodedBody = Uri.encode(body)
-        // Email address must NOT be percent-encoded (RFC 6068) — only query params are encoded
+        // RFC 6068: the address stays as it is, "@" and "+" included. Only a character that would end it in the URI is encoded (#3329).
         val subjectQuery = subject?.let { "subject=${Uri.encode(it)}&" }.orEmpty()
-        val mailtoUri = Uri.parse("mailto:$recipient?$subjectQuery" + "body=$encodedBody")
+        val mailtoUri = Uri.parse("mailto:${mailtoAddress(recipient)}?$subjectQuery" + "body=$encodedBody")
         val intent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         return try {
             context.startActivity(intent)
             SkillResult.Success(
-                if (recipient.isEmpty()) "Email composer opened for ${params[CONTACT_CHOICE_NAME] ?: contact} with no address chosen." else "Email composer opened to $recipient.",
+                // #3329: the user sends it, so the reply never says that it was sent. The model reads these words too.
+                if (recipient.isEmpty()) {
+                    "Your email to ${params[CONTACT_CHOICE_NAME] ?: contact} is ready, with no address yet. Add one, then press send."
+                } else {
+                    "Your email to $recipient is ready. Check it, then press send."
+                },
             )
         } catch (e: ActivityNotFoundException) {
             SkillResult.Failure(
@@ -638,6 +643,9 @@ class NativeIntentHandler @Inject constructor(
             )
         }
     }
+
+    private fun mailtoAddress(address: String): String =
+        address.replace("%", "%25").replace("?", "%3F").replace("&", "%26").replace("#", "%23")
 
     // ── Close-match question (#2980) ─────────────────────────────────────────
 

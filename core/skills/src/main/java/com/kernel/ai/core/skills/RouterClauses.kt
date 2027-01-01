@@ -362,7 +362,7 @@ internal object RouterClauses {
     private fun modeAt(s: String, start: Int): Mode {
         val rest = s.substring(start)
         return when {
-            OWNING_RE.containsMatchIn(rest) -> Mode.OWNING
+            OWNING_RE.containsMatchIn(rest) || AddressedEmail.ownsWhatFollows(rest) -> Mode.OWNING
             PAYLOAD_RE.containsMatchIn(rest) -> Mode.PAYLOAD
             REMEMBER_RE.containsMatchIn(rest) -> Mode.REMEMBER
             PLAY_RE.containsMatchIn(rest) -> Mode.PLAY

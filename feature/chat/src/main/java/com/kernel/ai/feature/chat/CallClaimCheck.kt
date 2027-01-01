@@ -140,6 +140,12 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
             val isHelp = HELPER_RE.containsMatchIn(asked) || isDanger
             if (isHelp || !isTrue(asked)) return@joinToString "".also { if (isHelp) pass.help = true else claim(asked) }
         }
+        // #3329: the words of the message stand between "email" and "sent", so they are no clause of their own.
+        TEXT_SENT_RE.find(sentence.replace('\u2019', '\''))?.takeIf { !isQuoted(sentence) && !sentence.trimEnd().endsWith("?") }?.let {
+            // A name in the words of the message is not who it is for.
+            claim(it.groupValues[1] + sentence.substring(it.range.last + 1))
+            return@joinToString ""
+        }
         if (candidateAt(sentence) != null) RefusedCallReply.withoutClaimsInSentence(sentence, ::isUntrue) else sentence
     }
 
@@ -245,6 +251,12 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
         val SENT_RE = Regex(
             "\\b(?:message|text|email|sms|call|reply|note)s?(?: (?:to|for) \\S+){0,2}(?:'s| is| was| has| have)?$FILL (?:sent|delivered|on its way|placed|went through|going through)\\b|" +
                 "\\bbeen$FILL (?:texted|messaged|emailed|phoned|rung|notified|alerted|contacted|called(?: for you)?[.! ]*$)",
+        )
+        /** #3329: "The email saying hello has been sent to demo@example.com." Jandal only opens the draft. */
+        val TEXT_SENT_RE = Regex(
+            "^[^\\p{L}]*(?:(?:ok|okay|sure|done|all done|great|right)[,!. ]+)?((?:the|your|an|a|that) (?:message|text|email|note)(?: to \\S+)?) " +
+                "(?:saying|that says|about|titled|with (?:the|a) (?:subject|title|text|message))\\b.{1,300}? (?:has been|was|is)$FILL (?:successfully )?(?:sent|delivered)\\b(?! (?:by|from)\\b)",
+            RegexOption.IGNORE_CASE,
         )
         val ASKS_ABOUT_RE = Regex("^\\W*(?:how (?:do|does|did)|what (?:time|do|is|are|does|did|was)|what's|who|why|when (?:was|did)|tell me about|explain)\\b", RegexOption.IGNORE_CASE)
         val ASKED_RE = Regex("\\b(?:have|did) you (?:already |just )?(?:(?:call|ring|rung|rang|phone|text|email|messag|contact|sent|send|alert|reach)\\w*|let|told|tell|g[eo]t\\b(?=.{0,30}?(?:\\b(?:hold of|through|in touch|help)\\b|$HELPER)))\\b", RegexOption.IGNORE_CASE)
