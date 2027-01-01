@@ -137,7 +137,7 @@ class ActionsViewModelLockedActionTest {
         viewModel = newViewModel()
     }
 
-    private fun newViewModel() = ActionsViewModel(
+    private fun newViewModel(carryOnChat: CarryOnChat? = null) = ActionsViewModel(
         quickIntentRouter = quickIntentRouter,
         slotValidationRegistry = SlotValidationRegistry(),
         skillRegistry = skillRegistry,
@@ -150,6 +150,7 @@ class ActionsViewModelLockedActionTest {
         voiceInputPreferences = mockk(relaxed = true),
         savedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         kokoroBackgroundWarmUp = mockk(relaxed = true),
+        carryOnChat = carryOnChat,
     )
 
     @AfterEach
@@ -505,5 +506,76 @@ class ActionsViewModelLockedActionTest {
                 assertEquals(listOf(mapOf("intent_name" to "make_call", "contact" to contact)), runs.map { it.arguments }, "$question $mode")
             }
         }
+    }
+
+    // ── #3389: follow-ups go on in the last chat ──
+
+    private val spoken = mutableListOf<String>()
+
+    private fun carryOnTo(choice: CarryOnChat.Choice): CarryOnChat {
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        coEvery { voiceOutputController.openStreamingSession(any()) } returns object : VoiceOutputStreamingSession {
+            override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult {
+                spoken += text
+                return VoiceOutputResult.Spoken
+            }
+        }
+        return mockk {
+            every { exchanges.takeChatAtRequest() } returns "on-screen"
+            coEvery { forSpokenWords("on-screen") } returns choice
+        }
+    }
+
+    @Test
+    fun `a spoken follow-up goes on in the last chat and a typed one does not (#3389)`() = runTest(dispatcher) {
+        val vm = newViewModel(carryOnTo(CarryOnChat.Choice.Same("chat-a")))
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch { vm.events.collect { events += it } }
+
+        vm.executeAction("make it vegan", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+        vm.executeAction("make it vegan", InputMode.Text)
+        advanceUntilIdle()
+
+        val handOffs = events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>()
+        assertEquals(
+            ActionsViewModel.UiEvent.NavigateToChat("make it vegan", speakResponse = true, holdSeq = 7, conversationId = "chat-a", carryOn = true),
+            handOffs[0],
+        )
+        assertEquals(null, handOffs[1].conversationId)
+        assertFalse(handOffs[1].carryOn)
+    }
+
+    @Test
+    fun `a follow-up that may not go on while locked says so and opens a new chat (#3389)`() = runTest(dispatcher) {
+        val vm = newViewModel(carryOnTo(CarryOnChat.Choice.NewWhileLocked))
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch { vm.events.collect { events += it } }
+
+        vm.executeAction("what did I just ask", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        assertEquals("Your phone is locked, so this is a new chat.", spoken.joinToString(" ").trim())
+        val handOff = events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().single()
+        assertEquals(null, handOff.conversationId)
+        assertFalse(handOff.carryOn)
+    }
+
+    @Test
+    fun `words for the model wait for the screen, and the user is told when none comes (#3389)`() = runTest(dispatcher) {
+        val vm = newViewModel(carryOnTo(CarryOnChat.Choice.Same("chat-a")))
+        vm.executeAction("make it vegan", InputMode.Voice, holdSeq = 7)
+        testScheduler.advanceTimeBy(3_000)
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        val screen = launch { vm.events.collect { events += it } }
+        advanceUntilIdle()
+        assertEquals(1, events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().size, "a late screen still gets the words")
+        screen.cancel()
+        advanceUntilIdle()
+
+        spoken.clear()
+        vm.executeAction("and a dessert", InputMode.Voice, holdSeq = 8)
+        advanceUntilIdle()
+        assertTrue(spoken.joinToString(" ").contains(LockedActionReplies.FAILED), "$spoken")
     }
 }

@@ -178,6 +178,8 @@ private const val NEW_MEAL_PLAN_INITIAL_QUERY = "plan meals"
 private val BOTTOM_NAV_ROUTES = setOf(ROUTE_LIST, ROUTE_ACTIONS, ROUTE_TOOLS)
 
 private const val ARG_QUERY_HOLD_SEQ = "queryHoldSeq"
+/** #3389: the query goes on in the existing chat, with its history. */
+private const val ARG_CARRY_ON = "carryOn"
 
 internal fun buildChatRoute(
     initialQuery: String? = null,
@@ -203,7 +205,7 @@ internal fun buildChatRoute(
 /** The `chat/{id}` destination's pattern, with the optional query a held locked action's answer carries (#2673). */
 private val EXISTING_CHAT_ROUTE_PATTERN =
     "$ROUTE_CHAT/{$ARG_CONVERSATION_ID}?$ARG_INITIAL_QUERY={$ARG_INITIAL_QUERY}&$ARG_SPEAK_RESPONSE={$ARG_SPEAK_RESPONSE}" +
-        "&$ARG_QUERY_HOLD_SEQ={$ARG_QUERY_HOLD_SEQ}"
+        "&$ARG_QUERY_HOLD_SEQ={$ARG_QUERY_HOLD_SEQ}&$ARG_CARRY_ON={$ARG_CARRY_ON}"
 
 /**
  * #2673: an existing conversation with a query to send in it, e.g. the spoken answer to a held locked action. Opening a
@@ -214,11 +216,13 @@ internal fun buildExistingChatRoute(
     initialQuery: String,
     speakResponse: Boolean,
     queryHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
+    carryOn: Boolean = false,
 ): String {
     val params = buildList {
         add("$ARG_INITIAL_QUERY=${encodeRouteQueryValue(initialQuery.trim())}")
         if (speakResponse) add("$ARG_SPEAK_RESPONSE=true")
         if (queryHoldSeq != InferenceGenerationService.NO_HANDOFF) add("$ARG_QUERY_HOLD_SEQ=$queryHoldSeq")
+        if (carryOn) add("$ARG_CARRY_ON=true")
     }
     return "$ROUTE_CHAT/${encodeRouteQueryValue(conversationId)}?${params.joinToString("&")}"
 }
@@ -738,17 +742,21 @@ fun KernelNavHost(
                                 backStackEntry.savedStateHandle[STATE_WIDGET_QUERY_CONSUMED] = true
                                 backStackEntry.arguments?.putString(ARG_WIDGET_QUERY, "")
                             },
-                            onNavigateToChat = { query, speakResponse, holdSeq, conversationId ->
+                            onNavigateToChat = { handOff ->
+                                val conversationId = handOff.conversationId
                                 navController.navigate(
                                     if (conversationId != null) {
                                         // #2673: the answer to a held locked action goes to the conversation that asked.
-                                        buildExistingChatRoute(conversationId, query, speakResponse, holdSeq)
+                                        // #3389: a follow-up goes on in the last chat.
+                                        buildExistingChatRoute(
+                                            conversationId, handOff.query, handOff.speakResponse, handOff.holdSeq, handOff.carryOn,
+                                        )
                                     } else {
                                         buildChatRoute(
-                                            initialQuery = query,
+                                            initialQuery = handOff.query,
                                             minimalContext = true,
-                                            speakResponse = speakResponse,
-                                            queryHoldSeq = holdSeq,
+                                            speakResponse = handOff.speakResponse,
+                                            queryHoldSeq = handOff.holdSeq,
                                         )
                                     },
                                 )
@@ -870,6 +878,10 @@ fun KernelNavHost(
                         navArgument(ARG_QUERY_HOLD_SEQ) {
                             type = NavType.IntType
                             defaultValue = InferenceGenerationService.NO_HANDOFF
+                        },
+                        navArgument(ARG_CARRY_ON) {
+                            type = NavType.BoolType
+                            defaultValue = false
                         },
                     ),
                 ) { backStackEntry ->
