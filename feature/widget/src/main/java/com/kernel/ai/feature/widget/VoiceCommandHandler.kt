@@ -16,6 +16,7 @@ import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.SpeechPause
 import com.kernel.ai.core.skills.ToolPresentationJson
 import com.kernel.ai.core.skills.toSpokenSummary
+import com.kernel.ai.core.voice.HelpNumberSpeech
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import javax.inject.Inject
@@ -35,7 +36,7 @@ class VoiceCommandHandler @Inject constructor(
         // #3198: a message about suicide or self-harm gets the fixed reply here, without the model. Only a call for help goes first.
         val reply = if (HelpReply.isFor(transcript)) HelpReply.text() else null
         if (reply != null && !quickIntentRouter.isEmergencyCall(transcript)) {
-            voiceOutputController.speak(VoiceSpeakRequest(reply))
+            voiceOutputController.speak(VoiceSpeakRequest(HelpNumberSpeech.spell(reply)))
             quickActionDao.insert(QuickActionEntity(userQuery = transcript, resultText = reply, isSuccess = true))
             return
         }

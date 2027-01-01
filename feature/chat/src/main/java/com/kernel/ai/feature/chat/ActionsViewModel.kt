@@ -2069,7 +2069,7 @@ class ActionsViewModel @Inject constructor(
                 stopAllVoiceOutput(SpeechStopReason.NEW_REPLY)
                 val reply = HelpReply.text()
                 // The whole text: the usual spoken summary stops after 180 characters.
-                holdPassedOn = speakForVoice(inputMode, reply, spokenOverride = reply, holdSeq = holdSeq)
+                holdPassedOn = speakForVoice(inputMode, reply, spokenOverride = com.kernel.ai.core.voice.HelpNumberSpeech.spell(reply), holdSeq = holdSeq)
                 quickActionDao.insert(QuickActionEntity(userQuery = text, resultText = reply, isSuccess = true))
             } finally {
                 if (!holdPassedOn) InferenceGenerationService.endVoiceHandoff(holdSeq)

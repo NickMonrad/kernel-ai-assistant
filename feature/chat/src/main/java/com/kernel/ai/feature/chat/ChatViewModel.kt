@@ -4744,7 +4744,7 @@ class ChatViewModel @Inject constructor(
                 pendingVoiceReply = submitMode == SubmitMode.Voice
                 // On a hot phone a reply is cut after its first sentence (#2651). The numbers come after it, so this one is spoken in full.
                 if (thermalGovernor.tier.value == ThermalTier.CRITICAL) heatSpeechHandled = true
-                speakAssistantReplyIfNeeded(reply)
+                speakAssistantReplyIfNeeded(reply, spokenOverride = com.kernel.ai.core.voice.HelpNumberSpeech.spell(reply))
                 conversationRepository.addMessage(convId, "user", text, messageId = userId)
                 storeReply(convId, reply, messageId = replyId)
                 leaveOutOfIndex(userId)
