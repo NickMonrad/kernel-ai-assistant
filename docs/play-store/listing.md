@@ -1,7 +1,7 @@
 # Play Store listing copy (#1262)
 
 **Status: live.** The app has been live on Google Play since 26 December 2026; 0.1.31 went to everyone on 30 December 2026. The short description below was entered in Play Console on 31 December 2026. This file does not say that any other field is live.
-Release: 0.1.27 (main `3539d4121`), going straight to production. Screenshots, the feature graphic and the video
+The copy was written for the first production release, 0.1.27 (main `3539d4121`). Screenshots, the feature graphic and the video
 come later from a device; see [`screenshot-plan.md`](screenshot-plan.md).
 
 The voice and structure follow the website (`site/index.html`). Every factual claim was checked against the code
