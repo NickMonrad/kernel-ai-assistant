@@ -59,6 +59,7 @@ class ClockRequestDeviceTest {
         val held = mapOf("time" to "15:00", "day" to "2026-12-29")
         val answers = mapOf(
             "tuesday" to "2026-12-29", "Yes, on Tuesday please." to "2026-12-29", "the 29th" to "2026-12-29", "R\u0101t\u016b" to "2026-12-29", "tuesday at 3" to "2026-12-29",
+            "no, Tuesday the 5th" to "2027-01-05", "Tuesday 5 January" to "2027-01-05",
             "yes" to null, "tuesday at 4" to null, "what's on tuesday?" to null, "call mum on tuesday" to null,
         )
         assertEquals(answers, answers.keys.associateWith { ClockRequest.heldAnswer(held, it, clock)?.get("day") })

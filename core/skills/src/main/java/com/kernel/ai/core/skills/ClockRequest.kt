@@ -87,11 +87,12 @@ object ClockRequest {
      * can only be about a thing that was not done. [text] is normalized.
      */
     internal fun asksOnlyForIt(text: String, clock: Clock): Boolean =
-        text.split(CLAUSES).map { it.trim().replace(OPENER, "") }.filter { it.isNotEmpty() }.all { clause ->
+        text.split(CLAUSES).flatMap { it.split(ALSO) }.map { it.trim().replace(OPENER, "") }.filter { it.isNotEmpty() }.all { clause ->
             when {
+                GIVE_ME.containsMatchIn(clause) -> false
                 QUESTION.containsMatchIn(clause) && !TO_JANDAL.containsMatchIn(clause) -> false
                 WISH.containsMatchIn(clause) -> true
-                WONDERS.containsMatchIn(clause) || ASKS_MORE.containsMatchIn(clause) -> false
+                WONDERS.containsMatchIn(clause) || ASKS_MORE.containsMatchIn(clause) || ASKS_FOR.containsMatchIn(clause) -> false
                 else -> TELLS.containsMatchIn(clause) || TIME.containsMatchIn(clause) || DURATION.containsMatchIn(clause) ||
                     RequestedDay.dates(clause, clock).isNotEmpty() || clause.count { it == ' ' } < 2
             }
@@ -101,7 +102,18 @@ object ClockRequest {
     private val TELLS = Regex("^(?:i|we|my|our|it|there|the|he|she|they|that)\\b")
 
     /** "Help me plan my morning tomorrow" wants an answer. */
-    private val ASKS_MORE = Regex("^(?:please )?(?:help|tell|explain|write|suggest|recommend|list|show|find|teach|describe|read|sing|play)\\b")
+    private val ASKS_MORE = Regex("^(?:please )?(?:help|tell|explain|write|suggest|recommend|list|show|find|teach|describe|read|sing|play|convert|translate|calculate|work out|check|give|" +
+        "get me|make me|define|spell|summari[sz]e|search|look up|google|turn|switch|call|text|send|message|email|open|stop|cancel|delete|plan|draft|compare|count|pick|choose|" +
+        "remember|add (?!it\\b|that\\b|this\\b))\\b")
+
+    /** "I need a good pancake recipe", "the weather for tomorrow". Not "I need to leave at 7", "I want it at 6" or "the weather is bad tomorrow". */
+    private val ASKS_FOR = Regex(
+        "^(?:i|we)(?:'d| would)? (?:really |just )?(?:need|want|like|love|fancy|could use|could do with)\\b(?! (?:to|it|one|that|this|an early|(?:(?:an?|some) )?(?:good |decent )?(?:night's )?sleep)\\b)|" +
+            "^(?:(?:the|an?|some|any|my|today's|tomorrow's) )?(?:\\w+ )?(?:weather|forecast|news|headlines|traffic|recipes?|jokes?|tips|ideas|directions|scores?)\\b" +
+            "(?!'s\\b| (?:is|are|was|looks?|says?|will)\\b)",
+    )
+    private val GIVE_ME = Regex("^(?:please )?give (?:me|us) an?\\b(?!.*\\b(?:alarms?|timers?|reminders?|countdown|wake|nudge|buzz|ping|shout|call|yell|poke|prod|heads)\\b)")
+    private val ALSO = Regex("\\s(?:also|plus)(?=\\s)")
     private val WONDERS = Regex("^(?:i|we)\\b.*\\b(?:know|wonder|wondering|curious)\\b")
 
     /**
@@ -121,13 +133,23 @@ object ClockRequest {
         if (!TIME.replace(withoutDay, " ").split(NOT_LETTERS).all { it.isEmpty() || it in ANSWER_WORDS }) return null
         val time = held["time"]?.let { resolveTime(it) }
         if (time != null && (LATER_IN_DAY.containsMatchIn(said) && time.hour < 12 || "morning" in said && time.hour >= 12)) return null
-        if (!times.all { isSameTime(it, time) }) return null
-        // "Sunday" is the Sunday in the question, also on a Sunday.
-        val date = (named as? RequestedDay.One)?.date?.takeUnless { heldDate.dayOfWeek.name.lowercase() in said } ?: heldDate
+        if (!times.all { isSameTime(if (Regex("\\bat $it$").containsMatchIn(withoutDay.trim())) onTheHour(it) else it, time) }) return null
+        // "Sunday" is the Sunday in the question, also on a Sunday. "Sunday the 10th" has a date of its own.
+        val weekday = heldDate.dayOfWeek.name.lowercase()
+        val isOnlyWeekday = weekday in said && RequestedDay.find(said.replace(weekday, " "), clock) == RequestedDay.None
+        val date = (named as? RequestedDay.One)?.date?.takeUnless { isOnlyWeekday } ?: heldDate
         val now = LocalDateTime.now(clock)
         val isAhead = if (time == null) !date.isBefore(now.toLocalDate()) else date.atTime(time).isAfter(now)
         return if (isAhead) held + (key to date.toString()) else null
     }
+
+    /** "At 3" and "at seven" are 3:00 and 7:00. A number without "at" can be a date: "Sunday the 10". */
+    private fun onTheHour(said: String): String {
+        val hour = said.toIntOrNull() ?: HOURS.indexOf(said) + 1
+        return if (hour in 1..12) "$hour:00" else said
+    }
+
+    private val HOURS = listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
 
     private fun isSameTime(said: String, held: LocalTime?): Boolean {
         val time = resolveTime(said) ?: return false

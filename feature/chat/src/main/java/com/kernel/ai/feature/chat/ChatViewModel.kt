@@ -902,25 +902,30 @@ class ChatViewModel @Inject constructor(
      * What the app shows for a turn with a held call: the lock gate's text (#2673), or [modelReply] and then the question about an
      * alarm, timer or reminder that was not run (#3141). A sentence of the model that says one is set is left out.
      */
-    private fun turnHoldText(modelReply: String = ""): String? = LockedActionGate.turnHoldText() ?: skillQuestionText()
+    private fun turnHoldText(modelReply: String = ""): String? = LockedActionGate.turnHoldText() ?: skillQuestionText(modelReply)
         ?: kernelAIToolSet.takeIf { it.clockStoppedInTurn() }?.let { tools ->
             val done = tools.actionSuccessTextInCurrentAttempt()
             val answer = when {
                 !done.isNullOrBlank() -> done
                 rawForSpeech(modelReply, shapeOnly = false) || (tools.questionIsWholeReply() && !callClaims.isNearDanger) -> calendarRefusalFallback().orEmpty()
-                else -> calendarRefusalReply(modelReply) ?: ClockRequest.withoutClaims(modelReply)
-                    .let { ClockRequest.withoutClaims(it, CalendarEventRequest::claimsCalendarChange) }
-                    .let { tools.withoutRefusedCancel(it, otherDenial = UnexecutedDataChange.REMOVE.honestReply) }.ifBlank { calendarRefusalFallback().orEmpty() }
+                else -> calendarRefusalReply(modelReply) ?: withoutChangeClaims(modelReply).ifBlank { calendarRefusalFallback().orEmpty() }
             }
             // The lock-screen mic takes answers only for a held locked action (#2673).
             val question = tools.clockQuestion().let { if (tools.heldClockCall() != null && LockedActionGate.isLockedNow()) "$it Unlock your phone to answer." else it }
             withSaveReport("", listOf(answer, question).filter { it.isNotBlank() }.joinToString("\n\n").ifEmpty { "No worries. I haven't set anything new." })
         }
 
-    /** #3394: a skill's own question after a model call, with what ran before it. The model's words are left out: they can only guess the answer. */
-    private fun skillQuestionText(): String? = kernelAIToolSet.takeIf { it.skillAskedInTurn() }?.let { tools ->
+    /** [modelReply] without the sentences that say something was set, added or cancelled. */
+    private fun withoutChangeClaims(modelReply: String): String = ClockRequest.withoutClaims(modelReply)
+        .let { ClockRequest.withoutClaims(it, CalendarEventRequest::claimsCalendarChange) }
+        .let { kernelAIToolSet.withoutRefusedCancel(it, otherDenial = UnexecutedDataChange.REMOVE.honestReply) }
+
+    /** #3394: a skill's own question after a model call, with what ran before it. The model's words are left out: they can only guess the answer. Not near a danger: they can be the help. */
+    private fun skillQuestionText(modelReply: String): String? = kernelAIToolSet.takeIf { it.skillAskedInTurn() }?.let { tools ->
         val notSet = if (tools.heldClockCall() != null) "I haven't set anything new." else null
-        withSaveReport("", listOfNotNull(tools.actionSuccessTextInCurrentAttempt(), notSet, tools.skillQuestion()?.promptMessage).filter { it.isNotBlank() }.joinToString("\n\n"))
+        val done = tools.actionSuccessTextInCurrentAttempt()
+        val help = if (callClaims.isNearDanger && done.isNullOrBlank() && !rawForSpeech(modelReply, shapeOnly = false)) withoutChangeClaims(modelReply) else null
+        withSaveReport("", listOfNotNull(done, help, notSet, tools.skillQuestion()?.promptMessage).filter { it.isNotBlank() }.joinToString("\n\n"))
     }
 
     /** The turn ends in a question of the app about a call that did not run (#3141, #3394). */

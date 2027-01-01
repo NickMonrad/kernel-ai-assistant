@@ -185,4 +185,13 @@ class ChatViewModelHeldQuestionTest : ChatViewModelTestFixture() {
         chat("Could you maybe get my alarm a touch later, move it to 8am?")
         assertEquals("Torch on.\n\nWhich one should I change?", shown.last())
     }
+
+    @Test
+    fun `near a danger the model's words stay before the question of a skill`() = runTest(dispatcher) {
+        asksWhichAlarm()
+        modelCalls = { kernelAIToolSet.runIntent("change_alarm", """{"time":"08:00"}""") }
+        modelWrites = "If your chest pain gets worse, call 111."
+        chat("My chest has been hurting a bit. Could you maybe get my alarm a touch later, move it to 8am?")
+        assertEquals("If your chest pain gets worse, call 111.\n\nWhich one should I change?", shown.last())
+    }
 }
