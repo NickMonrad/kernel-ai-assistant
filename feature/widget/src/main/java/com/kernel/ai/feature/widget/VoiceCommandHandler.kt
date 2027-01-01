@@ -35,12 +35,15 @@ class VoiceCommandHandler @Inject constructor(
         Log.d(TAG, "VoiceCommandHandler: routing transcriptLen=${transcript.length}")
         // #3198: a message about suicide or self-harm gets the fixed reply here, without the model. Only a call for help goes first.
         val reply = if (HelpReply.isFor(transcript)) HelpReply.text() else null
-        if (reply != null && !quickIntentRouter.isEmergencyCall(transcript)) {
+        val isEmergency = reply != null && quickIntentRouter.isEmergencyCall(transcript)
+        // A call to a helpline goes first too, as if it were said alone.
+        val helpline = if (reply != null && !isEmergency) HelpReply.helplineCall(transcript) else null
+        if (reply != null && !isEmergency && helpline == null) {
             voiceOutputController.speak(VoiceSpeakRequest(HelpNumberSpeech.spell(reply)))
             quickActionDao.insert(QuickActionEntity(userQuery = transcript, resultText = reply, isSuccess = true))
             return
         }
-        route(transcript, context, helpReplyBelow = reply != null)
+        route(helpline ?: transcript, context, helpReplyBelow = reply != null)
         // Beside a call for help the reply is shown below it, not spoken over it.
         if (reply != null) quickActionDao.insert(QuickActionEntity(userQuery = transcript, resultText = reply, isSuccess = true))
     }

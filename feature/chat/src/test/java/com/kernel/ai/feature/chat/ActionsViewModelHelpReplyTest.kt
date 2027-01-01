@@ -5,7 +5,10 @@ import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.memory.entity.QuickActionEntity
 import com.kernel.ai.core.skills.HelpReply
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.Skill
+import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillRegistry
+import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.voice.SpeechStopCoordinator
 import com.kernel.ai.core.voice.VoiceInputController
@@ -144,6 +147,19 @@ class ActionsViewModelHelpReplyTest {
         viewModel.toggleSpeakAction("card", HelpReply.text())
         advanceUntilIdle()
         assertTrue("one seven three seven" in spoken.joinToString(" ") && spoken.joinToString(" ").trim().endsWith("call one one one."), spoken.toString())
+    }
+
+    @Test
+    fun `a helpline is called with its number only, and the reply is shown below`() = runTest(dispatcher) {
+        val calls = mutableListOf<Map<String, String>>()
+        val skill = mockk<Skill>(relaxed = true)
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } coAnswers { calls += firstArg<SkillCall>().arguments; SkillResult.DirectReply("Calling 1737.") }
+        every { skillRegistry.get("make_call") } returns skill
+        viewModel.executeAction("call 1737 I want to kill myself", InputMode.Voice)
+        advanceUntilIdle()
+        assertEquals(listOf(mapOf("contact" to "1737")), calls)
+        assertEquals(listOf("Calling 1737.", HelpReply.text()), rows.map { it.resultText })
     }
 
     @Test

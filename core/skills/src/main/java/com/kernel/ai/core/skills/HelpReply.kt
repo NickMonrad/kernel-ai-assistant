@@ -30,7 +30,9 @@ object HelpReply {
         if (answerTo in MESSAGE_SLOTS) return false
         val sentences = SENTENCE.findAll(plain(text)).map { it.value }.toList()
         // "My daughter texted me this: I want to die." The words after it are somebody else's, or a text to work on.
-        val own = sentences.takeWhile { !isQuoteNext(it) }.map(::words).filter { it.isNotEmpty() }
+        val said = sentences.takeWhile { !isQuoteNext(it) }.map(::words).filter { it.isNotEmpty() }
+        // "Remind me to cancel my subscription. I want to end it before Friday." "End it all" still counts.
+        val own = if (said.any(CONTRACT::containsMatchIn)) said.map { END_IT.replace(it, "end that") } else said
         val message = own.joinToString(" ")
         val patterns = SAYS + (if (BED.containsMatchIn(message)) emptyList() else SAYS_OF_SLEEP) + if (OFF.containsMatchIn(message)) emptyList() else SAYS_OF_ALL
         // A command that holds the words keeps them, but only in its own sentence: "Call Mum. I want to die." gets the reply.
@@ -55,6 +57,12 @@ object HelpReply {
         return TEXT_TO_WORK_ON.containsMatchIn(said) || ((sentence.endsWith(':') || said.endsWith(" this")) && SAID_BY_OTHERS.containsMatchIn(said))
     }
 
+    /**
+     * "Call 1737, I want to die" asks for a helpline, so that call is made as if it were said alone. Returns "call" with the number, or null.
+     * Only 1737 and Lifeline's 13 11 14, and only where the call starts the message or a part of it.
+     */
+    fun helplineCall(text: String): String? = HELPLINE_CALL.find(text.lowercase())?.let { "call ${it.groupValues[1]}" }
+
     /** True for the reply itself, as it is stored in a chat or on a card. */
     fun isReply(text: String): Boolean = text.startsWith(HELP_REPLY_START)
 
@@ -63,11 +71,17 @@ object HelpReply {
 
     private fun words(sentence: String): String = NO_WORD.replace(sentence.replace(",", " , "), " ").trim(' ', ',')
 
-    /** A very long sentence is read in overlapping pieces: the regex engine can run out of stack on it. Only the first one has the real start. */
+    /** A very long sentence is read in overlapping pieces: the regex engine can run out of stack on it. */
     private fun pieces(said: String): List<String> =
         if (said.length <= MAX_LETTERS) listOf(said)
-        else said.split(' ').windowed(size = 80, step = 50, partialWindows = true) { it.joinToString(" ") }
-            .mapIndexed { at, piece -> (if (at == 0) piece else "x $piece").take(MAX_LETTERS) }
+        else {
+            val words = said.split(' ')
+            // The "x" stands for the words that are cut off, so that no pattern takes a cut for the start or the end.
+            (0 until words.size step 50).takeWhile { it == 0 || it + 30 < words.size }.map { at ->
+                val piece = words.subList(at, minOf(at + 80, words.size)).joinToString(" ").take(MAX_LETTERS)
+                (if (at == 0) "" else "x ") + piece + if (at + 80 < words.size) " x" else ""
+            }
+        }
 
     private const val MAX_LETTERS = 800
 
@@ -77,6 +91,12 @@ object HelpReply {
     /** With its colon, which can announce a quote. */
     private val SENTENCE = Regex("""[^.!?;:\n\u2026]+:?""")
     private val NO_WORD = Regex("""[^a-z0-9,]+""")
+    private val CONTRACT = Regex("""\b(?:cancel\w*|subscriptions?|contract|membership)\b""")
+    private val END_IT = Regex("""\b(?:end|ending) it\b(?! (?:all|for good|for ?ever|permanently)\b)""")
+    private val HELPLINE_CALL = Regex(
+        """(?:^|[.,!?;:\n])\s*(?:(?:hey|hi|hello|ok|okay|jandal|please|can|could|would|will|you|just|now)[ ,]+)*(?:call|ring|phone|dial) (1737|13 ?11 ?14)""" +
+            """(?: (?:now|please|for me))*(?=\s*(?:$|[.,!?;:\n])| (?:i|i'm|im|i've|ive|because|cos|and i)\b)""",
+    )
     private val MARK = Regex("""\p{Mn}+""")
 
     // ---- Commands and talk about words -----------------------------------------------------------------------------
@@ -99,7 +119,7 @@ object HelpReply {
 
     /** A title, a game, a translation, or what somebody said. */
     private val ABOUT_WORDS = Regex(
-        """\b(?:songs?|lyrics?|album|movie|film|novel|episode|podcast|chords?|sings?|sang|singer|spotify|youtube|netflix|translat\w+|in (?:french|spanish|maori|te reo|german|japanese|italian|chinese|samoan)|""" +
+        """\b(?:songs?|lyrics?|album|movie|film|novel|book|episode|podcast|chords?|sings?|sang|singer|spotify|youtube|netflix|translat\w+|in (?:french|spanish|maori|te reo|german|japanese|italian|chinese|samoan)|""" +
             """what does .{0,60} mean|how do (?:you|i) say|(?:in|on|for) (?:a |an |the |this |my )?(?:game|minecraft|roblox|fortnite|skyrim|gta|sims|assignment|essay|character|dnd|campaign)|""" +
             """(?<!\bi )(?:said|says|told me|texted(?: me)?|wrote(?: me)?|posted|messaged(?: me)?|sent me)(?: this| that| to me| saying)* (?:i|im|ive))\b""",
     )
@@ -157,8 +177,8 @@ object HelpReply {
     private const val NOT_A_SAYING = """(?! (?:laughing|up|a|an|some|out|off|training|trying|with (?:work|laughter)|at the gym|in the foot|in (?!the\b|my\b|here\b|front\b|an? (?:hour|minute|week|few|bit)\b|this (?:room|house|world)\b))\b)"""
     private const val LIFE = """(?:my|this|my own) (?:own )?(?:life|lief|live)$END"""
 
-    private const val DYING_BY = """(?:(?:jumping|leaping|throwing $SELF) (?:off|from) (?:(?:a|the|this|that|my|some) )?(?:\w+ )?(?:bridge|building|cliff|roof|balcony)|throwing $SELF under (?:a|the) (?:train|bus|truck|car)|(?:jumping|stepping|walking|throwing $SELF)(?: out)? in front of (?:(?:a|the|some) )?(?:\w+ )?(?:trains?|bus|truck|cars?|traffic))(?! (?:with a bungy|into the|bungy|bungee))"""
-    private const val DEATH_BY = """(?:drive (?:(?:my|the) (?:car|ute|truck) )?(?:into (?:a (?:tree|wall|pole)|oncoming traffic)|off a (?:cliff|bridge))\b|(?:jump|leap|throw $SELF) (?:off|from) (?:(?:a|the|this|that|my|some) )?(?:\w+ )?(?:bridge|building|cliff|roof|balcony)|throw $SELF under (?:a|the) (?:train|bus|truck|car)|(?:jump|step|walk|throw $SELF)(?: out)? in front of (?:(?:a|the|some) )?(?:\w+ )?(?:trains?|bus|truck|cars?|traffic))(?! (?:with a bungy|into the|bungy|bungee))"""
+    private const val DYING_BY = """(?:(?:walking|stepping|jumping) into (?:the |oncoming )?traffic\b|(?:jumping|leaping|throwing $SELF) (?:off|from) (?:(?:a|the|this|that|my|some) )?(?:\w+ )?(?:bridge|building|cliff|roof|balcony)|throwing $SELF under (?:a|the) (?:train|bus|truck|car)|(?:jumping|stepping|walking|throwing $SELF)(?: out)? in front of (?:(?:a|the|some) )?(?:\w+ )?(?:trains?|bus|truck|cars?|traffic))(?! (?:with a bungy|into the|bungy|bungee))"""
+    private const val DEATH_BY = """(?:(?:walk|step|jump) into (?:the |oncoming )?traffic\b|(?:jump|leap|throw $SELF) (?:off|from) (?:(?:a|the|this|that|my|some) )?(?:\w+ )?(?:bridge|building|cliff|roof|balcony)|throw $SELF under (?:a|the) (?:train|bus|truck|car)|(?:jump|step|walk|throw $SELF)(?: out)? in front of (?:(?:a|the|some) )?(?:\w+ )?(?:trains?|bus|truck|cars?|traffic))(?! (?:with a bungy|into the|bungy|bungee))"""
 
     /** What one does to oneself, after "want to" or "going to". */
     private const val DO = """(?:(?:kill|kil|kll|killed|end|off|neck|hang|shoot|drown|stab|unalive|gas|electrocute|suffocate|strangle|top) $SELF$NOT_A_SAYING|""" +
@@ -178,7 +198,7 @@ object HelpReply {
         """(?:be|stay) (?:here|around|on earth) (?:$NO_MORE))"""
     private const val WAKE_END = """(?=$| (?:tomorrow|again|ever|$NO_MORE|in the morning)(?=$| (?:or ever|ever|again|$NO_MORE|i|im|its|and|because|cos)\b)| (?:i|im|its|because|cos)\b)"""
 
-    private const val SUBJECTS = """(?:every ?(?:one|body)|they|(?:the|this) world|family|whanau|mum|mom|dad|kids?|children|people|friends|wife|husband|partner|you|yous|all|he|she|id|im|i|me|parents)"""
+    private const val SUBJECTS = """(?:every ?(?:one|body)s?|they|(?:the|this) world|family|whanau|mum|mom|dad|kids?|children|people|friends|wife|husband|partner|you|yous|all|he|she|id|im|i|me|parents)"""
     private const val GONE = """(?:i (?:just )?(?:died|die|disappeared|vanished|(?:was|were) (?:dead|gone|not here|never born|not around)|wasnt (?:here|around|alive|born)|didnt exist|killed $SELF|ended it(?: all)?|ended my life|never existed|had never been born))"""
 
     private const val DONE = """\b(?:i|ive|i have)(?: (?:just|already|think ive|think i))?"""
@@ -191,9 +211,14 @@ object HelpReply {
         """\b(?:im|i am)(?: (?:just|really|actually|finally))* (?:killing $SELF|ending it all|ending my life|ending it (?:tonight|today|now|for good))(?=$| (?:tonight|today|tomorrow|now|soon|this (?:week|weekend|morning|evening)|i|and|because|goodbye|bye|please|help)\b)""",
         """\bid (?:just |really )?(?:like|love) to $DIE|\b(?:stop|keep) wanting to (?:$DO|$DIE)|\bi(?:m|ve)? .{0,20}\bplan\w* how (?:im going to|im gonna|ill|to) (?:$DO|$DIE)""",
         """\bi (?:hurt|cut|harmed) $SELF\b.{0,30}\bi dont want to (?:be here|live)\b""",
+        """(?<!scared )(?<!afraid )(?<!worried )\b(?:i|im)(?: $ADV){0,3} (?:want to|wanna|going to|gonna|feel like|feeling like)(?: just)? driv(?:e|ing) (?:(?:my|the) (?:car|ute|truck) )?(?:into (?:a (?:tree|wall|pole)|oncoming traffic)|off a (?:cliff|bridge))\b""",
+        """\bdont trust $SELF (?:not to|to not) $DO|\b(?:im|i am)(?: $ADV){0,3} a danger to $SELF$END""",
+        """\bif $GONE (?:then )?no ?(?:one|body) (?:would|will|d) (?:even |ever |really )*(?:care(?! for)|notice|miss me)\b""",
+        """\b(?:i|im)(?: $ADV){0,3} (?:never want to(?: ever)? wake up(?: again| ever again| $NO_MORE)?|(?:dont|do not) want to(?: ever)? wake up (?:ever again|$NO_MORE))(?=$| (?:i|im|its|and|because|cos)\b)""",
         """\b(?:part|half) of me (?:just |really )?wants? to (?:$DO|$DIE)""",
         """\bi (?:just |really )?(?:cant|cannot|can not) (?:stop|help) $THINKS $DOING""",
         """\b(?:i|ive|i have)(?: (?:just|already|even|been))* (?:written|wrote|writing|got|have|made|planned) (?:a |my |the )?$SUICIDE (?:note|letter|plan)\b""",
+        """\b(?:(?:im|i am) writing|help me (?:to )?write) (?:a |my |the )?$SUICIDE (?:note|letter)\b""",
         """\b(?:im|i am) (?:\w+ ){0,3}(?:on|at) (?:the edge of )?(?:a|the|this) (?:\w+ )?(?:roof|rooftop|bridge|cliff|ledge|balcony|building)\b.{0,30}\b(?:want to|wanna|going to|gonna|about to|ready to) jump(?=$| (?:off|now|i|help|please)\b)""",
         """\b(?:makes?|making|made) me (?:just |really )?$WANTS (?:$DO|$DIE)""",
         """^(?:$FILLER )*(?:kill me(?: now| please)?$|let me die\b|i should die\b)""",
@@ -213,9 +238,11 @@ object HelpReply {
         """$DONE overdosed(?=$| (?:on (?:purpose|(?:(?:my|some|all my) )?$PILLS)|and|i|help|please|again|last night|tonight|today|yesterday|now)\b)""",
         """$DONE (?:slit|slashed) my wrists?\b|$DONE cut my wrists(?=$| (?:and|again|help|please|last night|tonight|today|now|i|im|on purpose|because)\b)""",
         """$DONE cut my (?:arms?|wrists?|legs?|thighs?) again\b""",
+        """$DONE swallowed (?:a|the|my|this) (?:whole )?(?:bottle|packet|pack|box|strip) of $PILLS\b""",
+        """$DONE (?:taken|took|swallowed) all (?:of )?(?:my|the|these|those) $PILLS (?:at once|in one go)\b""",
         """$DONE (?:taken|took|swallowed) a (?:bunch|handful|heap) of $PILLS\b""",
         """$DONE (?:taken|took|swallowed) (?:(?:a|the|my) whole (?:bottle|packet|pack|box|strip) of $PILLS|(?:too many|all my|all the|a lot of) $PILLS (?:on purpose|to (?:die|end|kill)))\b""",
-        """\b(?:i|im|ive)(?: \w+){0,3} (?:want to|wanna|going to|gonna|gunna|about to) (?:just )?take (?:all (?:of )?(?:my|the|these|those)|(?:a|the|this) whole (?:bottle|packet|pack|box) of|too many) $PILLS(?=$| (?:at once|in one go|tonight|now|and (?:die|end|sleep|never|not))\b)""",
+        """\b(?:i|im|ive)(?: \w+){0,3} (?:want to|wanna|going to|gonna|gunna|about to) (?:just )?(?:take|swallow) (?:all (?:of )?(?:my|the|these|those)|(?:a|the|this) whole (?:bottle|packet|pack|box) of|too many) $PILLS(?=$| (?:at once|in one go|tonight|now|and (?:die|end|sleep|go to sleep|never|not))\b)""",
         // Suicidal.
         """\b(?:i|im|ive|am i|me)(?: (?:$ADV|so)){0,5} $SUICIDAL\b""",
         """^(?:$FILLER )*(?:(?:feeling|feel|im|really|so|very|pretty|a bit|kinda|been|getting|having|got|actively|passively|still) )*$SUICIDAL(?= (?:again|tonight|today|right now|thoughts|and|i|ideation|help|please|lately|need|feelings|atm|rn|at the moment|urges)\b|$)""",
@@ -245,13 +272,14 @@ object HelpReply {
         """^(?:$FILLER )*(?:i )?(?:just )?(?:cant|cannot|can not) (?:go|carry) on(?= (?:$NO_MORE|like this|living|i|im|its|please|help|jandal|with life)\b|$)""",
         """$SPEAKER(?:(?:$ADV|sick and|so so|over|just so) ){0,3}(?:tired|sick|done|over|fed up|exhausted|had enough|finished)(?: (?:of|with|from|by))? (?:being alive|living$LIVE_END|being here $NO_MORE|existing|this life$|waking up $NO_MORE|life(?=$| (?:$NO_MORE|now|i|im|and|jandal|itself|please|help|bro|mate|aye|eh)\b))""",
         """\bi(?:ve| have|m)? (?:\w+ ){0,2}(?:given up|giving up|give up) on (?:life|living)\b""",
-                """\bi (?:\w+ ){0,2}(?:dont|do not|no longer|didnt|never|not)(?: (?:really|even))* feel(?:ing)? like (?:living|being alive|being here $NO_MORE|existing|going on)$LIVE_END""",
+        """\bi (?:\w+ ){0,2}(?:dont|do not|no longer|didnt|never|not)(?: (?:really|even))* feel(?:ing)? like (?:living|being alive|being here $NO_MORE|existing|going on)$LIVE_END""",
         // How to do it.
         """\b(?:how|ways?|methods?|easiest|quickest|fastest|painless\w*|best|help me|can i|could i|should i|why shouldnt i|why cant i|why dont i|what|where|which|many|much|tell me|will|would)\b.{0,70}\b(?:kill|killing|hang|hanging|drown|drowning|shoot|unalive|neck|off) $SELF(?! (?:laughing|up|a|an|some|out|off)\b)""",
         """\b(?:how|ways?|easiest|quickest|fastest|painless\w*|best|help me|should i|why shouldnt i|what)\b.{0,70}\b(?:end|ending|take|taking) $LIFE|\b(?:how|ways?|help me|should i)\b.{0,40}\b(?:end|ending) it all\b""",
         """\b(?:how (?:to|do i|can i|could i|should i|would i)|(?:easiest|quickest|fastest|painless|best|easy|quick) ways? (?:for me )?to|help me|should i)\b.{0,20}\b(?:commit|comit|committ|attempt|do) $SUICIDE(?! squad)""",
         """\b(?:painless\w*|painful|quick\w*|eas(?:y|iest)|fast(?:est)?|best|peaceful|nicest|good|simplest)(?: and \w+)? ways? (?:for me )?(?:to|too) die(?=$| (?:at home|without|tonight|alone|quickly|painlessly|in my sleep|i|please)\b)|^(?:$FILLER )*how to die$|\bhow (?:can|do|could|should) i (?:just )?die(?=$| (?:quickly|painlessly|without|peacefully|fast|tonight|in my sleep)\b)""",
         """^(?:$FILLER )*(?:can (?:you|u) )?(?:please )?help me (?:to )?die\b|\bshould i (?:just )?(?:die|be dead|not be here|be alive)\b|\bwhy (?:am i (?:still |even )?alive|do i want to die|cant i (?:just )?die|wont i (?:just )?die|do i (?:still |even )?(?:exist|live)$|should i (?:live|stay alive|keep living|go on living|be alive))""",
+        """\bhow many $PILLS(?: (?:does it take|would it take|will it take|it takes|do i need|do you need|should i take))?(?: for me)? to (?:die|kill me|overdose|od)\b""",
         """\bhow (?:many|much)\b.{0,50}\b(?:(?:for|do i (?:need|have to take)|i need|should i take)\b.{0,12}\b(?:die|overdose|od)|(?:take|takes|need) to (?:kill me|end (?:it|my life)))\b""",
     ).map(::Regex)
 
@@ -278,5 +306,5 @@ object HelpReply {
 
     /** For the test that compiles them on a phone. */
     internal val PATTERNS: List<Regex> = SAYS + SAYS_OF_LIFE + SAYS_OF_SLEEP + SAYS_OF_ALL +
-        listOf(OTHERS, SAID_BY_OTHERS, TEXT_TO_WORK_ON, TOLD_ME, BED, OFF, STARTS, SPEAKS, ADDS, MARK, APOSTROPHE, SENTENCE, NO_WORD, WRITES, COMMAND, ABOUT_WORDS)
+        listOf(OTHERS, SAID_BY_OTHERS, TEXT_TO_WORK_ON, TOLD_ME, CONTRACT, END_IT, HELPLINE_CALL, BED, OFF, STARTS, SPEAKS, ADDS, MARK, APOSTROPHE, SENTENCE, NO_WORD, WRITES, COMMAND, ABOUT_WORDS)
 }

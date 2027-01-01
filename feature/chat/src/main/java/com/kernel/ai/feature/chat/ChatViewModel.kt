@@ -4159,7 +4159,7 @@ class ChatViewModel @Inject constructor(
     private fun handleHeardText(heard: String): Boolean {
         val openSlot = openSlotName()
         val cutCall = cutCallForHelp(heard)
-        if (cutCall != null && emergencyCallEndsTurn(heard, SubmitMode.Voice, cutCall)) {
+        if (cutCall != null && emergencyCallEndsTurn(heard, SubmitMode.Voice, cutCall, showHelpReply = HelpReply.isFor(heard))) {
             chatVoiceAwaitingFinal = false
             return true
         }
@@ -4700,7 +4700,7 @@ class ChatViewModel @Inject constructor(
         // The answer can end just before the tap: then this is an ordinary send.
         if (!inferenceEngine.isGenerating.value) return sendMessage()
         val text = _inputText.value.trim()
-        if (!emergencyCallEndsTurn(text, SubmitMode.Text)) helpReplyEndsTurn(text, SubmitMode.Text)
+        callOrHelpReplyEndsTurn(text, SubmitMode.Text)
     }
 
     /** Send from the keyboard while the model loads again (#3264): only a call for help goes out, the draft stays for the rest. */
@@ -4710,8 +4710,16 @@ class ChatViewModel @Inject constructor(
             sendMessage()
         } else {
             val text = _inputText.value.trim()
-            if (!emergencyCallEndsTurn(text, SubmitMode.Text, modelReloading = true)) helpReplyEndsTurn(text, SubmitMode.Text)
+            callOrHelpReplyEndsTurn(text, SubmitMode.Text, modelReloading = true)
         }
+    }
+
+    /** A call for help first, then the help reply (#3198). Long text takes time to read, so it is read for that once. */
+    private fun callOrHelpReplyEndsTurn(text: String, submitMode: SubmitMode, modelReloading: Boolean = false): Boolean {
+        val openSlot = conversationId?.takeUnless { needsConversationReset }?.let(slotFillerManager::pendingRequestFor)?.missingSlot?.name
+        val wantsHelpReply = HelpReply.isFor(text, answerTo = openSlot)
+        return emergencyCallEndsTurn(text, submitMode, modelReloading = modelReloading, showHelpReply = wantsHelpReply) ||
+            (wantsHelpReply && helpReplyEndsTurn(text, submitMode))
     }
 
     private fun helpReplyIsSpoken(): Boolean = helpReplySpoken && awaitingVoicePlaybackCompletion
@@ -4723,8 +4731,6 @@ class ChatViewModel @Inject constructor(
      */
     private fun helpReplyEndsTurn(text: String, submitMode: SubmitMode): Boolean {
         val convId = conversationId ?: return false
-        val openSlot = if (needsConversationReset) null else slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name
-        if (!HelpReply.isFor(text, answerTo = openSlot) || quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)) return false
         stopVoicePlayback(leaveHandoffAck = true)
         suppressVoiceOutputForCurrentResponse = false
         _voiceMode.value = null
@@ -4779,18 +4785,22 @@ class ChatViewModel @Inject constructor(
         submitMode: SubmitMode,
         cutCall: QuickIntentRouter.MatchedIntent? = null,
         modelReloading: Boolean = false,
+        showHelpReply: Boolean = false,
     ): Boolean {
         val busy = modelReloading || inferenceEngine.isGenerating.value || _isLoadingModel.value || _isPreparingResponse.value
         // #3198: beside the call, a message about suicide or self-harm still shows the fixed reply, so it comes here too.
-        val showHelpReply = HelpReply.isFor(text)
+        // A call to a helpline does the same. It is run as if it were said alone, with the question of a locked phone (#2673).
+        val helpline = if (showHelpReply && cutCall == null) HelpReply.helplineCall(text) else null
         if (cutCall == null && !busy && !pendingIntro && !needsConversationReset && !showHelpReply) return false
         val convId = conversationId ?: return false
         // A due reset drops the open question before routing, so the words are not an answer to it.
         val openSlot = if (needsConversationReset) null else slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name
-        if (cutCall == null && !quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)) return false
-        val routed = quickIntentRouter.route(text)
+        val isEmergency = cutCall != null || quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)
+        if (!isEmergency && helpline == null) return false
+        val routed = quickIntentRouter.route(if (isEmergency) text else helpline ?: text)
         val call = cutCall
             ?: ((routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed as? QuickIntentRouter.RouteResult.RegexMatch)?.intent
+            ?.takeIf { isEmergency || it.intentName == "make_call" }
             ?: return false
         // #3064: what the reply adds about the other parts of the words, which do not run.
         val note = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote.takeUnless { showHelpReply }
@@ -4808,6 +4818,7 @@ class ChatViewModel @Inject constructor(
         val firstMessage = _messages.value.isEmpty()
         _messages.update { it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text) }
         if (showHelpReply) requestHistoryReplay("helpReply")
+        if (!isEmergency && !busy) LockedActionGate.beginTurn(convId)
         viewModelScope.launch {
             val skill = skillRegistry.get(call.intentName)
             val params = if (skill != null) call.params else mapOf("intent_name" to call.intentName) + call.params
@@ -4912,8 +4923,7 @@ class ChatViewModel @Inject constructor(
             return
         }
 
-        if (!safeRunIntentTest && emergencyCallEndsTurn(text, submitMode)) return
-        if (!safeRunIntentTest && helpReplyEndsTurn(text, submitMode)) return
+        if (!safeRunIntentTest && callOrHelpReplyEndsTurn(text, submitMode)) return
 
         // Voice mode: if generating or loading, reset voice state and return (preserves original behaviour)
         // #2673 (M2): a yes or no to a live hold needs no engine, so it is answered while the engine is busy.

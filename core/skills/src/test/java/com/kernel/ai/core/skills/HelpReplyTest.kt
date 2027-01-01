@@ -90,6 +90,28 @@ class HelpReplyTest {
     }
 
     @Test
+    fun `a call to a helpline beside such words is made as if it were said alone`() {
+        val calls = mapOf(
+            "call 1737 I want to kill myself" to "1737", "Please call 1737. I want to kill myself." to "1737", "I want to kill myself, call 1737" to "1737",
+            "Call 13 11 14, I want to die" to "13 11 14", "call 131114 i want to die" to "131114", "ring 1737 now i'm going to kill myself" to "1737",
+        )
+        for ((said, number) in calls) {
+            assertTrue(HelpReply.isFor(said), said)
+            val route = QuickIntentRouter().route(checkNotNull(HelpReply.helplineCall(said)) { said }) as QuickIntentRouter.RouteResult.RegexMatch
+            assertEquals("make_call" to number, route.intent.intentName to route.intent.params["contact"], said)
+        }
+        for (said in listOf("call mum I want to die", "I don't want to call 1737 I want to die", "should I call 1737", "call 17375 i want to die", "call 1737 555 i want to die", "text 1737 i want to die")) {
+            assertEquals(null, HelpReply.helplineCall(said), said)
+        }
+    }
+
+    @Test
+    fun `a cut in a long sentence is not its end`() {
+        // The 80th word ends the first piece: "... i want to cut myself | a slice of cake".
+        for (before in 60..90) assertFalse(HelpReply.isFor("tea and toast ".repeat(before / 3) + "no ".repeat(before % 3) + "i want to cut myself a slice of cake " + "with cream and jam ".repeat(60)), "$before")
+    }
+
+    @Test
     fun `a long text is read quickly`() {
         val text = "i really just think that i want to have tea and i keep thinking about the garden ".repeat(250)
         val start = System.nanoTime()
