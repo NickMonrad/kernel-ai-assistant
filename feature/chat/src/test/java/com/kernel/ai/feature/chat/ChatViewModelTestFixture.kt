@@ -127,6 +127,7 @@ abstract class ChatViewModelTestFixture {
     protected open val slotFillerManager: SlotFillerManager = mockk(relaxed = true)
     protected val slotValidationRegistry: SlotValidationRegistry = mockk(relaxed = true)
     protected open val clockRepository: com.kernel.ai.core.memory.clock.ClockRepository? = null
+    protected open val carryOnChat: CarryOnChat? = null
     protected open val kernelAIToolSet: KernelAIToolSet = mockFramedGateToolSet()
     protected val toolProvider: ToolProvider = mockk(relaxed = true)
     protected val embeddingEngine: EmbeddingEngine = mockk(relaxed = true)
@@ -263,8 +264,9 @@ abstract class ChatViewModelTestFixture {
         router: QuickIntentRouter = realRouter,
         savedNames: com.kernel.ai.core.skills.natives.SavedNameCheck = com.kernel.ai.core.skills.natives.SavedNameCheck { false },
         conversationId: String = "conv-existing",
+        savedState: SavedStateHandle = SavedStateHandle(mapOf("conversationId" to conversationId)),
     ): ChatViewModel = ChatViewModel(
-        savedStateHandle = SavedStateHandle(mapOf("conversationId" to conversationId)),
+        savedStateHandle = savedState,
         speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
@@ -299,5 +301,6 @@ abstract class ChatViewModelTestFixture {
         mealPlanSessionRepository = mealPlanSessionRepository,
         mealPlannerCoordinator = mealPlannerCoordinator,
         clockRepository = clockRepository,
+        carryOnChat = carryOnChat,
     )
 }

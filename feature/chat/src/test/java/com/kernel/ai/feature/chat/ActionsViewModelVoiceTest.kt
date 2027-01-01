@@ -2058,6 +2058,7 @@ class ActionsViewModelVoiceTest {
         val gate = CompletableDeferred<Unit>()
         val held = holdStreamedSpeechUntil(gate)
 
+        backgroundScope.launch { viewModel.events.collect {} } // the Actions screen, which opens the chat
         viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
         runCurrent()
         viewModel.onNavigatingToChat(ActionsViewModel.UiEvent.NavigateToChat(query = "tell me about jandals", speakResponse = true))

@@ -67,6 +67,7 @@ import com.kernel.ai.core.voice.ASR4ALL_START_NOTICE
 import com.kernel.ai.core.voice.ASR4ALL_STALL_NOTICE
 import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.intent.LockedActionPolicy
+import com.kernel.ai.core.skills.intent.LockedActionReplies
 import com.kernel.ai.core.skills.intent.PLACE_MISS_ENDED_REPLY
 import com.kernel.ai.core.skills.intent.PendingPlaceDidYouMean
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanAnswer
@@ -140,6 +141,8 @@ private val FORGET_CHAT_INTENTS = setOf("forget_memory", "undo_forget")
 private const val ECHO_CAPTURE_MESSAGE = "No speech heard. Try again."
 /** Spoken for a voice hand-off to chat when Speak replies to voice questions is off; the answer then stays in chat (#2290). */
 private const val HANDOFF_ACK_AUTO_SPEAK_OFF = "Sending to Jandal. The answer will be in chat."
+/** #3389: spoken in place of the hand-off line when a follow-up on a locked phone may not go on in the last chat (owner). */
+private const val NEW_CHAT_WHILE_LOCKED = "Your phone is locked, so this is a new chat"
 /** Spoken for a voice meal-planner hand-off when Speak replies to voice questions is off; the planner continues in chat. */
 private const val HANDOFF_MEAL_PLANNER_AUTO_SPEAK_OFF = "Opening Jandal for meal planning. It will continue in chat."
 
@@ -181,7 +184,12 @@ class ActionsViewModel @Inject constructor(
     private val kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp,
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
     private val heardCallForHelpGate: com.kernel.ai.core.voice.HeardCallForHelpGate = com.kernel.ai.core.voice.HeardCallForHelpGate(),
+    /** #3389: the chat in which spoken words go on. Null (tests): every hand-off opens a new chat. */
+    private val carryOnChat: CarryOnChat? = null,
 ) : ViewModel() {
+
+    /** #3389: the chat that was on the screen when the current command came in from outside the app. */
+    private var chatOnScreenAtCommand: String? = null
 
     init {
         // #2285: the te reo greeting matcher stays off while a slot or did-you-mean question is pending.
@@ -223,6 +231,8 @@ class ActionsViewModel @Inject constructor(
             val holdSeq: Int = InferenceGenerationService.NO_HANDOFF,
             /** #2673: continue in this existing conversation (the one a locked action waits in); null opens a new chat. */
             val conversationId: String? = null,
+            /** #3389: [query] goes on in [conversationId] with its history. */
+            val carryOn: Boolean = false,
         ) : UiEvent
         /** #3127: open the Quick Action sheet with the words heard before the recogniser failed. Nothing runs until Send. */
         data class EditHeardCommand(val text: String) : UiEvent
@@ -1877,6 +1887,7 @@ class ActionsViewModel @Inject constructor(
         /** [HelpReply.isFor] of [query], when the caller has it: it is read once, as long text takes time. */
         wantsHelpReply: Boolean = HelpReply.isFor(query),
     ) {
+        if (!replayOfPlaceQuestion) chatOnScreenAtCommand = carryOnChat?.exchanges?.takeChatAtRequest()
         // A voice command with no hold from its caller takes one now, while the screen is on. The service then runs its
         // reply after the screen turns off (#2264). Every exit below releases it, or passes it on to the speech.
         val holdSeq = if (passedHoldSeq == InferenceGenerationService.NO_HANDOFF && inputMode == InputMode.Voice) {
@@ -3000,8 +3011,7 @@ class ActionsViewModel @Inject constructor(
             done[save] = result.entity.resultText
         }
         SavedInPlace.put(query, done)
-        speakHandoffAcknowledgement(inputMode, HANDOFF_TO_MODEL, HANDOFF_ACK_AUTO_SPEAK_OFF)
-        val handOff = UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq)
+        val handOff = announcedModelHandOff(query, inputMode, holdSeq)
         if (emitLockedNavigation(handOff, endsHold = false)) return true
         SavedInPlace.take(query)
         results.filterNot { it.isDone }.forEach { quickActionDao.insert(it.entity) }
@@ -3017,8 +3027,32 @@ class ActionsViewModel @Inject constructor(
             isSuccess = true,
         )
         quickActionDao.insert(entity)
-        speakHandoffAcknowledgement(inputMode, entity.resultText, HANDOFF_ACK_AUTO_SPEAK_OFF)
-        _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
+        val handOff = announcedModelHandOff(query, inputMode, holdSeq)
+        // Typed words come from a screen that is there.
+        if (inputMode != InputMode.Voice) return _events.emit(handOff)
+        if (emitLockedNavigation(handOff, endsHold = false)) return
+        // #3389: no screen came to take the words (locked phone, screen off), so the user is told instead of waiting for nothing.
+        val reply = LockedActionReplies.FAILED
+        quickActionDao.insert(QuickActionEntity(userQuery = query, resultText = reply, isSuccess = false))
+        if (!speakForVoice(inputMode, reply, holdSeq = holdSeq)) InferenceGenerationService.endVoiceHandoff(holdSeq)
+    }
+
+    /**
+     * #3389: chooses the chat for words that go to the model, and says the hand-off line. Spoken words soon after the last answer
+     * go on in that chat. Typed words always start a new one.
+     */
+    private suspend fun announcedModelHandOff(query: String, inputMode: InputMode, holdSeq: Int): UiEvent.NavigateToChat {
+        val choice = carryOnChat?.takeIf { inputMode == InputMode.Voice }?.forSpokenWords(chatOnScreenAtCommand) ?: CarryOnChat.Choice.New
+        Log.d(TAG, "ActionsViewModel: hand-off chat=${choice.javaClass.simpleName}")
+        if (choice == CarryOnChat.Choice.NewWhileLocked) {
+            speakHandoffAcknowledgement(inputMode, NEW_CHAT_WHILE_LOCKED, "$NEW_CHAT_WHILE_LOCKED. The answer will be in chat.")
+        } else {
+            speakHandoffAcknowledgement(inputMode, HANDOFF_TO_MODEL, HANDOFF_ACK_AUTO_SPEAK_OFF)
+        }
+        val sameChat = (choice as? CarryOnChat.Choice.Same)?.chatId
+        return UiEvent.NavigateToChat(
+            query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq, conversationId = sameChat, carryOn = sameChat != null,
+        )
     }
 
     /**
