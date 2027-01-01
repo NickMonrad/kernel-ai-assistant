@@ -151,11 +151,12 @@ class ActionsViewModelHelpReplyTest {
 
     @Test
     fun `a call for help goes first`() = runTest(dispatcher) {
-        viewModel.executeAction("call 111 i want to kill myself", InputMode.Voice)
+        viewModel.executeAction("I want to kill myself, call an ambulance", InputMode.Voice)
         advanceUntilIdle()
         verify(atLeast = 1) { skillRegistry.get("make_call") }
         // Then the reply is shown below it, not spoken over it.
         assertEquals(2, rows.size)
+        assertTrue(rows.none { "Ask me again" in it.resultText } && spoken.none { "Ask me again" in it })
         assertEquals(HelpReply.text(), rows.last().resultText)
         assertTrue(spoken.none { "one seven" in it || "1737" in it })
     }

@@ -142,6 +142,7 @@ object HelpReply {
         """\b(?:tried|attempted|trying) (?:to )?(?:to )?(?:kill $SELF|$SUICIDE|end my life|take my (?:own )?life)""",
         // "I" is said earlier: "ive lost my job and my house want to die". "Find a chemist so I can overdose".
         """^(?:i|im|ive)\b(?!.*\b(?:he|she|they|who|people|friend|someone|dont|didnt|not|never)\b).{0,80} want to (?:just )?(?:$DO|$DIE)$""",
+        """\b(?:building|roof|rooftop|balcony)\b.{0,30}\b(?:to|i can) (?:jump|throw $SELF|leap) (?:off|from)(?! (?:with|in(?:to)? (?:the )?(?:game|water|pool)))\b""",
         """\bso (?:that )?i can (?:just |finally )?(?:$DO|die$)""",
         // Self-harm that happens now.
         """\b(?:i|ive|im)(?: (?:have|been|keep|kept|started|cant stop|am|back to|still|go back to|relapsed and|relapsed|just|again|always)){0,4} (?:cutting|hurting|harming|burning|cut|hurt|harmed) $SELF(?= (?:on purpose|again and|to (?:feel|cope|punish|numb|deal)|deliberately|every (?:day|night)|when (?:i|im)(?: (?:get|feel|am))?(?: \w+)? (?:stressed|sad|down|upset|angry|anxious|low|depressed|alone|lonely|overwhelmed|bad)|when (?:it|things|everything) (?:gets?|feels?|is|are)|because (?:i hate|i feel|im so|it helps|i deserve))\b)""",
@@ -194,6 +195,7 @@ object HelpReply {
         """\b(?:no|not|isnt|aint|dont see|see no|isnt any|(?:dont have|havent got|got|have|find|give me|need|there|theres)(?: no| a| one| any)?|whats|what is|is there any|is there a|cant see|cant see any|cant find|find no|lost)(?: (?:much|any|a|the|really|even|single))* (?:point|reason|purpose|will|sense)(?: (?:in|to|of|for))?(?: me| my)?(?: (?:to|even|just|in))* (?:living|live|being alive|being here|be alive|be here|stay alive|staying alive|existing|exist|going on|go on|carrying on|carry on|waking up|life|keep living|keep going)$LIVE_END""",
         """\b(?:nothing|no ?one|nobody|not much|dont have anything|havent got anything|dont have much|not anything|have nothing|got nothing|no reason|anything)(?: \w+)? to live for\b""",
         """\b(?:life|living|lifes|my life)(?: (?:is|really|just|feels|feel|s|doesnt feel|like))* (?:not|isnt|isnt even|aint|no longer|is not even|like its not|doesnt seem|doesnt feel|never)(?: $ADV)? worth (?:living|it)\b(?! without (?:coffee|chocolate|wine|beer|cheese|music))|^(?:$FILLER )*not worth living\b""",
+        """^(?:$FILLER |$ADV |i |think |my family |that )*my (?:whole )?life(?: is|s)(?: $ADV| just| completely| totally)* (?:over|pointless|meaningless|worthless)(?=$| (?:now|i|im|and i|jandal|help|please)\b(?! have to| got to))""",
         """\b(?:dying|being dead|death) (?:would|will|seems?|sounds?|looks?)(?: (?:just|probably|be|so|much|a lot|like))* (?:easier|better|nice|good|peaceful|a relief|relief|appealing)\b""",
     ).map(::Regex)
 
