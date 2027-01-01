@@ -52,6 +52,23 @@ class KernelAIToolSetUnknownIntentHintTest {
         assertEquals("0215550000", call.captured.arguments["contact"])
     }
 
+    // #3330: add_reminder reads reminder_content/title, reminder_date/date and reminder_time before ClockRequest sees them.
+    @Test
+    fun `run_intent add_reminder reads reminder alias keys into canonical names`() = runTest {
+        toolSet.resetTurnState("Good morning, remind me to call Mum on 1 March 2027 at 9am")
+        val call = slot<SkillCall>()
+        coEvery { runIntent.execute(capture(call)) } returns SkillResult.DirectReply("ok")
+
+        toolSet.runIntent(
+            "add_reminder",
+            """{"reminder_content":"call Mum","reminder_date":"1 March 2027","reminder_time":"09:00"}""",
+        )
+
+        assertEquals("call Mum", call.captured.arguments["item"])
+        assertEquals("1 March 2027", call.captured.arguments["day"])
+        assertEquals("09:00", call.captured.arguments["time"])
+    }
+
     @Test
     fun `unknown intent returns the load_skill hint with the closest valid names`() = runTest {
         val result = toolSet.runIntent("toggle_bluetoth", "{}")

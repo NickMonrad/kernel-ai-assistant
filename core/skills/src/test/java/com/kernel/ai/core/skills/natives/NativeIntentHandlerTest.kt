@@ -7387,6 +7387,30 @@ class NativeIntentHandlerTest {
             assertInstanceOf(SkillResult.Failure::class.java, result)
         }
 
+        // #3330: the model may send reminder_content/title, reminder_date/date and reminder_time instead of item, day and time.
+        @Test
+        fun `add_reminder reads alias keys and ignores structured or blank aliases`() {
+            val insertedItemSlot = slot<ListItemEntity>()
+            coEvery { listItemDao.insert(capture(insertedItemSlot)) } just Runs
+            coEvery { listItemDao.getByList(1L) } answers {
+                if (insertedItemSlot.isCaptured) listOf(insertedItemSlot.captured.copy(id = 42L)) else emptyList()
+            }
+            val result = handleIntent(
+                "add_reminder",
+                mapOf("reminder_content" to "call Mum", "reminder_date" to "1 March 2027", "reminder_time" to "09:00"),
+            )
+            assertInstanceOf(SkillResult.DirectReply::class.java, result)
+            assertEquals("call Mum", insertedItemSlot.captured.text)
+
+            val mapped = NativeIntentHandler.withReminderAliases(
+                "add_reminder",
+                mapOf("item" to "keep", "reminder_content" to "drop", "reminder_date" to """["bad"]""", "date" to "2027-03-01", "time" to " ", "reminder_time" to "09:00"),
+            )
+            assertEquals("keep", mapped["item"])
+            assertEquals("2027-03-01", mapped["day"])
+            assertEquals("09:00", mapped["time"])
+        }
+
         @Test
         fun `add_reminder confirmation names an explicit tomorrow in lowercase`() {
             val insertedItemSlot = slot<ListItemEntity>()

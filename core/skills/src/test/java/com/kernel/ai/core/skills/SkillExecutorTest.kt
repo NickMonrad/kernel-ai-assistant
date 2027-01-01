@@ -172,4 +172,19 @@ class SkillExecutorTest {
             LockedActionPolicy.questionFor("send_email", call.captured.arguments),
         )
     }
+
+    // #3330: text-form run_intent add_reminder reads reminder alias keys into item, day and time.
+    @Test
+    fun `a text-form run_intent add_reminder reads title, date and reminder_time`() = runTest {
+        val skill = makeSkill("run_intent")
+        val call = slot<SkillCall>()
+        coEvery { skill.execute(capture(call)) } returns SkillResult.Success("ok")
+        io.mockk.every { registry.get("run_intent") } returns skill
+
+        executor.execute("""{"name":"run_intent","arguments":{"intent_name":"add_reminder","title":"call Mum","date":"1 March 2027","reminder_time":"09:00"}}""")
+
+        assertEquals("call Mum", call.captured.arguments["item"])
+        assertEquals("1 March 2027", call.captured.arguments["day"])
+        assertEquals("09:00", call.captured.arguments["time"])
+    }
 }
