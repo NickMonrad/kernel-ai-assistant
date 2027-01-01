@@ -29,8 +29,12 @@ object RouterLeads {
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * #3360: a greeting ends with a comma, a full stop or an exclamation mark ("Good morning. Set an alarm", "Kia ora! Remind me")
+     * or with a space. Without the stop the greeting was read as a clause of its own. A greeting on its own keeps its stop (see [strip]).
+     */
     private val GREETING_RE = Regex(
-        """^(?:kia\s+ora|m[oō]+rena|t[eē]n[aā]\s+koe|good\s+(?:morning|afternoon|evening)|hello|hi|g['’]?day|gidday)(?:,\s*|\s+)""",
+        """^(?:kia\s+ora|m[oō]+rena|t[eē]n[aā]\s+koe|good\s+(?:morning|afternoon|evening|night)|hello|hi|g['’]?day|gidday)(?:,\s*|[.!]+\s+|\s+)""",
         RegexOption.IGNORE_CASE,
     )
 
