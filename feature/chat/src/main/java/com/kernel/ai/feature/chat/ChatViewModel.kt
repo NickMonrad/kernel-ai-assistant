@@ -839,7 +839,7 @@ class ChatViewModel @Inject constructor(
     /** #3141: a held call lives for one message in one chat. Anything but a yes drops it, before any path that ends the turn early. */
     private fun dropHeldClockUnlessConfirmed(convId: String, text: String) {
         val held = pendingConfirmationIntent?.takeIf { clockQuestionIsOpen() } ?: return
-        val isAnswer = confirmsPendingIntent(held, text) || (held.source == LATER_SOURCE && ClockRequest.isNo(text))
+        val isAnswer = confirmsPendingIntent(held, text) || ((held.source == LATER_SOURCE || isCancelCountQuestion(held)) && ClockRequest.isNo(text))
         if (heldClockChat != convId || !isAnswer) pendingConfirmationIntent = null
     }
 
@@ -857,6 +857,19 @@ class ChatViewModel @Inject constructor(
         if (pendingConfirmationIntent?.source == LATER_SOURCE && ClockRequest.isNo(text)) {
             pendingConfirmationIntent = null
             appendAssistantMessage(convId, "Okay, I'll leave it.", shouldIndex = false)
+            return true
+        }
+        if (isCancelCountQuestion(pendingConfirmationIntent) && ClockRequest.isNo(text)) {
+            pendingConfirmationIntent = null
+            appendAssistantMessage(convId, "Okay, I haven't cancelled any alarms.", shouldIndex = false)
+            return true
+        }
+        // #3157: "cancel all my alarms" that is not plain gets the fixed reply, and the model is not asked.
+        (route as? QuickIntentRouter.RouteResult.FallThrough)?.refusedCancel?.let { reply ->
+            // The user moved on: an older question (a held confirmation or a forget-memory hold) must not take a later yes.
+            pendingConfirmationIntent = null
+            forgetMemoryPending?.clear()
+            appendAssistantMessage(convId, reply, shouldIndex = false)
             return true
         }
         val later = (route as? QuickIntentRouter.RouteResult.FallThrough)?.later ?: return false
@@ -880,10 +893,11 @@ class ChatViewModel @Inject constructor(
                 !done.isNullOrBlank() -> done
                 rawForSpeech(modelReply, shapeOnly = false) -> calendarRefusalFallback().orEmpty()
                 else -> calendarRefusalReply(modelReply) ?: ClockRequest.withoutClaims(modelReply)
-                    .let { ClockRequest.withoutClaims(it, CalendarEventRequest::claimsCalendarChange) }.ifBlank { calendarRefusalFallback().orEmpty() }
+                    .let { ClockRequest.withoutClaims(it, CalendarEventRequest::claimsCalendarChange) }
+                    .let { tools.withoutRefusedCancel(it, otherDenial = UnexecutedDataChange.REMOVE.honestReply) }.ifBlank { calendarRefusalFallback().orEmpty() }
             }
             // The lock-screen mic takes answers only for a held locked action (#2673).
-            val question = tools.clockQuestion().let { if (it.isNotEmpty() && LockedActionGate.isLockedNow()) "$it Unlock your phone to answer." else it }
+            val question = tools.clockQuestion().let { if (tools.heldClockCall() != null && LockedActionGate.isLockedNow()) "$it Unlock your phone to answer." else it }
             withSaveReport("", listOf(answer, question).filter { it.isNotBlank() }.joinToString("\n\n").ifEmpty { "No worries. I haven't set anything new." })
         }
 
@@ -904,10 +918,16 @@ class ChatViewModel @Inject constructor(
     private fun clockQuestionIsOpen(): Boolean =
         pendingConfirmationIntent?.source.let { it == KernelAIToolSet.HELD_CLOCK_SOURCE || it == LATER_SOURCE }
 
+    /** #3157: the held question whether to cancel all alarms after "both" with another count. */
+    private fun isCancelCountQuestion(pending: QuickIntentRouter.MatchedIntent?): Boolean =
+        pending != null && pending.source == KernelAIToolSet.HELD_CLOCK_SOURCE && pending.intentName == "cancel_alarm" &&
+            pending.params == mapOf("all" to "true")
+
     /** A yes, or for a forget question a yes or a which-one choice, dispatches the held intent (#2584). */
     private fun confirmsPendingIntent(pending: QuickIntentRouter.MatchedIntent, text: String): Boolean =
         QuickIntentRouter.isAffirmation(text) ||
             (pending.source in setOf(KernelAIToolSet.HELD_CLOCK_SOURCE, LATER_SOURCE) && ClockRequest.isYes(text)) ||
+            (isCancelCountQuestion(pending) && KernelAIToolSet.answersCancelCountQuestion(text)) ||
             (pending.intentName == "confirm_forget_memory" && (ForgetMemoryReplies.isYes(text) || ForgetMemoryReplies.choice(text) != null))
 
     /**
@@ -2839,6 +2859,8 @@ class ChatViewModel @Inject constructor(
         toolCallJson: String? = null,
         messageId: String = UUID.randomUUID().toString(),
     ): String {
+        // #3157: a tool name is never stored as a reply either.
+        if (isRawToolName(content.trim())) return storeReply(convId, UnknownIntentReplies.GENERIC_REPLY, thinking, toolCallJson, messageId)
         val runs = OutsideContent.runs()
         val outside = outsideRunsStored.get() != runs
         val storedCall = toolCallJson ?: messageCallOf(convId)
@@ -3551,6 +3573,10 @@ class ChatViewModel @Inject constructor(
         speak: Boolean = true,
         persist: Boolean = true,
     ): String? {
+        // #3157: a tool name is never shown as a reply. The model sometimes writes one in place of a call.
+        if (isRawToolName(content.trim())) {
+            return appendAssistantMessage(convId, UnknownIntentReplies.GENERIC_REPLY, shouldIndex, spokenSummary, speak, persist)
+        }
         val msgId = UUID.randomUUID().toString()
         val msg = ChatMessage(
             id = msgId,
@@ -3727,6 +3753,12 @@ class ChatViewModel @Inject constructor(
         persist: Boolean = true,
         indexed: Boolean = true,
     ) {
+        // #3157: a tool name is never shown as a reply, whichever path it came by.
+        if (isRawToolName(content.trim())) {
+            return appendAssistantMessageWithToolCall(
+                convId, UnknownIntentReplies.GENERIC_REPLY, skillName, requestJson, isSuccess, presentation, spokenSummary, speak, persist, indexed,
+            )
+        }
         val msgId = UUID.randomUUID().toString()
         val toolCall = ToolCallInfo(
             skillName = skillName,
@@ -5812,9 +5844,14 @@ class ChatViewModel @Inject constructor(
                                 // and bypass the LLM entirely to avoid number/unit corruption.
                                 Log.d("KernelAI", "DirectReply: len=${skillResult.content.length}")
                                 if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_direct_reply: ${skillResult.content}")
+                                // #3157: only this chat path takes a yes, so only here is the question shown and its cancel held.
+                                skillResult.cancelCountOffer?.let {
+                                    pendingConfirmationIntent = QuickIntentRouter.MatchedIntent("cancel_alarm", mapOf("all" to "true"), source = KernelAIToolSet.HELD_CLOCK_SOURCE)
+                                    heldClockChat = convId
+                                }
                                 appendAssistantMessageWithToolCall(
                                     convId = convId,
-                                    content = skillResult.content,
+                                    content = skillResult.cancelCountOffer?.chatReply ?: skillResult.content,
                                     skillName = matchedIntent.intentName,
                                     requestJson = callParams.toString(),
                                     isSuccess = true,
@@ -9500,6 +9537,13 @@ class ChatViewModel @Inject constructor(
 
 /** #2703: a command that waits for a yes to "Do you want me to start it now?". */
 private const val LATER_SOURCE = "later_action"
+
+/** #3157: a snake_case tool or intent name such as "cancel_alarm", which is never a reply to show. */
+private val RAW_TOOL_NAME = Regex("[a-z]+(?:_[a-z0-9]+)+")
+
+/** A reply that is only the app's own tool or intent name (#2583), not any snake_case word such as "user_name". */
+private fun isRawToolName(text: String): Boolean =
+    RAW_TOOL_NAME.matches(text) && (text in com.kernel.ai.core.skills.RawToolCallNames.all || text in com.kernel.ai.core.skills.RawToolCallNames.intents)
 private const val LATER_REQUEST = "request"
 
 /** Replay reasons for rebuilds not caused by the context filling up. They use the RARE budget (#1703). */

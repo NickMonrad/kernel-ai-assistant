@@ -4410,6 +4410,171 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `cancel_alarm all cancels every alarm that is on and counts them`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(
+                cancelTestAlarm("alarm-gym", "Gym", 19, 30),
+                cancelTestAlarm("alarm-wake", "Wake", 7, 0),
+                cancelTestAlarm("alarm-repeat", null, 6, 15, repeating = true),
+            ),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("all" to "true"))
+
+        assertEquals(SkillResult.Success("Cancelled 3 alarms."), result)
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-gym") }
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-wake") }
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-repeat") }
+        coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
+    fun `cancel_alarm all leaves a switched-off alarm alone`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(
+                cancelTestAlarm("alarm-wake", "Wake", 7, 0),
+                cancelTestAlarm("alarm-off", "Off", 8, 0).copy(enabled = false),
+            ),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("all" to "true"))
+
+        assertEquals(SkillResult.Success("Cancelled 1 alarm."), result)
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-wake") }
+        coVerify(exactly = 0) { clockRepository.cancelAlarm("alarm-off") }
+    }
+
+    @Test
+    fun `cancel_alarm all with no alarms on reports nothing to cancel`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(emptyList())
+
+        val result = handleIntent("cancel_alarm", mapOf("all" to "true"))
+
+        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarms to cancel"), result)
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+        coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
+    fun `cancel_alarm all reports only the alarms really cancelled when one fails`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30), cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
+        )
+        coEvery { clockRepository.cancelAlarm("alarm-gym") } throws IllegalStateException("boom")
+
+        val result = handleIntent("cancel_alarm", mapOf("all" to "true"))
+
+        assertEquals(SkillResult.Success("Cancelled 1 of 2 alarms."), result)
+    }
+
+    @Test
+    fun `cancel_alarm all with another value refuses and cancels nothing`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30), cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("all" to "true", "label" to "Gym"))
+
+        assertTrue(result is SkillResult.DirectReply)
+        assertTrue((result as SkillResult.DirectReply).content.startsWith("I didn't cancel any alarms"))
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+        coVerify(exactly = 0) { clockRepository.cancelAlarmsByLabel(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm both cancels exactly two alarms`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30), cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("count" to "2"))
+
+        assertEquals(SkillResult.Success("Cancelled 2 alarms."), result)
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-gym") }
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-wake") }
+    }
+
+    @Test
+    fun `cancel_alarm both with three alarms asks and cancels nothing`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(
+                cancelTestAlarm("alarm-gym", "Gym", 19, 30),
+                cancelTestAlarm("alarm-wake", "Wake", 7, 0),
+                cancelTestAlarm("alarm-dinner", "Dinner", 18, 0),
+            ),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("count" to "2"))
+
+        assertEquals(
+            SkillResult.DirectReply(
+                "You have 3 alarms on, so I haven't cancelled any. To cancel every alarm, say \"cancel all my alarms\".",
+                cancelCountOffer = SkillResult.DirectReply.CancelCountOffer("You have 3 alarms on. Do you want me to cancel all of them?"),
+            ),
+            result,
+        )
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm both with one alarm asks and cancels nothing`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("count" to "2"))
+
+        assertEquals(
+            SkillResult.DirectReply(
+                "You have 1 alarm on, so I haven't cancelled any. To cancel every alarm, say \"cancel all my alarms\".",
+                cancelCountOffer = SkillResult.DirectReply.CancelCountOffer("You have 1 alarm on. Do you want me to cancel it?"),
+            ),
+            result,
+        )
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm both with no alarms on says so and cancels nothing`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(emptyList())
+
+        val result = handleIntent("cancel_alarm", mapOf("count" to "2"))
+
+        assertEquals(SkillResult.DirectReply("You have no alarms on, so I haven't cancelled anything."), result)
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm with any other count asks and cancels nothing`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30), cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
+        )
+
+        for (count in listOf("3", "1", "two or three")) {
+            val result = handleIntent("cancel_alarm", mapOf("count" to count))
+            assertEquals(
+                SkillResult.DirectReply(
+                    "You have 2 alarms on, so I haven't cancelled any. To cancel every alarm, say \"cancel all my alarms\".",
+                    cancelCountOffer = SkillResult.DirectReply.CancelCountOffer("You have 2 alarms on. Do you want me to cancel all of them?"),
+                ),
+                result,
+            )
+        }
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+        coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
+    fun `cancel_alarm without all still cancels only the next alarm`() {
+        coEvery { clockRepository.cancelNextAlarm() } returns null
+
+        handleIntent("cancel_alarm", emptyMap())
+
+        coVerify(exactly = 1) { clockRepository.cancelNextAlarm() }
+        coVerify(exactly = 0) { clockRepository.cancelAlarms(any()) }
+    }
+
+    @Test
     fun `cancel_alarm at a spoken time cancels the alarm set for that time`() {
         every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
             listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30), cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
@@ -4547,6 +4712,7 @@ class NativeIntentHandlerTest {
         hour: Int,
         minute: Int,
         triggerDate: java.time.LocalDate? = null,
+        repeating: Boolean = false,
     ) = ClockAlarm(
         id = id,
         label = label,
@@ -4554,7 +4720,11 @@ class NativeIntentHandlerTest {
         enabled = true,
         hour = hour,
         minute = minute,
-        repeatRule = com.kernel.ai.core.memory.clock.AlarmRepeatRule.OneOff(19_000L),
+        repeatRule = if (repeating) {
+            com.kernel.ai.core.memory.clock.AlarmRepeatRule.Daily
+        } else {
+            com.kernel.ai.core.memory.clock.AlarmRepeatRule.OneOff(19_000L)
+        },
         timeZoneId = java.time.ZoneId.systemDefault().id,
         triggerAtMillis = triggerDate?.atTime(hour, minute)?.atZone(java.time.ZoneId.systemDefault())
             ?.toInstant()?.toEpochMilli() ?: 1_700_000_000_000L,
@@ -7215,6 +7385,30 @@ class NativeIntentHandlerTest {
         fun `add_reminder with missing time returns Failure`() {
             val result = handleIntent("add_reminder", mapOf("item" to "dentist", "day" to "monday"))
             assertInstanceOf(SkillResult.Failure::class.java, result)
+        }
+
+        // #3330: the model may send reminder_content/title, reminder_date/date and reminder_time instead of item, day and time.
+        @Test
+        fun `add_reminder reads alias keys and ignores structured or blank aliases`() {
+            val insertedItemSlot = slot<ListItemEntity>()
+            coEvery { listItemDao.insert(capture(insertedItemSlot)) } just Runs
+            coEvery { listItemDao.getByList(1L) } answers {
+                if (insertedItemSlot.isCaptured) listOf(insertedItemSlot.captured.copy(id = 42L)) else emptyList()
+            }
+            val result = handleIntent(
+                "add_reminder",
+                mapOf("reminder_content" to "call Mum", "reminder_date" to "1 March 2027", "reminder_time" to "09:00"),
+            )
+            assertInstanceOf(SkillResult.DirectReply::class.java, result)
+            assertEquals("call Mum", insertedItemSlot.captured.text)
+
+            val mapped = NativeIntentHandler.withReminderAliases(
+                "add_reminder",
+                mapOf("item" to "keep", "reminder_content" to "drop", "reminder_date" to """["bad"]""", "date" to "2027-03-01", "time" to " ", "reminder_time" to "09:00"),
+            )
+            assertEquals("keep", mapped["item"])
+            assertEquals("2027-03-01", mapped["day"])
+            assertEquals("09:00", mapped["time"])
         }
 
         @Test

@@ -48,7 +48,15 @@ sealed class SkillResult {
         val content: String,
         val presentation: ToolPresentation? = null,
         val spokenSummary: String? = null,
-    ) : SkillResult()
+        /**
+         * #3157: [content] says nothing is cancelled. Only a chat that can take an answer offers [CancelCountOffer.chatReply] instead, and
+         * holds a yes to cancel all of them. Quick Actions and the widget show [content].
+         */
+        val cancelCountOffer: CancelCountOffer? = null,
+    ) : SkillResult() {
+        /** The question a chat that can take a yes shows, with the held cancel it runs (#3157). */
+        data class CancelCountOffer(val chatReply: String)
+    }
     /** Skill not found in registry. */
     data class UnknownSkill(val skillName: String) : SkillResult()
     /**

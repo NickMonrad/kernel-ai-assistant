@@ -1442,4 +1442,23 @@ class ChatViewModelForgetMemoryTest {
         assertTrue(prompts.isNotEmpty() && prompts.none { "4417" in it }, "$prompts")
         assertTrue(prompts.any { "I like tea." in it }, "$prompts")
     }
+
+    @Test
+    fun `a refused cancel all drops an open forget question, so a later yes deletes nothing (#3157)`() = runTest(dispatcher) {
+        memories = listOf(ForgetMemoryCandidate("core-1", "I have a boat called Kea", isCore = true), ForgetMemoryCandidate("core-2", "I like oat milk", isCore = true))
+        coEvery { memoryRepository.getAllCoreMemories() } returns memories.map { memory ->
+            mockk(relaxed = true) { every { id } returns memory.id; every { content } returns memory.text; every { category } returns "user" }
+        }
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "Forget the boat")
+        assertTrue(forgetPending.isAwaitingConfirmation())
+
+        say(vm, "cancel all my alarms on Monday")
+        assertFalse(forgetPending.isAwaitingConfirmation())
+
+        say(vm, "yes")
+        assertEquals(emptyList<String>(), deletedIds)
+    }
 }

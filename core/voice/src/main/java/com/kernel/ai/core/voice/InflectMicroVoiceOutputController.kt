@@ -159,6 +159,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
             val firstTextPending = AtomicBoolean(true)
             // L2: logs the first chunk's length once per reply, to confirm the first-chunk cap on the Speak message path.
             val firstChunkLogged = AtomicBoolean(false)
+            PronunciationLexicon.ensureLoaded(context)
             val reply = VoiceReplyStream(
                 engine = "Inflect",
                 spokenText = request.text,

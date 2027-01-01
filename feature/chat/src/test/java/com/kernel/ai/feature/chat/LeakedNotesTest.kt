@@ -13,6 +13,7 @@ class LeakedNotesTest {
         "[System: saveMemory — User likes bread that is a bit burnt.]", "[System: toggle_flashlight_on — Flashlight turned on.]", "[System: set_alarm failed — No time given.]",
         "**System:** saveMemory — User likes [burnt] bread.", "**[System: save_memory — User paints.]**", "(System: saveMemory — User paints.)", "\"System: saveMemory — User paints.\"", "System: saveMemory — User paints.", "System saveMemory — User paints.", "[System — set_alarm(\"7:00\")]",
         "[System: Your previous response was blocked. It contained tool-call syntax.]", "[System: This looks like a normal conversational or reasoning reply.]",
+        "[System:]", "[System: ]",
     )
     private val calls = listOf("""run_intent(run_intent: 'set_alarm', parameters: '{"time": "14:30"}')""", """Run intent(run_intent, {intent_name: "create_calendar_event", parameters: "{}"})""", "saveMemory(content=\"User paints (a lot)\")")
 
@@ -44,7 +45,7 @@ class LeakedNotesTest {
 
     @Test
     fun `a streamed text never shows a part of a leak and ends as the finished one`() {
-        for (leak in notes.dropLast(3).filterNot { it.startsWith("**S") } + calls) for (reply in listOf("Sure. $leak $good", "$good $leak")) {
+        for (leak in notes.dropLast(5).filterNot { it.startsWith("**S") } + listOf("[System:]") + calls) for (reply in listOf("Sure. $leak $good", "$good $leak")) {
             for (length in 1..reply.length) {
                 val shown = withoutStreamedLeaks(reply.take(length))
                 assertTrue("yst" !in shown && '[' !in shown && '(' !in shown && "aveM" !in shown, shown)

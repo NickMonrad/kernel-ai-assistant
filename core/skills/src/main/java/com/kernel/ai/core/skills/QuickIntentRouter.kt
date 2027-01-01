@@ -193,6 +193,8 @@ class QuickIntentRouter(
             val framedIntents: Set<String> = emptySet(),
             /** #2703: a command with a condition that is not here yet. The chat asks [Later.question]; the model gets nothing. */
             val later: Later? = null,
+            /** #3157: the whole reply to a request to cancel all alarms or timers that is not plain. Nothing runs and the model is not asked. */
+            val refusedCancel: String? = null,
         ) : RouteResult() {
             init {
                 require(frame == null || bestGuess == null) { "a framed fall-through has no best guess" }
@@ -1608,7 +1610,7 @@ class QuickIntentRouter(
                 """(?:cancel|delete|remove|dismiss|clear|turn\s+off|stop|get\s+rid\s+of)\s+(?:(?:all\s+)?my\s+|the\s+|an?\s+|all\s+)?(?:\S+\s+)*alarms?(?!\s+ringing\b)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { _, _ -> emptyMap() },
+            paramExtractor = { match, _ -> PlainAllCancel.paramsOf(match.value) },
         ),
 
         // ── Cancel Timer ──
@@ -6236,7 +6238,27 @@ class QuickIntentRouter(
      * else routes as one request ([routeSingle]).
      */
     fun route(rawInput: String): RouteResult {
-        val route = routeNow(rawInput)
+        // #3157: an unclear "cancel all" goes to the model. A call for help is never held back.
+        val route = routeNow(rawInput).let {
+            if (hasEmergencyCall(it)) return@let it
+            // #3157: "all" that is not a plain request gets the fixed reply here, so neither the model nor the app cancels anything.
+            // A plain request routes to a cancel, so a fall-through is never one.
+            val isNotPlain = when (it) {
+                is RouteResult.FallThrough -> true
+                is RouteResult.RegexMatch, is RouteResult.ClassifierMatch -> PlainAllCancel.refuses(rawInput, it)
+                else -> false
+            }
+            // After words that were taken back the model may answer, but not act.
+            val hasTakenBack by lazy {
+                (it is RouteResult.Clauses && (it.skipped.isNotEmpty() || it.takenBack != null)) ||
+                    RememberTurn.sentences(rawInput).any { sentence -> RememberTurn.commandTakeBack(sentence.text) != null }
+            }
+            if (isNotPlain) PlainAllCancel.notCancelledReply(rawInput)?.takeIf { !hasTakenBack }?.let { reply ->
+                return RouteResult.FallThrough(input = rawInput.trim(), refusedCancel = reply)
+            }
+            if (!PlainAllCancel.refuses(rawInput, it)) return@let it
+            RouteResult.FallThrough(input = rawInput.trim(), frame = FallThroughFrame.UnsafeClauses.takeIf { hasTakenBack })
+        }
         return if (frameBypass()) route else laterAction.apply(rawInput, route)
     }
 
@@ -8653,6 +8675,8 @@ class QuickIntentRouter(
         val fractionNormalized = normalizeNumericCookingFractions(
             normalizeWrittenCookingFractions(normalizeAndFractions(forgetToReminderRewrite(listTailFixed))),
         )
+
+        PlainAllCancel.intentOf(trimmed)?.let { return RouteResult.RegexMatch(it) }
 
         // Stage 1: Regex — two-pass to prevent catch-all patterns from stealing matches.
         //   Pass 1: specific patterns (isFallback = false) — tried in declaration order.
