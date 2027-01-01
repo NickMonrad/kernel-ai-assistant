@@ -49,8 +49,9 @@ class FollowUpPromptTrialTest : ChatViewModelTestFixture() {
         coEvery { modelSettingsRepository.getMaxUserProfileChars(any()) } returns 1500
         // The blocks that the phone logged for these two questions.
         coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } answers {
-            if ("live there" in firstArg<String>()) COVID_BLOCK else ""
+            if ("live there" in firstArg<String>()) foundMemories else ""
         }
+        foundMemories = COVID_BLOCK
         var ids = 0
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } answers { "m${ids++}" }
     }
@@ -59,6 +60,8 @@ class FollowUpPromptTrialTest : ChatViewModelTestFixture() {
     fun switchOff() {
         FollowUpPromptTrial.choose("off")
     }
+
+    private var foundMemories = COVID_BLOCK
 
     private fun chat(
         profile: Boolean,
@@ -97,6 +100,55 @@ class FollowUpPromptTrialTest : ChatViewModelTestFixture() {
         File(out, "profile.txt").writeText(chat(profile = true).print())
         File(out, "empty-profile.txt").writeText(chat(profile = false).print())
         for (change in listOf("name", "exchange", "profile")) File(out, "trial-$change.txt").writeText(chat(profile = true, changes = change).print())
+        // What the phone got in the first round of tries: the one saved fact is found for every second question.
+        foundMemories = SAVED_FACT_AND_COVID_BLOCK
+        for (change in listOf("off", "exchange", "greeting", "lean", "lean,exchange")) {
+            File(out, "round2-${change.replace(',', '+')}.txt").writeText(chat(profile = true, changes = change).print())
+        }
+    }
+
+    @Test
+    fun `greeting drops the whole greeting block of a later turn and the line on what not to say of the first`() {
+        val off = chat(profile = true)
+        val on = chat(profile = true, changes = "greeting")
+        assertEquals(off.system, on.system)
+        assertEquals(off.turns[0].replace(JandalPersona.NOT_MORNING_LINE, ""), on.turns[0])
+        assertTrue("Open your reply with" in on.turns[0], on.turns[0])
+        assertEquals("$COVID_BLOCK\n\nHow many people live there?", on.turns[1])
+    }
+
+    @Test
+    fun `greeting keeps the line against using a name when none is saved`() {
+        val turn = chat(profile = false, changes = "greeting").turns[1]
+        assertEquals("$COVID_BLOCK\n\n[System: ${JandalPersona.NO_NAME_LINE}]\n\nHow many people live there?", turn)
+    }
+
+    @Test
+    fun `lean drops only the found memories of a later question that points back`() {
+        val off = chat(profile = true)
+        val on = chat(profile = true, changes = "lean")
+        assertEquals(off.system, on.system)
+        assertEquals(off.turns[0], on.turns[0])
+        assertEquals(off.turns[1].removePrefix("$COVID_BLOCK\n\n"), on.turns[1])
+    }
+
+    @Test
+    fun `lean keeps the memories of a first question and of one that does not point back`() {
+        val first = listOf("How many people live there?")
+        assertEquals(chat(true, questions = first).turns, chat(true, "lean", first).turns)
+        assertTrue(chat(true, "lean", first).turns[0].startsWith(COVID_BLOCK))
+        foundMemories = ""
+        val named = listOf("What's the capital of France?", "Where does my sister live?")
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns SAVED_FACT_AND_COVID_BLOCK
+        assertTrue(chat(true, "lean", named).turns[1].startsWith(SAVED_FACT_AND_COVID_BLOCK))
+    }
+
+    @Test
+    fun `lean with exchange gives the last exchange in place of the found memories`() {
+        val off = chat(profile = true)
+        val on = chat(profile = true, changes = "lean,exchange")
+        val block = "[Context: previous exchange]\nUser: What's the capital of France?\nJandal: Kia ora. The capital of France is Paris."
+        assertEquals(off.turns[1].replace(COVID_BLOCK, block), on.turns[1])
     }
 
     @Test
@@ -212,5 +264,9 @@ class FollowUpPromptTrialTest : ChatViewModelTestFixture() {
                 "[NZ Context: COVID-19 (The Team of 5 Million)] New Zealand's unique response to the pandemic, defined by early border closures, " +
                 "strict elimination lockdowns, and the rallying cry for the 'Team of 5 Million' to stay home. The era also included the polarising " +
                 "Managed Isolation and Quarantine (MIQ) system and the 2022 Parliament protests.\n[End of NZ cultural context]"
+        private val SAVED_FACT_AND_COVID_BLOCK = COVID_BLOCK.replace(
+            "[NZ Cultural Context",
+            "[Core Memories — permanent facts about the user]\nBarnaby's cousin Moe lives in Napier\n[End of core memories]\n\n[NZ Cultural Context",
+        )
     }
 }

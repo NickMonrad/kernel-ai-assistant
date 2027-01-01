@@ -6323,7 +6323,7 @@ class ChatViewModel @Inject constructor(
                 // subsequent turns explicitly suppress greetings — without invalidating the KV cache.
                 // Suppressed entirely for tool queries to keep the prompt focused.
                 if (!isToolQuery) {
-                    append("[System: ${FollowUpPromptTrial.greeting(jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode, nameKnownForTurn), isFirstReply)}]\n\n")
+                    append(FollowUpPromptTrial.greetingBlock(jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode, nameKnownForTurn), isFirstReply))
                 }
                 if (includeToolRules && toolUsePrompt.isNotBlank()) append(USER_MESSAGE_LABEL)
                 append((turnGate?.handOffText ?: text))
@@ -6566,7 +6566,7 @@ class ChatViewModel @Inject constructor(
                     effectiveRagContext = ""
                     effectiveRagTokenCost = 0
                 }
-                preferImmediateContext -> {
+                preferImmediateContext || (priorMessages.isNotEmpty() && FollowUpPromptTrial.skipsFoundMemories(turnGate?.handOffText ?: text)) -> {
                     // Short pronoun follow-ups normally skip RAG to stay anchored to the live
                     // conversation. But a cultural/geographic follow-up ("what are they called in
                     // New Zealand?") needs the NZ corpus, which the bare-pronoun query can't surface

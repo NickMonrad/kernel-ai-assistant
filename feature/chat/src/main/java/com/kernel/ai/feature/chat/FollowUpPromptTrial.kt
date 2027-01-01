@@ -18,6 +18,12 @@ object FollowUpPromptTrial {
 
         /** The heading of the profile says that the profile is about the user and nobody else. */
         PROFILE,
+
+        /** A later turn has no greeting and name line at all, and the first turn no longer says "Do not say 'Morena'". */
+        GREETING,
+
+        /** A question with "there", "she", "it" and the like gets no found memories, as "what is it" and "who are they" already do. */
+        LEAN,
     }
 
     @Volatile
@@ -42,7 +48,25 @@ object FollowUpPromptTrial {
     /** The greeting [instruction] of this turn, without its name line on a later turn. "Do not address the user by name" stays (#3055). */
     internal fun greeting(instruction: String, isFirstReply: Boolean): String {
         if (BuildConfig.DEBUG) Log.d("KernelAI", "followup_trial changes=${label()} first_reply=$isFirstReply")
+        if (Change.GREETING in active) {
+            return if (isFirstReply) {
+                instruction.removePrefix(JandalPersona.NOT_MORNING_LINE)
+            } else {
+                JandalPersona.NO_NAME_LINE.takeIf { instruction.endsWith(it) }.orEmpty()
+            }
+        }
         return if (isFirstReply || Change.NAME !in active) instruction else instruction.removeSuffix(JandalPersona.NAME_USE_LINE).trimEnd()
+    }
+
+    /** The `[System: …]` block of the greeting, or nothing when no instruction is left. */
+    internal fun greetingBlock(instruction: String, isFirstReply: Boolean): String =
+        greeting(instruction, isFirstReply).let { if (it.isEmpty()) "" else "[System: $it]\n\n" }
+
+    /** True when this later turn gets no found memories. Nothing decides who or what the question is about. */
+    internal fun skipsFoundMemories(text: String): Boolean {
+        val skips = Change.LEAN in active && pointsBack(text)
+        if (BuildConfig.DEBUG) Log.d("KernelAI", "followup_trial changes=${label()} skips_memories=$skips")
+        return skips
     }
 
     /** True when this turn gets the previous exchange although [prefersImmediateConversationContext] does not ask for it. */

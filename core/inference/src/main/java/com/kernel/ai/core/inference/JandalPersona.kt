@@ -199,7 +199,7 @@ class JandalPersona @Inject constructor(
                 PersonaMode.FULL, PersonaMode.HALF -> if (hour in 5..11) {
                     "Open your reply with 'Morena' (good morning in Māori)."
                 } else {
-                    "Do not say 'Morena' — it is not morning. Open your reply with 'Kia ora'."
+                    NOT_MORNING_LINE + "Open your reply with 'Kia ora'."
                 }
             }
             return "$greetWord $nameLine " +
@@ -208,7 +208,9 @@ class JandalPersona @Inject constructor(
 
         /** Asks for the name only when one is known; see [nameKnownForTurn]. */
         const val NAME_USE_LINE = "Use the user's name occasionally for warmth, not as a prefix on every response."
-        internal const val NO_NAME_LINE = "Do not address the user by name."
+        const val NO_NAME_LINE = "Do not address the user by name."
+
+        const val NOT_MORNING_LINE = "Do not say 'Morena' — it is not morning. "
 
         /**
          * Whether the prompt may refer to the user by name this turn: a non-blank name is saved and personal
