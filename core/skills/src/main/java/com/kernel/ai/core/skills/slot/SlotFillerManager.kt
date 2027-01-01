@@ -148,7 +148,7 @@ class SlotFillerManager @Inject constructor(
             }
             val retrySpec = SlotSpec(
                 name = pending.missingSlot.name,
-                promptTemplate = "$SLOT_RETRY_APOLOGY What time should I set the alarm for?",
+                promptTemplate = alarmTimeReask(pending.intentName),
             )
             val retryRequest = countMiss(conversationId, pending, retrySpec) ?: return SlotFillResult.Abandoned
             return SlotFillResult.InvalidSlot(retryRequest)
@@ -165,6 +165,7 @@ class SlotFillerManager @Inject constructor(
         if (pending.missingSlot.name == WHICH_REMINDER_SLOT) {
             return resolveWhichReminder(conversationId, pending, message)
         }
+        if (pending.missingSlot.name == WHICH_ALARM_SLOT) return resolveWhichAlarm(conversationId, pending, message, now)
         // #2980 — "Did you mean Mary Smith?": a yes, a no, or another name, read by the shared resolver.
         if (pending.missingSlot.name == CONTACT_CHOICE_SLOT) {
             return resolveContactChoice(conversationId, pending, message, validationRegistry, now)
@@ -361,6 +362,27 @@ class SlotFillerManager @Inject constructor(
             }
         }
     }
+
+    /** #3326: reads the reply to "Which one should I change?". */
+    private fun resolveWhichAlarm(conversationId: String, pending: PendingSlotRequest, message: String, now: LocalDateTime): SlotFillResult =
+        when (val step = WhichAlarm.step(pending, message, now)) {
+            is WhichAlarmStep.Chosen -> {
+                pendingRequests.remove(conversationId)
+                SlotFillResult.Completed(pending.intentName, step.params)
+            }
+            is WhichAlarmStep.Reask -> {
+                pendingRequests[conversationId] = step.request
+                SlotFillResult.NeedsMore(step.request)
+            }
+            WhichAlarmStep.GiveUp -> {
+                dropPending(conversationId)
+                SlotFillResult.Cancelled(WHICH_ALARM_GIVEUP_REPLY)
+            }
+            WhichAlarmStep.NotAnAnswer -> {
+                dropPending(conversationId)
+                SlotFillResult.Abandoned
+            }
+        }
 
     /**
      * A voice turn heard nothing (silence or a capture error) while [conversationId]'s question is pending. It counts

@@ -68,6 +68,7 @@ import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 import com.kernel.ai.core.memory.usecase.summarySkippedForHeatLine
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.skills.HelpReply
+import com.kernel.ai.core.skills.AlarmChange
 import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.AppLaunchIntents
 import com.kernel.ai.core.skills.CalendarEventRequest
@@ -546,6 +547,18 @@ class ChatViewModel @Inject constructor(
         if (!isAfterForget || !ForgetUndoWords.countsAfterForget(text)) return null
         val params = if (ForgetUndoWords.isBare(text)) mapOf(ForgetMemoryPending.PARAM_REPLY_ID to reply.id) else emptyMap()
         return QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("undo_forget", params, source = "conversation"))
+    }
+
+    /** #3199: "make that 8 instead" moves the alarm when Jandal's last message said that one was set or moved. An open question comes first. */
+    private fun changeOfLastAlarm(text: String): QuickIntentRouter.RouteResult? {
+        val reply = _messages.value.dropLast(1).lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT } ?: return null
+        val convId = conversationId
+        if (pendingConfirmationIntent != null || (convId != null && slotFillerManager.hasPendingFor(convId))) return null
+        val call = reply.toolCall?.takeIf { it.isSuccess }
+        val isAboutAlarm = AlarmChange.saysAlarmIsSet(reply.content) || (call != null && AlarmChange.saysAlarmIsSet(call.resultText))
+        if (!isAboutAlarm) return null
+        val params = AlarmChange.readFollowUp(text, java.time.LocalDateTime.now()) ?: return null
+        return QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent(AlarmChange.INTENT, params, source = "conversation"))
     }
 
     /** Jandal's messages about deleting the messages of the forget with the reply [forgetReplyId], the newest last (#2939). */
@@ -5223,7 +5236,7 @@ class ChatViewModel @Inject constructor(
             // A joined request (Clauses) runs below through the clause runner. The meal planner reads it as a route, so an
             // active plan takes a joined input the same as a single one (owner, 18 Dec 2026, PR #2725 review).
             if (!safeRunIntentTest && handleMessageDelete(convId, text, userMsgId)) return@launch
-            val undoRoute = undoOfLastReply(text)
+            val undoRoute = undoOfLastReply(text) ?: changeOfLastAlarm(text)
             val routerRoute = when {
                 safeRunIntentTest || isLoadSkillAbortProbeFollowUp -> null
                 undoRoute != null -> undoRoute
@@ -8167,13 +8180,23 @@ class ChatViewModel @Inject constructor(
         return root.toString()
     }
 
+    /** #3326: a text call that sets or cancels an alarm moves it when the message asks for that ([KernelAIToolSet.alarmChangeFromMessage]). */
+    private fun textCallMovingAlarm(json: String): String {
+        val root = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return json
+        val arguments = root.optJSONObject("arguments") ?: return json
+        val intentName = KernelAIToolSet.resolveRunIntentName(arguments.optString("intent_name").trim())
+        val given = arguments.keys().asSequence().filter { !arguments.isNull(it) }.associateWith { arguments.optString(it) }
+        val moved = kernelAIToolSet.alarmChangeFromMessage(intentName, given) ?: return json
+        return root.put("arguments", org.json.JSONObject(moved)).toString()
+    }
+
     private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?, memorySourceIds: List<String>): Pair<ToolCallInfo, String>? {
         // E4B often wraps the JSON tool call in prose. Extract the first valid
         // {"name": ..., "arguments": ...} block from anywhere in the response.
         val original = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
         // #3347: the same timer check as the tool call, before the clock gate, so the gate and the skill see the message's length.
-        val extracted = textCallWithTimerLength(original)
+        val extracted = textCallMovingAlarm(textCallWithTimerLength(original))
         // #3053: the text tool call goes through the same calendar gate as the tool call. A refusal never reaches the skill.
         // A message that only asks to forget is gated first, as for a tool call: no question about an alarm or an event (#3179).
         val isForgetRefused = framedTurnGate?.onlyForgets == true && ToolCallExtractor.intentName(extracted)?.let { framedTurnGate.refusalForIntent(KernelAIToolSet.resolveRunIntentName(it)) } != null

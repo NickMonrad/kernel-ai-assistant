@@ -2941,7 +2941,7 @@ class NativeIntentHandlerTest {
         // Tool and skill parameter names, and parameter values quoted in descriptions.
         "intent_name", "list_name", "list_name_for_creation", "duration_seconds", "duration_minutes",
         "this_week", "next_week", "is_percent", "app_name", "target_date", "from_date", "from_unit",
-        "to_unit", "skill_name",
+        "to_unit", "skill_name", "old_time",
     )
 
     @Test

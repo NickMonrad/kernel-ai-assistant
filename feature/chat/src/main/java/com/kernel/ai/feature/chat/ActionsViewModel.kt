@@ -35,7 +35,6 @@ import com.kernel.ai.core.skills.slot.ContactChoiceStep
 import com.kernel.ai.core.skills.slot.quietIfLocked
 import com.kernel.ai.core.skills.slot.ReminderSlotReply
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
-import com.kernel.ai.core.skills.slot.SLOT_RETRY_APOLOGY
 import com.kernel.ai.core.skills.slot.isCancelLedAlarmReply
 import com.kernel.ai.core.skills.slot.refusesAlarmTimeReply
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
@@ -58,6 +57,12 @@ import com.kernel.ai.core.skills.slot.retryApologyPrefix
 import com.kernel.ai.core.skills.slot.scheduleSlotReply
 import com.kernel.ai.core.skills.slot.withRetryApology
 import com.kernel.ai.core.skills.slot.withWrittenClock
+import com.kernel.ai.core.skills.slot.WHICH_ALARM_GIVEUP_REPLY
+import com.kernel.ai.core.skills.slot.WHICH_ALARM_SLOT
+import com.kernel.ai.core.skills.slot.WhichAlarm
+import com.kernel.ai.core.skills.slot.WhichAlarmStep
+import com.kernel.ai.core.skills.slot.alarmTimeReask
+import com.kernel.ai.core.skills.slot.isAlarmQuestion
 import com.kernel.ai.core.voice.SpeechCardText
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
@@ -2181,7 +2186,7 @@ class ActionsViewModel @Inject constructor(
             val reask = pending.request.withMiss(
                 SlotSpec(
                     name = pending.request.missingSlot.name,
-                    promptTemplate = "$SLOT_RETRY_APOLOGY What time should I set the alarm for?",
+                    promptTemplate = alarmTimeReask(pending.request.intentName),
                 ),
             )
             if (reask == null) {
@@ -2206,6 +2211,26 @@ class ActionsViewModel @Inject constructor(
         // #2980 — "Did you mean Mary Smith?": read by the same step as chat (ContactChoiceResolver.step).
         if (pending.request.missingSlot.name == CONTACT_CHOICE_SLOT) {
             handleContactChoiceReply(pending, text)
+            return
+        }
+        if (pending.request.missingSlot.name == WHICH_ALARM_SLOT) {
+            when (val step = WhichAlarm.step(pending.request, text)) {
+                is WhichAlarmStep.Chosen -> completeSlotFill(pending, step.params)
+                is WhichAlarmStep.Reask -> primePendingSlot(
+                    intentName = step.request.intentName,
+                    existingParams = step.request.existingParams,
+                    missingSlot = step.request.missingSlot,
+                    originalQuery = pending.originalQuery,
+                    inputMode = pending.inputMode,
+                    delayVoicePrompt = pending.inputMode == InputMode.Voice,
+                    misses = step.request.misses,
+                )
+                WhichAlarmStep.GiveUp -> endOpenQuestion(text, WHICH_ALARM_GIVEUP_REPLY, if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode)
+                WhichAlarmStep.NotAnAnswer -> {
+                    _pendingSlot.value = null
+                    executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
+                }
+            }
             return
         }
         // #2413: a reply to the am/pm question that is not an answer counts against the slot's cap. Past the cap the
@@ -2888,8 +2913,8 @@ class ActionsViewModel @Inject constructor(
         inputMode: InputMode,
         holdSeq: Int = InferenceGenerationService.NO_HANDOFF,
     ): Boolean? {
-        // Only the did-you-mean contact question opens here; other questions keep their existing path (review r1 M3).
-        val request = result.slotQuestion?.takeIf { it.missingSlot.name == CONTACT_CHOICE_SLOT } ?: return null
+        // Only the did-you-mean contact question and the questions about an alarm (#3326) open here; other questions keep their existing path (review r1 M3).
+        val request = result.slotQuestion?.takeIf { it.missingSlot.name == CONTACT_CHOICE_SLOT || isAlarmQuestion(it) } ?: return null
         pendingPlaceQuestion = null
         return primePendingSlot(
             intentName = request.intentName,

@@ -132,7 +132,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
         private val EPHEMERAL_SKILLS = setOf(
             "run_intent", "toggle_flashlight_on", "toggle_flashlight_off",
             "get_weather", "get_system_info", "get_time", "get_date",
-            "set_alarm", "set_timer", "set_volume", "set_brightness",
+            "set_alarm", "change_alarm", "set_timer", "set_volume", "set_brightness",
             "toggle_dnd", "toggle_wifi", "toggle_bluetooth",
         )
 

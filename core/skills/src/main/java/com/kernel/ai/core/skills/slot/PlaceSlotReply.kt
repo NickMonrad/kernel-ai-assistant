@@ -238,7 +238,7 @@ private fun isCommandShape(intent: String, text: String, contact: String?): Bool
                 (isFamilyTarget(contact) && !placeEndsWithoutPreposition(text))))
     "smart_home_on", "smart_home_off", "toggle_flashlight_on", "toggle_flashlight_off" -> TURN_SHAPE.containsMatchIn(text)
     // An alarm or reminder may end in a place word: "wake me up at 7 for work", "remind me to call mum when I get home".
-    "set_alarm", "add_reminder" -> COMMAND_LEAD.containsMatchIn(text)
+    "set_alarm", "change_alarm", "add_reminder" -> COMMAND_LEAD.containsMatchIn(text)
     "set_timer", "get_weather", "get_time", "add_to_list", "create_list", "get_list_items",
     "get_timer_remaining" -> COMMAND_LEAD.containsMatchIn(text) && !endsInPlaceWord(text)
     "cancel_timer", "cancel_timer_named", "cancel_alarm" -> CANCEL_LEAD.containsMatchIn(text)

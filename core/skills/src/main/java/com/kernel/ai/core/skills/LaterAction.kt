@@ -86,7 +86,7 @@ internal class LaterAction(private val contracts: IntentContractRegistry, privat
         val KINDS = setOf(IntentKind.CLOCK, IntentKind.DEVICE, IntentKind.PEOPLE)
 
         /** They carry the time they are for. */
-        val HAS_OWN_TIME = setOf("set_alarm", "add_reminder", "create_calendar_event")
+        val HAS_OWN_TIME = setOf("set_alarm", "change_alarm", "add_reminder", "create_calendar_event")
         val TAKES_ANY_WORDS = setOf("open_app", "play_media")
         val NAME_SLOTS = setOf("contact", "device")
 

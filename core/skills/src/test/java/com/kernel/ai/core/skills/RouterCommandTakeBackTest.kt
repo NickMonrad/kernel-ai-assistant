@@ -424,7 +424,7 @@ class RouterCommandTakeBackTest {
         )
         // Without a take-back the model may act as before.
         assertTrue(modelMayAct("Cancel my 7am alarm. I'm feeling a bit flat today.") == modelMayActOnDev("Cancel my 7am alarm. I'm feeling a bit flat today."))
-        assertTrue(modelMayAct("Move my alarm to 8."))
+        assertTrue(modelMayAct("Move my meeting to 8."))
     }
 
     private fun modelMayActOnDev(input: String) = (router.routeTurn(input) as? RouteResult.FallThrough)?.let { it.frame == null } == true

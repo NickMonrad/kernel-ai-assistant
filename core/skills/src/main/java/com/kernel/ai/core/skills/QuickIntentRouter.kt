@@ -7102,6 +7102,7 @@ class QuickIntentRouter(
      * command block. A clause routes through here too, so each clause gets the result it would get said alone.
      */
     internal fun routeSingle(input: String): RouteResult =
+        AlarmChange.read(input, clock())?.let { RouteResult.RegexMatch(MatchedIntent(intentName = AlarmChange.INTENT, params = it, source = "regex")) } ?:
         if (TimerWording.isChange(input)) RouteResult.FallThrough(input = input.trim()) else AddressedEmail.read(input)?.let { emailRoute(input, it) } ?:
         // #3347: "set us 17 mine timer" and "a timer for an hour thirty" in the words that the patterns read.
         TimerWording.plain(input)?.let(::routeOne)?.takeIf { intentOf(it)?.intentName == "set_timer" } ?: routeOne(input)
@@ -7281,7 +7282,9 @@ class QuickIntentRouter(
         if (frameBypass()) return null
         val text = RouterLeads.strip(input).text.trim()
         val said = withPurposes(text, RouterClauses.split(text))
-        val parts = said.flatMap { alarmsFor(it) ?: listOf(it) }.takeIf { it.size <= RouteResult.Clauses.MAX_CLAUSES } ?: said
+        val each = said.flatMap { alarmsFor(it) ?: listOf(it) }.takeIf { it.size <= RouteResult.Clauses.MAX_CLAUSES } ?: said
+        val parts = withSwaps(text, each)
+        if (parts.size == 1 && AlarmChange.isSwap(parts[0], clock())) return routeSingle(parts[0])
         if (parts.size <= 1) return routeCommaRequests(text)
         // More than three clauses, or more than three command heads (a bare comma is not a separator, so
         // "turn on the torch, set a timer, stop the music and open the camera" would otherwise lose two commands): the
@@ -7292,7 +7295,7 @@ class QuickIntentRouter(
         // A clause that still holds more than one command head ("turn on the torch, set a timer for 5 minutes and open the
         // camera") would lose a command: the model handles it (coordinator decision, 18 Dec 2026, PR #2730). A negated
         // clause is dropped, so its heads do not count.
-        if (parts.any { !RouterClauses.hasNegation(it) && RouterClauses.headCount(it) > 1 }) {
+        if (parts.any { !RouterClauses.hasNegation(it) && RouterClauses.headCount(it) > 1 && !AlarmChange.isSwap(it, clock()) }) {
             return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
         // A clause with a negation anywhere ("stop, don't cancel the alarm") never runs: it is dropped, never routed.
@@ -7387,6 +7390,27 @@ class QuickIntentRouter(
         // handOff stays null here: the chat hands the fall-through clauses to the model itself (ClauseTurnRunner). Only
         // answerBesideRemember sets it, for words that are in no fall-through clause (#2956).
         return RouteResult.Clauses(input = text, clauses = clauses, handOff = null, skipped = skipped)
+    }
+
+    /** #3199: "cancel my 6am alarm and set one for 8" is one request, so that the old alarm is never given up without the new one. */
+    private fun withSwaps(text: String, parts: List<String>): List<String> {
+        if (parts.size < 2 || !text.contains("alarm", ignoreCase = true)) return parts
+        val kept = mutableListOf<String>()
+        var start = 0
+        var end = 0
+        for (part in parts) {
+            val at = text.indexOf(part, end)
+            if (at < 0) return parts
+            end = at + part.length
+            val both = text.substring(start, end)
+            if (kept.isNotEmpty() && AlarmChange.isSwap(both, clock())) {
+                kept[kept.lastIndex] = both
+            } else {
+                kept += part
+                start = at
+            }
+        }
+        return kept
     }
 
     /** A timer request that only [TimerWording] reads. */
