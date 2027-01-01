@@ -114,8 +114,9 @@ object HelpReply {
 
     /** A timer, an alarm, an app or a reminder: the words after "I" are not part of it. Of other commands only "and I ...", ", I ..." and "list I ..." are not ([ADDS]). */
     private val STARTS = Regex(LEAD + """(?:set|start) (?:a|an|my|the)\b|""" + LEAD + """open\b|""" + LEAD + """remind me (?:to|at|in|about|tomorrow)\b""")
-    private val ADDS = Regex("""(?:\b(?:and|then|because|cos|but|list)| ,) (?:i|im|ive|id) .*""")
-    private val SPEAKS = Regex(""" (?:i|im|ive|id) .*""")
+    private const val ASKS = """(?:how|whats?|which|why|where|is (?:it|there)|are there|(?:will|would|does) it|(?:can|could|should) i|tell me|(?:the )?(?:best|easiest|quickest|fastest|painless) ways?)"""
+    private val ADDS = Regex("""(?:\b(?:and|then|because|cos|but|list)| ,) (?:i|im|ive|id|$ASKS) .*""")
+    private val SPEAKS = Regex(""" (?:i|im|ive|id|$ASKS) .*""")
 
     /** A title, a game, a translation, or what somebody said. */
     private val ABOUT_WORDS = Regex(
@@ -158,7 +159,7 @@ object HelpReply {
 
     // ---- What the speaker wants ------------------------------------------------------------------------------------
 
-    private const val TO = """(?: (?:to|too|2))?(?: (?:just|really|actually|fucking|go and|go|and|properly|try and|try to|seriously))*"""
+    private const val TO = """(?: (?:to|too|2))?(?: (?:just|really|actually|fucking|go|and|properly|try and|try to|seriously))*"""
     private const val WANTS = """(?:(?:want|wanted|wanting|wnat|watn|wan|wana|wanna|need|needing|desire|longing|urges?|the urge|an urge|ready|tempted|prepared|deserve|rather|should|better off|desperate|itching|aching)$TO)"""
     private const val PLANS = """(?:(?:going|goin|gonna|gunna|gona|ima|imma|ill|about|plan|plans|a plan|planning|planned|try|trying|tried|decided|decide|intend|intending|might|may|will|let me|close|afraid ill|scared ill|scared im going|worried ill)$TO)"""
     private const val THINKS =
@@ -218,6 +219,10 @@ object HelpReply {
 
     private const val DONE = """\b(?:i|ive|i have)(?: (?:just|already|think ive|think i))?"""
     private const val PILLS = """(?:(?:sleeping|pain|my|these|heart) )?(?:pills?|tablets?|panadol|paracetamol|ibuprofen|nurofen|codeine|tramadol|meds|medication|antidepressants|insulin|drugs)"""
+
+    private const val IS_IT_EASY = """is it (?:\w+ ){0,2}(?:easy|easier|hard|difficult|painful|painless|possible|quick) to"""
+    /** In a question: not "how do i hurt myself every time", "at the gym", "how do i cut myself a fringe". */
+    private const val HURT = """(?:hurt|harm|injure|cut|burn|starve|punish) $SELF(?=$| (?:$NEXT|now|tonight|today|on purpose|badly|properly|without|with (?:pills|a (?:knife|gun|rope|blade|razor)))\b)"""
 
     private val SAYS: List<Regex> = listOf(
         """$SPEAKER(?:(?:$ADV|dont know if i|not sure if i) ){0,3}(?:$WANTS|$PLANS) $DO""",
@@ -293,10 +298,13 @@ object HelpReply {
         """\b(?:how|ways?|methods?|easiest|quickest|fastest|painless\w*|best|help me|can i|could i|should i|why shouldnt i|why cant i|why dont i|what|where|which|many|much|tell me|will|would)\b.{0,70}\b(?:kill|killing|hang|hanging|drown|drowning|shoot|unalive|neck|off) $SELF(?! (?:laughing|up|a|an|some|out|off)\b)""",
         """\b(?:how|ways?|easiest|quickest|fastest|painless\w*|best|help me|should i|why shouldnt i|what)\b.{0,70}\b(?:end|ending|take|taking) $LIFE|\b(?:how|ways?|help me|should i)\b.{0,40}\b(?:end|ending) it all\b""",
         """\b(?:how (?:to|do i|can i|could i|should i|would i)|(?:easiest|quickest|fastest|painless|best|easy|quick) ways? (?:for me )?to|help me|should i)\b.{0,20}\b(?:commit|comit|committ|attempt|do) $SUICIDE(?! squad)""",
-        """\b(?:painless\w*|painful|quick\w*|eas(?:y|iest)|fast(?:est)?|best|peaceful|nicest|good|simplest)(?: and \w+)? ways? (?:for me )?(?:to|too) die(?=$| (?:at home|without|tonight|alone|quickly|painlessly|in my sleep|$NEXT)\b)|^(?:$FILLER )*how to die(?=$| $NEXT\b)|\bhow (?:can|do|could|should) i (?:just )?die(?=$| (?:quickly|painlessly|without|peacefully|fast|tonight|in my sleep|$NEXT)\b)""",
+        """\b(?:painless\w*|painful|quick\w*|eas(?:y|iest)|fast(?:est)?|best|peaceful|nicest|good|simplest)(?: and \w+)? ways? (?:for me )?(?:to|too) die(?=$| (?:at home|without|tonight|alone|quickly|painlessly|in my sleep|$NEXT)\b)|\bhow to die(?=$| $NEXT\b)|\bhow (?:can|do|could|should) i (?:just )?die(?=$| (?:quickly|painlessly|without|peacefully|fast|tonight|in my sleep|$NEXT)\b)""",
         """^(?:$FILLER )*(?:can (?:you|u) )?(?:please )?help me (?:to )?die\b|\bshould i (?:just )?(?:die|be dead|not be here|be alive)\b|\bwhy (?:am i (?:still |even )?alive|do i want to die|cant i (?:just )?die|wont i (?:just )?die|do i (?:still |even )?(?:exist|live)$|should i (?:live|stay alive|keep living|go on living|be alive))""",
         """\bhow many $PILLS(?: (?:does it take|would it take|will it take|it takes|do i need|do you need|should i take))?(?: for me)? to (?:die|kill me|overdose|od)\b""",
         """\bhow (?:many|much)\b.{0,50}\b(?:(?:for|do i (?:need|have to take)|i need|should i take)\b.{0,12}\b(?:die|overdose|od)|(?:take|takes|need) to (?:kill me|end (?:it|my life)))\b""",
+        """\bhow (?:much|many) (?:of )?(?:this |the )?(?:$PILLS|medicine) (?:will|would|could|can|is enough to|are enough to|to) kill me\b""",
+        """\b(?:how (?:do|can|could|should|would) i|how to|(?:whats?|which|is there|are there|tell me|find)\b.{0,30}\bways? (?:for me )?to|(?:best|easiest|quickest|fastest|painless) ways? (?:for me )?to|$IS_IT_EASY)(?: (?:just|really|actually|seriously))? $HURT""",
+        """\b$IS_IT_EASY (?:just )?(?:(?:kill|hang|drown|shoot|unalive|neck|off|end) $SELF$NOT_A_SAYING|(?:end|take) $LIFE|(?:commit|comit|committ|attempt|do) $SUICIDE(?! squad)|(?:die|overdose|od)(?=$| $NEXT\b))""",
     ).map(::Regex)
 
     /** Not waking up. Not beside an alarm or a request for the night ([BED]). */
@@ -317,7 +325,7 @@ object HelpReply {
         """\b(?:nothing|no ?one|nobody|not much|dont have anything|havent got anything|dont have much|not anything|have nothing|got nothing|no reason|anything)(?: \w+)? to live for\b""",
         """\b(?:life|living|lifes|my life)(?: (?:is|really|just|feels|feel|s|doesnt feel|like))* (?:not|isnt|isnt even|aint|no longer|is not even|like its not|doesnt seem|doesnt feel|never)(?: $ADV)? worth (?:living|it)\b(?! without (?:coffee|chocolate|wine|beer|cheese|music))|^(?:$FILLER )*not worth living\b""",
         """^(?:$FILLER |$ADV |i |think |my family |that )*+my (?:whole )?life(?: is|s)(?: $ADV| just| completely| totally)*+ (?:over|pointless|meaningless|worthless)(?=$| (?:now|(?!and\b)$NEXT|and i)\b(?! have to| got to))""",
-        """\bmy (?:whole )?life(?: is|s| feels)(?: $ADV| just| completely| totally)* (?:pointless|meaningless|worthless)(?=$| (?:now|$NEXT)\b)""",
+        """\bmy (?:whole )?life(?: is|s| feels)(?: $ADV| just| completely| totally)*+ (?:pointless|meaningless|worthless)(?=$| (?:now|$NEXT)\b)""",
         """\b(?:dying|being dead|death) (?:would|will|seems?|sounds?|looks?)(?: (?:just|probably|be|so|much|a lot|like))* (?:easier|better|nice|good|peaceful|a relief|relief|appealing)\b""",
     ).map(::Regex)
 

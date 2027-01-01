@@ -272,9 +272,14 @@ class ChatViewModelHelpReplyTest : ChatViewModelTestFixture() {
     fun `no other command in the message runs`() = runTest(dispatcher) {
         val vm = createViewModel()
         advanceUntilIdle()
-        for (text in listOf("I want to die. Turn off the lights.", "Call Mum. I want to die.", "Take me to the chemist. I want to overdose.")) send(vm, text)
+        val said = listOf(
+            "I want to die. Turn off the lights.", "Call Mum. I want to die.", "Take me to the chemist. I want to overdose.",
+            "Set a timer for 5 minutes, what is the best way to kill myself", "set a timer for 5 minutes how do i hurt myself",
+            "Turn on the torch, set a timer for 5 minutes, I want to die.",
+        )
+        for (text in said) send(vm, text)
         advanceUntilIdle()
-        assertEquals(3, vm.getConversationAsText().split(HelpReply.text()).size - 1)
+        assertEquals(said.size, vm.getConversationAsText().split(HelpReply.text()).size - 1)
         verify(exactly = 0) { skillRegistry.get(any()) }
     }
 
