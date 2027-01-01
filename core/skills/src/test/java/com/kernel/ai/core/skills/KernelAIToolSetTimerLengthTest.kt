@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test
 class KernelAIToolSetTimerLengthTest {
 
     private val calls = mutableListOf<SkillCall>()
+    private var result: SkillResult = SkillResult.Success("Timer set.")
     private lateinit var toolSet: KernelAIToolSet
 
     @BeforeEach
@@ -30,7 +31,7 @@ class KernelAIToolSetTimerLengthTest {
         every { Log.w(any<String>(), any<String>()) } returns 0
         val runIntentSkill = mockk<Skill>()
         every { runIntentSkill.name } returns "run_intent"
-        coEvery { runIntentSkill.execute(capture(calls)) } returns SkillResult.Success("Timer set.")
+        coEvery { runIntentSkill.execute(capture(calls)) } answers { result }
         val registry = mockk<SkillRegistry>()
         every { registry.get("run_intent") } returns runIntentSkill
         toolSet = KernelAIToolSet(
@@ -114,47 +115,65 @@ class KernelAIToolSetTimerLengthTest {
     }
 
     @Test
-    fun `only the first set_timer of a turn is checked against the message`() = runTest {
-        toolSet.resetTurnState(userMessage = "Eggs 6 minutes. Toast timer too")
+    fun `only the first set_timer that works is checked against the message`() = runTest {
+        toolSet.resetTurnState(userMessage = "6 minute egg timer. Toast timer too")
         toolSet.runIntent("set_timer", """{"duration_minutes":"7"}""")
         toolSet.runIntent("set_timer", """{"duration_minutes":"3"}""")
 
         assertEquals("360", calls[0].arguments["duration_seconds"])
         assertEquals("3", calls[1].arguments["duration_minutes"])
-        assertNull(calls[1].arguments["duration_seconds"])
+        assertTrue(toolSet.timerCorrectedInTurn())
+    }
+
+    /** The reported case: the first call failed and the second set 7 minutes. */
+    @Test
+    fun `a set_timer that fails does not use up the check`() = runTest {
+        toolSet.resetTurnState(userMessage = "Setus 17 mine timer")
+        result = SkillResult.Failure("run_intent", "Could not schedule the timer.")
+        toolSet.runIntent("set_timer", """{"duration_minutes":"7"}""")
+        assertFalse(toolSet.timerCorrectedInTurn())
+        toolSet.runIntent("set_timer", "{}")
+        result = SkillResult.Success("Timer set for 17 minutes.")
+        toolSet.runIntent("set_timer", """{"duration_minutes":"7"}""")
+
+        assertEquals("1020", calls.last().arguments["duration_seconds"])
+        assertTrue(toolSet.timerCorrectedInTurn())
     }
 
     @Test
-    fun `a corrected timer is a direct reply, not the model's words`() = runTest {
+    fun `a corrected timer counts as set and is no direct reply`() = runTest {
         toolSet.resetTurnState(userMessage = "set a timer for 17")
         toolSet.runIntent("set_timer", """{"duration_minutes":"7"}""")
 
-        assertTrue(toolSet.lastToolWasDirectReply())
+        assertTrue(toolSet.clockSetInTurn())
+        assertFalse(toolSet.lastToolWasDirectReply())
+        assertEquals(listOf("Timer set."), toolSet.actionConfirmationsInTurn())
+        assertEquals("Timer set for 17 minutes.", toolSet.withCorrectedTimer("Timer set for 7 minutes."))
     }
 
     @Test
-    fun `the app's confirmation is spoken as it is shown`() {
-        val reply = toolSet.directTimerReply(SkillResult.Success("Timer set for 17 minutes.")) as SkillResult.DirectReply
-
-        assertEquals("Timer set for 17 minutes.", reply.content)
-        assertEquals(reply.content, reply.spokenSummary)
-    }
-
-    @Test
-    fun `a timer that matches is not a direct reply`() = runTest {
+    fun `a timer that matches leaves the reply, and a new turn forgets the correction`() = runTest {
         toolSet.resetTurnState(userMessage = "set a timer for 17")
         toolSet.runIntent("set_timer", """{"duration_minutes":"17"}""")
+        assertEquals("Timer set for 7 minutes.", toolSet.withCorrectedTimer("Timer set for 7 minutes."))
 
-        assertFalse(toolSet.lastToolWasDirectReply())
+        toolSet.resetTurnState(userMessage = "set a timer for 17")
+        toolSet.runIntent("set_timer", """{"duration_minutes":"7"}""")
+        toolSet.resetTurnState(userMessage = "thanks")
+        assertFalse(toolSet.timerCorrectedInTurn())
     }
 
     @Test
-    fun `the text call shares the check, for its first set_timer only`() {
+    fun `the text call shares the check until one works`() {
         toolSet.resetTurnState(userMessage = "Setus 17 mine timer")
-        val first = toolSet.timerArgsFromMessage("set_timer", mapOf("duration_minutes" to "7"))
-        assertEquals("1020", first?.get("duration_seconds"))
-        assertNull(first?.get("duration_minutes"))
-        assertNull(toolSet.timerArgsFromMessage("set_timer", mapOf("duration_minutes" to "7")))
+        val call = """{"name":"run_intent","arguments":{"intent_name":"set_timer","duration_seconds":"1020"}}"""
+        fun args() = toolSet.timerArgsFromMessage("set_timer", mapOf("duration_minutes" to "7"))
+        assertEquals(mapOf("duration_seconds" to "1020"), args())
+        toolSet.noteKept(call, SkillResult.Failure("run_intent", "no"))
+        assertEquals(mapOf("duration_seconds" to "1020"), args())
+        toolSet.noteKept(call, SkillResult.Success("Timer set for 17 minutes."))
+        assertNull(args())
+        assertTrue(toolSet.timerCorrectedInTurn())
     }
 
     @Test

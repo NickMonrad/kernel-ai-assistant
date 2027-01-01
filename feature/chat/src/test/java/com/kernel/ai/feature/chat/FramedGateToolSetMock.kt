@@ -18,7 +18,6 @@ internal fun mockFramedGateToolSet(): KernelAIToolSet =
         every { it.terminalToolCapabilityRequiredInCurrentAttempt() } returns null
         every { it.terminalToolUserFailureInCurrentAttempt() } returns null
         every { it.gateRefusalsInTurn() } returns emptySet()
-        // #3347: the real toolset corrects no timer length here, and hands a result back unchanged. A relaxed mock would invent both.
+        // #3347: the real toolset corrects no timer length here. A relaxed mock would invent one.
         every { it.timerArgsFromMessage(any(), any()) } returns null
-        every { it.directTimerReply(any()) } answers { firstArg() }
     }

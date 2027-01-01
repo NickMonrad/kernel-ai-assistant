@@ -2483,7 +2483,15 @@ class ChatViewModel @Inject constructor(
      *
      * #3187: the line about a call is first, and in a danger it is always there.
      */
-    private fun finalReplyText(reply: String, isModelText: Boolean = true): String = callClaims.first(withCodeLine(reply, isModelText))
+    private fun finalReplyText(reply: String, isModelText: Boolean = true): String = callClaims.first(withRealTimer(withCodeLine(reply, isModelText)))
+
+    /** #3347: after the app corrected a timer's length, shown and spoken text gives the real one. The engine still holds the model's, so the history is replayed. */
+    private fun withRealTimer(reply: String): String =
+        if (!kernelAIToolSet.timerCorrectedInTurn()) reply else kernelAIToolSet.withCorrectedTimer(reply).also { if (it != reply) requestHistoryReplay("timerLength") }
+
+    /** The same while the reply streams: whole sentences, so no wrong length is seen while it is written. */
+    private fun timerOnScreen(shown: String): String =
+        if (!kernelAIToolSet.timerCorrectedInTurn()) shown else RefusedCallReply.wholeSentences(shown).let { if (it.isBlank()) "" else kernelAIToolSet.withCorrectedTimer(it) }
 
     /** #3162: the app's line stands before the reply to a message that tells an unasked code, so nothing depends on finding a false claim. */
     private fun withCodeLine(text: String, isModelText: Boolean): String {
@@ -6852,7 +6860,7 @@ class ChatViewModel @Inject constructor(
                             val checkedStream = callClaims.onScreen(streamedClaims.shown(withoutStreamedLeaks(streamed)))
                             if (!handoffAckMayBePlaying) voicePresynthesis.onStreamedText(
                                 text = checkedStream + callClaims.voiceEnd,
-                                eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn && !clockAskedAndNotSet(text) && !kernelAIToolSet.codeRefusedInTurn() &&
+                                eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn && !clockAskedAndNotSet(text) && !kernelAIToolSet.timerLengthPendingInTurn() && !kernelAIToolSet.codeRefusedInTurn() &&
                                     // The calendar line can come before the first sentence, which would then be heard twice (#3178).
                                     !kernelAIToolSet.calendarOfferedNotMade(),
                                 toolCalled = toolTouchedReply() && !onlyRefusedInDanger(),
@@ -6892,7 +6900,7 @@ class ChatViewModel @Inject constructor(
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId && !holdsBack) {
-                                        msg.copy(content = callClaims.first(showStreamed))
+                                        msg.copy(content = callClaims.first(timerOnScreen(showStreamed)))
                                     } else msg
                                 }
                             }
@@ -8057,18 +8065,18 @@ class ChatViewModel @Inject constructor(
 
     /**
      * #3347: a text run_intent call for set_timer runs for the length of the user's message, as the tool call does ([KernelAIToolSet.timerArgsFromMessage]).
-     * Returns the call as it runs, and whether its length was corrected.
+     * Returns the call as it runs.
      */
-    private fun textCallWithTimerLength(json: String): Pair<String, Boolean> {
-        val root = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return json to false
-        val arguments = root.optJSONObject("arguments") ?: return json to false
+    private fun textCallWithTimerLength(json: String): String {
+        val root = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return json
+        val arguments = root.optJSONObject("arguments") ?: return json
         val intentName = KernelAIToolSet.resolveRunIntentName(arguments.optString("intent_name").trim())
         val given = arguments.keys().asSequence().filter { !arguments.isNull(it) }.associateWith { arguments.optString(it) }
-        val corrected = kernelAIToolSet.timerArgsFromMessage(intentName, given) ?: return json to false
+        val corrected = kernelAIToolSet.timerArgsFromMessage(intentName, given) ?: return json
         arguments.remove("duration_minutes")
         arguments.remove("duration_hours")
         arguments.put("duration_seconds", corrected.getValue("duration_seconds"))
-        return root.toString() to true
+        return root.toString()
     }
 
     private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?, memorySourceIds: List<String>): Pair<ToolCallInfo, String>? {
@@ -8077,7 +8085,7 @@ class ChatViewModel @Inject constructor(
         val original = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
         // #3347: the same timer check as the tool call, before the clock gate, so the gate and the skill see the message's length.
-        val (extracted, timerCorrected) = textCallWithTimerLength(original)
+        val extracted = textCallWithTimerLength(original)
         // #3053: the text tool call goes through the same calendar gate as the tool call. A refusal never reaches the skill.
         // A message that only asks to forget is gated first, as for a tool call: no question about an alarm or an event (#3179).
         val isForgetRefused = framedTurnGate?.onlyForgets == true && ToolCallExtractor.intentName(extracted)?.let { framedTurnGate.refusalForIntent(KernelAIToolSet.resolveRunIntentName(it)) } != null
@@ -8098,7 +8106,6 @@ class ChatViewModel @Inject constructor(
         }
         if (!isForgetRefused && clockTextCallStopped(extracted)) return null
         val result = skillExecutor.execute(extracted, framedTurnGate, memorySourceIds, conversationId)
-            .let { if (timerCorrected) kernelAIToolSet.directTimerReply(it) else it }
         kernelAIToolSet.noteKept(extracted, result)
         // This save was carried out, or its refusal is told.
         if ("save_memory" in extracted) saveDropped = false

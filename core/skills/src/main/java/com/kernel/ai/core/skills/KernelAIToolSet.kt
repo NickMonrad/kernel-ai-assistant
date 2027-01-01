@@ -668,7 +668,8 @@ class KernelAIToolSet @Inject constructor(
         turnCalendarRefused = false
         turnCalendarCreated = false
         turnClockStopped = false
-        turnSetTimerCalls = 0
+        timerSetThisTurn = false
+        turnTimerFix = null
         turnClockQuestion = ""
         turnHeldClock = null
         turnRefusedCancel = null
@@ -799,6 +800,7 @@ class KernelAIToolSet @Inject constructor(
     fun noteKept(skillName: String, args: Map<String, String>, result: SkillResult) {
         val isDone = result is SkillResult.Success || (result is SkillResult.DirectReply && !result.content.endsWith("?"))
         if (isDone && resolveRunIntentName(args["intent_name"] ?: skillName) == "create_calendar_event") turnCalendarCreated = true
+        if (result is SkillResult.Success && resolveRunIntentName(args["intent_name"].orEmpty()) == "set_timer") timerSetThisTurn = true
         when {
             skillName == "save_memory" -> (result as? SkillResult.Success)?.let { codesKeptThisTurn += UnaskedSecrets.keptIn(it.savedText ?: it.content, codesToldThisTurn) }
             // A question back ("Which list?") kept nothing.
@@ -1426,37 +1428,42 @@ class KernelAIToolSet @Inject constructor(
             )
             return toolResult
         }
-        val result = executeSkill("run_intent", args, diagnosticOrder, timerReply = timerArgs != null)
+        val result = executeSkill("run_intent", args, diagnosticOrder)
         lastToolResult = userResultOf(result)
         captureTerminalResult("run_intent")
         return result
     }
 
-    // #3347: how many set_timer calls this turn has made. Only the first is checked against the message.
-    private var turnSetTimerCalls = 0
+    /** #3347: a set_timer worked in this turn. Only the first one that works is checked against the message. */
+    private var timerSetThisTurn = false
+
+    /** #3347: the length in seconds of the model's last checked set_timer call and the user's own, when they differ. */
+    private var turnTimerFix: Pair<Long, Long>? = null
 
     /**
      * #3347: the arguments that a set_timer call runs with, shared by the tool call ([runIntent]) and the text tool call (ChatViewModel).
-     * The length of the user's message replaces the model's when the two differ. Null when the call stays as the model made it: not a
-     * set_timer, not the first set_timer of the turn, no clear length in the message, or the same length. Counts every set_timer call.
+     * The length of the user's message replaces the model's when the two differ. Null when the call stays as the model made it.
      */
     fun timerArgsFromMessage(intentName: String?, args: Map<String, String>): Map<String, String>? {
-        if (intentName != "set_timer") return null
-        turnSetTimerCalls++
-        if (turnSetTimerCalls > 1) return null
-        val said = ClockRequest.timerLengthInMessage(turnUserMessage) ?: return null
+        if (intentName != "set_timer" || timerSetThisTurn) return null
+        turnTimerFix = null
+        val said = ClockRequest.timerLengthInMessage(turnUserMessage, turnPreviousAssistantReply) ?: return null
         val modelled = runIntentArguments(intentName, args)["duration_seconds"]?.trim()?.toLongOrNull()
         if (modelled == null || modelled <= 0 || modelled == said) return null
+        turnTimerFix = modelled to said
         Log.i(TAG, "ToolSet: set_timer length taken from the message, the model's call differed")
         return (args - "duration_minutes" - "duration_hours") + ("duration_seconds" to said.toString())
     }
 
-    /** #3347: a corrected set_timer result is the app's own confirmation, shown and spoken as it is, not the model's words. */
-    fun directTimerReply(result: SkillResult): SkillResult = if (result is SkillResult.Success) {
-        SkillResult.DirectReply(content = result.content, presentation = result.presentation, spokenSummary = result.spokenSummary ?: result.content)
-    } else {
-        result
-    }
+    /** #3347: the message gives a timer's length and none is set yet, so what the model says of it may be wrong and isn't spoken early. */
+    fun timerLengthPendingInTurn(): Boolean = !timerSetThisTurn && ClockRequest.timerLengthInMessage(turnUserMessage, turnPreviousAssistantReply) != null
+
+    /** #3347: a timer runs in this turn with the user's length, not the model's. */
+    fun timerCorrectedInTurn(): Boolean = timerSetThisTurn && turnTimerFix != null
+
+    /** #3347: [reply] with the length that the corrected timer really has. The same text when no timer was corrected. */
+    fun withCorrectedTimer(reply: String): String =
+        turnTimerFix?.takeIf { timerSetThisTurn }?.let { (wrong, right) -> ClockRequest.withTimerLength(reply, wrong, right) } ?: reply
 
     /**
      * #3053: the calendar gate, shared by the tool call ([runIntent]) and the text tool call (ChatViewModel). True when a
@@ -1786,7 +1793,6 @@ class KernelAIToolSet @Inject constructor(
         diagnosticOrder: Int?,
         maxToolResultTokens: Int? = null,
         alreadyChecked: Boolean = false,
-        timerReply: Boolean = false,
     ): Map<String, String> {
         if (isSafeModelTestActive() && !isAllowedSafeModelTestDispatch(skillName, args)) {
             JandalEvents.record("skill", skillName, "route" to IntentRoute.LLM_TOOL, "success" to false, "outcome" to IntentOutcome.FAILURE)
@@ -1834,7 +1840,7 @@ class KernelAIToolSet @Inject constructor(
         // Set before the call, so that it stays set when the skill throws.
         if (skillName == "run_intent") runIntentMayHaveRunThisTurn = true
         return try {
-            val result = runBlocking { SkillOutcomeEvents.execute(skill, call) }.let { if (timerReply) directTimerReply(it) else it }
+            val result = runBlocking { SkillOutcomeEvents.execute(skill, call) }
             if (result is SkillResult.Failure || result is SkillResult.ParseError || result is SkillResult.UnknownSkill) runIntentMayHaveRunThisTurn = hadRun
             lastToolCapability = (result as? SkillResult.CapabilityRequired)?.capabilityKey
             lastToolUserFailure = (result as? SkillResult.Failure)?.takeUnless { it.fallThroughToModel }?.error?.takeIf { it.isNotBlank() }
