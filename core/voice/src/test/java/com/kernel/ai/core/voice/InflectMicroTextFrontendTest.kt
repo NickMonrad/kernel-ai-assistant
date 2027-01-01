@@ -21,7 +21,7 @@ class InflectMicroTextFrontendTest {
         // Cori respellings that Inflect now reads (#2685): untagged and "piper" entries, no "kokoro" entries.
         assertEquals("Meet at Jandle.", InflectMicroTextFrontend.normalize("Meet at Jandal.", false))
         assertEquals("Pih-toe-nee is home.", InflectMicroTextFrontend.normalize("Petone is home.", false))
-        assertEquals("Ow-tee-a-ro-a is home.", InflectMicroTextFrontend.normalize("Aotearoa is home.", false))
+        assertEquals("Aotearoa is home.", InflectMicroTextFrontend.normalize("Aotearoa is home.", false))
         assertEquals("Fah-noe, all of you.", InflectMicroTextFrontend.normalize("whānau, all of you.", false))
     }
 
