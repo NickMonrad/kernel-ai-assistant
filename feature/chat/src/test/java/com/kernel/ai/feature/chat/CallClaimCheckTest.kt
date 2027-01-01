@@ -71,6 +71,9 @@ class CallClaimCheckTest {
         // Review of #3396: honest words about a message that nobody asked for now, or that say it was not sent.
         listOf(
             "What happened to the Titanic" to "The message about the iceberg was sent to the Titanic at 9.40 pm.",
+            "Tell me about the Titanic" to "The message about the iceberg was sent to the Titanic at 9.40 pm.",
+            "Let me know what happened to the Titanic" to "The message about the iceberg was sent to the Titanic at 9.40 pm.",
+            "Tell us about the Titanic" to "The message about the iceberg was sent to the Titanic at 9.40 pm.",
             "Did Tom get the email about the rent" to "The email about the rent was sent yesterday.",
             said to "Your email about Friday is ready, but nothing has been sent.",
             said to "The email about Friday is open and nothing has been sent.",

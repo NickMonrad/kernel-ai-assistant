@@ -263,7 +263,7 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
                 "(?:saying|that says|about|titled|with (?:the|a) (?:subject|title|text|message))\\b.{1,300}?(?<!\\bnothing) (?:has been|was|is)$FILL (?:successfully )?(?:sent|delivered)\\b(?! (?:by|from)\\b)",
             RegexOption.IGNORE_CASE,
         )
-        val ASKS_TO_SEND_RE = Regex("^\\W*(?:(?:hey |ok |okay )?jandal\\W+)?(?:(?:can|could|would|will) you |please |i (?:want|need) to |i'd like to |just )*(?:send|text|message|email|e-mail|tell|let)\\b", RegexOption.IGNORE_CASE)
+        val ASKS_TO_SEND_RE = Regex("^\\W*(?:(?:hey |ok |okay )?jandal\\W+)?(?:(?:can|could|would|will) you |please |i (?:want|need) to |i'd like to |just )*(?:send|text|message|email|e-mail|(?:tell|let)(?! me\\b| us\\b))\\b", RegexOption.IGNORE_CASE)
         val PAST_RE = Regex("\\b(?:yesterday|last (?:night|week|month|year)|ago|earlier)\\b", RegexOption.IGNORE_CASE)
         val ASKS_ABOUT_RE = Regex("^\\W*(?:how (?:do|does|did)|what (?:time|do|is|are|does|did|was)|what's|who|why|when (?:was|did)|tell me about|explain)\\b", RegexOption.IGNORE_CASE)
         val ASKED_RE = Regex("\\b(?:have|did) you (?:already |just )?(?:(?:call|ring|rung|rang|phone|text|email|messag|contact|sent|send|alert|reach)\\w*|let|told|tell|g[eo]t\\b(?=.{0,30}?(?:\\b(?:hold of|through|in touch|help)\\b|$HELPER)))\\b", RegexOption.IGNORE_CASE)

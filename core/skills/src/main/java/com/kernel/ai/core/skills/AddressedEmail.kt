@@ -61,18 +61,20 @@ internal object AddressedEmail {
         val end = BODY_MARK_RE.findAll(words).firstOrNull { it.range.first > 0 && !isInSubject(words.substring(0, it.range.first), it.value, isNamed) }
         val subject = words.substring(0, end?.range?.first ?: words.length)
         // "About dinner and text Sam saying I'm late", "… and ask them to call me": the second request is no part of the subject.
-        if (RouterClauses.holdsRequest(subject) || ASKS_MORE_RE.containsMatchIn(subject)) return null
+        if (holdsRequest(subject) || ASKS_MORE_RE.containsMatchIn(subject)) return null
         // "About lunch" on its own has its pattern already.
         if (end == null && !isNamed) return null
         return draft(contact, subject, end?.let { words.substring(it.range.last + 1) })
     }
+
+    private fun holdsRequest(subject: String): Boolean = RouterClauses.holdsRequest(subject) || MORE_HEAD_RE.containsMatchIn(subject)
 
     private fun bodyFirst(contact: String, said: String): Reading? {
         val last = said.takeLast(LAST_CHARS)
         val tail = SUBJECT_TAIL_RE.findAll(last).lastOrNull { it.range.first > 0 && !GOVERNS_WITH_RE.containsMatchIn(last.substring(0, it.range.first).trimEnd()) }
         val subject = tail?.let { last.substring(it.range.last + 1).trim() }?.takeIf { it.split(SPACES_RE).size <= MAX_SUBJECT_WORDS }
             ?: return draft(contact, null, said)
-        if (RouterClauses.holdsRequest(subject)) return null
+        if (holdsRequest(subject)) return null
         return draft(contact, subject, said.dropLast(last.length - tail.range.first).trimEnd().trimEnd(','))
     }
 
@@ -166,6 +168,10 @@ internal object AddressedEmail {
     private val BODY_START_RE = Regex("^[\\s,;]+(?:$TEXT_MARK|$THAT)", RegexOption.IGNORE_CASE)
     private val COLON_RE = Regex("^\\s*:\\s*(?=\\S)")
 
+    /** Heads of a second request that [RouterClauses] doesn't split at. */
+    private val MORE_HEAD_RE = Regex(
+        "(?:[.?!;,]\\s+|\\b(?:and|then)\\s+)(?:(?:take|leave)\\s+a\\s+note|reply\\s+to|whatsapp)\\b|\\bplus\\s+text\\s", RegexOption.IGNORE_CASE,
+    )
     private val ASKS_MORE_RE = Regex("\\band\\s+(?:ask|tell|let|say)\\b", RegexOption.IGNORE_CASE)
 
     /** "… saying hello with the subject Test". In "the subject you picked" and "help with the subject maths" it is part of the text. */

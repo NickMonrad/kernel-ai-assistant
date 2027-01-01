@@ -172,8 +172,13 @@ class AddressedEmailTest {
         listOf(
             "Email Hana about dinner and text Sam saying I'm late", "Email demo@example.com about dinner, text Sam saying I'm late",
             "Email Hana and text Sam about dinner saying hi", "Email Hana and Sam about dinner saying hi", "Email demo@example.com saying hello with the subject dinner and text Sam saying hi",
-        ).forEach { assertNull(email(it), it) }
+            "Email demo@example.com about dinner and take a note saying buy wine", "Email demo@example.com about dinner and leave a note saying buy wine",
+            "Email demo@example.com about dinner and reply to Sam saying hi", "Email demo@example.com about dinner and whatsapp Sam saying hi",
+            "Email demo@example.com about dinner plus text Sam saying hi",
+        ).forEach { assertNull(AddressedEmail.read(it), it) }
         check(
+            "Email demo@example.com about dinner plus drinks saying see you at 7" to "demo@example.com | dinner plus drinks | see you at 7",
+            "Email demo@example.com about the lease and a reply to Sam saying it's fine" to "demo@example.com | the lease and a reply to Sam | it's fine",
             "Email demo@example.com about rent and bills saying they are due" to "demo@example.com | rent and bills | they are due",
             "Email demo@example.com with the subject dinner and drinks and tell them I'll be late" to "demo@example.com | dinner and drinks | I'll be late",
             "Email Hana about dinner and drinks saying see you at 7" to "Hana | dinner and drinks | see you at 7",

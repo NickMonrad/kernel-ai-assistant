@@ -42,7 +42,7 @@ class AddressedEmailDeviceTest {
         listOf(
             "Email demo@example.com and ask them to call me", "Email demo@example.com and tell them about the party", "email sam at 9.30 saying hello",
             "Remember Sam's email is demo@example.com", "Remind me to email demo@example.com saying hello", "Email me the notes",
-            "Email demo@example.com about dinner and text Sam saying I'm late", "Email demo@example.com about what people are saying online", "Email him about the rent saying it's late",
+            "Email demo@example.com about dinner and text Sam saying I'm late", "Email demo@example.com about what people are saying online", "Email demo@example.com about dinner and take a note saying buy wine", "Email him about the rent saying it's late",
         ).forEach { assertNull(it, read(it)) }
         assertEquals(listOf(true, true, false, false), listOf("demo@example.com", "demo@example.com, test@example.com", "demo@example.com I'm late", "demo").map(AddressedEmail::isCleanAddress))
     }
