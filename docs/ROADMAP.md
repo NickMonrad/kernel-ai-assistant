@@ -115,6 +115,7 @@ The rest of the build:
 
 > “My lists and reminders just work.”
 
+- Backups that run by themselves, and backups to your own Nextcloud ([#3382](https://github.com/NickMonrad/kernel-ai-assistant/issues/3382)).
 - Repeating reminders ([#2924](https://github.com/NickMonrad/kernel-ai-assistant/issues/2924)).
 - Open a list straight from an answer ([#1776](https://github.com/NickMonrad/kernel-ai-assistant/issues/1776)) or from its reminder ([#1004](https://github.com/NickMonrad/kernel-ai-assistant/issues/1004)).
 - Move items to another list ([#2732](https://github.com/NickMonrad/kernel-ai-assistant/issues/2732)), and add items in a smaller panel ([#1648](https://github.com/NickMonrad/kernel-ai-assistant/issues/1648)).
@@ -123,7 +124,7 @@ The rest of the build:
 - A ringing timer can always be stopped ([#2300](https://github.com/NickMonrad/kernel-ai-assistant/issues/2300)), and reminders stay right when the clock or time zone changes ([#3038](https://github.com/NickMonrad/kernel-ai-assistant/issues/3038)).
 - **Under the hood:** alarms and timers that vibrate ([#2866](https://github.com/NickMonrad/kernel-ai-assistant/issues/2866)), daylight saving ([#2995](https://github.com/NickMonrad/kernel-ai-assistant/issues/2995)), adding the same item twice ([#2915](https://github.com/NickMonrad/kernel-ai-assistant/issues/2915)), and a YouTube Music design with no build work yet ([#596](https://github.com/NickMonrad/kernel-ai-assistant/issues/596)).
 
-**Depends on:** nothing.
+**Depends on:** the backup in Build 17, for the scheduled and Nextcloud backups.
 
 ## Build 21 — easier to use, with more Kiwi in it
 
