@@ -49,8 +49,16 @@ internal object TimerWording {
     )
     private const val NEW_NUMBER = 8
 
+    /** "Extend my 10 minute timer by 5 minutes", "add 5 minutes to my 10 minute timer". */
+    private val MORE_OR_LESS = Regex(
+        "^(?:(?:$HEAD|change|move|adjust|extend|increase|reduce|shorten|lengthen) )?(?:(?:$ARTICLE)|that |this )?(?:$LENGTH )?${KIND}timer by (?:about )?(?:$LENGTH|$NUMBER)$|" +
+            "^add (?:another )?$LENGTH (?:on )?to (?:(?:$ARTICLE)|that |this )?(?:$LENGTH )?${KIND}timer$",
+        RegexOption.IGNORE_CASE,
+    )
+
     /** True when [clause] gives a timer that has a length another one. The app can't change a running timer, so the model answers. */
-    fun isChange(clause: String): Boolean = clause.length <= MAX_CHARS && clause.contains("timer", ignoreCase = true) && CHANGE.matches(words(clause))
+    fun isChange(clause: String): Boolean = clause.length <= MAX_CHARS && clause.contains("timer", ignoreCase = true) &&
+        words(clause).let { CHANGE.matches(it) || MORE_OR_LESS.matches(it) }
 
     /** The new length of a change request, in seconds, or null when [clause] is none or the length is not clear. */
     fun newLengthOf(clause: String): Long? {

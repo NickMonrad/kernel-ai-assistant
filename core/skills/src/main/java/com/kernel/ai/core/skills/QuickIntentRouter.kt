@@ -7388,7 +7388,7 @@ class QuickIntentRouter(
     private val KEEPS_ITS_COMMAS = setOf("save_memory", "create_note", "forget_memory")
 
     /**
-     * #3368: "set a timer for 5 minutes, turn on the torch" does both, in the order said, and a request that needs an answer comes last. A call, a text or an email is not started on a comma
+     * #3368: "set a timer for 5 minutes, turn on the torch" does both, in the order said. A request that needs an answer or opens an app comes last. A call, a text or an email is not started on a comma
      * alone ("set an alarm for 6am, call mum" can name the alarm): the reply says that it was not done. Null when a part is not a complete
      * request, so the message routes as one request, as before.
      */
@@ -7409,11 +7409,19 @@ class QuickIntentRouter(
         if (results.indices.any { i -> results[i] is RouteResult.NeedsSlot && (intents[i]?.intentName == "add_reminder" || known.count { it.intentName == intents[i]?.intentName } > 1) }) return null
         // "Remove oat biscuits from my grocery list, turn on the torch" removed them before, so it still does.
         val before by lazy { intentOf(routeOne(text))?.intentName }
+        // "What's the weather like, is it going to rain" is one weather answer.
+        val repeats = parts.indices.filter { i ->
+            intents[i]?.intentName == "get_weather" && (0 until i).any { intents[it]?.intentName == "get_weather" && intents[it]!!.params.entries.containsAll(intents[i]!!.params.entries) }
+        }.toSet()
         val (asks, complete) = parts.indices.filter { i -> intents[i]?.let { riskOf(it.intentName) != IntentRiskLevel.HIGH || it.intentName == before } == true }
             .partition { results[it] is RouteResult.NeedsSlot }
-        // A question to the user stops the run, so the complete requests go first and one question is asked last.
-        val run = complete.take(RouteResult.Clauses.MAX_CLAUSES).let { if (it.size < RouteResult.Clauses.MAX_CLAUSES) it + asks.take(1) else it }
-        val held = parts.indices - run.toSet()
+        // A question to the user stops the run, and so does an app or a panel that opens ([AppLaunchIntents]). So the requests inside Jandal go
+        // first, and one of the two comes last: the question, or else the app, and then the one that opened before.
+        val (apps, inside) = complete.filter { it !in repeats }.partition { intents[it]?.intentName in AppLaunchIntents.LEAVES_APP }
+        val last = asks.firstOrNull() ?: apps.firstOrNull { intents[it]?.intentName == before } ?: apps.firstOrNull()
+        val run = (inside.take(RouteResult.Clauses.MAX_CLAUSES) + listOfNotNull(last)).take(RouteResult.Clauses.MAX_CLAUSES)
+        val held = parts.indices - run.toSet() - repeats
+        if (run.size == 1 && held.isEmpty()) return null
         if (run.isEmpty()) return null
         return RouteResult.Clauses(
             input = text,

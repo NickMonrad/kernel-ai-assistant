@@ -16,7 +16,7 @@ class TimerWordingDeviceTest {
         val expected = mapOf(
             "Setus 17 mine timer" to "set a 1020 second timer", "chuck on a ten minute timer" to "set a 600 second timer",
             "let\u2019s do a five minute timer" to "set a 300 second timer", "set a timer for an hour thirty" to "set a timer for 5400 seconds",
-            "set a timer for 1h30m" to "set a timer for 5400 seconds", "set a timer for one thirty" to "set a timer", "set my ten minute timer to 15" to null, "that timer is mine" to null,
+            "set a timer for 1h30m" to "set a timer for 5400 seconds", "set a timer for one thirty" to "set a timer", "set my ten minute timer to 15" to null, "extend my 10 minute timer by 5 minutes" to null, "that timer is mine" to null,
         )
         assertEquals(expected, expected.keys.associateWith(TimerWording::plain))
         assertEquals(1200L, TimerWording.secondsOf("twenty"))

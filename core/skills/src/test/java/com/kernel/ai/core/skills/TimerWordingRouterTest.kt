@@ -131,6 +131,25 @@ class TimerWordingRouterTest {
         assertEquals(seconds, ClockRequest.timerLengthInMessage(phrase), "the model's call")
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "extend my 10 minute timer by 5 minutes", "extend my ten minute timer by five minutes", "extend my 10 minute timer by 5",
+            "shorten the 10 minute timer by 2 minutes", "add 5 minutes to my 10 minute timer",
+        ],
+    )
+    fun `more time on a timer starts no new one`(phrase: String) {
+        assertEquals("model", outcome(phrase))
+        assertEquals(null, ClockRequest.timerLengthInMessage(phrase))
+    }
+
+    @Test
+    fun `one weather question with a comma gives one answer`() {
+        assertEquals("get_weather", outcome("what's the weather like, is it going to rain"))
+        assertEquals("get_weather", outcome("what's the weather tomorrow, is it going to rain"))
+        assertEquals("get_weather + set_timer 300", outcome("what's the weather like, is it going to rain, set a timer for 5 minutes"))
+    }
+
     @Test
     fun `a new length in a joined request never sets the old one`() =
         listOf("turn on the torch and set my ten minute timer to fifteen minutes", "turn on the torch, set my 10 minute timer to 15 minutes")

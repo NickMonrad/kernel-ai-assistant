@@ -82,6 +82,42 @@ class ClauseTurnRunnerTest {
         assertNull(report.handOff)
     }
 
+    /** What the chat does with a message that the real router cut at its commas: an app or a panel that opens, and a question, stop the run. */
+    private suspend fun commaTurn(message: String): String {
+        val clauses = com.kernel.ai.core.skills.QuickIntentRouter().route(message) as RouteResult.Clauses
+        val done = mutableListOf<String>()
+        val report = ClauseTurnRunner().run(message, clauses, { result ->
+            when (result) {
+                is RouteResult.NeedsSlot -> ClauseOutcome.AskSlot(PendingSlotRequest(result.intent.intentName, result.intent.params, result.missingSlot))
+                    .also { done += "ask ${result.missingSlot.name}" }
+                is RouteResult.RegexMatch -> result.intent.intentName.let { name ->
+                    done += name
+                    if (name in com.kernel.ai.core.skills.AppLaunchIntents.LEAVES_APP) ClauseOutcome.LeftApp(name, "", "{}") else done(name)
+                }
+                else -> error("$result")
+            }
+        })!!
+        assertEquals(emptyList<String>(), report.notRun, message)
+        return (done + clauses.skipped).joinToString(" + ")
+    }
+
+    @Test
+    fun `requests joined by a comma all run or are named, whatever stops the run (#3368)`() = runTest {
+        fun named(part: String) = "I haven't done the rest yet: $part. Ask me again."
+        val expected = mapOf(
+            "turn on aeroplane mode, set an alarm for 6am" to "set_alarm + toggle_airplane_mode",
+            "set an alarm for 6am, turn on aeroplane mode" to "set_alarm + toggle_airplane_mode",
+            "turn off the wifi, set a timer for 10 minutes, turn on the torch" to "set_timer + toggle_flashlight_on + toggle_wifi",
+            "set an alarm for 7, play some jazz" to "ask time_of_day + ${named("play some jazz")}",
+            "set an alarm for 7, navigate home" to "ask time_of_day + ${named("navigate home")}",
+            "turn on the torch, set a timer, turn off the wifi" to "toggle_flashlight_on + ask duration_seconds + ${named("turn off the wifi")}",
+            "open the camera, play some jazz" to "open_app + ${named("play some jazz")}",
+            "set a timer, turn on the torch" to "toggle_flashlight_on + ask duration_seconds",
+            "call mum, call dad" to "make_call + ${named("call dad")}",
+        )
+        assertEquals(expected, expected.keys.associateWith { commaTurn(it) })
+    }
+
     @Test
     fun `a slot stops the run, the later clauses are not run and are named`() = runTest {
         val exec = FakeExecutor(
