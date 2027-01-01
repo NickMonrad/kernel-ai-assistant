@@ -314,6 +314,7 @@ class ActionsViewModel @Inject constructor(
         val isDone: Boolean = false,
         /** #2980: the question a close contact match asks. It opens in the sheet; no history row is written for it. */
         val slotQuestion: PendingSlotRequest? = null,
+        val needsPhonePermission: Boolean = false,
     )
 
     /**
@@ -2007,6 +2008,7 @@ class ActionsViewModel @Inject constructor(
                             holdPassedOn = primeInPlaceSlotIfNeeded(normalizedQuery, routeResult.intent, inputMode, holdSeq)
                                 ?: executeRoutedIntent(
                                     normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_REGEX, holdSeq, emergencyNote,
+                                    spokenIfNoCall = if (wantsHelpReply) helpReplySpeech(HelpReply.text()) else null,
                                 )
                         }
                     }
@@ -2855,6 +2857,7 @@ class ActionsViewModel @Inject constructor(
                 // A memory save answers directly only to ask a question (#2956).
                 isDone = skillResult is SkillResult.Success || skillResult is SkillResult.DirectReply && intentName != FramedTurnGate.SAVE_MEMORY_SKILL,
                 slotQuestion = (skillResult as? SkillResult.SlotQuestion)?.request,
+                needsPhonePermission = shouldRequestPhonePermission(skillResult),
             )
         } else {
             Log.w(TAG, "ActionsViewModel: intent '$intentName' has no registered skill")
@@ -2924,6 +2927,8 @@ class ActionsViewModel @Inject constructor(
         route: IntentRoute,
         holdSeq: Int,
         note: String? = null,
+        /** Spoken after the result when the call can't start without the phone permission (#3198). */
+        spokenIfNoCall: String? = null,
     ): Boolean {
         // #2230: an offer left by another surface (chat) is not this command's question; drop it before running.
         placeQuestionOffers?.take()
@@ -2943,10 +2948,11 @@ class ActionsViewModel @Inject constructor(
         openSlotQuestionIfAsked(result, query, inputMode, holdSeq)?.let { return it }
         val resultText = listOfNotNull(result.entity.resultText, note).joinToString(" ")
         quickActionDao.insert(result.entity.copy(resultText = resultText))
+        val spokenBelow = spokenIfNoCall.takeIf { result.needsPhonePermission }
         return speakForVoice(
             inputMode,
             resultText,
-            spokenOverride = result.spokenSummary?.let { spoken -> listOfNotNull(spoken, note).joinToString(" ") },
+            spokenOverride = if (spokenBelow != null) "$resultText $spokenBelow" else result.spokenSummary?.let { spoken -> listOfNotNull(spoken, note).joinToString(" ") },
             userValues = intent.params.values,
             holdSeq = holdSeq,
         )

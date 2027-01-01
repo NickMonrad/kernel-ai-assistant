@@ -2,13 +2,18 @@ package com.kernel.ai.feature.widget
 
 import android.content.Context
 import com.kernel.ai.core.memory.dao.QuickActionDao
+import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.HelpReply
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillRegistry
+import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.voice.HelpNumberSpeech
 import com.kernel.ai.core.voice.VoiceOutputController
+import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -36,6 +41,16 @@ class HelpReplyWidgetTest {
         coVerify(atLeast = 1) { skills.get("make_call") }
         coVerify(exactly = 1) { actions.insert(match { it.userQuery == "call 1737" }) }
         coVerify(exactly = 1) { actions.insert(match { it.resultText == HelpReply.text() }) }
+    }
+
+    @Test
+    fun `without the phone permission the help reply is spoken too`() = runTest {
+        val skill = mockk<Skill>(relaxed = true)
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } returns SkillResult.CapabilityRequired(CapabilityKey.HandsFreeCalling, "make_call", mapOf("phoneNumber" to "1737", "contact" to "1737"))
+        every { skills.get("make_call") } returns skill
+        handler.handle("call 1737 i want to kill myself", mockk<Context>(relaxed = true))
+        coVerify(exactly = 1) { voice.speak(match { it.text.endsWith(HelpNumberSpeech.spell(HelpReply.text())) }) }
     }
 
     @Test

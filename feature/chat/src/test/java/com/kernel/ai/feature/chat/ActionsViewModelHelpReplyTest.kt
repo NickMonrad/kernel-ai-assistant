@@ -3,6 +3,7 @@ package com.kernel.ai.feature.chat
 import android.util.Log
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.memory.entity.QuickActionEntity
+import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.HelpReply
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
@@ -37,6 +38,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -160,6 +162,19 @@ class ActionsViewModelHelpReplyTest {
         advanceUntilIdle()
         assertEquals(listOf(mapOf("contact" to "1737")), calls)
         assertEquals(listOf("Calling 1737.", HelpReply.text()), rows.map { it.resultText })
+        assertFalse("sorry" in spoken.joinToString(" "), spoken.toString())
+    }
+
+    @Test
+    fun `without the phone permission no helpline call starts, so the help reply is spoken too`() = runTest(dispatcher) {
+        val skill = mockk<Skill>(relaxed = true)
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } returns SkillResult.CapabilityRequired(CapabilityKey.HandsFreeCalling, "make_call", mapOf("phoneNumber" to "1737", "contact" to "1737"))
+        every { skillRegistry.get("make_call") } returns skill
+        viewModel.executeAction("call 1737 I want to kill myself", InputMode.Voice)
+        advanceUntilIdle()
+        assertTrue(spoken.joinToString(" ").trim().endsWith("call one one one."), spoken.toString())
+        assertEquals(HelpReply.text(), rows.last().resultText)
     }
 
     @Test

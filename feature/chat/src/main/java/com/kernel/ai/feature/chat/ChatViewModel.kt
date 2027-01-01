@@ -4809,7 +4809,14 @@ class ChatViewModel @Inject constructor(
                 }
                 is SkillResult.CapabilityRequired -> {
                     pendingVoiceReply = voice
-                    presentCapabilityRequired(convId, text, call.intentName, call.params, submitMode, result)
+                    val noCall = showHelpReply && result.capabilityKey == CapabilityKey.HandsFreeCalling
+                    presentCapabilityRequired(convId, text, call.intentName, call.params, submitMode, result, speak = !noCall)
+                    if (noCall) {
+                        // No call starts without the permission, so the help reply is spoken too, and in full on a hot phone (#2651).
+                        if (thermalGovernor.tier.value == ThermalTier.CRITICAL) heatSpeechHandled = true
+                        val spoken = "${result.capabilityKey.requiredReply()} ${helpReplySpeech(HelpReply.text())}"
+                        speakAssistantReplyIfNeeded(spoken, spokenOverride = spoken)
+                    }
                 }
                 else -> {
                     val reply = (result as? SkillResult.Success)?.content ?: (result as? SkillResult.Failure)?.error ?: "I couldn't complete that request."
@@ -4818,7 +4825,7 @@ class ChatViewModel @Inject constructor(
                     speakAssistantReplyIfNeeded(noted(reply), result?.let(::spokenSummaryFrom)?.let(::noted))
                 }
             }
-            // Shown, not spoken: the phone app is open and the call's own reply is heard.
+            // Shown, not spoken, when the call was made: the phone app is open and the call's own reply is heard.
             if (showHelpReply) appendAssistantMessage(convId, HelpReply.text(), shouldIndex = false, speak = false)
         }
         return true

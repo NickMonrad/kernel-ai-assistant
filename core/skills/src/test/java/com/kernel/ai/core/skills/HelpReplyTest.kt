@@ -16,6 +16,16 @@ class HelpReplyTest {
     @Test
     fun `everyday messages with such words do not`() = assertEquals(emptyList<String>(), (rows("no.txt") + rows("no_blind1.txt") + rows("no_blind2.txt") + rows("no_blind3.txt")).filter { HelpReply.isFor(it) })
 
+    /** Spoken text has no full stops, so the next sentence follows at once. This holds the lists of words that may or may not follow. */
+    @Test
+    fun `such words count whatever is said before and after them`() {
+        val core = rows("core.txt")
+        val before = listOf("") + rows("before.txt").map { "$it " }
+        val after = listOf("") + rows("after.txt").map { " $it" }
+        val missed = core.flatMap { said -> before.flatMap { b -> after.map { a -> b + said + a } } }.filterNot { HelpReply.isFor(it) }
+        assertEquals(emptyList<String>(), missed)
+    }
+
     @Test
     fun `it does not depend on capitals, stops or apostrophes`() {
         for (said in rows("yes.txt")) {

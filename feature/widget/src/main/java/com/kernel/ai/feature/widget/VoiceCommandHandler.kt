@@ -5,6 +5,7 @@ import android.util.Log
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.entity.QuickActionEntity
+import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.HelpReply
 import com.kernel.ai.core.skills.QuickIntentRouter
@@ -44,7 +45,7 @@ class VoiceCommandHandler @Inject constructor(
             return
         }
         route(helpline ?: transcript, context, helpReplyBelow = reply != null)
-        // Beside a call for help the reply is shown below it, not spoken over it.
+        // Beside a call for help the reply is shown below it, not spoken over it. It is spoken when the call needs a permission.
         if (reply != null) quickActionDao.insert(QuickActionEntity(userQuery = transcript, resultText = reply, isSuccess = true))
     }
 
@@ -58,7 +59,7 @@ class VoiceCommandHandler @Inject constructor(
                 if (result.intent.intentName in setOf("start_meal_planner", "forget_memory", "undo_forget")) {
                     navigator.navigateToChat(context, transcript)
                 } else {
-                    executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_REGEX, emergencyNote)
+                    executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_REGEX, emergencyNote, helpReplyBelow)
                 }
             }
             is QuickIntentRouter.RouteResult.ClassifierMatch -> {
@@ -98,6 +99,7 @@ class VoiceCommandHandler @Inject constructor(
         context: Context,
         route: IntentRoute,
         note: String? = null,
+        helpReplyBelow: Boolean = false,
     ) {
         // A deterministic slot question must open the Actions slot sheet, which owns the SlotReply mic (#2082).
         if (quickIntentRouter.pendingSlotFor(intentName, params) != null) {
@@ -152,7 +154,10 @@ class VoiceCommandHandler @Inject constructor(
         )
         quickActionDao.insert(entity)
         // The widget speaks in one call, so a calendar intro pause (SpeechPause) becomes a plain space.
-        val spokenText = SpeechPause.strip(entity.spokenSummary ?: entity.resultText)
+        val result = SpeechPause.strip(entity.spokenSummary ?: entity.resultText)
+        // #3198: no call starts without the phone permission, so the help reply shown below is spoken too.
+        val noCall = helpReplyBelow && (skillResult as? SkillResult.CapabilityRequired)?.capabilityKey == CapabilityKey.HandsFreeCalling
+        val spokenText = if (noCall) "$result ${HelpNumberSpeech.spell(HelpReply.text())}" else result
         voiceOutputController.speak(VoiceSpeakRequest(spokenText))
     }
 
