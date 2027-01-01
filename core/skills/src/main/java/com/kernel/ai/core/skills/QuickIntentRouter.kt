@@ -7105,7 +7105,8 @@ class QuickIntentRouter(
         AlarmChange.read(input, clock())?.let { RouteResult.RegexMatch(MatchedIntent(intentName = AlarmChange.INTENT, params = it, source = "regex")) } ?:
         if (TimerWording.isChange(input)) RouteResult.FallThrough(input = input.trim()) else AddressedEmail.read(input)?.let { emailRoute(input, it) } ?:
         // #3347: "set us 17 mine timer" and "a timer for an hour thirty" in the words that the patterns read.
-        TimerWording.plain(input)?.let(::routeOne)?.takeIf { intentOf(it)?.intentName == "set_timer" } ?: routeOne(input)
+        TimerWording.plain(input)?.let(::routeOne)?.takeIf { intentOf(it)?.intentName == "set_timer" }
+            ?: routeOne(input).takeUnless { intentOf(it)?.let(AddressedEmail::hasWordsBehindAddress) == true } ?: RouteResult.FallThrough(input = input.trim())
 
     /** #3329: an email to a typed address, or one with a subject and a text. Its words stay as they are, so no later step reads them. */
     private fun emailRoute(input: String, email: AddressedEmail.Reading): RouteResult {

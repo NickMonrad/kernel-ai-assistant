@@ -51,6 +51,9 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
     /** In these turns only whole sentences are shown. In any other turn the reply is seen word by word. */
     private val isHeldFromStart = mayBeDanger || asked != null || (WANTS_CONTACT_RE.containsMatchIn(last) && !isGeneral)
 
+    /** The user asks for a message now, or one was started a moment ago. Without that, "the email about the rent was sent" is about another one. */
+    private val mayClaimSent by lazy { ASKS_TO_SEND_RE.containsMatchIn(last) || started().any { !it.isCall && it.isJustNow() } }
+
     /** What was read of one pass of the model, and which lines that calls for. */
     private inner class Pass {
         var read = ""
@@ -141,10 +144,10 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
             if (isHelp || !isTrue(asked)) return@joinToString "".also { if (isHelp) pass.help = true else claim(asked) }
         }
         // #3329: the words of the message stand between "email" and "sent", so they are no clause of their own.
-        TEXT_SENT_RE.find(sentence.replace('\u2019', '\''))?.takeIf { !isQuoted(sentence) && !sentence.trimEnd().endsWith("?") }?.let {
+        TEXT_SENT_RE.find(sentence.replace('\u2019', '\''))?.takeIf { mayClaimSent && ", but " !in it.value && !isQuoted(sentence) && !sentence.trimEnd().endsWith("?") }?.let {
             // A name or a date in the words of the message is not who it is for or when it was sent.
             val outside = it.groupValues[1] + sentence.substring(it.range.last + 1)
-            if (FACT_RE.containsMatchIn(outside.lowercase())) return@joinToString sentence
+            if (FACT_RE.containsMatchIn(outside.lowercase()) || PAST_RE.containsMatchIn(outside)) return@joinToString sentence
             claim(outside)
             return@joinToString ""
         }
@@ -257,9 +260,11 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
         /** #3329: "The email saying hello has been sent to demo@example.com." Jandal only opens the draft. */
         val TEXT_SENT_RE = Regex(
             "^[^\\p{L}]*(?:(?:ok|okay|sure|done|all done|great|right)[,!. ]+)?((?:the|your|an|a|that) (?:message|text|email|note)(?: to \\S+)?) " +
-                "(?:saying|that says|about|titled|with (?:the|a) (?:subject|title|text|message))\\b.{1,300}? (?:has been|was|is)$FILL (?:successfully )?(?:sent|delivered)\\b(?! (?:by|from)\\b)",
+                "(?:saying|that says|about|titled|with (?:the|a) (?:subject|title|text|message))\\b.{1,300}?(?<!\\bnothing) (?:has been|was|is)$FILL (?:successfully )?(?:sent|delivered)\\b(?! (?:by|from)\\b)",
             RegexOption.IGNORE_CASE,
         )
+        val ASKS_TO_SEND_RE = Regex("^\\W*(?:(?:hey |ok |okay )?jandal\\W+)?(?:(?:can|could|would|will) you |please |i (?:want|need) to |i'd like to |just )*(?:send|text|message|email|e-mail|tell|let)\\b", RegexOption.IGNORE_CASE)
+        val PAST_RE = Regex("\\b(?:yesterday|last (?:night|week|month|year)|ago|earlier)\\b", RegexOption.IGNORE_CASE)
         val ASKS_ABOUT_RE = Regex("^\\W*(?:how (?:do|does|did)|what (?:time|do|is|are|does|did|was)|what's|who|why|when (?:was|did)|tell me about|explain)\\b", RegexOption.IGNORE_CASE)
         val ASKED_RE = Regex("\\b(?:have|did) you (?:already |just )?(?:(?:call|ring|rung|rang|phone|text|email|messag|contact|sent|send|alert|reach)\\w*|let|told|tell|g[eo]t\\b(?=.{0,30}?(?:\\b(?:hold of|through|in touch|help)\\b|$HELPER)))\\b", RegexOption.IGNORE_CASE)
         val WANTS_CONTACT_RE = Regex("\\b(?:call|ring|phone|dial|text|message|email|contact|notify|alert|send|let \\S{1,30}(?: \\S{1,30})? know|tell(?! me\\b| us\\b))\\b", RegexOption.IGNORE_CASE)

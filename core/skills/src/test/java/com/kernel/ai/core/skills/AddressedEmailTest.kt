@@ -121,11 +121,15 @@ class AddressedEmailTest {
     fun `a take-back starts no email and the model can't send it either`() {
         listOf(
             "Email demo@example.com saying hello. Actually don't", "Email demo@example.com saying hello, no wait, don't",
-            "Email demo@example.com saying hello. Never mind.",
+            "Email demo@example.com saying hello. Actually, never mind.",
             "Email demo@example.com, actually never mind", "Email Hana saying hello. Actually, don't.",
         ).forEach { assertEquals(FallThroughFrame.Message, (router.route(it) as? RouteResult.FallThrough)?.frame, it) }
         assertEquals(listOf(QuickIntentRouter.NOTHING_DONE_REPLY), (router.route("Email demo@example.com saying hello. No, don't send it.") as RouteResult.Clauses).skipped)
         check(
+            "Email Hana saying I'll get the milk. Don't bother." to "Hana | - | I'll get the milk. Don't bother",
+            "Email demo@example.com saying I'll get the milk. Don't bother." to "demo@example.com | - | I'll get the milk. Don't bother.",
+            "Email demo@example.com saying the booking is off. Cancel it." to "demo@example.com | - | the booking is off. Cancel it.",
+            "Email demo@example.com saying I found the keys. Never mind." to "demo@example.com | - | I found the keys. Never mind.",
             "Email demo@example.com saying never mind" to "demo@example.com | - | never mind",
             "Email demo@example.com saying I found it, never mind" to "demo@example.com | - | I found it, never mind",
             "Email demo@example.com saying no, don't worry" to "demo@example.com | - | no, don't worry",
@@ -141,6 +145,73 @@ class AddressedEmailTest {
         assertEquals("Friday", (subject.clauses.first().result as RouteResult.NeedsSlot).intent.params["subject"])
     }
 
+    /** Review of #3396: the subject ran to the first "saying" over another request, and that request was lost. */
+    @Test
+    fun `a subject never takes in another request`() {
+        fun parts(said: String) = (router.route(said) as? RouteResult.Clauses)?.clauses?.map { clause ->
+            when (val result = clause.result) {
+                is RouteResult.RegexMatch -> result.intent
+                is RouteResult.NeedsSlot -> result.intent
+                else -> null
+            }?.let { intent -> intent.intentName + listOf("contact", "subject", "body", "message").mapNotNull { intent.params[it] } }
+        }
+        val dinner = "send_email[demo@example.com, dinner]"
+        mapOf(
+            "Email demo@example.com about dinner and text Sam saying I'm late" to listOf(dinner, "send_sms[Sam, I'm late]"),
+            "Email demo@example.com about dinner and message Sam saying hi" to listOf(dinner, "send_sms[Sam, hi]"),
+            "Email demo@example.com and message Sam saying hi" to listOf("send_email[demo@example.com]", "send_sms[Sam, hi]"),
+            "Email demo@example.com with the subject dinner and text Sam saying hi" to listOf(dinner, "send_sms[Sam, hi]"),
+        ).forEach { (said, expected) -> assertEquals(expected, parts(said), said) }
+        listOf(
+            "Email demo@example.com about dinner and remind me to text Sam saying hi", "Email demo@example.com about dinner then make a note saying buy wine",
+            "Email demo@example.com about dinner. Turn on the torch. Tell them I'm late",
+        ).forEach {
+            assertEquals(dinner, parts(it)?.first(), it)
+            assertTrue(parts(it)!!.size > 1, it)
+        }
+        listOf(
+            "Email Hana about dinner and text Sam saying I'm late", "Email demo@example.com about dinner, text Sam saying I'm late",
+            "Email Hana and text Sam about dinner saying hi", "Email Hana and Sam about dinner saying hi", "Email demo@example.com saying hello with the subject dinner and text Sam saying hi",
+        ).forEach { assertNull(email(it), it) }
+        check(
+            "Email demo@example.com about rent and bills saying they are due" to "demo@example.com | rent and bills | they are due",
+            "Email demo@example.com with the subject dinner and drinks and tell them I'll be late" to "demo@example.com | dinner and drinks | I'll be late",
+            "Email Hana about dinner and drinks saying see you at 7" to "Hana | dinner and drinks | see you at 7",
+            "Email demo@example.com about dinner and the text from Sam" to "demo@example.com | dinner and the text from Sam | -",
+        )
+    }
+
+    @Test
+    fun `words about a saying or a subject line cut nothing`() {
+        listOf(
+            "Email demo@example.com about what people are saying online", "Email Hana about what people are saying online",
+            "Email demo@example.com about an error message that says disk full", "Email Hana about an error message that says disk full",
+        ).forEach { assertNull(email(it), it) }
+        check(
+            "Email demo@example.com saying please reply with the subject line unchanged" to "demo@example.com | - | please reply with the subject line unchanged",
+            "Email demo@example.com saying please email me with the subject line Invoice" to "demo@example.com | - | please email me with the subject line Invoice",
+            "Email demo@example.com about what people are saying online and tell them I'm worried" to "demo@example.com | what people are saying online | I'm worried",
+        )
+    }
+
+    @Test
+    fun `him, her and them are nobody that an email can open for`() {
+        listOf("Email him about the rent saying it's late", "Email them about the rent saying it's late", "Email her with the subject Friday saying I'll be late", "Email him saying I'll be late")
+            .forEach { assertNull(email(it), it) }
+    }
+
+    @Test
+    fun `only a clean address is the recipient`() {
+        check(
+            "Email demo@example.com I'm running late" to "demo@example.com | - | I'm running late",
+            "Email demo@example.com we're on our way" to "demo@example.com | - | we're on our way",
+            "Email demo@example.com hello there" to null,
+            "Email demo@example.com and ask them to call me" to null,
+            "Email demo@example.com and test@example.com about lunch" to null,
+            "Email demo@example.com, test@example.com about lunch" to "demo@example.com, test@example.com | lunch | -",
+        )
+    }
+
     @Test
     fun `an email with its text needs no subject`() {
         assertTrue(opens("Email Hana saying hello"))
@@ -154,7 +225,7 @@ class AddressedEmailTest {
 
     @Test
     fun `words this reader does not know keep their route`() {
-        listOf("Email demo@example.com and ask them to call me", "Email demo@example.com and tell them about the party", "Email me the notes", "Email Sam the notes about lunch")
+        listOf("Email demo@example.com and ask them to call me", "Email demo@example.com and tell them about the party", "Email demo@example.com with the subject Friday and ask them to call me", "Email me the notes", "Email Sam the notes about lunch")
             .forEach { assertNull(AddressedEmail.read(it), it) }
     }
 

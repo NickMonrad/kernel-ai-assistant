@@ -1293,6 +1293,19 @@ class NativeIntentHandlerTest {
         assertEquals("mailto:a%26b%23c%25d@example.com?body=hi", composed("a&b#c%d@example.com", null, "hi"))
     }
 
+    /** Review of #3396: "Email demo@example.com I'm running late" opened a draft to the whole phrase. */
+    @Test
+    fun `send_email opens nothing for words behind an address`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
+        every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
+        listOf("demo@example.com I'm running late", "demo@example.com and test@example.com").forEach {
+            assertTrue(handleIntent("send_email", mapOf("contact" to it, "body" to "hello")) is SkillResult.Failure, it)
+        }
+        verify(exactly = 0) { context.startActivity(any()) }
+        assertTrue(handleIntent("send_email", mapOf("contact" to "demo@example.com, test@example.com", "body" to "hello")) is SkillResult.Success)
+    }
+
     /** #3329: a name that is in no contact is said first, and no subject is asked for. */
     @Test
     fun `send_email to an unknown name without a subject says so`() {

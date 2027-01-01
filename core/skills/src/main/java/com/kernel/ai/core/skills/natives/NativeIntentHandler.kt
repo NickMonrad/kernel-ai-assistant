@@ -56,6 +56,7 @@ import com.kernel.ai.core.memory.notification.ListNotificationScheduler
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
+import com.kernel.ai.core.skills.AddressedEmail
 import com.kernel.ai.core.skills.AlarmChange
 import com.kernel.ai.core.skills.PlainAllCancel
 import com.kernel.ai.core.skills.DAY_CONFLICT_PARAM
@@ -3446,11 +3447,7 @@ class NativeIntentHandler @Inject constructor(
         }.orEmpty()
     }
 
-    private fun looksLikeEmailAddress(raw: String): Boolean {
-        val trimmed = raw.trim()
-        val atIndex = trimmed.indexOf('@')
-        return atIndex > 0 && atIndex < trimmed.lastIndex && trimmed.substring(atIndex + 1).contains('.')
-    }
+    private fun looksLikeEmailAddress(raw: String): Boolean = AddressedEmail.isCleanAddress(raw)
 
     // ── List Management (#315 / #476 / #477 / #887) ───────────────────────────
 

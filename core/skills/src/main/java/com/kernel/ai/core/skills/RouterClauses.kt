@@ -62,6 +62,10 @@ internal object RouterClauses {
     /** True when [clause] opens with a command or a frame head (after any leads): the clause can stand as a request. */
     fun hasHead(clause: String): Boolean = HEAD_RE.containsMatchIn(clause.trim())
 
+    /** "dinner and text Sam" holds a second request after a joiner, a comma or the end of a sentence. "Dinner and drinks" doesn't (#3329). */
+    fun holdsRequest(words: String): Boolean =
+        (SEPARATOR_RE.findAll(words) + COMMA_RE.findAll(words)).any { HEAD_RE.containsMatchIn(words.substring(it.range.last + 1)) }
+
     /**
      * A negation at the START of a clause: "don't", "do not", "dont" or "never", after optional interjections ("stop,",
      * "no,", "wait,", "and", "but", "please"). A negation later in a clause is not one ("turn on do not disturb",

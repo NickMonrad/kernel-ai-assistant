@@ -33,12 +33,18 @@ class AddressedEmailDeviceTest {
             "Email demo@example.com with the subject Friday" to "demo@example.com | Friday | -",
             "email demo dot name plus test at example dot co dot nz saying hello" to "demo.name+test@example.co.nz | - | hello",
             "Email Hana M\u0101ia with the subject Friday and tell her I'll be late" to "Hana M\u0101ia | Friday | I'll be late",
+            "Email demo@example.com I'm running late" to "demo@example.com | - | I'm running late",
+            "Email demo@example.com about rent and bills saying they are due" to "demo@example.com | rent and bills | they are due",
+            "Email demo@example.com saying please reply with the subject line unchanged" to "demo@example.com | - | please reply with the subject line unchanged",
+            "Email demo@example.com saying I'll get the milk. Don't bother." to "demo@example.com | - | I'll get the milk. Don't bother.",
             "Email demo@example.com saying hello. Actually, don't." to "taken back",
         ).forEach { (said, expected) -> assertEquals(said, expected, read(said)) }
         listOf(
             "Email demo@example.com and ask them to call me", "Email demo@example.com and tell them about the party", "email sam at 9.30 saying hello",
             "Remember Sam's email is demo@example.com", "Remind me to email demo@example.com saying hello", "Email me the notes",
+            "Email demo@example.com about dinner and text Sam saying I'm late", "Email demo@example.com about what people are saying online", "Email him about the rent saying it's late",
         ).forEach { assertNull(it, read(it)) }
+        assertEquals(listOf(true, true, false, false), listOf("demo@example.com", "demo@example.com, test@example.com", "demo@example.com I'm late", "demo").map(AddressedEmail::isCleanAddress))
     }
 
     @Test

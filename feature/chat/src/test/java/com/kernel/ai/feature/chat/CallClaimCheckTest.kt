@@ -68,6 +68,17 @@ class CallClaimCheckTest {
             "The email saying hello has not been sent yet.", "Once the email about Friday has been sent, you can close the app.",
         ).forEach { assertEquals(it, check(said, it, draft)) }
         assertEquals("The email about the sale was sent by the shop.", check("Who wrote that email", "The email about the sale was sent by the shop."))
+        // Review of #3396: honest words about a message that nobody asked for now, or that say it was not sent.
+        listOf(
+            "What happened to the Titanic" to "The message about the iceberg was sent to the Titanic at 9.40 pm.",
+            "Did Tom get the email about the rent" to "The email about the rent was sent yesterday.",
+            said to "Your email about Friday is ready, but nothing has been sent.",
+            said to "The email about Friday is open and nothing has been sent.",
+        ).forEach { (asked, reply) -> assertEquals(reply, check(asked, reply), reply) }
+        val older = StartedContact("send_email", "demo@example.com", atMillis = 0)
+        val iceberg = "The message about the iceberg was sent to the Titanic at 9.40 pm."
+        assertEquals(iceberg, check("What happened to the Titanic", iceberg, older))
+        assertEquals("The email about the rent was sent yesterday.", check("And the rent", "The email about the rent was sent yesterday.", draft))
         // A fact about an old email, and a date in the text that is no such fact.
         assertEquals("The email about the merger was sent in 1998.", check("What is the email from the book", "The email about the merger was sent in 1998."))
         assertEquals("Your message is ready to send.", check(said, "The email saying see you every Friday has been sent to demo@example.com.", draft))
