@@ -138,7 +138,7 @@ class KernelAIToolSetUnknownIntentHintTest {
         assertEquals(null, seconds("duration_minutes" to "six"))
         assertEquals(null, seconds("duration_minutes" to "0"))
         assertEquals(null, seconds("duration_minutes" to "NaN"))
-        assertEquals(null, seconds("duration_hours" to "1", "duration_minutes" to "30"))
+        assertEquals("5400", seconds("duration_hours" to "1", "duration_minutes" to "30"))
         val event = mapOf("duration_minutes" to "60")
         assertEquals(event, KernelAIToolSet.runIntentArguments("create_calendar_event", event))
     }
