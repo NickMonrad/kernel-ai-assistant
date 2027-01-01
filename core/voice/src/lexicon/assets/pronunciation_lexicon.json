@@ -201,6 +201,7 @@
     { "word": "Whangamatā", "say": "Fung-a-muh-tah", "verify": false, "engine": "kokoro", "accent": "us", "phonemes": "fˌʌŋəmətˈɑː", "source": "#3362: owner pick, round 3 phonemes (Kokoro Heart), 2027-01-01" },
     { "word": "kōrero", "say": "kor-reh-roh", "verify": false, "engine": "inflect", "phonemes": "kˈɔɾəɾoʊ", "source": "#3362: owner pick, round 4 phonemes (Inflect), 2027-01-01 listening round" },
     { "word": "Rangitīkei", "say": "Rangee-ticky", "verify": false, "engine": "inflect", "phonemes": "ɹˌʌŋɐtˈɪki", "source": "#3362: owner pick, round 4 phonemes (Inflect), 2027-01-01 listening round" },
+    { "word": "ka kite anō", "say": "ka keetay ah nor", "verify": false, "engine": "android", "source": "owner pick, built-in voice, 2027-01-01 listening round" },
     { "word": "Kiaora", "say": "Kee-ora", "verify": false, "engine": "android", "source": "#2274: one-word spelling of Kia ora, same owner pick, built-in voice" },
     { "word": "Kia ora", "say": "Kee-ora", "verify": false, "engine": "android", "source": "#2274: owner pick, built-in voice, 2027-01-01 listening round" },
     { "word": "Mōrena", "say": "Maw-reh-nah", "verify": false, "engine": "android", "source": "#2274: owner pick, built-in voice, 2027-01-01 listening round" },
