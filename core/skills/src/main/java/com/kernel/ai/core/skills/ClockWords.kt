@@ -57,6 +57,58 @@ internal object ClockWords {
         } ?: own
     }
 
+    // ---- Alarms that say their time in words the patterns do not read (#3403) ------------------------------------------
+
+    /** Not one of two: "noon or 1pm", "noon and 6pm". */
+    private val TWELVE = Regex("\\b(for|at) (?:(?:12|twelve) )?(noon|midday|midnight)\\b(?! (?:or|and|&) (?:(?:at|for) )?$CLOCK)", RegexOption.IGNORE_CASE)
+    private val TONIGHT = Regex("\\btonight (at midnight)\\b|\\b(midnight) tonight\\b", RegexOption.IGNORE_CASE)
+    private val ANY_DAY = Regex("\\b(?:today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\\b", RegexOption.IGNORE_CASE)
+
+    private const val HALF = " ?[ap]\\.?m\\b\\.?"
+    private const val TIME = "(?:12 )?(?:noon|midday|midnight)|\\d{1,2}(?:[:.]\\d{2})?(?:$HALF)?|$HOUR(?: (?:fifteen|thirty|forty[ -]five))?$HALF"
+    private const val WEEKDAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day"
+
+    /** Groups: the time, a day with a word of its own, a day or days after "on", the name or what the alarm is for. */
+    private val TIME_BEFORE_ALARM = Regex(
+        "^(?:(?:(?:(?:i|we) )?(?:need|want)|set|make|create|add|schedule|put|start|give|get)(?: (?:me|us|up|on))? (?:(?:an?|another|my|the|our) )?|an? |another )?($TIME) alarm" +
+            "(?: (?:for |on )?(?:((?:today|tonight|tomorrow)(?: (?:morning|arvo|afternoon|evening|night))?|(?:every|each) [a-z]+)|" +
+            "((?:(?:this|next) )?${WEEKDAY}s?(?: (?:morning|arvo|afternoon|evening|night|to $WEEKDAY))?|weekdays|weekends)))?" +
+            "( (?:for|called|named|labell?ed) [^,.;!?]+)?$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #3403: [own], or the route of [input] with the time it gives: "an alarm for noon" as "for 12 pm", "a 6am alarm for tomorrow" as "an alarm
+     * for 6am tomorrow". Only an alarm without a time, or no request at all, is read again. "Midnight tomorrow" can be the start or the
+     * end of that day, and "12" noon or midnight, so the app still asks.
+     */
+    fun alarmAtItsTime(input: String, own: RouteResult, route: (String) -> RouteResult): RouteResult {
+        if (input.length > MAX_ALARM_CHARS || !(own is RouteResult.FallThrough && own.frame == null || isAlarmWithoutTime(own))) return own
+        val text = RouterLeads.stripTrailingSignOffs(RouterLeads.strip(input).text).trim(' ', ',', '.', '!', '?')
+        val said = TIME_BEFORE_ALARM.find(text)?.let { match ->
+            val (time, day, onDay, name) = match.destructured
+            listOf("set an alarm for $time", day, if (onDay.isEmpty()) "" else "on $onDay", name.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+        } ?: text.takeIf { own !is RouteResult.FallThrough } ?: return own
+        val plain = withTwelve(said) ?: said
+        return if (plain == text) own else route(plain).takeIf { intentOf(it)?.let { read -> read.intentName == ALARM && hasTime(read) } == true } ?: own
+    }
+
+    private fun withTwelve(text: String): String? {
+        val twelve = TWELVE.find(text) ?: return null
+        val isMidnight = twelve.groupValues[2].equals("midnight", ignoreCase = true)
+        val plain = if (isMidnight) TONIGHT.replace(text, "$1$2") else text
+        if (isMidnight && ANY_DAY.containsMatchIn(plain)) return null
+        return TWELVE.replaceFirst(plain, if (isMidnight) "$1 12 am" else "$1 12 pm")
+    }
+
+    private const val ALARM = "set_alarm"
+    private const val MAX_ALARM_CHARS = 160
+
+    /** "12 noon" was asked about as "12". */
+    private fun isAlarmWithoutTime(own: RouteResult): Boolean = intentOf(own)?.let { asked ->
+        asked.intentName == ALARM && "time" !in asked.params && asked.params[BARE_TIME_PARAM].let { it == null || it == "00:00" }
+    } == true
+
     private fun intentOf(result: RouteResult): MatchedIntent? =
         (result as? RouteResult.RegexMatch)?.intent ?: (result as? RouteResult.NeedsSlot)?.intent
 
