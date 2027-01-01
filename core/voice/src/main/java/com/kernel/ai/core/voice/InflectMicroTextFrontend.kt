@@ -373,6 +373,41 @@ object InflectMicroTextFrontend {
         return value.replace(whitespace, " ").trim()
     }
 
+    /**
+     * Phonemes for [text] with each Inflect phoneme override (#3362) spoken in place of its written span. The text
+     * between overrides is phonemized on its own by [phonemize] and the override's IPA goes in order. Text with no
+     * override takes the same path as before: [phonemize] then [applyPhonemeOverrides].
+     */
+    fun phonemizeWithOverrides(text: String, phonemize: (String) -> String): String {
+        val spans = PronunciationLexicon.inflectPhonemeSpans(text)
+        if (spans.isEmpty()) return applyPhonemeOverrides(phonemize(text))
+        val nfc = Normalizer.normalize(text, Normalizer.Form.NFC)
+        val parts = mutableListOf<String>()
+        var cursor = 0
+        for (span in spans) {
+            appendInflectLiteral(parts, nfc.substring(cursor, span.start), phonemize)
+            parts += span.phonemes
+            cursor = span.end
+        }
+        appendInflectLiteral(parts, nfc.substring(cursor), phonemize)
+        return applyPhonemeOverrides(parts.joinToString(" "))
+    }
+
+    private fun appendInflectLiteral(parts: MutableList<String>, piece: String, phonemize: (String) -> String) {
+        val trimmed = piece.trim()
+        if (trimmed.isEmpty()) return
+        if (trimmed.none { Character.isLetterOrDigit(it) }) {
+            // Punctuation alone has no phonemes from the phonemizer. Keep the marks Inflect can speak as pauses.
+            val marks = trimmed.filter { it in INFLECT_PAUSE_MARKS }
+            if (marks.isNotEmpty()) parts += marks
+            return
+        }
+        val phonemes = applyPhonemeOverrides(phonemize(trimmed))
+        if (phonemes.isNotBlank()) parts += phonemes
+    }
+
+    private const val INFLECT_PAUSE_MARKS = ",.;:!?"
+
     data class PhonemizedChunk(
         val text: String,
         val phonemes: String,

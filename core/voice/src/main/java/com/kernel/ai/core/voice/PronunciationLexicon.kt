@@ -103,7 +103,7 @@ internal object PronunciationLexicon {
     @Volatile private var entries: List<Entry> = emptyList()
 
     /** Parses the JSON file. Throws [IllegalArgumentException] for a malformed entry. */
-    fun parse(json: String): List<Entry> {
+    fun parse(json: String, lenientPhonemes: Boolean = false): List<Entry> {
         val file = Gson().fromJson(json, RawFile::class.java)
             ?: throw IllegalArgumentException("empty lexicon file")
         return (file.entries ?: emptyList()).map { raw ->
@@ -113,8 +113,19 @@ internal object PronunciationLexicon {
             val engine = parseEngine(raw.engine)
             val accent = parseAccent(raw.accent)
             require(engine == null || engine == Engine.KOKORO || accent == null) { "lexicon entry \"$word\": accent is Kokoro-only" }
-            val phonemes = raw.phonemes?.let { parsePhonemes(word, it) }
-            require(engine == null || engine == Engine.KOKORO || phonemes == null) { "lexicon entry \"$word\": phonemes are Kokoro-only" }
+            val phonemes = raw.phonemes?.let { wire ->
+                try {
+                    parsePhonemes(word, wire, engine)
+                } catch (e: IllegalArgumentException) {
+                    // The shipped file is parsed strictly by tests. At run time a bad phoneme override drops
+                    // only its own phonemes: the word then speaks as its respelling, or as written (#3362).
+                    if (!lenientPhonemes) throw e
+                    null
+                }
+            }
+            require(engine == null || engine == Engine.KOKORO || engine == Engine.INFLECT || phonemes == null) {
+                "lexicon entry \"$word\": phonemes are for the kokoro or inflect engine"
+            }
             Entry(
                 word = word,
                 say = say,
@@ -141,9 +152,17 @@ internal object PronunciationLexicon {
      * splits any other word and the override would never match it. A phrase's words are spliced in as one run
      * ([phonemeRuns]).
      */
-    private fun parsePhonemes(word: String, wire: String): String {
+    private fun parsePhonemes(word: String, wire: String, engine: Engine?): String {
         val phonemes = wire.trim()
         require(phonemes.isNotEmpty()) { "lexicon entry \"$word\": phonemes must not be blank" }
+        if (engine == Engine.INFLECT) {
+            // Inflect (#3362): one string for the whole written span, so a phrase such as "haere rā" is one token.
+            require(phonemes.none { it.isWhitespace() }) { "lexicon entry \"$word\": inflect phonemes are one string with no spaces" }
+            require(phonemes.codePoints().allMatch { InflectMicroOnnxRunner.isPhonemeSymbol(it) }) {
+                "lexicon entry \"$word\": phonemes use a symbol Inflect cannot speak"
+            }
+            return phonemes
+        }
         val words = word.split(WHITESPACE)
         require(words.all { WORD_TOKEN.matches(it) }) {
             "lexicon entry \"$word\": phonemes need a word of letters, marks and digits only"
@@ -170,7 +189,7 @@ internal object PronunciationLexicon {
             if (loaded) return
             try {
                 val json = context.assets.open(ASSET_NAME).bufferedReader().use { it.readText() }
-                install(parse(json))
+                install(parse(json, lenientPhonemes = true))
             } catch (e: Exception) {
                 Log.w(TAG, "PronunciationLexicon: could not load $ASSET_NAME; speaking words as written", e)
                 install(emptyList())
@@ -225,11 +244,12 @@ internal object PronunciationLexicon {
             winners.putIfAbsent(key(fold(entry.word)), entry)
         }
         val says = winners.mapValues { (_, entry) -> entry.say }
-        // Phoneme overrides are Kokoro's; Piper speaks the say.
-        val phonemes = if (engine == Engine.KOKORO) {
-            winners.mapNotNull { (k, entry) -> entry.phonemes?.let { k to it } }.toMap()
-        } else {
-            emptyMap()
+        // Phoneme overrides are Kokoro's and Inflect's (#3362); Piper speaks the say.
+        // An untagged phoneme entry is Kokoro's only: Inflect takes phonemes from its own "inflect" entries (#3362).
+        val phonemes = when (engine) {
+            Engine.KOKORO -> winners.mapNotNull { (k, entry) -> entry.phonemes?.let { k to it } }.toMap()
+            Engine.INFLECT -> winners.mapNotNull { (k, entry) -> entry.phonemes?.takeIf { entry.engine == Engine.INFLECT }?.let { k to it } }.toMap()
+            Engine.PIPER -> emptyMap()
         }
         // Words of a multi-word entry ("Kia ora", "Te Awamutu") match across any run of whitespace.
         val alternation = says.keys
@@ -320,6 +340,28 @@ internal object PronunciationLexicon {
     fun phonemesFor(word: String, engine: Engine, accent: Accent?): String? =
         if (isAcronym(word, 0, word.length) || WHITESPACE.containsMatchIn(word)) null
         else tables[Scope(engine, accent)]?.phonemes?.get(key(fold(word)))
+
+    /** One Inflect phoneme override in a text: [start] and [end] are char indices into the NFC text. */
+    data class InflectPhonemeSpan(val start: Int, val end: Int, val phonemes: String)
+
+    /**
+     * The Inflect phoneme overrides (#3362) in [text], in order, found by the same whole-word, case and macron rules
+     * as [apply]. An acronym never matches. [text] is read as NFC, the form the phonemiser sees.
+     */
+    fun inflectPhonemeSpans(text: String): List<InflectPhonemeSpan> {
+        val current = tables[Scope(Engine.INFLECT, null)] ?: return emptyList()
+        if (current.phonemes.isEmpty()) return emptyList()
+        val pattern = current.pattern ?: return emptyList()
+        val nfc = Normalizer.normalize(text, Normalizer.Form.NFC)
+        val matcher = pattern.matcher(fold(nfc))
+        val spans = mutableListOf<InflectPhonemeSpan>()
+        while (matcher.find()) {
+            val phonemes = current.phonemes[key(matcher.group())] ?: continue
+            if (isAcronym(nfc, matcher.start(), matcher.end())) continue
+            spans += InflectPhonemeSpan(matcher.start(), matcher.end(), phonemes)
+        }
+        return spans
+    }
 
     /**
      * A multi-word phrase whose Kokoro phonemes replace the phrase's words (#2498). [start] and [end] are code point

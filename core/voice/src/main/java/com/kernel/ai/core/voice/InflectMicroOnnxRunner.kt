@@ -293,13 +293,26 @@ class InflectMicroOnnxRunner(
         const val DURATION_MODEL_FILE = "duration.onnx"
         const val DECODE_MODEL_FILE = "decode.onnx"
 
+        /** The IPA part of Inflect's vocabulary (#3362). Capitals, digits, space, punctuation and "_" are not in it. */
+        private const val IPA_SYMBOLS =
+            "ɑɐɒæɓʙβɔɕçɗɖðʤəɘɚɛɜɝɞɟʄɡɠɢʛɦɧħɥʜɨɪʝɭɬɫɮʟɱɯɰŋɳɲɴøɵɸθœɶʘɹɺɾɻʀʁɽʂʃʈʧʉʊʋⱱʌɣɤʍχʎʏʑʐʒʔʡʕʢǀǁǂǃˈˌːˑʼʴʰʱʲʷˠˤ˞↓↑→↗↘'̩'ᵻ"
+
         // The official runtime/text/symbols.py list, in order. A blank is inserted between symbols
         // exactly as in the upstream `phonemes_to_tokens` helper. This is not a text frontend.
         private const val SYMBOLS =
             "_" +
                 ";:,.!?¡¿—…\"«»“” " +
                 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" +
-                "ɑɐɒæɓʙβɔɕçɗɖðʤəɘɚɛɜɝɞɟʄɡɠɢʛɦɧħɥʜɨɪʝɭɬɫɮʟɱɯɰŋɳɲɴøɵɸθœɶʘɹɺɾɻʀʁɽʂʃʈʧʉʊʋⱱʌɣɤʍχʎʏʑʐʒʔʡʕʢǀǁǂǃˈˌːˑʼʴʰʱʲʷˠˤ˞↓↑→↗↘'̩'ᵻ"
+                IPA_SYMBOLS
+
+        /**
+         * True when [codePoint] is a sound Inflect can speak in a phoneme override (#3362): a lowercase ASCII letter or
+         * an IPA symbol from its vocabulary. Capitals (Kokoro's O, Q, I, W), digits, spaces, punctuation and the
+         * apostrophe are refused.
+         */
+        fun isPhonemeSymbol(codePoint: Int): Boolean =
+            codePoint in 'a'.code..'z'.code ||
+                (codePoint != '\''.code && IPA_SYMBOLS.codePoints().anyMatch { it == codePoint })
 
         /** Converts already-phonemised IPA text into Inflect's blank-interleaved token IDs. */
         fun phonemesToTokenIds(phonemeText: String): LongArray {
