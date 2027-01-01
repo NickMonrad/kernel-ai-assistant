@@ -736,4 +736,106 @@ class MemoryRepositoryImplTest {
         coVerify(exactly = 0) { memorySourceDao.deleteForMessages(any()) }
         assertEquals(removals, ProfileRemovals.count())
     }
+
+    // ─────────────────────────────── insertKiwiRowsWithVectors (#3331 H1) ───────────────────────────────
+
+    private fun seedRows() = listOf(
+        KiwiMemoryEntity(id = "nz_001", content = "one", createdAt = 1L, lastAccessedAt = 1L, source = "jandal_persona") to FloatArray(768) { 0.1f },
+        KiwiMemoryEntity(id = "nz_002", content = "two", createdAt = 1L, lastAccessedAt = 1L, source = "jandal_persona") to FloatArray(768) { 0.2f },
+    )
+
+    @Test
+    fun `seed rows are vectorized when the index is current`() = runTest {
+        coEvery { indexMigration.ensureCurrent() } returns true
+        coEvery { kiwiMemoryDao.insertAll(any()) } returns listOf(1L, 2L)
+        every { vectorStore.createTable(any(), any()) } just Runs
+        every { vectorStore.upsert(any(), any(), any()) } just Runs
+        coEvery { kiwiMemoryDao.markVectorized(any()) } just Runs
+
+        repository.insertKiwiRowsWithVectors(seedRows())
+
+        verify(exactly = 1) { vectorStore.upsert("kiwi_memories_vec", 1L, any()) }
+        verify(exactly = 1) { vectorStore.upsert("kiwi_memories_vec", 2L, any()) }
+        coVerify(exactly = 1) { kiwiMemoryDao.markVectorized(1L) }
+        coVerify(exactly = 1) { kiwiMemoryDao.markVectorized(2L) }
+    }
+
+    @Test
+    fun `seed rows go in unvectorized while the index rebuilds`() = runTest {
+        // A rebuild drops the vec tables: no vector is written now, the rebuild embeds these rows from the shipped vectors.
+        coEvery { indexMigration.ensureCurrent() } returns false
+        coEvery { kiwiMemoryDao.insertAll(any()) } returns listOf(1L, 2L)
+
+        repository.insertKiwiRowsWithVectors(seedRows())
+
+        coVerify(exactly = 1) { kiwiMemoryDao.insertAll(any()) }
+        verify(exactly = 0) { vectorStore.upsert(any(), any(), any()) }
+        verify(exactly = 0) { vectorStore.dropTable(any()) }
+        coVerify(exactly = 0) { kiwiMemoryDao.markVectorized(any()) }
+    }
+
+    @Test
+    fun `a write that hits a table dropped by a rebuild leaves its row unvectorized and does not throw`() = runTest {
+        // Interleaving: the check said current, then the rebuild dropped the table before the write.
+        coEvery { indexMigration.ensureCurrent() } returns true
+        coEvery { kiwiMemoryDao.insertAll(any()) } returns listOf(1L, 2L)
+        every { vectorStore.createTable(any(), any()) } just Runs
+        every { vectorStore.upsert("kiwi_memories_vec", 1L, any()) } throws IllegalStateException("no such table: kiwi_memories_vec")
+        every { vectorStore.upsert("kiwi_memories_vec", 2L, any()) } just Runs
+        coEvery { kiwiMemoryDao.markVectorized(any()) } just Runs
+
+        repository.insertKiwiRowsWithVectors(seedRows())
+
+        coVerify(exactly = 0) { kiwiMemoryDao.markVectorized(1L) }
+        coVerify(exactly = 1) { kiwiMemoryDao.markVectorized(2L) }
+    }
+
+    @Test
+    fun `deleting a source removes each of its vectors and then its rows`() = runTest {
+        // Facts a newer seed drops leave no vector behind: the source's vectors go with its rows, before the rows do.
+        coEvery { indexMigration.ensureCurrent() } returns true
+        coEvery { kiwiMemoryDao.getRowIdsBySource("jandal_persona") } returns listOf(1L, 2L)
+        every { vectorStore.delete(any(), any()) } just Runs
+        coEvery { kiwiMemoryDao.deleteBySource("jandal_persona") } just Runs
+
+        repository.deleteAllKiwiMemoriesBySource("jandal_persona")
+
+        verify(exactly = 1) { vectorStore.delete("kiwi_memories_vec", 1L) }
+        verify(exactly = 1) { vectorStore.delete("kiwi_memories_vec", 2L) }
+        coVerify(exactly = 1) { kiwiMemoryDao.deleteBySource("jandal_persona") }
+    }
+
+    @Test
+    fun `a failed vector delete does not stop the rows from being deleted`() = runTest {
+        // A vector that survives this is a stray: the integrity check at the next start removes it.
+        coEvery { indexMigration.ensureCurrent() } returns true
+        coEvery { kiwiMemoryDao.getRowIdsBySource("jandal_persona") } returns listOf(1L, 2L)
+        every { vectorStore.delete("kiwi_memories_vec", 1L) } throws IllegalStateException("no such table")
+        every { vectorStore.delete("kiwi_memories_vec", 2L) } just Runs
+        coEvery { kiwiMemoryDao.deleteBySource("jandal_persona") } just Runs
+
+        repository.deleteAllKiwiMemoriesBySource("jandal_persona")
+
+        verify(exactly = 1) { vectorStore.delete("kiwi_memories_vec", 2L) }
+        coVerify(exactly = 1) { kiwiMemoryDao.deleteBySource("jandal_persona") }
+    }
+
+    @Test
+    fun `a row is marked only after its own vector write returns`() = runTest {
+        // Ordering guard for the rebuild race: the mark follows the write for each row, never runs ahead of it.
+        coEvery { indexMigration.ensureCurrent() } returns true
+        coEvery { kiwiMemoryDao.insertAll(any()) } returns listOf(1L, 2L)
+        every { vectorStore.createTable(any(), any()) } just Runs
+        every { vectorStore.upsert(any(), any(), any()) } just Runs
+        coEvery { kiwiMemoryDao.markVectorized(any()) } just Runs
+
+        repository.insertKiwiRowsWithVectors(seedRows())
+
+        coVerifyOrder {
+            vectorStore.upsert("kiwi_memories_vec", 1L, any())
+            kiwiMemoryDao.markVectorized(1L)
+            vectorStore.upsert("kiwi_memories_vec", 2L, any())
+            kiwiMemoryDao.markVectorized(2L)
+        }
+    }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.kernel.ai.core.inference.EmbeddingEngine
+import com.kernel.ai.core.inference.NzShippedVectors
 import com.kernel.ai.core.inference.prefs.ModelPreferences
 import com.kernel.ai.core.memory.dao.CoreMemoryDao
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
@@ -57,6 +58,8 @@ class EmbeddingIndexMigration @Inject constructor(
     private val kiwiMemoryDao: KiwiMemoryDao,
     private val modelPreferences: ModelPreferences,
     @param:ApplicationContext private val context: Context,
+    /** Ready-made NZ fact vectors (#3331). A kiwi row whose text matches one is repaired without the engine. */
+    private val shippedVectors: NzShippedVectors? = null,
 ) {
     private enum class State { CURRENT, REPAIR, REBUILD, UNKNOWN }
 
@@ -539,7 +542,7 @@ class EmbeddingIndexMigration @Inject constructor(
     private suspend fun embedRow(access: RowAccess, rowId: Long, firstContent: String) {
         var content = firstContent
         repeat(MAX_EDIT_PASSES) {
-            vectorStore.upsert(access.table, rowId, requireEmbedding(content))
+            vectorStore.upsert(access.table, rowId, embeddingFor(access.table, content))
             if (access.markIfContent(rowId, content) > 0) return
             val current = access.contentOf(rowId)
             if (current == null) {
@@ -561,6 +564,12 @@ class EmbeddingIndexMigration @Inject constructor(
         } catch (e: Exception) {
             Log.w(TAG, "Could not remove the vector of $table/$rowId: ${e.message}")
         }
+    }
+
+    /** A shipped vector for a kiwi fact whose text it was made from; otherwise the engine (#3331). */
+    private suspend fun embeddingFor(table: String, content: String): FloatArray {
+        if (table == KIWI_TABLE) shippedVectors?.vectorForText(content)?.let { return it }
+        return requireEmbedding(content)
     }
 
     private suspend fun requireEmbedding(content: String): FloatArray =

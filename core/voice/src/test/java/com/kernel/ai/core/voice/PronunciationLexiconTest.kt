@@ -146,7 +146,7 @@ class PronunciationLexiconTest {
             PronunciationLexicon.parse("""{"entries":[{"word":"Petone","say":"x","engine":"inflect","accent":"gb"}]}""")
         }
         assertThrows(IllegalArgumentException::class.java) {
-            PronunciationLexicon.parse("""{"entries":[{"word":"Jandal","say":"x","engine":"inflect","phonemes":"ʤˈændəl"}]}""")
+            PronunciationLexicon.parse("""{"entries":[{"word":"Jandal","say":"x","engine":"inflect","phonemes":"ʤˈæQdəl"}]}""")
         }
     }
 
@@ -584,7 +584,7 @@ class PronunciationLexiconTest {
         val several = entries.groupBy { it.word }.filterValues { it.size > 1 }
         assertEquals(
             pipedSplit.keys + setOf(
-                "Aotearoa", "Ruapehu", "Kāpiti", "Pāpāmoa", "Rangiora", "Whangaparāoa", "Whitianga", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe", "katoa", "koutou",
+                "Aotearoa", "Whangamatā", "Rangitīkei", "Ruapehu", "Kāpiti", "Pāpāmoa", "Rangiora", "Whangaparāoa", "Whitianga", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe", "katoa", "koutou",
                 // #2274 round-2 picks: Piper and Kokoro entries for the same word.
                 "mōrena", "haere", "mai", "nau", "puku", "mā", "wā", "hāngī", "hapū",
                 // #2274 round-3 to round-6 picks and the #2498 phrase entries: Piper and Kokoro entries for one word.
@@ -593,6 +593,8 @@ class PronunciationLexiconTest {
                 "iwi", "tapu", "koha", "kaupapa",
                 // #2558: Piper and Kokoro entries for the Te Anau phrase.
                 "te anau",
+                // #2274: an untagged entry and the built-in voice's own entry for Kia ora.
+                "Kia ora", "Kiaora",
             ),
             several.keys,
         )

@@ -373,6 +373,30 @@ object InflectMicroTextFrontend {
         return value.replace(whitespace, " ").trim()
     }
 
+    /**
+     * Phonemes for [text] with each Inflect phoneme override (#3362) in place of its word. The whole text is phonemized
+     * as usual, so eSpeak keeps the sentence's stress, linking, pauses and punctuation. Each override word is phonemized
+     * alone, that string is found in the sentence output, and the override replaces it. A word not found keeps eSpeak's
+     * own sounds, so speech is never silenced.
+     */
+    fun phonemizeWithOverrides(text: String, phonemize: (String) -> String): String {
+        val spans = PronunciationLexicon.inflectPhonemeSpans(text)
+        val sentence = phonemize(text)
+        if (spans.isEmpty()) return applyPhonemeOverrides(sentence)
+        val nfc = Normalizer.normalize(text, Normalizer.Form.NFC)
+        var out = sentence
+        var cursor = 0
+        for (span in spans) {
+            val alone = phonemize(nfc.substring(span.start, span.end)).trim()
+            if (alone.isEmpty()) continue
+            val at = out.indexOf(alone, cursor)
+            if (at < 0) continue
+            out = out.substring(0, at) + span.phonemes + out.substring(at + alone.length)
+            cursor = at + span.phonemes.length
+        }
+        return applyPhonemeOverrides(out)
+    }
+
     data class PhonemizedChunk(
         val text: String,
         val phonemes: String,

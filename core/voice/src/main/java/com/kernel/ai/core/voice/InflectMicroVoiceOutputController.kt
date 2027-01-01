@@ -177,11 +177,11 @@ class InflectMicroVoiceOutputController @Inject constructor(
                         if (firstChunkLogged.compareAndSet(false, true)) {
                             Log.d(TAG, "Inflect first chunk chars=${chunkText.length} cap=$firstChunkMaxChars")
                         }
-                        InflectMicroTextFrontend.applyPhonemeOverrides(
-                            withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs(chunkText.length), onStuck = { markPhonemizerWedged() }) {
-                                phonemizer(chunkText, checkNotNull(prepared).dataDirectory)
-                            },
-                        )
+                        withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs(chunkText.length), onStuck = { markPhonemizerWedged() }) {
+                            InflectMicroTextFrontend.phonemizeWithOverrides(chunkText) { piece ->
+                                phonemizer(piece, checkNotNull(prepared).dataDirectory)
+                            }
+                        }
                     }
                 },
                 synthesize = { piece -> prepared?.let { synthesizeChunk(it, piece.phonemes, generation) } },

@@ -34,6 +34,11 @@
             android:name="com.kernel.ai.debug.transcript.LocalLlmToolsTranscriptProvider"
             android:authorities="${applicationId}.local-llm-tools-transcript"
             android:exported="true" />
+        <!-- #3331: writes the ready-made NZ fact vectors from this phone's engine. Explicit component only, DUMP restricts senders to adb shell. -->
+        <receiver
+            android:name="com.kernel.ai.debug.nz.NzVectorExportReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <receiver
             android:name="com.kernel.ai.debug.verifier.WakeVerifierProbeReceiver"
             android:exported="true">
