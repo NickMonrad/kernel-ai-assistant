@@ -9,6 +9,7 @@ import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.InflectMicroOnnxRunner
 import com.kernel.ai.core.voice.InflectMicroTextFrontend
 import com.kernel.ai.core.voice.InflectPhonemizer
+import com.kernel.ai.core.voice.PronunciationWords
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceReplyHooks
@@ -84,6 +85,8 @@ class InflectChunkWavReceiver : BroadcastReceiver() {
         val wavFile = File(outputDirectory, "$label.wav")
         val jsonFile = File(outputDirectory, "$label.json")
 
+        // Inflect reads the owner's lexicon respellings (#2685); load them here, not only at app start.
+        PronunciationWords.ensureLoaded(context)
         val runner = InflectMicroOnnxRunner(modelDirectory)
         val recorder = ChunkWavRecorder()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

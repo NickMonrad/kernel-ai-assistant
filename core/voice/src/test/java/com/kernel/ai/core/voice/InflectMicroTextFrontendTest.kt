@@ -1,11 +1,38 @@
 package com.kernel.ai.core.voice
 
+import com.kernel.ai.core.voice.PronunciationLexicon.Entry
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class InflectMicroTextFrontendTest {
+    @AfterEach
+    fun clearLexicon() {
+        PronunciationLexicon.install(emptyList())
+    }
+
+    @Test
+    fun normalize_speaks_the_shipped_lexicon_respellings_on_inflect() {
+        PronunciationLexicon.install(
+            PronunciationLexicon.parse(java.io.File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").readText()),
+        )
+        // Cori respellings that Inflect now reads (#2685): untagged and "piper" entries, no "kokoro" entries.
+        assertEquals("Meet at Jandle.", InflectMicroTextFrontend.normalize("Meet at Jandal.", false))
+        assertEquals("Pih-toe-nee is home.", InflectMicroTextFrontend.normalize("Petone is home.", false))
+        assertEquals("Ow-tee-a-ro-a is home.", InflectMicroTextFrontend.normalize("Aotearoa is home.", false))
+        assertEquals("Fah-noe, all of you.", InflectMicroTextFrontend.normalize("whānau, all of you.", false))
+    }
+
+    @Test
+    fun normalize_applies_the_inflect_lexicon_before_expansion() {
+        PronunciationLexicon.install(listOf(Entry("Jandal", "Jan dahl", verify = false)))
+        assertEquals("Meet at Jan dahl.", InflectMicroTextFrontend.normalize("Meet at Jandal.", false))
+        PronunciationLexicon.install(listOf(Entry("Jandal", "Jan dahl", verify = false, engine = PronunciationLexicon.Engine.KOKORO)))
+        assertEquals("Meet at Jandal.", InflectMicroTextFrontend.normalize("Meet at Jandal.", false))
+    }
+
     @Test
     fun normalize_matches_runtime_expansion_contract() {
         val normalized = InflectMicroTextFrontend.normalize(
