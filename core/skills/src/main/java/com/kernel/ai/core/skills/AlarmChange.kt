@@ -40,6 +40,7 @@ object AlarmChange {
     const val NEW_BARE_SPOKEN = "new_bare_spoken"
 
     private const val MAX_CHARS = 160
+    private const val HALF_DAY = 12 * 60
 
     private const val CHANGE_VERB = "change|move|shift|push|bring|bump|reschedule|adjust|update|edit|delay|postpone"
     private const val PARTICLE = "(?:back|forwards?|out|up|over)"
@@ -79,6 +80,19 @@ object AlarmChange {
         "^(?:$PARTICLE(?: (?:by )?$AMOUNT)?|by $AMOUNT|(?:$AMOUNT )?(?:later|earlier)|$AMOUNT $PARTICLE)$",
         RegexOption.IGNORE_CASE,
     )
+    private const val SMALL_NUMBER =
+        "(?:\\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|" +
+            "(?:twenty|thirty|forty|fifty|sixty)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?)"
+
+    /** "Back 15", "by 10": an amount and not a clock time, when no "to" comes before it. Groups: how it starts, a day after it. */
+    private val BARE_AMOUNT = Regex("^((?:$PARTICLE )?(?:by )?)$SMALL_NUMBER(?: $PARTICLE)?(?: (today|tonight|tomorrow))?$", RegexOption.IGNORE_CASE)
+
+    /** With these a bare number is an amount also without "back" or "by": "push my alarm 15". */
+    private val MOVES_BY = setOf("push", "bump", "shift", "delay", "postpone", "move", "bring")
+
+    /** "Push it back 15". Groups: verb, the amount. */
+    private val FOLLOW_UP_AMOUNT = Regex("^(?:(?:no|nah|actually|sorry|wait|oh|hmm)[, ]+)*($CHANGE_VERB|put|make) (?:it|that|this) (.+)$", RegexOption.IGNORE_CASE)
+
     private val LAST_WORDS = Regex("[, ]+(?:instead|now)$", RegexOption.IGNORE_CASE)
     private val SPACES = Regex("\\s+")
     private val POSSESSIVE = Regex("['\u2019]s$", RegexOption.IGNORE_CASE)
@@ -124,6 +138,9 @@ object AlarmChange {
     fun readFollowUp(message: String, now: LocalDateTime): Map<String, String>? {
         if (message.length > MAX_CHARS) return null
         val said = words(message)
+        FOLLOW_UP_AMOUNT.find(said)?.destructured?.let { (verb, rest) ->
+            if (BY_AN_AMOUNT.matches(rest) || bareAmountOf(rest, verb, particle = "") != null) return mapOf(LAST to "true")
+        }
         return newTime(FOLLOW_UP.find(said)?.groupValues?.get(1) ?: return null, mayBeDay = false, now)?.plus(LAST to "true")
     }
 
@@ -145,6 +162,9 @@ object AlarmChange {
         val which = alarmOf(article, described, now) ?: return null
         if (rest.isEmpty()) return which.takeIf { verb in ASKS_ONLY_THE_TIME || particle.isNotEmpty() }
         if (verb != "set" && BY_AN_AMOUNT.matches(rest)) return which
+        bareAmountOf(rest, verb, particle)?.let { return which + it }
+        // "Make alarm 7am": without "my" or "the" it sets one, as before.
+        if (verb == "make" && article.isEmpty() && which.isEmpty()) return null
         OLD_BEFORE_NEW.find(rest)?.let { match ->
             val isName = match.groupValues[2].lowercase() in setOf("called", "named")
             for (to in TO.findAll(match.groupValues[3])) {
@@ -159,7 +179,25 @@ object AlarmChange {
         val isNamed = OLD_TIME in which || LAST in which
         if (verb == "set" && !(OLD_TIME in which || (isNamed && connector.startsWith("to", ignoreCase = true)))) return null
         if (verb in SETS && connector.lowercase() in setOf("for", "at") && OLD_TIME !in which) return null
-        return newTime(new, mayBeDay = connector.equals("to", ignoreCase = true), now)?.let { which + it }
+        val moved = newTime(new, mayBeDay = connector.equals("to", ignoreCase = true), now) ?: return null
+        // "Set my 7am alarm for 7am tomorrow" only says the time twice.
+        if (verb == "set" && isSameTime(which, moved)) return null
+        return which + moved
+    }
+
+    private fun isSameTime(old: Map<String, String>, new: Map<String, String>): Boolean {
+        fun minutes(time: String?) = time?.split(':')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }?.let { (hour, minute) -> hour * 60 + minute }
+        val before = minutes(old[OLD_TIME]) ?: return false
+        val after = minutes(new["time"] ?: new[NEW_BARE_TIME]) ?: return false
+        val isHalfKnown = OLD_TIME_AMBIGUOUS !in old && NEW_BARE_TIME !in new
+        return before == after || (!isHalfKnown && before % HALF_DAY == after % HALF_DAY)
+    }
+
+    /** What is known besides the alarm when [rest] is only an amount, so that the time is asked. Null when it is not one. */
+    private fun bareAmountOf(rest: String, verb: String, particle: String): Map<String, String>? {
+        val (start, day) = BARE_AMOUNT.find(rest)?.destructured ?: return null
+        if (start.isEmpty() && particle.isEmpty() && verb.lowercase() !in MOVES_BY) return null
+        return if (day.isEmpty()) emptyMap() else dayOf(day)
     }
 
     /** Which alarm "my [described] alarm" is. Empty when nothing tells, null when it is not one of the user's alarms. */
@@ -242,26 +280,40 @@ object AlarmChange {
     /** The answer to "What time should I move it to?", read for [INTENT]. */
     fun timeAnswer(read: Map<String, String>): Map<String, String> = asNew(read)
 
+    /** A change verb with the alarm as its own object, not "move my car …, set an alarm". Groups: article, what the alarm is called or when it is. */
     private val MODEL_CHANGE = Regex(
-        "\\b(?:$CHANGE_VERB|switch)\\b[^.?!;]{0,60}?\\balarm\\b(?![ ](?:sound|tone|ringtone|volume|name|clock app))",
+        "\\b(?:$CHANGE_VERB|switch)(?: $PARTICLE)? (?:(my|the|that|this|our) )?((?:[^ ,;!?\\n]+ ){0,3}?)alarm\\b" +
+            "(?![ ](?:sound|tone|ringtone|volume|name|clock|code|battery|panel|app|song|music|off|on)\\b)",
         RegexOption.IGNORE_CASE,
     )
+
+    /** The message's own request to set or stop an alarm. What the model makes of it stays. */
+    private val OWN_REQUEST = Regex(
+        "\\b(?:set|add|put|create|wake (?:me|us)|turn off|switch off|stop|cancel|delete|remove)\\b[^.?!;\\n]{0,40}?\\balarm\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MERIDIEM = Regex("^(?:\\d{1,2})?[ap]\\.?m\\.$", RegexOption.IGNORE_CASE)
     private val MODEL_NOT_CHANGE = Regex(
         "\\b(?:another|also|too|as well|extra|new|remind|reminder|if|when|don['\u2019]?t|do not|never|didn['\u2019]?t|should i|how do i|repeat|every|cancel|delete)\\b",
         RegexOption.IGNORE_CASE,
     )
-    private val MODEL_ALARM = Regex("\\b(?:(my|the|that|this|our) )((?:[^ ]+ ){0,4}?)alarm\\b", RegexOption.IGNORE_CASE)
+    private fun modelChangeIn(message: String): MatchResult? = MODEL_CHANGE.findAll(message).firstOrNull { match ->
+        match.groupValues[2].trim().split(' ').all { word ->
+            word.lowercase() !in NOT_A_NAME && word.lowercase() !in ANOTHER && (!word.endsWith('.') || MERIDIEM.matches(word))
+        }
+    }
 
     /** True when [message], in words that [read] does not know, still asks for an alarm to move. Then no alarm may be added or cancelled. */
     fun asksForChange(message: String?): Boolean =
-        !message.isNullOrBlank() && message.length <= ClockRequest.MAX_READ && MODEL_CHANGE.containsMatchIn(message) && !MODEL_NOT_CHANGE.containsMatchIn(message)
+        !message.isNullOrBlank() && message.length <= ClockRequest.MAX_READ && !MODEL_NOT_CHANGE.containsMatchIn(message) &&
+            !OWN_REQUEST.containsMatchIn(message) && modelChangeIn(message) != null
 
     /**
      * The model's call [intentName], which sets or cancels an alarm in a message that [asksForChange], as the change that was asked for. The
      * time of a cancel is the old time, so the new one is asked.
      */
     fun fromModelCall(message: String, intentName: String, args: Map<String, String>, now: LocalDateTime): Map<String, String> {
-        val which = MODEL_ALARM.find(message)?.let { alarmOf(it.groupValues[1], it.groupValues[2], now) }.orEmpty()
+        val which = modelChangeIn(message)?.let { alarmOf(it.groupValues[1], it.groupValues[2], now) }.orEmpty()
         if (intentName == "set_alarm") return which + args.filterKeys { it == "time" || it == "day" || it == "date" }
         val named = listOf("time" to OLD_TIME, LABEL to LABEL).mapNotNull { (from, to) -> args[from]?.ifBlank { null }?.let { to to it } }
         return which.ifEmpty { named.toMap() }

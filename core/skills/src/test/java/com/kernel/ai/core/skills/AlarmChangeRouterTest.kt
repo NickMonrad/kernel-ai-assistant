@@ -66,6 +66,37 @@ class AlarmChangeRouterTest {
     @ValueSource(strings = ["change my alarm", "push my alarm back half an hour", "push my alarm back by 30 minutes", "make my alarm earlier", "delay my alarm by an hour"])
     fun `without a new time it is asked`(phrase: String) = assertEquals("change_alarm", outcome(phrase))
 
+    /** "Back 15" is 15 minutes, not 3 pm: it is asked, as "back 15 minutes" is. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "push my alarm back 15", "push my alarm back 10", "push back my alarm 15", "delay my alarm by 10", "delay my alarm by fifteen", "bring my alarm forward 15",
+            "move my alarm up 10", "shift my alarm 15", "push my alarm 20", "bump my alarm 5", "postpone my alarm 30", "push my alarm back twenty five",
+            "push my alarm back by 15", "move my alarm 15", "push my alarm back 15 minutes",
+        ],
+    )
+    fun `a bare amount is no clock time`(phrase: String) = assertEquals("change_alarm", outcome(phrase))
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "push my alarm back to 8|{new_bare_time=08:00}", "push my alarm back till 9|{new_bare_time=09:00}", "delay my alarm until 8|{new_bare_time=08:00}",
+            "push my alarm back 8:15|{new_bare_time=08:15}", "push my alarm back 8am|{time=8:00}", "shift my alarm to 15|{time=15:00}",
+            "push my 7am alarm back ten|{old_time=7:00}", "push my alarm back 15 tomorrow|{old_day=tomorrow}", "set my 7am alarm for 8am|{old_time=7:00, time=8:00}",
+            "put alarm back to 7|{new_bare_time=07:00}",
+        ],
+    )
+    fun `a time after to, or a whole time, is a time`(phrase: String, expected: String) = assertEquals("change_alarm $expected", outcome(phrase))
+
+    @ParameterizedTest
+    @ValueSource(strings = ["set my 7am alarm for 7am tomorrow", "set 7 am alarm for monday at 7am", "set my 7am alarm for 7am"])
+    fun `these set an alarm, as before`(phrase: String) = assertTrue("set_alarm" in outcome(phrase), outcome(phrase))
+
+    @ParameterizedTest
+    @ValueSource(strings = ["push it back 15", "push that 10", "move it up 15", "push it back by 15", "push it back 15 minutes"])
+    fun `a bare amount right after an alarm was set asks for the time`(phrase: String) = assertEquals(mapOf("last" to "true"), AlarmChange.readFollowUp(phrase, now))
+
     @ParameterizedTest
     @CsvSource(
         delimiter = '|',
@@ -101,7 +132,7 @@ class AlarmChangeRouterTest {
         value = [
             "set an alarm for 8|ask set_alarm", "set another alarm for 8|ask set_alarm", "set an alarm for 8 too|ask set_alarm", "set one more alarm for 8am|set_alarm",
             "set my alarm for 8|ask set_alarm", "make my alarm for 8|ask set_alarm", "make another alarm for 7pm|set_alarm", "set my gym alarm for 6am|set_alarm", "set that alarm for 8am|set_alarm",
-            "set my alarm to 7am|model", "wake me at 8 instead|set_alarm", "cancel my 6am alarm|cancel_alarm", "cancel all my alarms|cancel_alarm",
+            "set my alarm to 7am|model", "make alarm 7am|model", "make alarm 7:30|model", "wake me at 8 instead|set_alarm", "cancel my 6am alarm|cancel_alarm", "cancel all my alarms|cancel_alarm",
             "change my alarm sound|model", "change the alarm tone to birds|model", "make my alarm louder|model", "change my alarm to weekdays|model", "change my alarm name to gym|model",
             "change all my alarms to 8|model", "move my alarm clock to the bedroom|model", "change the alarm code to 4417|model", "change my smoke alarm to 7|model",
             "don't change my alarm to 7am|model", "should i change my alarm to 7am|model", "how do i change my alarm to 7am|model", "i changed my alarm to 7am|model",

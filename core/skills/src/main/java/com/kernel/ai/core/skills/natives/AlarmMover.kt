@@ -66,9 +66,8 @@ internal class AlarmMover(
 
     private fun find(alarms: List<ClockAlarm>, params: Map<String, String>): List<ClockAlarm> {
         params[AlarmChange.ALARM_ID]?.let { id -> return alarms.filter { it.id == id } }
-        if (params[AlarmChange.LAST] == "true") {
-            last?.takeIf { clock.millis() - it.atMillis < LAST_COUNTS_MS }?.let { last -> alarms.firstOrNull { it.id == last.id } }?.let { return listOf(it) }
-        }
+        // When that alarm has rung or was cancelled, no other one is taken for it.
+        if (params[AlarmChange.LAST] == "true") lastOne()?.let { last -> return alarms.filter { it.id == last.id } }
         if (params[AlarmChange.NEXT] == "true") return listOfNotNull(alarms.minByOrNull { it.triggerAtMillis })
         var fitting = alarms
         oldHours(params)?.let { (hours, minute) -> fitting = fitting.filter { it.hour in hours && it.minute == minute } }
@@ -80,6 +79,8 @@ internal class AlarmMover(
         params[AlarmChange.LABEL]?.ifBlank { null }?.let { name -> fitting = named(fitting, name) }
         return fitting
     }
+
+    private fun lastOne(): Last? = last?.takeIf { clock.millis() - it.atMillis < LAST_COUNTS_MS }
 
     private fun oldHours(params: Map<String, String>): Pair<Set<Int>, Int>? {
         val old = params[AlarmChange.OLD_TIME]?.let { resolveTime(it) } ?: return null
@@ -115,7 +116,7 @@ internal class AlarmMover(
         if (from != null) alarms.firstOrNull { it.id == moved.id }?.let {
             return SkillResult.DirectReply("I've already moved your ${time(from)} alarm to ${time(LocalTime.of(it.hour, it.minute))}.")
         }
-        if (params[AlarmChange.ALARM_ID] != null) return SkillResult.DirectReply("That alarm isn't on any more, so I haven't changed anything.")
+        if (params[AlarmChange.ALARM_ID] != null || (params[AlarmChange.LAST] == "true" && lastOne() != null)) return SkillResult.DirectReply("That alarm isn't on any more, so I haven't changed anything.")
         return SkillResult.DirectReply("You have $described, so I haven't changed anything.")
     }
 
@@ -161,7 +162,7 @@ internal class AlarmMover(
     private suspend fun moveOne(alarm: ClockAlarm, params: Map<String, String>, time: LocalTime?, date: LocalDate?, day: String?): SkillResult {
         val oldTime = LocalTime.of(alarm.hour, alarm.minute)
         val isRepeating = alarm.repeatRule !is AlarmRepeatRule.OneOff
-        if (isRepeating && (date != null || params[AlarmChange.OLD_DAY] != null)) {
+        if (isRepeating && (date != null || params[AlarmChange.OLD_DAY]?.let { !isItsOnlyDay(alarm.repeatRule, it) } == true)) {
             return SkillResult.DirectReply(
                 "Your ${time(oldTime)} alarm repeats ${repeats(alarm.repeatRule)}, and I can't change it for one day only. I haven't changed it.",
             )
@@ -233,9 +234,13 @@ internal class AlarmMover(
     private fun askTime(oldTime: LocalTime, params: Map<String, String>): SkillResult =
         question(AlarmChange.INTENT, params, SlotSpec("time", "What time should I move your ${time(oldTime)} alarm to?"))
 
-    /** "To 8" for an alarm at 6 am is 8 am. Null when the other 8 is as near or nearer, so morning or evening is asked. */
+    /** "My Monday alarm" is the whole alarm when it repeats only on Mondays. */
+    private fun isItsOnlyDay(rule: AlarmRepeatRule, day: String): Boolean =
+        rule is AlarmRepeatRule.SelectedWeekdays && DayOfWeek.entries.filter(rule::includes).singleOrNull()?.name.equals(day, ignoreCase = true)
+
+    /** "To 8" for an alarm at 6 am is 8 am. Null when the other 8 is as near or nearer, and for 12, so morning or evening is asked. */
     private fun sameHalf(old: LocalTime, bare: String): LocalTime? {
-        val said = resolveTime(bare) ?: return null
+        val said = resolveTime(bare)?.takeIf { it.hour % 12 != 0 } ?: return null
         val candidate = LocalTime.of(said.hour % 12 + if (old.hour >= 12) 12 else 0, said.minute)
         val minutes = kotlin.math.abs(candidate.toSecondOfDay() - old.toSecondOfDay()) / 60
         return candidate.takeIf { minutes < SIX_HOURS }

@@ -24,6 +24,8 @@ class AlarmChangeDeviceTest {
             "move tomorrow\u2019s alarm to 9am" to mapOf("old_day" to "tomorrow", "time" to "9:00"),
             "make my alarm half an hour later" to emptyMap(),
             "cancel my 6am alarm and set one for 8am" to mapOf("old_time" to "6:00", "time" to "8:00", "replace" to "true"),
+            "push my alarm back 15" to emptyMap(),
+            "delay my alarm by twenty five" to emptyMap(),
             "set my alarm for 8" to null,
             "change my alarm sound" to null,
         )
@@ -31,12 +33,15 @@ class AlarmChangeDeviceTest {
         assertEquals(mapOf("new_bare_time" to "08:00", "last" to "true"), AlarmChange.readFollowUp("no, make that 8 instead", now))
         assertTrue(AlarmChange.saysAlarmIsSet("Moved your 6:00 am alarm to 8:00 am."))
         assertTrue(AlarmChange.asksForChange("could you shift the alarm a touch, say 8am"))
+        assertFalse(AlarmChange.asksForChange("I need to move my car in the morning, set an alarm for 8am"))
+        assertFalse(AlarmChange.asksForChange("I have to move house tomorrow, so turn off my alarm"))
+        assertEquals(mapOf("last" to "true"), AlarmChange.readFollowUp("push it back 15", now))
         assertFalse(AlarmChange.mayModelChange("don\u2019t change my alarm", null))
     }
 
     @Test
     fun longMessages() {
-        val messages = listOf("no, ".repeat(39) + "make", "change my " + "gym ".repeat(36) + "alarm", "move ".repeat(400), "cancel my " + "a ".repeat(60) + "alarm and set")
+        val messages = listOf("no, ".repeat(39) + "make", "change my " + "gym ".repeat(36) + "alarm", "move ".repeat(400), "cancel my " + "a ".repeat(60) + "alarm and set", "set ".repeat(250), "shift it " + "twenty ".repeat(20))
         val start = System.nanoTime()
         for (message in messages) {
             AlarmChange.read(message, now)

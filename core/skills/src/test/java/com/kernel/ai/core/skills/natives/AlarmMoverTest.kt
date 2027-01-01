@@ -124,6 +124,24 @@ class AlarmMoverTest {
     }
 
     @Test
+    fun `an alarm that repeats only on that day moves`() {
+        have(alarm("a", 6, 30, rule = AlarmRepeatRule.SelectedWeekdays(0b0000001)))
+        assertEquals("Moved your 6:30 am alarm to 7:00 am. It still repeats every Monday.", text(move("time" to "07:00", "old_day" to "monday")))
+        have(alarm("a", 6, 30, rule = AlarmRepeatRule.SelectedWeekdays(0b0000011)))
+        assertTrue("for one day only" in text(move("time" to "07:00", "old_day" to "monday")))
+        assertEquals(1, drafts.size)
+    }
+
+    @Test
+    fun `to 12 always asks, so an alarm at 5 am does not go to midnight`() {
+        for (hour in listOf(5, 11, 13, 23)) {
+            have(alarm("a", hour))
+            assertTrue(move("new_bare_time" to "12:00") is SkillResult.SlotQuestion, "$hour")
+        }
+        assertNothingChanged()
+    }
+
+    @Test
     fun `morning or evening is asked only when the alarm does not tell`() {
         have(alarm("a", 6))
         assertEquals("Moved your 6:00 am alarm to 8:00 am.", text(move("new_bare_time" to "08:00")))
@@ -225,8 +243,16 @@ class AlarmMoverTest {
         assertTrue(move("last" to "true", "time" to "08:00") is SkillResult.SlotQuestion)
         mover.noteSet("b")
         assertEquals("Moved your 7:00 am alarm to 8:00 am.", text(move("last" to "true", "new_bare_time" to "08:00")))
-        have(alarm("a", 6, 30), alarm("c", 9))
-        assertTrue(move("last" to "true", "time" to "08:00") is SkillResult.SlotQuestion)
+    }
+
+    @Test
+    fun `that alarm, when it has rung or was cancelled, is not another alarm`() {
+        mover.noteSet("b")
+        have(alarm("a", 6, 30))
+        assertEquals("That alarm isn't on any more, so I haven't changed anything.", text(move("last" to "true", "time" to "08:00")))
+        have()
+        assertEquals("That alarm isn't on any more, so I haven't changed anything.", text(move("last" to "true", "time" to "08:00")))
+        assertNothingChanged()
     }
 
     @Test
