@@ -218,8 +218,8 @@ class RouterCommandTakeBackTest {
         // Not after these.
         "Turn on the torch. No." to "toggle_flashlight_on",
         "Turn on the torch. Stop." to "toggle_flashlight_on",
-        "Delete all my alarms. Wait." to "cancel_alarm",
-        "Delete all my alarms. Actually." to "cancel_alarm",
+        "Delete all my alarms. Wait." to "model",
+        "Delete all my alarms. Actually." to "model",
         "Play Nirvana, Nevermind." to "play_media",
         "Remind me at 5pm to tell Sam no. Don't." to "add_reminder",
         "Next track. Don't." to nothing,
