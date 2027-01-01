@@ -364,6 +364,12 @@ class AndroidTextToSpeechController @Inject constructor(
         }
 
         engine.language = resolvedLocale
+        // Only the speech respells (#2274). The written text above is what events, traces and the chat keep.
+        // The asset read is I/O: done off the caller's thread, once. Order and stop checks below are unchanged.
+        if (!PronunciationLexicon.isLoaded()) {
+            withContext(Dispatchers.IO) { PronunciationLexicon.ensureLoaded(context) }
+        }
+        val spokenText = PronunciationLexicon.apply(text, PronunciationLexicon.Engine.ANDROID)
         val resolvedUtteranceId = utteranceId ?: "kernel-voice-${System.nanoTime()}"
         // Checked, focused, recorded and spoken under engineLock: a stop decided before this point ends the reply (#2325).
         val result = synchronized(engineLock) {
@@ -385,7 +391,7 @@ class AndroidTextToSpeechController @Inject constructor(
                 )
             }
             engine.speak(
-                text,
+                spokenText,
                 queueMode,
                 Bundle(),
                 resolvedUtteranceId,

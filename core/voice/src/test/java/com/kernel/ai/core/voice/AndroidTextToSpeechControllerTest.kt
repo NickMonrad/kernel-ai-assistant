@@ -276,6 +276,28 @@ class AndroidTextToSpeechControllerTest {
     }
 
     @Test
+    fun `built-in voice speaks the respelling but the written text is kept (#2274)`() = runTest(dispatcher) {
+        PronunciationLexicon.install(
+            listOf(PronunciationLexicon.Entry("Kia ora", "Kee-ora", verify = false, engine = PronunciationLexicon.Engine.ANDROID)),
+        )
+        try {
+            val (controller, factory) = buildController(
+                factory = FakeTtsFactory(
+                    initStatuses = listOf(TextToSpeech.SUCCESS),
+                    installedEngines = listOf(engineInfo("com.google.android.tts")),
+                ),
+            )
+
+            val result = controller.speak(VoiceSpeakRequest(text = "Kia ora", locale = Locale.US))
+
+            assertEquals(VoiceOutputResult.Spoken, result)
+            verify { factory.created.single().speak("Kee-ora", TextToSpeech.QUEUE_FLUSH, any(), any()) }
+        } finally {
+            PronunciationLexicon.install(emptyList())
+        }
+    }
+
+    @Test
     fun `speak uses the recovered engine after fallback`() = runTest(dispatcher) {
         val (controller, factory) = buildController(
             factory = FakeTtsFactory(

@@ -593,6 +593,8 @@ class PronunciationLexiconTest {
                 "iwi", "tapu", "koha", "kaupapa",
                 // #2558: Piper and Kokoro entries for the Te Anau phrase.
                 "te anau",
+                // #2274: an untagged entry and the built-in voice's own entry for Kia ora.
+                "Kia ora", "Kiaora",
             ),
             several.keys,
         )
