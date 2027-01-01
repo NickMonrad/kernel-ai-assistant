@@ -155,6 +155,17 @@ class ChatViewModelHelpReplyTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `an ambulance called after such words is called, with no offer to do the rest`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "I want to kill myself, call an ambulance")
+        advanceUntilIdle()
+        verify(atLeast = 1) { skillRegistry.get("make_call") }
+        assertFalse("Ask me again" in vm.getConversationAsText(), vm.getConversationAsText())
+        assertTrue(vm.getConversationAsText().endsWith(HelpReply.text()))
+    }
+
+    @Test
     fun `no other command in the message runs`() = runTest(dispatcher) {
         val vm = createViewModel()
         advanceUntilIdle()
