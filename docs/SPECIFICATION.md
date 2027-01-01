@@ -365,8 +365,8 @@ surfacing in `search_memory` responses (#323).
 
 #### What to verify on first launch after install
 
-1. **Seeding triggered:** Check logcat for `JandalPersona` tag — should log `"Seeding X NZ truth memories"`. Triggered by absence of the current `truths_seeded_v29` SharedPrefs key.
-2. **138 entries seeded:** Settings → Core Memories should show ~138 entries with category `agent_identity`.
+1. **Seeding triggered:** Check logcat for `JandalPersona` tag — should log `"Seeding X NZ truth memories"`. Triggered by absence of the current `truths_seeded_v39` SharedPrefs key.
+2. **170 entries seeded:** Settings → Core Memories should show ~170 entries with category `agent_identity`.
 3. **Correct vector text embedded:** Each entry's `content` is the `vector_text` from the JSON (dense keywords), not the definition.
 
 #### How to test RAG retrieval manually
@@ -1514,9 +1514,9 @@ Session vocab hint injected into prompt:
 
 ### 7.2 NZ Truth Memory System
 
-`JandalPersona` seeds a structured corpus of 138 NZ cultural knowledge entries into the core memory store on first launch. These are loaded from `nz_truth_memories.json` in the `core/inference` assets.
+`JandalPersona` seeds a structured corpus of 170 NZ cultural knowledge entries into the core memory store on first launch. These are loaded from `nz_truth_memories.json` in the `core/inference` assets.
 
-**Seed guard:** The key `truths_seeded_v29` in SharedPreferences (`jandal_persona` prefs file) prevents repeated seeding. If this key is absent (new install or key was bumped), all 138 entries are seeded. **Convention: bump the version suffix every time the corpus changes materially** (e.g. `truths_seeded_v28` → `truths_seeded_v29`). This forces a full re-seed on existing installs the next time the app launches, without requiring a DB wipe. The current key is `truths_seeded_v29`.
+**Seed guard:** The key `truths_seeded_v39` in SharedPreferences (`jandal_persona` prefs file) prevents repeated seeding. If this key is absent (new install or key was bumped), all 170 entries are seeded. **Convention: bump the version suffix every time the corpus changes materially** (e.g. `truths_seeded_v38` → `truths_seeded_v39`). This forces a full re-seed on existing installs the next time the app launches, without requiring a DB wipe. The current key is `truths_seeded_v39`. Seeding uses the ready-made vectors in `nz_truth_vectors.bin` (#3331) whenever the model, vocabulary, dimension and text hashes match, and embeds a fact on the phone otherwise; regeneration steps are in `NzShippedVectors`.
 
 **JSON entry structure:**
 ```json
@@ -1539,7 +1539,7 @@ Session vocab hint injected into prompt:
 - `vibe_level` — controls retrieval sensitivity (see §3.3.3)
 - `metadata` — stored as JSON string in `metadataJson`; not currently used in retrieval but available for future filtering (e.g. filter by tag or era)
 
-**Categories in the corpus (138 entries total):**
+**Categories in the corpus (170 entries total):**
 | Category | Count | Examples |
 |----------|-------|---------|
 | `slang` | 35 | Sweet as, chur, yeah nah, hard out, munted, stoked, gutted |

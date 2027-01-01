@@ -60,6 +60,30 @@ class RouterLeadsTest {
         assertEquals("Jandal", RouterLeads.strip("kia ora Jandal").text)
     }
 
+    /** #3359: a full stop or bang after a greeting is a lead, as a comma is. A greeting alone keeps its stop. */
+    @Test
+    fun `a greeting ended by a full stop or bang is a lead, and alone it is not`() {
+        assertEquals("Remind me to call Mum at 9", RouterLeads.strip("Good morning. Remind me to call Mum at 9").text)
+        assertEquals("Set an alarm for 7am", RouterLeads.strip("Good morning! Set an alarm for 7am").text)
+        assertEquals("Remind me to call Mum at 9", RouterLeads.strip("Kia ora. Remind me to call Mum at 9").text)
+        assertEquals("Set an alarm for 7am", RouterLeads.strip("Good night. Set an alarm for 7am").text)
+        assertEquals("Good night!", RouterLeads.strip("Good night!").text)
+        assertEquals("Good morning.", RouterLeads.strip("Good morning.").text)
+        assertEquals("Kia ora!", RouterLeads.strip("Kia ora!").text)
+        assertEquals("Good night mode on", RouterLeads.strip("Good night mode on").text)
+        assertEquals("turn off the lights", RouterLeads.strip("Good night, turn off the lights").text)
+        assertEquals("turn off the lights", RouterLeads.strip("Good night Jandal, turn off the lights").text)
+        assertEquals("turn off the lights", RouterLeads.strip("Good night. turn off the lights").text)
+    }
+
+    /** #3359: a greeting that is not at the start, or that is content, keeps every word. */
+    @Test
+    fun `dictated and noted text that holds a greeting keeps every word`() {
+        assertEquals("text Sam good morning. Remind me to call Mum", RouterLeads.strip("text Sam good morning. Remind me to call Mum").text)
+        assertEquals("take a note: good night. Remember the eggs", RouterLeads.strip("take a note: good night. Remember the eggs").text)
+        assertEquals("Hi.com is a site", RouterLeads.strip("Hi.com is a site").text)
+    }
+
     @Test
     fun `wake lead keeps a bare list name`() {
         assertEquals("Jandal list groceries", RouterLeads.stripWake("Jandal list groceries"))
