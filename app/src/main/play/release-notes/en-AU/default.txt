@@ -1,5 +1,2 @@
-• Ask Jandal to forget something and it also stops using the chat messages it finds about it. You can undo it for up to 10 minutes.
-• "Hey Jandal" hears you better when you speak quietly.
-• If a contact's name is only close to what you said, Jandal checks before it calls, texts or emails.
-• Jandal is better at recalling what you said earlier in a long chat, even if you have lots of chats.
-• Old memories from chats are archived, not deleted. You can delete them on the Memory screen.
+• If you tell Jandal you want to hurt yourself, it answers straight away with a free helpline you can contact.
+• Jandal no longer mistakes a message like this for a command to a device.
