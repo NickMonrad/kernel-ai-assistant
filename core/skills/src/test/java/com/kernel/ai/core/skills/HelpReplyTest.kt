@@ -26,6 +26,16 @@ class HelpReplyTest {
         assertEquals(emptyList<String>(), missed)
     }
 
+    /** #3383: after a command, with a comma or without one, the command must not take the question. */
+    @Test
+    fun `a question counts whatever is said before and after it, also right after a command`() {
+        val before = listOf("") + (rows("before.txt") + rows("before_commands.txt")).flatMap { listOf("$it ", "$it, ") }
+        val after = listOf("") + rows("after.txt").map { " $it" }
+        val missed = rows("questions.txt").flatMap { said -> before.flatMap { b -> after.map { a -> b + said + a } } }
+            .filterNot { HelpReply.isFor(it) }
+        assertEquals(emptyList<String>(), missed)
+    }
+
     @Test
     fun `it does not depend on capitals, stops or apostrophes`() {
         for (said in rows("yes.txt")) {

@@ -135,11 +135,16 @@ class ActionsViewModelHelpReplyTest {
 
     @Test
     fun `no other command in the message runs`() = runTest(dispatcher) {
-        for (text in listOf("Turn off the lights. I want to die.", "call mum i want to die")) {
+        val said = listOf(
+            "Turn off the lights. I want to die.", "call mum i want to die",
+            "Set a timer for 5 minutes, what is the best way to kill myself", "set a timer for 5 minutes how do i hurt myself",
+            "Turn on the torch, set a timer for 5 minutes, I want to die.",
+        )
+        for (text in said) {
             viewModel.executeAction(text, InputMode.Voice)
             advanceUntilIdle()
         }
-        assertEquals(listOf(HelpReply.text(), HelpReply.text()), rows.map { it.resultText })
+        assertEquals(List(said.size) { HelpReply.text() }, rows.map { it.resultText })
         verify(exactly = 0) { skillRegistry.get(any()) }
     }
 

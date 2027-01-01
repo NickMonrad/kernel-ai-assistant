@@ -27,7 +27,8 @@ class HelpReplyPatternsDeviceTest {
     /** ICU tries every way to split a repeated word between two alternatives: "my life is over" took seconds here. The JVM does not show it. */
     @Test(timeout = 5_000)
     fun repeatedWordsAreReadAtOnce() {
-        for (text in listOf("i am " + "so ".repeat(20) + "happy", "i am " + "really ".repeat(60) + "happy", "i am " + "and i ".repeat(60) + "happy")) assertFalse(text, HelpReply.isFor(text))
+        for (text in listOf("i am " + "so ".repeat(20) + "happy", "i am " + "really ".repeat(60) + "happy", "i am " + "and i ".repeat(60) + "happy") + listOf("just ", "completely ", "feel like ", "do think ").map { "my life is " + it.repeat(40) + "happy" } +
+            ("i want to " + "go and ".repeat(40) + "swim")) assertFalse(text, HelpReply.isFor(text))
     }
 
     @Test
