@@ -1,7 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import android.util.Log
-import com.kernel.ai.core.inference.JandalPersona
+import com.kernel.ai.core.memory.repository.MemorySearchResult
 
 /**
  * Debug builds only (#3401, spike): prompt changes that may stop the smaller model from losing track of what a follow-up
@@ -10,19 +10,10 @@ import com.kernel.ai.core.inference.JandalPersona
  */
 object FollowUpPromptTrial {
     enum class Change {
-        /** A later turn no longer says "Use the user's name occasionally". The first turn still does. */
-        NAME,
-
-        /** A question with "there", "she", "it" and the like gets the previous exchange in its prompt. */
-        EXCHANGE,
-
         /** The heading of the profile says that the profile is about the user and nobody else. */
         PROFILE,
 
-        /** A later turn has no greeting and name line at all, and the first turn no longer says "Do not say 'Morena'". */
-        GREETING,
-
-        /** A question with "there", "she", "it" and the like gets no found memories, as "what is it" and "who are they" already do. */
+        /** A later question that points back gets only the found facts that fit it or the last exchange: [fitsFollowUp]. */
         LEAN,
     }
 
@@ -32,7 +23,7 @@ object FollowUpPromptTrial {
     /** The changes that are on. Always empty in a release build. */
     val active: Set<Change> get() = if (BuildConfig.DEBUG) chosen else emptySet()
 
-    /** Turns on exactly the changes named in [names] ("name,exchange"); "off" or "" turns all off. False, and no change, for an unknown name. */
+    /** Turns on exactly the changes named in [names] ("lean,profile"); "off" or "" turns all off. False, and no change, for an unknown name. */
     fun choose(names: String): Boolean {
         val words = names.split(',').map { it.trim().uppercase() }.filter { it.isNotEmpty() && it != "OFF" }
         val changes = words.map { word -> Change.entries.firstOrNull { it.name == word } ?: return false }
@@ -40,37 +31,26 @@ object FollowUpPromptTrial {
         return true
     }
 
-    /** The active changes as one word for the log: "off" or "name+exchange". */
+    /** The active changes as one word for the log: "off" or "profile+lean". */
     fun label(): String = active.sorted().joinToString("+") { it.name.lowercase() }.ifEmpty { "off" }
 
     internal fun profileHeading(): String = if (Change.PROFILE in active) LABELLED_PROFILE_HEADING else PROFILE_HEADING
 
-    /** The greeting [instruction] of this turn, without its name line on a later turn. "Do not address the user by name" stays (#3055). */
-    internal fun greeting(instruction: String, isFirstReply: Boolean): String {
-        if (BuildConfig.DEBUG) Log.d("KernelAI", "followup_trial changes=${label()} first_reply=$isFirstReply")
-        if (Change.GREETING in active) {
-            return if (isFirstReply) {
-                instruction.removePrefix(JandalPersona.NOT_MORNING_LINE)
-            } else {
-                JandalPersona.NO_NAME_LINE.takeIf { instruction.endsWith(it) }.orEmpty()
+    /**
+     * What decides whether a found fact goes in front of [question], or null when every found fact does: with the change
+     * off, on a first question, and for a question that does not point back.
+     */
+    internal fun factFilter(question: String, lastExchange: List<String>, userName: String?): ((MemorySearchResult) -> Boolean)? {
+        val filters = Change.LEAN in active && lastExchange.isNotEmpty() && pointsBack(question)
+        if (BuildConfig.DEBUG) Log.d("KernelAI", "followup_trial changes=${label()} filters_facts=$filters")
+        if (!filters) return null
+        val chatWords = contentWords((lastExchange + question).joinToString("\n"), userName)
+        return { fact ->
+            fitsFollowUp(fact, chatWords, userName).also {
+                if (BuildConfig.DEBUG) Log.d("KernelAI", "followup_trial fact source=${fact.source} kept=$it")
             }
         }
-        return if (isFirstReply || Change.NAME !in active) instruction else instruction.removeSuffix(JandalPersona.NAME_USE_LINE).trimEnd()
     }
-
-    /** The `[System: …]` block of the greeting, or nothing when no instruction is left. */
-    internal fun greetingBlock(instruction: String, isFirstReply: Boolean): String =
-        greeting(instruction, isFirstReply).let { if (it.isEmpty()) "" else "[System: $it]\n\n" }
-
-    /** True when this later turn gets no found memories. Nothing decides who or what the question is about. */
-    internal fun skipsFoundMemories(text: String): Boolean {
-        val skips = Change.LEAN in active && pointsBack(text)
-        if (BuildConfig.DEBUG) Log.d("KernelAI", "followup_trial changes=${label()} skips_memories=$skips")
-        return skips
-    }
-
-    /** True when this turn gets the previous exchange although [prefersImmediateConversationContext] does not ask for it. */
-    internal fun addsPreviousExchange(text: String): Boolean = Change.EXCHANGE in active && pointsBack(text)
 
     internal const val PROFILE_HEADING = "[User Profile]"
     internal const val LABELLED_PROFILE_HEADING =

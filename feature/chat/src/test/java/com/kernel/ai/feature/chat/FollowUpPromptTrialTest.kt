@@ -5,6 +5,7 @@ import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
 import com.kernel.ai.core.memory.profile.UserProfileYaml
+import com.kernel.ai.core.memory.repository.MemorySearchResult
 import com.kernel.ai.core.skills.QuickIntentRouter
 import io.mockk.coEvery
 import io.mockk.every
@@ -48,10 +49,9 @@ class FollowUpPromptTrialTest : ChatViewModelTestFixture() {
         every { kernelAIToolSet.terminalToolName() } returns null
         coEvery { modelSettingsRepository.getMaxUserProfileChars(any()) } returns 1500
         // The blocks that the phone logged for these two questions.
-        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } answers {
-            if ("live there" in firstArg<String>()) foundMemories else ""
+        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any(), any()) } answers {
+            if ("live there" in firstArg<String>()) block(FOUND.filter(arg<((MemorySearchResult) -> Boolean)?>(5) ?: { true })) else ""
         }
-        foundMemories = COVID_BLOCK
         var ids = 0
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } answers { "m${ids++}" }
     }
@@ -60,8 +60,6 @@ class FollowUpPromptTrialTest : ChatViewModelTestFixture() {
     fun switchOff() {
         FollowUpPromptTrial.choose("off")
     }
-
-    private var foundMemories = COVID_BLOCK
 
     private fun chat(
         profile: Boolean,
@@ -99,56 +97,34 @@ class FollowUpPromptTrialTest : ChatViewModelTestFixture() {
         val out = File("build/followup-3401").apply { mkdirs() }
         File(out, "profile.txt").writeText(chat(profile = true).print())
         File(out, "empty-profile.txt").writeText(chat(profile = false).print())
-        for (change in listOf("name", "exchange", "profile")) File(out, "trial-$change.txt").writeText(chat(profile = true, changes = change).print())
-        // What the phone got in the first round of tries: the one saved fact is found for every second question.
-        foundMemories = SAVED_FACT_AND_COVID_BLOCK
-        for (change in listOf("off", "exchange", "greeting", "lean", "lean,exchange")) {
-            File(out, "round2-${change.replace(',', '+')}.txt").writeText(chat(profile = true, changes = change).print())
-        }
+        File(out, "lean.txt").writeText(chat(profile = true, changes = "lean").print())
     }
 
     @Test
-    fun `greeting drops the whole greeting block of a later turn and the line on what not to say of the first`() {
-        val off = chat(profile = true)
-        val on = chat(profile = true, changes = "greeting")
-        assertEquals(off.system, on.system)
-        assertEquals(off.turns[0].replace(JandalPersona.NOT_MORNING_LINE, ""), on.turns[0])
-        assertTrue("Open your reply with" in on.turns[0], on.turns[0])
-        assertEquals("$COVID_BLOCK\n\nHow many people live there?", on.turns[1])
-    }
-
-    @Test
-    fun `greeting keeps the line against using a name when none is saved`() {
-        val turn = chat(profile = false, changes = "greeting").turns[1]
-        assertEquals("$COVID_BLOCK\n\n[System: ${JandalPersona.NO_NAME_LINE}]\n\nHow many people live there?", turn)
-    }
-
-    @Test
-    fun `lean drops only the found memories of a later question that points back`() {
+    fun `lean leaves out the facts that do not fit, and changes nothing else`() {
         val off = chat(profile = true)
         val on = chat(profile = true, changes = "lean")
         assertEquals(off.system, on.system)
         assertEquals(off.turns[0], on.turns[0])
-        assertEquals(off.turns[1].removePrefix("$COVID_BLOCK\n\n"), on.turns[1])
+        assertTrue("Moe lives in Napier" in off.turns[1], off.turns[1])
+        assertEquals(off.turns[1].substringAfter("[End of NZ cultural context]\n\n"), on.turns[1])
     }
 
     @Test
-    fun `lean keeps the memories of a first question and of one that does not point back`() {
+    fun `lean keeps the fact about the person who was just named`() {
+        val questions = listOf("Who is Moe?", "Where does she live there?")
+        val turn = chat(true, "lean", questions, listOf("Moe is your cousin.", "Done.")).turns[1]
+        assertTrue("Moe lives in Napier" in turn, turn)
+        assertFalse("COVID-19" in turn, turn)
+    }
+
+    @Test
+    fun `lean changes nothing for a first question and for one that does not point back`() {
         val first = listOf("How many people live there?")
         assertEquals(chat(true, questions = first).turns, chat(true, "lean", first).turns)
-        assertTrue(chat(true, "lean", first).turns[0].startsWith(COVID_BLOCK))
-        foundMemories = ""
-        val named = listOf("What's the capital of France?", "Where does my sister live?")
-        coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns SAVED_FACT_AND_COVID_BLOCK
-        assertTrue(chat(true, "lean", named).turns[1].startsWith(SAVED_FACT_AND_COVID_BLOCK))
-    }
-
-    @Test
-    fun `lean with exchange gives the last exchange in place of the found memories`() {
-        val off = chat(profile = true)
-        val on = chat(profile = true, changes = "lean,exchange")
-        val block = "[Context: previous exchange]\nUser: What's the capital of France?\nJandal: Kia ora. The capital of France is Paris."
-        assertEquals(off.turns[1].replace(COVID_BLOCK, block), on.turns[1])
+        val named = listOf("What's the capital of France?", "Name three birds that live there")
+        assertEquals(chat(true, questions = named).turns, chat(true, "lean", named).turns)
+        assertTrue("Moe lives in Napier" in chat(true, "lean", named).turns[1])
     }
 
     @Test
@@ -156,7 +132,7 @@ class FollowUpPromptTrialTest : ChatViewModelTestFixture() {
         val filled = chat(profile = true)
         val empty = chat(profile = false)
         assertEquals(empty.system, filled.system.replace("\n\n[User Profile]\nname: Barnaby\nrules:\n  - I like gardening", ""))
-        val name = JandalPersona.NAME_USE_LINE
+        val name = NAME_USE_LINE
         assertEquals(empty.turns, filled.turns.map { it.replace(name, "Do not address the user by name.") })
         assertTrue(filled.turns.all { name in it })
     }
@@ -164,36 +140,9 @@ class FollowUpPromptTrialTest : ChatViewModelTestFixture() {
     @Test
     fun `off, the second turn has no exchange and ends with the greeting rule and the question`() {
         val turn = chat(profile = true).turns[1]
-        assertTrue(turn.startsWith(COVID_BLOCK), turn)
+        assertTrue(turn.startsWith(block(FOUND)), turn)
         assertFalse("[Context: previous exchange]" in turn, turn)
-        assertTrue(turn.endsWith("${JandalPersona.NAME_USE_LINE}]\n\nHow many people live there?"), turn)
-    }
-
-    @Test
-    fun `name drops only the name line of a later turn`() {
-        val off = chat(profile = true)
-        val on = chat(profile = true, changes = "name")
-        assertEquals(off.system, on.system)
-        assertEquals(off.turns[0], on.turns[0])
-        assertEquals(off.turns[1].replace(" " + JandalPersona.NAME_USE_LINE, ""), on.turns[1])
-        // #3055: without a saved name the model is still told not to use one.
-        assertEquals(chat(profile = false).turns, chat(profile = false, changes = "name").turns)
-    }
-
-    @Test
-    fun `exchange adds the previous exchange after the found context and changes nothing else`() {
-        val off = chat(profile = true)
-        val on = chat(profile = true, changes = "exchange")
-        assertEquals(off.system, on.system)
-        assertEquals(off.turns[0], on.turns[0])
-        val block = "[Context: previous exchange]\nUser: What's the capital of France?\nJandal: Kia ora. The capital of France is Paris.\n\n"
-        assertEquals(off.turns[1].replace("$COVID_BLOCK\n\n", "$COVID_BLOCK\n\n$block"), on.turns[1])
-    }
-
-    @Test
-    fun `exchange leaves a question that does not point back alone`() {
-        val questions = listOf("What's the capital of France?", "Name three birds")
-        assertEquals(chat(true, questions = questions).turns, chat(true, "exchange", questions).turns)
+        assertTrue(turn.endsWith("${NAME_USE_LINE}]\n\nHow many people live there?"), turn)
     }
 
     @Test
@@ -208,10 +157,10 @@ class FollowUpPromptTrialTest : ChatViewModelTestFixture() {
     @Test
     fun `the switch takes exact names, combines them and refuses others`() {
         assertEquals("off", FollowUpPromptTrial.label())
-        assertTrue(FollowUpPromptTrial.choose("exchange, name"))
-        assertEquals("name+exchange", FollowUpPromptTrial.label())
-        assertFalse(FollowUpPromptTrial.choose("nmae"))
-        assertEquals("name+exchange", FollowUpPromptTrial.label())
+        assertTrue(FollowUpPromptTrial.choose("profile, lean"))
+        assertEquals("profile+lean", FollowUpPromptTrial.label())
+        assertFalse(FollowUpPromptTrial.choose("exchange"))
+        assertEquals("profile+lean", FollowUpPromptTrial.label())
         assertTrue(FollowUpPromptTrial.choose(""))
         assertEquals("off", FollowUpPromptTrial.label())
     }
@@ -257,16 +206,31 @@ class FollowUpPromptTrialTest : ChatViewModelTestFixture() {
         assertTrue(QuickIntentRouter().route("How many people live in Paris?") is QuickIntentRouter.RouteResult.FallThrough)
     }
 
+    /** The block as RagRepository writes it. */
+    private fun block(facts: List<MemorySearchResult>): String {
+        if (facts.isEmpty()) return ""
+        val sections = facts.map {
+            if (it.source == "core") {
+                "[Core Memories — permanent facts about the user]\n${it.content}\n[End of core memories]"
+            } else {
+                "[NZ Cultural Context — general New Zealand knowledge, not facts about the user]\n[NZ Context: ${it.term}] ${it.definition}\n" +
+                    "[End of NZ cultural context]"
+            }
+        }
+        return "The following context has been retrieved from memory. Use it to inform your response where relevant — do not repeat it verbatim.\n\n" +
+            sections.joinToString("\n\n")
+    }
+
     private companion object {
-        const val COVID_BLOCK =
-            "The following context has been retrieved from memory. Use it to inform your response where relevant — do not repeat it verbatim.\n\n" +
-                "[NZ Cultural Context — general New Zealand knowledge, not facts about the user]\n" +
-                "[NZ Context: COVID-19 (The Team of 5 Million)] New Zealand's unique response to the pandemic, defined by early border closures, " +
-                "strict elimination lockdowns, and the rallying cry for the 'Team of 5 Million' to stay home. The era also included the polarising " +
-                "Managed Isolation and Quarantine (MIQ) system and the 2022 Parliament protests.\n[End of NZ cultural context]"
-        private val SAVED_FACT_AND_COVID_BLOCK = COVID_BLOCK.replace(
-            "[NZ Cultural Context",
-            "[Core Memories — permanent facts about the user]\nBarnaby's cousin Moe lives in Napier\n[End of core memories]\n\n[NZ Cultural Context",
+        const val NAME_USE_LINE = "Use the user's name occasionally for warmth, not as a prefix on every response."
+        val FOUND = listOf(
+            MemorySearchResult(id = "1", content = "Barnaby's cousin Moe lives in Napier", source = "core", score = 0.27f),
+            MemorySearchResult(
+                id = "2", content = "", source = "kiwi", score = 0.32f, term = "COVID-19 (The Team of 5 Million)",
+                definition = "New Zealand's unique response to the pandemic, defined by early border closures, strict elimination lockdowns, and " +
+                    "the rallying cry for the 'Team of 5 Million' to stay home. The era also included the polarising Managed Isolation and " +
+                    "Quarantine (MIQ) system and the 2022 Parliament protests.",
+            ),
         )
     }
 }

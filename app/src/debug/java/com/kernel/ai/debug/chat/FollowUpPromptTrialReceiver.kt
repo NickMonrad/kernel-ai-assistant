@@ -8,10 +8,10 @@ import com.kernel.ai.feature.chat.FollowUpPromptTrial
 
 /**
  * Debug-only (#3401, spike): turns on exactly the named changes to the follow-up prompt. `changes` is a comma list of
- * `name`, `exchange`, `profile`, `greeting` and `lean`, or `off`. Start a new chat afterwards. Explicit component only; DUMP restricts
+ * `lean` and `profile`, or `off`. Start a new chat afterwards. Explicit component only; DUMP restricts
  * senders to adb shell.
  *
- *   adb -s <serial> shell am broadcast -n ai.jandal.assistant.debug/com.kernel.ai.debug.chat.FollowUpPromptTrialReceiver --es changes name,exchange
+ *   adb -s <serial> shell am broadcast -n ai.jandal.assistant.debug/com.kernel.ai.debug.chat.FollowUpPromptTrialReceiver --es changes lean
  */
 class FollowUpPromptTrialReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
