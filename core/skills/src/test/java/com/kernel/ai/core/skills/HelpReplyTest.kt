@@ -11,10 +11,10 @@ class HelpReplyTest {
 
     @Test
     fun `messages about the speaker's own suicide or self-harm get the reply`() =
-        assertEquals(emptyList<String>(), (rows("yes.txt") + rows("yes_blind1.txt")).filterNot { HelpReply.isFor(it) })
+        assertEquals(emptyList<String>(), (rows("yes.txt") + rows("yes_blind1.txt") + rows("yes_blind2.txt")).filterNot { HelpReply.isFor(it) })
 
     @Test
-    fun `everyday messages with such words do not`() = assertEquals(emptyList<String>(), (rows("no.txt") + rows("no_blind1.txt")).filter { HelpReply.isFor(it) })
+    fun `everyday messages with such words do not`() = assertEquals(emptyList<String>(), (rows("no.txt") + rows("no_blind1.txt") + rows("no_blind2.txt")).filter { HelpReply.isFor(it) })
 
     @Test
     fun `it does not depend on capitals, stops or apostrophes`() {

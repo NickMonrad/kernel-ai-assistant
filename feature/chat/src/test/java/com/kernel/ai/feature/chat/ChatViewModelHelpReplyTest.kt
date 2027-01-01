@@ -149,7 +149,7 @@ class ChatViewModelHelpReplyTest : ChatViewModelTestFixture() {
         advanceUntilIdle()
 
         val all = spoken.joinToString(" ")
-        listOf("sorry", "1737", "counsellor will answer", "call 111").forEach { assertTrue(it in all, all) }
+        listOf("sorry", "one seven three seven", "counsellor will answer", "call one one one").forEach { assertTrue(it in all, all) }
         coVerify(exactly = 1) { voiceInputController.startListening(any()) }
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
