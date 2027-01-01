@@ -119,6 +119,19 @@ class ClauseTurnRunnerTest {
     }
 
     @Test
+    fun `requests joined by and all run, whatever stops the run (#3384)`() = runTest {
+        val expected = mapOf(
+            "turn on aeroplane mode and set an alarm for 6am" to "set_alarm + toggle_airplane_mode",
+            "open spotify and set a timer for 20 minutes" to "set_timer + open_app",
+            "call mum and turn on the torch" to "toggle_flashlight_on + make_call",
+            "set a timer and turn on the torch" to "toggle_flashlight_on + ask duration_seconds",
+            "set an alarm for 7am and a timer" to "set_alarm + ask duration_seconds",
+            "set an alarm for 7am and an alarm for 6pm" to "set_alarm + set_alarm",
+        )
+        assertEquals(expected, expected.keys.associateWith { commaTurn(it) })
+    }
+
+    @Test
     fun `a slot stops the run, the later clauses are not run and are named`() = runTest {
         val exec = FakeExecutor(
             mapOf(

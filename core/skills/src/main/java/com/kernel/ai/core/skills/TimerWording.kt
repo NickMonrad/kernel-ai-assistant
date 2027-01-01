@@ -23,7 +23,7 @@ internal object TimerWording {
 
     /** "Set us a", "setus", "chuck on a", "give me a", "put a". A bare "give" or "get" is not a request for a timer. */
     private const val PUT_ON = "(?:chuck|put|stick|whack|pop|throw|bung)"
-    private const val HEAD = "(?:setus|(?:set|start|create|make|begin|do|$PUT_ON)(?: (?:us|me))?(?: (?:on|up))?|(?:give|get) (?:us|me)|" +
+    const val HEAD = "(?:setus|(?:set|start|create|make|begin|do|$PUT_ON)(?: (?:us|me))?(?: (?:on|up))?|(?:give|get) (?:us|me)|" +
         "(?:i|we) (?:need|want)|(?:can|could) (?:i|we) (?:get|have)|let['\u2019]?s (?:do|have|set))"
     private const val ARTICLE = "(?:an?|the|my|another) "
 

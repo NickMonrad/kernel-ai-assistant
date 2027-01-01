@@ -183,13 +183,20 @@ class TimerWordingRouterTest {
         delimiter = '|',
         value = [
             "set a timer for 5 minutes, text sam dinner is ready|text sam dinner is ready",
-            "set a timer for 5 minutes, how long do I boil eggs?|how long do I boil eggs",
         ],
     )
     fun `a message or a question that does not run is named`(phrase: String, named: String) {
         val result = router.route(phrase) as RouteResult.Clauses
         assertEquals("set_timer 300", show(result))
         assertEquals(listOf("I haven't done the rest yet: $named. Ask me again."), result.skipped)
+    }
+
+    /** #3384: the model answers it, so it is no longer only named. */
+    @Test
+    fun `a question after a comma is answered`() {
+        val result = router.route("set a timer for 5 minutes, how long do I boil eggs?") as RouteResult.Clauses
+        assertEquals("set_timer 300 + model", show(result))
+        assertEquals(emptyList<String>(), result.skipped)
     }
 
     @Test

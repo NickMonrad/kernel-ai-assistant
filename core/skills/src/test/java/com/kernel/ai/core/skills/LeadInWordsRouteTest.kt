@@ -143,15 +143,15 @@ class LeadInWordsRouteTest {
         assertEquals(1, results.count { it is RouteResult.FallThrough })
     }
 
-    /** A trip is a part of a joined request, so neither part is dropped without a word. */
+    /** A trip is a part of a joined request, so neither part is dropped without a word. What opens an app runs last (#3384). */
     @ParameterizedTest
     @CsvSource(
         "take me home and play some music, navigate_to=home, play_media=some music",
-        "drive home and turn off the lights, navigate_to=home, smart_home_off=lights",
+        "drive home and turn off the lights, smart_home_off=lights, navigate_to=home",
         "take me to Taupo and play me some jazz, navigate_to=Taupo, play_media=some jazz",
         "turn off the lights and drive me home, smart_home_off=lights, navigate_to=home",
         "call mum and take me to the airport, make_call=mum, navigate_to=the airport",
-        "get me directions to Taupo and turn on the torch, navigate_to=Taupo, toggle_flashlight_on=",
+        "get me directions to Taupo and turn on the torch, toggle_flashlight_on=, navigate_to=Taupo",
         "Turn off the wifi and take me to the airport, toggle_wifi=off, navigate_to=the airport",
         "add milk to my shopping list and take me home, add_to_list=milk, navigate_to=home",
         "open Spotify and take me home, open_app=Spotify, navigate_to=home",

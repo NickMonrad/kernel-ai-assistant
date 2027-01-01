@@ -142,7 +142,7 @@ class AddressedEmailTest {
         assertEquals(listOf("toggle_flashlight_on", "send_email"), route.clauses.map { (it.result as RouteResult.RegexMatch).intent.intentName })
         // A subject alone takes no other request in.
         val subject = router.route("Email demo@example.com with the subject Friday and turn on the torch") as RouteResult.Clauses
-        assertEquals("Friday", (subject.clauses.first().result as RouteResult.NeedsSlot).intent.params["subject"])
+        assertEquals("Friday", (subject.clauses.last().result as RouteResult.NeedsSlot).intent.params["subject"])
     }
 
     /** Review of #3396: the subject ran to the first "saying" over another request, and that request was lost. */
@@ -166,7 +166,8 @@ class AddressedEmailTest {
             "Email demo@example.com about dinner and remind me to text Sam saying hi", "Email demo@example.com about dinner then make a note saying buy wine",
             "Email demo@example.com about dinner. Turn on the torch. Tell them I'm late",
         ).forEach {
-            assertEquals(dinner, parts(it)?.first(), it)
+            // The email still has a question, so what Jandal does itself runs before it (#3384).
+            assertTrue(dinner in parts(it)!!, it)
             assertTrue(parts(it)!!.size > 1, it)
         }
         listOf(

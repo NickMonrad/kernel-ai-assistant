@@ -306,6 +306,42 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         assertEquals(listOf("Alarm set for 7:00.", "Alarm set for 20:00."), vm.assistantTexts())
     }
 
+    /** An alarm skill that answers as the app does: the time, then the name. */
+    private val namedAlarms = object : Skill {
+        override val name = "set_alarm"
+        override val description = name
+        override val schema = SkillSchema()
+        override suspend fun execute(call: SkillCall): SkillResult =
+            SkillResult.DirectReply("Alarm set for ${call.arguments["time"]}${call.arguments["label"]?.let { " \u2014 $it" }.orEmpty()}.")
+    }
+
+    @Test
+    fun `#3384 the chat names both alarms, and so does the voice`() = runTest(dispatcher) {
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        val text = "Set an alarm called work for 11am and set an alarm called gym for 1pm"
+        val lines = listOf("Alarm set for 11:00 \u2014 work.", "Alarm set for 13:00 \u2014 gym.")
+
+        assertEquals(lines, sendTurn(realRouter.route(text), listOf(namedAlarms), text = text, voice = true).assistantTexts())
+
+        coVerify(exactly = 1) { voiceOutputController.openStreamingSession(VoiceSpeakRequest("Alarm set for 11:00, work. Alarm set for 13:00, gym.")) }
+    }
+
+    @Test
+    fun `#3384 the voice says the alarm before the recipe`() = runTest(dispatcher) {
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        val said = mutableListOf<VoiceSpeakRequest>()
+        coEvery { voiceOutputController.openStreamingSession(capture(said)) } returns mockk(relaxed = true)
+        every { inferenceEngine.generate(any()) } returns flowOf(GenerationResult.Token("Mix flour, milk and eggs."), GenerationResult.Complete(durationMs = 1L))
+        val text = "I need a good pancake recipe and wake me at 7:45am tomorrow"
+
+        val vm = sendTurn(realRouter.route(text), listOf(namedAlarms), text = text, voice = true)
+
+        assertEquals(listOf("Alarm set for 7:45.", "Mix flour, milk and eggs."), vm.assistantTexts())
+        assertTrue(said.first().text.startsWith("Alarm set for 7:45."), "$said")
+    }
+
     @Test
     fun `in voice mode a dropped negated part is in the same spoken line, after the part that ran`() = runTest(dispatcher) {
         every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)

@@ -36,4 +36,25 @@ class TimerWordingDeviceTest {
         val result = QuickIntentRouter().route("set us a 17 min timer, turn on the torch") as RouteResult.Clauses
         assertEquals(listOf("set_timer", "toggle_flashlight_on"), result.clauses.map { (it.result as RouteResult.RegexMatch).intent.intentName })
     }
+
+    /** #3379, #3384: the patterns of [ClockParts] and [RouterClauses.besideAnswer]. */
+    @Test
+    fun twoRequests() {
+        val expected = mapOf(
+            "set an alarm for 7 a.m. and an alarm for 6 p.m." to listOf("set an alarm for 7 a.m.", "set an alarm for 6 p.m"),
+            "a pasta timer for 10 minutes and an egg timer for 5" to listOf("set a timer for 10 minutes called pasta", "set a timer for 5 minutes called egg"),
+            "set a 6am and a 7am alarm" to listOf("set an alarm for 6 am", "set an alarm for 7 am"),
+            "set an alarm for noon and midnight" to listOf("set an alarm for 12 pm", "set an alarm for 12 am"),
+            "set two 5 minute timers" to listOf("set a timer for 5 minutes", "set a timer for 5 minutes"),
+            "set a timer for an hour and 10 minutes" to null,
+            "set a 1 hour and 15 minute timer" to null,
+            "set a timer for 10 minutes for the eggs and bacon" to null,
+        )
+        assertEquals(expected, expected.keys.associateWith { text -> ClockParts.split(text)?.map { it.text } })
+        assertEquals(
+            listOf("I need a good pancake recipe" to "wake me at 7:45am tomorrow"),
+            RouterClauses.besideAnswer("I need a good pancake recipe and wake me at 7:45am tomorrow"),
+        )
+        assertEquals(emptyList<Pair<String, String>>(), RouterClauses.besideAnswer("add fish and chips to my list"))
+    }
 }

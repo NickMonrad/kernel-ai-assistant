@@ -9064,7 +9064,7 @@ class ChatViewModel @Inject constructor(
                     notes.clear()
                     notes += besideCommandNote(spoken)
                 }
-                pendingLeadSpeech = if (besideCommand && !activeTurnCancellationRequest.get()) clauseSpeechLine(spoken) else ""
+                pendingLeadSpeech = if (activeTurnCancellationRequest.get()) "" else clauseSpeechLine(if (besideCommand) spoken else linesBesideAnswer(report, clauses, spoken))
                 val note = (notes + hints).joinToString(" ").takeIf { it.isNotBlank() }
                 // The question or card is on screen now. In voice it is spoken after the model's reply, as one speech, so the mic
                 // that reopens for a question never opens over the reply (#2956).
@@ -9080,6 +9080,20 @@ class ChatViewModel @Inject constructor(
                 ClauseContinuation(handOff.copy(handOffNote = note), report.ranIntents, report.failedIntents, saved)
             }
         }
+    }
+
+    /** #3384: voice says what ran before the model's answer. Not a failure, which the model tells, nor a save, which [pendingStopSpeech] has. */
+    private fun linesBesideAnswer(report: ClauseReport, clauses: QuickIntentRouter.RouteResult.Clauses, spoken: List<String>): List<String> {
+        if (clauses.takenBack != null) return emptyList()
+        val saidLater = report.ran.mapNotNull {
+            when (it) {
+                is ClauseOutcome.Failed -> it.message
+                is ClauseOutcome.Answered -> it.text
+                is ClauseOutcome.Done -> (it.spoken ?: it.reply).takeIf { _ -> it.savedMemory != null }
+                else -> null
+            }
+        }
+        return spoken - saidLater.toSet()
     }
 
     /** What the model is told about a memory this turn stored: the fact, without the words it is asked to answer (#2956). */

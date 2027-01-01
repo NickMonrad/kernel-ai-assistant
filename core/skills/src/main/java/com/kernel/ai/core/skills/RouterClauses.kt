@@ -358,6 +358,35 @@ internal object RouterClauses {
         }
     }
 
+    /** What the model answers with words: "a good pancake recipe", "a joke", "some tips for camping". "I need eggs" asks for nothing. */
+    private val INFORMATION_RE = Regex(
+        "^$LEAD(?:(?:(?:i|we)\\s+(?:need|want)|(?:i|we)(?:['\u2019]d|\\s+would)\\s+(?:like|love)|(?:give|find|get|tell|show|write|read)\\s+(?:me|us))\\s+" +
+            "(?:[^\\s,.;!?]+\\s+){0,4}?(?:recipes?|jokes?|story|stories|poems?|facts?|ideas?|advice|tips?|suggestions?|quotes?|riddles?|information|info|help)\\b" +
+            "|(?:will\\s+it|is\\s+it\\s+going\\s+to)\\s+(?:rain|snow|be)\\b" +
+            "|(?:tell|teach|show)\\s+(?:me|us)\\s+(?:about|how|what|why|who|where)\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #3384: a question, or a request for a recipe, a joke or the like, that gets an answer and runs nothing. */
+    fun asksForAnswer(part: String): Boolean = (isQuestion(part) || INFORMATION_RE.containsMatchIn(part)) && !hasNegation(part) && !ABOUT_THE_LAST_RE.matches(part)
+
+    private val JOINER_RE = Regex(",?\\s+(?:and\\s+then|and\\s+also|then|and)\\s+|,\\s+", RegexOption.IGNORE_CASE)
+
+    /**
+     * #3384: the places where [part] can be a request and something to answer: "I need a good pancake recipe and wake me at 7", "set an alarm for
+     * 7am and what's the weather tomorrow". [split] does not cut there, since "what do I need from Pack and Save" is one question, so the
+     * caller checks what both sides do.
+     */
+    fun besideAnswer(part: String): List<Pair<String, String>> {
+        if (part.length > PASTE_CHARS || CONDITIONAL_START_RE.containsMatchIn(part)) return emptyList()
+        return JOINER_RE.findAll(part).map { part.substring(0, it.range.first).trim() to part.substring(it.range.last + 1).trim() }
+            .filter { (first, second) -> first.isNotEmpty() && second.isNotEmpty() }
+            .filter { (first, second) -> if (asksForAnswer(first)) asksForAnswer(second) || isRequest(second) else isRequest(first) && asksForAnswer(second) }.toList()
+    }
+
+    /** Not "forget the weather", which asks for no weather. */
+    private fun isRequest(words: String): Boolean = !hasNegation(words) && !words.startsWith("forget ", ignoreCase = true) && (HEAD_RE.containsMatchIn(words) || TimerWording.isRequest(words) || ClockParts.one(words) != null)
+
     /** A command head, or a frame head ("I need to", "don't", "should I"), starts the clause before a bare connector. */
     private fun commandBefore(clause: String): Boolean =
         HEAD_RE.containsMatchIn(clause) || TimerWording.isRequest(clause) || RouterFrames.needToRemainder(clause) != null ||
