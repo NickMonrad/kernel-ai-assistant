@@ -27,6 +27,10 @@ class PronunciationLexiconAndroidTest {
         assertEquals("Kee-ora", android("Kia ora"))
         assertEquals("Kee-ora", android("KIA ORA"))
         assertEquals("Kee-ora", android("Kiaora"))
+        assertEquals("ka keetay ah nor", android("ka kite anō"))
+        assertEquals("ka keetay ah nor", android("Ka kite ano"))
+        assertEquals("ka keetay ah nor", android("KA KITE ANO"))
+        assertEquals("ka keetay ah nor!", android("ka kite anō!"))
         assertEquals("Maw-reh-nah", android("Mōrena"))
         assertEquals("Maw-reh-nah", android("morena"))
         assertEquals("Toe-paw", android("Taupo"))
@@ -35,6 +39,13 @@ class PronunciationLexiconAndroidTest {
         assertEquals("hydeh rah", android("Haere ra"))
         assertEquals("Rungatickee", android("Rangitikei"))
         assertEquals("Rota-rooa", android("Rotorua"))
+    }
+
+    @Test
+    fun `built-in voice leaves ka kite alone and respells ka kite ano with punctuation`() {
+        PronunciationLexicon.install(shipped())
+        assertEquals("ka kite", android("ka kite"))
+        assertEquals("ka kite, ka keetay ah nor.", android("ka kite, ka kite anō."))
     }
 
     @Test
