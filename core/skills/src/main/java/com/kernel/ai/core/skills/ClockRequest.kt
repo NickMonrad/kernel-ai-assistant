@@ -143,6 +143,14 @@ object ClockRequest {
         return if (isAhead) held + (key to date.toString()) else null
     }
 
+    /** True when the day and time of a held call are behind us, so a late yes must not run it. A timer never passes. */
+    fun hasPassed(held: Map<String, String>, clock: Clock = Clock.systemDefaultZone()): Boolean {
+        val date = (held["day"] ?: held["date"])?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return false
+        val now = LocalDateTime.now(clock)
+        val time = held["time"]?.let { resolveTime(it) } ?: return date.isBefore(now.toLocalDate())
+        return !date.atTime(time).isAfter(now)
+    }
+
     /** "At 3" and "at seven" are 3:00 and 7:00. A number without "at" can be a date: "Sunday the 10". */
     private fun onTheHour(said: String): String {
         val hour = said.toIntOrNull() ?: HOURS.indexOf(said) + 1

@@ -852,11 +852,21 @@ class ChatViewModel @Inject constructor(
 
     /** #3141: a held call lives for one message in one chat. Anything but a yes drops it, before any path that ends the turn early. */
     private fun dropHeldClockUnlessConfirmed(convId: String, text: String) {
+        reopenClockQuestion(convId)
         var held = pendingConfirmationIntent?.takeIf { clockQuestionIsOpen() } ?: return
         // #3394: "tomorrow" or "no, today" answers the question as a yes does.
         heldClockAnswer(held, text)?.let { held = held.copy(params = it); pendingConfirmationIntent = held }
         val isAnswer = confirmsPendingIntent(held, text) || ((held.source == LATER_SOURCE || isCancelCountQuestion(held)) && ClockRequest.isNo(text))
         if (heldClockChat != convId || !isAnswer) pendingConfirmationIntent = null
+    }
+
+    /** #3394: the question of a held call is still open after the chat was left and opened again, while it is the last reply there. */
+    private fun reopenClockQuestion(convId: String) {
+        val waiting = kernelAIToolSet.takeWaitingClockCall(convId) ?: return
+        val lastReply = _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.id
+        if (pendingConfirmationIntent != null || heldClockChat != null || waiting.replyId == null || waiting.replyId != lastReply || ClockRequest.hasPassed(waiting.call.params)) return
+        pendingConfirmationIntent = waiting.call
+        heldClockChat = convId
     }
 
     /** #2703: the command that a yes to "Do you want me to start it now?" runs. It routes as if the user had said it now. */
@@ -947,6 +957,10 @@ class ChatViewModel @Inject constructor(
             requestHistoryReplay("clockHold")
         }
         replyHeldInsteadOfStream(convId, streamedMsgId, hold)
+        pendingConfirmationIntent?.takeIf { it.source == KernelAIToolSet.HELD_CLOCK_SOURCE }?.let { call ->
+            val replyId = _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.id
+            kernelAIToolSet.waitForClockAnswer(KernelAIToolSet.WaitingClockCall(convId, replyId, call))
+        }
         return true
     }
 
@@ -2922,6 +2936,8 @@ class ChatViewModel @Inject constructor(
             toolCallJson = StartedContacts.marked(if (outside) OutsideContent.marked(storedCall) else storedCall, started),
             messageId = messageId,
         )
+        // The reply is in the store: closing the chat while it is indexed must not store the streamed text once more.
+        if (messageId == activeStreamingMsgId) activeStreamingContent = StringBuilder()
         // After the write: when it is cancelled or fails, the mark goes to the next reply. A lost mark is the unsafe side.
         outsideRunsStored.set(runs)
         // A reply that is not on screen (a chat being closed) has nothing to keep them on, and its row has them.
@@ -8393,7 +8409,7 @@ class ChatViewModel @Inject constructor(
         val convId = conversationId
         if (content.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
             runBlocking {
-                val savedId = storeReply(convId, content, thinking)
+                val savedId = storeReply(convId, content, thinking, messageId = activeStreamingMsgId ?: UUID.randomUUID().toString())
                 val forgotten = conversationRepository.markIfForgotSince(savedId, forgetCountAtTurnStart)
                 if (forgotten || replyRepeatsMemorySearch()) leaveOutOfIndex(savedId)
             }

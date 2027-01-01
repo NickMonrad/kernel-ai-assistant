@@ -14,10 +14,12 @@ import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.WHICH_ALARM_SLOT
+import com.kernel.ai.core.memory.entity.MessageEntity
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.spyk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -193,5 +195,71 @@ class ChatViewModelHeldQuestionTest : ChatViewModelTestFixture() {
         modelWrites = "If your chest pain gets worse, call 111."
         chat("My chest has been hurting a bit. Could you maybe get my alarm a touch later, move it to 8am?")
         assertEquals("If your chest pain gets worse, call 111.\n\nWhich one should I change?", shown.last())
+    }
+
+    private fun close(model: ChatViewModel) {
+        ChatViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(model)
+    }
+
+    /** The user leaves the chat with its question, and opens it again. */
+    private fun TestScope.reopened(vararg later: String): ChatViewModel {
+        val stored = mutableListOf<MessageEntity>()
+        fun store(id: String, role: String, content: String) = id.also { stored += MessageEntity(id, "conv-existing", role, content, null, timestamp = stored.size.toLong()) }
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } answers { store(arg(5), secondArg(), thirdArg()) }
+        close(chat(house))
+        later.forEach { store("later", "assistant", it) }
+        coEvery { conversationRepository.getMessagesOnce(any()) } returns stored.toList()
+        return createViewModel(QuickIntentRouter(intentContractRegistry = IntentContractRegistry()), conversationId = "conv-existing").also { advanceUntilIdle() }
+    }
+
+    private fun TestScope.says(model: ChatViewModel, message: String) {
+        model.onInputChanged(message)
+        model.sendMessage()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `the question still takes its answer after the chat was left and opened again`() = runTest(dispatcher) {
+        for (reply in listOf("tomorrow", "yes")) {
+            ran.clear()
+            coEvery { conversationRepository.getMessagesOnce(any()) } returns emptyList()
+            modelSetsAlarmForAnotherDay()
+            val model = reopened()
+            modelCalls = {}
+            says(model, reply)
+            assertEquals(listOf(mapOf("intent_name" to "set_alarm", "time" to "06:30", "day" to tomorrow.toString())), ran, reply)
+            says(model, "yes")
+            assertEquals(1, ran.size, "answered once")
+        }
+    }
+
+    @Test
+    fun `a question that is not the last reply any more takes no answer after the chat is opened again`() = runTest(dispatcher) {
+        modelSetsAlarmForAnotherDay()
+        val model = reopened("Anything else?")
+        modelCalls = {}
+        says(model, "yes")
+        assertEquals(emptyList<Map<String, String>>(), ran)
+    }
+
+    @Test
+    fun `another message drops the question also after the chat is opened again`() = runTest(dispatcher) {
+        modelSetsAlarmForAnotherDay()
+        val model = reopened()
+        modelCalls = {}
+        modelWrites = "Paris."
+        says(model, "what's the capital of France")
+        says(model, "yes")
+        assertEquals(emptyList<Map<String, String>>(), ran)
+    }
+
+    @Test
+    fun `leaving the chat while a finished reply is indexed does not store the reply twice`() = runTest(dispatcher) {
+        modelWrites = "Paris has about two million people."
+        coEvery { ragRepository.indexMessage(any(), any(), any()) } coAnswers { awaitCancellation() }
+        val model = chat("how many people live in Paris")
+        assertEquals(listOf(modelWrites), shown)
+        close(model)
+        assertEquals(listOf(modelWrites), shown)
     }
 }

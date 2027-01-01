@@ -1598,6 +1598,20 @@ class KernelAIToolSet @Inject constructor(
     /** The exact call that a yes to [clockQuestion] runs. */
     fun heldClockCall(): QuickIntentRouter.MatchedIntent? = turnHeldClock
 
+    /** #3394: [call] waits for the answer to the reply [replyId] of a chat. It outlives the chat screen, as an open slot question does. */
+    data class WaitingClockCall(val conversationId: String, val replyId: String?, val call: QuickIntentRouter.MatchedIntent)
+
+    @Volatile
+    private var waitingClockCall: WaitingClockCall? = null
+
+    fun waitForClockAnswer(waiting: WaitingClockCall) {
+        waitingClockCall = waiting
+    }
+
+    /** The call that waits in [conversationId], once: every message of the user takes it, whether it answers or not. */
+    fun takeWaitingClockCall(conversationId: String): WaitingClockCall? =
+        waitingClockCall?.takeIf { it.conversationId == conversationId }?.also { waitingClockCall = null }
+
     /** #3394: [clockQuestion] is the whole reply, and the model's own words are left out. */
     fun questionIsWholeReply(): Boolean = turnQuestionIsWholeReply && turnRefusedCancel == null
 

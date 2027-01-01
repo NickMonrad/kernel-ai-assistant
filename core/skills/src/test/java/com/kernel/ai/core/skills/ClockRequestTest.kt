@@ -374,6 +374,15 @@ class ClockRequestTest {
     }
 
     @Test
+    fun `issue3394 a held call passes with its day and time`() {
+        val clock = clockAt("2027-01-02T04:07")
+        for ((held, passed) in listOf(
+            mapOf("time" to "04:08", "day" to "2027-01-02") to false, mapOf("time" to "04:07", "day" to "2027-01-02") to true, mapOf("time" to "06:30", "day" to "2027-01-01") to true,
+            mapOf("title" to "Golf", "date" to "2027-01-02") to false, mapOf("title" to "Golf", "date" to "2027-01-01") to true, mapOf("duration_seconds" to "600") to false,
+        )) assertEquals(passed, ClockRequest.hasPassed(held, clock), "$held")
+    }
+
+    @Test
     fun `issue3394 an alarm set without a verb is a claim`() {
         for (claim in listOf("There you go, an alarm set for 6:30 am tomorrow.", "Done, your alarm set for 6:30 am.", "Okay! An alarm set for 7.")) assertEquals("", ClockRequest.withoutClaims(claim).replace("Okay!", "").trim(), claim)
         for (advice in listOf("It helps to have an alarm set for 7.", "Keep an alarm set for the night before.")) assertEquals(advice, ClockRequest.withoutClaims(advice))
