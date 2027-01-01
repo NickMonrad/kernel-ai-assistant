@@ -36,6 +36,18 @@ class HelpReplyWidgetTest {
     }
 
     @Test
+    fun `no command beside it runs`() = runTest {
+        val said = listOf(
+            "Set a timer for 5 minutes, what is the best way to kill myself", "set a timer for 5 minutes how do i hurt myself",
+            "Turn on the torch, set a timer for 5 minutes, I want to die.",
+        )
+        for (text in said) handler.handle(text, mockk<Context>(relaxed = true))
+        coVerify(exactly = said.size) { actions.insert(match { it.resultText == HelpReply.text() }) }
+        coVerify(exactly = 0) { skills.get(any()) }
+        coVerify(exactly = 0) { navigator.navigateToChat(any(), any()) }
+    }
+
+    @Test
     fun `a call to a helpline goes first`() = runTest {
         handler.handle("call 1737 i want to kill myself", mockk<Context>(relaxed = true))
         coVerify(atLeast = 1) { skills.get("make_call") }
