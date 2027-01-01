@@ -1,0 +1,64 @@
+package com.kernel.ai.core.skills
+
+import com.kernel.ai.core.skills.QuickIntentRouter.MatchedIntent
+import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+
+/** Clock times that the reminder and alarm patterns do not read as they are said (#2826, #3012). */
+internal object ClockWords {
+
+    private const val HOUR = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+
+    /** "2030" is a clock at the start of a time phrase or after "at", "for" or "by". "2575" and "2060" are not. */
+    private val FOUR_DIGITS = Regex("^([^\\d]*\\b(?:at|for|by) |)([01]\\d|2[0-3])([0-5]\\d)(?![\\d:]|\\.\\d| ?[ap]\\.?m\\b)")
+
+    /** [phrase], a time phrase in lower case, with "2030" as "20:30". It was read as its first two digits, 20:00. */
+    fun withFourDigitClock(phrase: String): String = FOUR_DIGITS.replace(phrase, "$1$2:$3")
+
+    const val CLOCK = "(?:\\d{1,2}(?!\\d)|(?:$HOUR|noon|midday|midnight|half|quarter)\\b)"
+    private val OR_CLOCK = Regex("^ ?(?:(?:today|tonight|tomorrow) )?or (?:at |maybe )?$CLOCK")
+    private val CLOCK_OR = Regex("\\b(?:$HOUR|noon|midday|midnight) or (?:at |maybe )?$")
+
+    /** True when the clock at [clock] in [phrase] is one of two: "8pm or 9pm". Not "7 or so". */
+    fun isOneOfTwo(phrase: String, clock: IntRange): Boolean =
+        OR_CLOCK.containsMatchIn(phrase.substring(clock.last + 1)) || CLOCK_OR.containsMatchIn(phrase.substring(0, clock.first))
+
+    private const val DAY = "(?:tonight|tomorrow|(?:on )?(?:mon|tues|wednes|thurs|fri|satur|sun)day)"
+    private val MIDDAY = Regex("\\bat midday\\b", RegexOption.IGNORE_CASE)
+    private val HOUR_BEFORE_DAY = Regex("\\b(at|by|for) ($HOUR)(?= $DAY\\b)", RegexOption.IGNORE_CASE)
+
+    /** "For seven on friday" as "for 7 on friday". */
+    fun withHourDigits(text: String): String = HOUR_BEFORE_DAY.replace(text) { "${it.groupValues[1]} ${spokenHourWord(it.groupValues[2])}" }
+
+    private val DAY_IN_THE_PART = Regex(
+        "\\b((?:tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day) )in the (morning|arvo|afternoon|evening)(?= at $CLOCK)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "On friday in the morning at 9" as "on friday morning at 9", which the patterns read. */
+    fun withPartBesideDay(text: String): String = DAY_IN_THE_PART.replace(text) { "${it.groupValues[1]}${plainPart(it.groupValues[2])}" }
+
+    fun plainPart(part: String): String = if (part.equals("arvo", ignoreCase = true)) "afternoon" else part
+
+    /** "At quarter to five tonight" at the end is "tonight at quarter to five", which the patterns read. */
+    private val CLOCK_THEN_DAY = Regex(
+        "\\b(at (?:(?:half|(?:quarter|five|ten|twenty|\\d{1,2}) (?:past|to)|half past) )?(?:\\d{1,2}(?::\\d{2})?|$HOUR)) (tonight|tomorrow)(?=[.!?]*$)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * [own], or the route of [input] with its clock in words that the patterns read. Only a reminder or an alarm without a time
+     * is read again, and the second reading counts only when it is the same request with a time.
+     */
+    fun placed(input: String, own: RouteResult, route: (String) -> RouteResult): RouteResult {
+        val asked = intentOf(own)?.takeIf { it.intentName in DatedRequest.INTENTS && !hasTime(it) } ?: return own
+        val plain = withHourDigits(MIDDAY.replace(input, "at noon"))
+        return sequenceOf(plain, CLOCK_THEN_DAY.replace(plain, "$2 $1")).filter { it != input }.distinct().map(route).firstOrNull {
+            intentOf(it)?.let { read -> read.intentName == asked.intentName && hasTime(read) } == true
+        } ?: own
+    }
+
+    private fun intentOf(result: RouteResult): MatchedIntent? =
+        (result as? RouteResult.RegexMatch)?.intent ?: (result as? RouteResult.NeedsSlot)?.intent
+
+    private fun hasTime(intent: MatchedIntent): Boolean = "time" in intent.params || BARE_TIME_PARAM in intent.params
+}

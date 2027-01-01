@@ -154,7 +154,7 @@ class SlotFillerManager @Inject constructor(
         // H1: a cancel word ends the question only when the slot's own parsing reads nothing as an answer. "No thanks"
         // answers the tonight yes/no question; a reply that the am/pm question does not take ("stop") still cancels.
         if (reminderReply?.schedule.isNullOrEmpty() && alarmSchedule == null &&
-            (isSlotCancelReply(message) || (isPlaceSlot(pending.missingSlot.name) && isPlaceCancelReply(message)))
+            (isSlotCancelReply(message, pending.intentName, pending.missingSlot.name) || (isPlaceSlot(pending.missingSlot.name) && isPlaceCancelReply(message)))
         ) {
             dropPending(conversationId)
             return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
