@@ -325,11 +325,11 @@ class ContactRightPersonTest {
             Person("Joss Kerr", "0235", "jk@example.com"), Person("Joss Lind", "0236"),
         )
         check(
-            email to "Edda Crane" gives "with no address chosen",
+            email to "Edda Crane" gives "with no address yet",
             call to "Edda Crane" gives "-> Edda Crane",
             email to "Edda Crane Moody" gives "-> Edda Crane Moody",
-            email to "dad" gives "with no address chosen",
-            email to "my dad" gives "with no address chosen",
+            email to "dad" gives "with no address yet",
+            email to "my dad" gives "with no address yet",
             call to "my dad" gives "-> Dad",
             email to "Joss" gives "? Joss Kerr",
             email to "Joss Kerr" gives "-> Joss Kerr",

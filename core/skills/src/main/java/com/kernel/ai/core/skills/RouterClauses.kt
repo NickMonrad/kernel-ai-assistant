@@ -62,6 +62,10 @@ internal object RouterClauses {
     /** True when [clause] opens with a command or a frame head (after any leads): the clause can stand as a request. */
     fun hasHead(clause: String): Boolean = HEAD_RE.containsMatchIn(clause.trim())
 
+    /** "dinner and text Sam" holds a second request after a joiner, a comma or the end of a sentence. "Dinner and drinks" doesn't (#3329). */
+    fun holdsRequest(words: String): Boolean =
+        (SEPARATOR_RE.findAll(words) + COMMA_RE.findAll(words)).any { HEAD_RE.containsMatchIn(words.substring(it.range.last + 1)) }
+
     /**
      * A negation at the START of a clause: "don't", "do not", "dont" or "never", after optional interjections ("stop,",
      * "no,", "wait,", "and", "but", "please"). A negation later in a clause is not one ("turn on do not disturb",
@@ -362,7 +366,7 @@ internal object RouterClauses {
     private fun modeAt(s: String, start: Int): Mode {
         val rest = s.substring(start)
         return when {
-            OWNING_RE.containsMatchIn(rest) -> Mode.OWNING
+            OWNING_RE.containsMatchIn(rest) || AddressedEmail.ownsWhatFollows(rest) -> Mode.OWNING
             PAYLOAD_RE.containsMatchIn(rest) -> Mode.PAYLOAD
             REMEMBER_RE.containsMatchIn(rest) -> Mode.REMEMBER
             PLAY_RE.containsMatchIn(rest) -> Mode.PLAY

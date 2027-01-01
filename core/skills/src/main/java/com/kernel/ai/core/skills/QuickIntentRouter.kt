@@ -7103,9 +7103,18 @@ class QuickIntentRouter(
      */
     internal fun routeSingle(input: String): RouteResult =
         AlarmChange.read(input, clock())?.let { RouteResult.RegexMatch(MatchedIntent(intentName = AlarmChange.INTENT, params = it, source = "regex")) } ?:
-        if (TimerWording.isChange(input)) RouteResult.FallThrough(input = input.trim()) else
+        if (TimerWording.isChange(input)) RouteResult.FallThrough(input = input.trim()) else AddressedEmail.read(input)?.let { emailRoute(input, it) } ?:
         // #3347: "set us 17 mine timer" and "a timer for an hour thirty" in the words that the patterns read.
-        TimerWording.plain(input)?.let(::routeOne)?.takeIf { intentOf(it)?.intentName == "set_timer" } ?: routeOne(input)
+        TimerWording.plain(input)?.let(::routeOne)?.takeIf { intentOf(it)?.intentName == "set_timer" }
+            ?: routeOne(input).takeUnless { intentOf(it)?.let(AddressedEmail::hasWordsBehindAddress) == true } ?: RouteResult.FallThrough(input = input.trim())
+
+    /** #3329: an email to a typed address, or one with a subject and a text. Its words stay as they are, so no later step reads them. */
+    private fun emailRoute(input: String, email: AddressedEmail.Reading): RouteResult {
+        if (email !is AddressedEmail.Reading.Draft) return RouteResult.FallThrough(input = input.trim(), frame = FallThroughFrame.Message)
+        val intent = MatchedIntent(intentName = "send_email", params = email.params)
+        val missing = missingRequiredSlot(slotContract(intent.intentName), intent.params) ?: return RouteResult.RegexMatch(intent)
+        return RouteResult.NeedsSlot(intent, missing)
+    }
 
     private fun routeOne(input: String): RouteResult =
         with(ClockWords.withPartBesideDay(RepeatWords.withOneDay(input))) {
@@ -8461,6 +8470,8 @@ class QuickIntentRouter(
             is RouterFrames.MessageFrame.Framed -> RouteResult.FallThrough(input = clause.trim(), frame = FallThroughFrame.Message)
             is RouterFrames.MessageFrame.Unframed -> RouteResult.FallThrough(input = clause.trim())
             is RouterFrames.MessageFrame.Draft -> {
+                // #3329: an email opens as soon as it has its text, so "… saying hello. Actually, don't." must not start one.
+                if (frame.email && AddressedEmail.isTakenBack(frame.body)) return RouteResult.FallThrough(input = clause.trim(), frame = FallThroughFrame.Message)
                 val intentName = if (frame.email) "send_email" else "send_sms"
                 val params = linkedMapOf<String, String>()
                 frame.contact?.let { params["contact"] = it }

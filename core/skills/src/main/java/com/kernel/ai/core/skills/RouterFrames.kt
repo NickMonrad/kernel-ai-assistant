@@ -1906,7 +1906,7 @@ internal object RouterFrames {
     private val PHONE_LEAD_RE = Regex("""^\+?\d[\d\s()-]{5,}\b""")
 
     /** True when a keyword head's recipient parses: "my / the" + a family word, or one or two recipient words. */
-    private fun isRecipientPhrase(contact: String): Boolean {
+    fun isRecipientPhrase(contact: String): Boolean {
         // A phone number is a recipient ("text 021 555 1234 saying hi").
         if (PHONE_RE.matches(contact.trim())) return true
         val words = contact.trim().split(Regex("\\s+")).map { cleanWord(it) }.filter { it.isNotEmpty() }

@@ -247,7 +247,7 @@ class RouterCommandTakeBackTest {
         "Text Sarah we changed our minds. Please don't send that email." to "send_sms",
         "Text Sarah I've read the letter. Ok, don't send it." to "send_sms",
         "Email Tama saying I'm late. Actually, don't send the email." to nothing,
-        "Email Tama saying I'm late. Don't send that text." to "ask send_email",
+        "Email Tama saying I'm late. Don't send that text." to "send_email",
     )
 
     /** #3022 review round 2: "it" is about the last command it fits, and a "don't stop it" about what was just started. */
