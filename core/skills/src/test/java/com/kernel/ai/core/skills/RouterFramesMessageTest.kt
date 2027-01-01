@@ -307,6 +307,21 @@ class RouterFramesMessageTest {
         assertFramed("if it rains tomorrow set an alarm for 6", FallThroughFrame.Conditional)
         assertFramed("when I'm back home, switch off the 8 o'clock alarm", FallThroughFrame.Conditional)
         assertFramed("once you've finished, turn on the lights", FallThroughFrame.Conditional)
+        assertFramed("set an alarm for 6 if it rains", FallThroughFrame.Conditional)
+        assertFramed("remind me at 5 to call the bank if it's open", FallThroughFrame.Conditional)
+    }
+
+    // #3378: a condition inside a reason after a complete alarm or reminder request must not block the command.
+    @Test
+    fun `alarm or reminder with a reason containing if is not framed as conditional`() {
+        for (input in listOf(
+            "set an alarm for 6 am my boss will be annoyed if I'm late",
+            "set an alarm for 6 am. My boss will be annoyed if I'm late",
+            "remind me at 5 to call the bank they close early if it's quiet",
+        )) {
+            val result = router.route(input)
+            assertTrue(!(result is RouteResult.FallThrough && result.frame == FallThroughFrame.Conditional), "'$input' is framed: $result")
+        }
     }
 
     @Test

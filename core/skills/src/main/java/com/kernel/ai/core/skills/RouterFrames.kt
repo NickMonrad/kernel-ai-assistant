@@ -2285,6 +2285,18 @@ internal object RouterFrames {
     )
 
     /**
+     * #3378: a condition inside a reason after a complete alarm or reminder request belongs to the reason, not the command
+     * ("set an alarm for 6 am my boss will be annoyed if I'm late", "remind me at 5 to call the bank they close early if it's quiet").
+     */
+    private val REASON_BEFORE_IF_RE = Regex(
+        """^(?:(?:set|create|make)\s+(?:an?\s+)?alarm\s+(?:for|at)\s+\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?|""" +
+            """remind\s+me\s+(?:at|by)\s+\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?\s+to\s+(?:call|text|ring|email|message|buy|get|pick\s+up|take|visit|pay|cancel)\s+(?:\S+\s+){0,3}\S+)""" +
+            """(?:\.\s+|\s+)(?:(?:my|our|his|her|their|the)\s+\S+\s+(?:will|would|might|may|is|are|was|were|gets?|closes?|opens?)|""" +
+            """(?:they|he|she|we|i)(?:['’](?:m|s|re|ve|ll|d)|\s+(?:close|closes|open|opens|leave|leaves|get|gets|will|would|might|am|is|are|was|were)))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
      * Frame 11, tail: "X if C", X starts with a command head. "when" and "once" are not read here: "turn on DND when you can"
      * is an idiom for "as soon as", not a condition (the frame-4 and DND rows pin it).
      */
@@ -2313,8 +2325,11 @@ internal object RouterFrames {
             if (isConditionSubject(condition)) return Conditional(condition, match.groupValues[2].trim())
         }
         CONDITIONAL_TAIL_RE.matchEntire(text)?.let { match ->
+            val action = match.groupValues[1].trim()
             val condition = match.groupValues[2].trim()
-            if (isConditionSubject(condition)) return Conditional(condition, match.groupValues[1].trim())
+            if (isConditionSubject(condition) && !REASON_BEFORE_IF_RE.containsMatchIn(action)) {
+                return Conditional(condition, action)
+            }
         }
         return TEXT_ME_WHEN_RE.matchEntire(text)?.let { Conditional(condition = it.groupValues[2].trim(), action = it.groupValues[1]) }
     }
