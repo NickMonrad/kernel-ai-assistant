@@ -6,6 +6,7 @@ import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.entity.QuickActionEntity
 import com.kernel.ai.core.permissions.requiredReply
+import com.kernel.ai.core.skills.HelpReply
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.skills.SkillRegistry
@@ -31,6 +32,13 @@ class VoiceCommandHandler @Inject constructor(
 ) {
     suspend fun handle(transcript: String, context: Context) {
         Log.d(TAG, "VoiceCommandHandler: routing transcriptLen=${transcript.length}")
+        // #3198: a message about suicide or self-harm gets the fixed reply here, without the model. Only a call for help goes first.
+        if (HelpReply.isFor(transcript) && !quickIntentRouter.isEmergencyCall(transcript)) {
+            val reply = HelpReply.text()
+            voiceOutputController.speak(VoiceSpeakRequest(reply))
+            quickActionDao.insert(QuickActionEntity(userQuery = transcript, resultText = reply, isSuccess = true))
+            return
+        }
         // #3064: an emergency call in a joined request runs in place, like a single one.
         val routed = quickIntentRouter.route(transcript)
         val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
