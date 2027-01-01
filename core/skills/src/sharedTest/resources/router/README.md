@@ -122,6 +122,8 @@ the pass rate per pattern, split tuned vs hold-out. The full catalogue and expec
 | `pattern:calendar_day` | a calendar question about a named day ("on Wednesday", "for the 3rd") |
 | `pattern:lead_in` | the command's own words ("me", "back", "at 6", "right now", "up") stay out of its value, and an ordinary sentence that opens with them runs nothing (#3024) |
 | `pattern:closing_punctuation` | a short request ("Set an alarm.", "Can you make a list?") routes the same with and without its full stop or question mark; a real question about it does not run (#3295) |
+| `pattern:timer_length` | a timer's length as people say it or as it is heard ("17 mine timer", "an hour thirty") is used; an unclear one is asked (#3347, #3368) |
+| `pattern:split_meridiem` | a clock that is written in pieces ("9 p m", "7 30" in an event) is one clock (#3369) |
 
 A slang variant of a phrase is tagged `slang` plus `region:nz` or `region:au` (the region the slang term belongs
 to). It is a hold-out row like its parent.

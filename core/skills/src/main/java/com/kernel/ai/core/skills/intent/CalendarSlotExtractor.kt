@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.intent
 
+import com.kernel.ai.core.skills.joinSplitMeridiem
 import com.kernel.ai.core.skills.natives.resolveCalendarDate
 import java.time.Clock
 import java.time.LocalDate
@@ -72,7 +73,10 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         extract(input, contract, Clock.systemDefaultZone())
 
     /** [extract] on the given clock, whose year bounds the trailing year after a day and month (#2478). */
-    fun extract(input: String, contract: IntentContract, clock: Clock): ExtractionResult {
+    fun extract(input: String, contract: IntentContract, clock: Clock): ExtractionResult =
+        extractPlain(withClockColon(joinSplitMeridiem(input)), clock)
+
+    private fun extractPlain(input: String, clock: Clock): ExtractionResult {
         val lower = input.lowercase().trim()
         val params = mutableMapOf<String, String>()
 
@@ -275,6 +279,28 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         internal fun meridiemAfter(input: String, from: Int): String? =
             REGEX_MERIDIEM_AFTER_DATE.find(input.substring(from))?.groupValues?.get(1)?.lowercase()
 
+        private const val CLOCK_DIGITS = """(\d{1,2})\s+([0-5]\d)(?![\d:.,/]|\s*(?:st|nd|rd|th|hours?|hrs?|h|mins?|minutes?|people|guests?|persons?|days?|nights?|weeks?)\b)"""
+        private const val MONTH_WORD = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+
+        /** "At 7 30". Not "for 7 30 minute sessions". */
+        private val SPACED_CLOCK_AFTER_AT = Regex("""((?:^|\s)(?:at|@|for|from|by)\s+)$CLOCK_DIGITS""", RegexOption.IGNORE_CASE)
+
+        /** "20 january 7 30", "friday 7 30", "tomorrow 7:30": the clock right after the day. "January 7 30" has no day beside its clock, so it is left. */
+        private val CLOCK_AFTER_DAY = Regex(
+            """(\b(?:(?:\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN})\s+(?:of\s+)?$MONTH_WORD(?:,?\s+20\d{2})?|$MONTH_WORD\s+(?:\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN})|today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day),?\s+)$CLOCK_DIGITS""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val WHOLE_SPACED_CLOCK = Regex("""^\s*$CLOCK_DIGITS(?=\s*(?:[ap]\.?m\b|[.!?]|$))""", RegexOption.IGNORE_CASE)
+
+        /** #3369: "7 30" in an event's time is "7:30". [isTime]: the text is the answer to "What time?". */
+        internal fun withClockColon(text: String, isTime: Boolean = false): String {
+            fun colon(m: MatchResult, hour: Int, before: String): String =
+                if (m.groupValues[hour].toInt() > 23) m.value else "$before${m.groupValues[hour]}:${m.groupValues[hour + 1]}"
+            val whole = if (isTime) WHOLE_SPACED_CLOCK.replace(text) { colon(it, 1, "") } else text
+            val at = SPACED_CLOCK_AFTER_AT.replace(whole) { colon(it, 2, it.groupValues[1]) }
+            return CLOCK_AFTER_DAY.replace(at) { colon(it, 2, it.groupValues[1] + "at ") }
+        }
+
         private val REGEX_BARE_HOUR = Regex("""\d{1,2}""")
         /** A clock time with no am, pm or day part ("3", "30", "7:30"), which an "at <time>" may replace (#2521 review). */
         private val BARE_CLOCK = Regex("""\d{1,2}(?:[:.]\d{2})?""")
@@ -345,7 +371,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
          * one, because no number comes before it. Only this reads a model's bare hour as am or pm.
          */
         internal fun explicitMeridiemAfterHour(text: String): String? =
-            REGEX_MERIDIEM_AFTER_HOUR.find(text)?.groupValues?.get(1)?.lowercase()?.let { if (it.startsWith("a")) "am" else "pm" }
+            REGEX_MERIDIEM_AFTER_HOUR.find(joinSplitMeridiem(text))?.groupValues?.get(1)?.lowercase()?.let { if (it.startsWith("a")) "am" else "pm" }
 
         /**
          * The clock time a reply to the am/pm question gives (#2510), for the bare [hourText] that was asked about. "pm",

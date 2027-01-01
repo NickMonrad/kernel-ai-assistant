@@ -56,6 +56,7 @@ import com.kernel.ai.core.skills.slot.normalizeSlotReply
 import com.kernel.ai.core.skills.slot.retryApologyPrefix
 import com.kernel.ai.core.skills.slot.scheduleSlotReply
 import com.kernel.ai.core.skills.slot.withRetryApology
+import com.kernel.ai.core.skills.slot.withWrittenClock
 import com.kernel.ai.core.voice.SpeechCardText
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
@@ -2104,7 +2105,8 @@ class ActionsViewModel @Inject constructor(
     }
 
     /** The reply answers the open question: the value, the cap, the cancel. */
-    private fun answerSlotReply(text: String, replyMode: InputMode, pending: PendingSlotState) {
+    private fun answerSlotReply(said: String, replyMode: InputMode, pending: PendingSlotState) {
+        val text = withWrittenClock(said, pending.request.intentName, pending.request.missingSlot.name)
         val isPlace = isPlaceSlot(pending.request.missingSlot.name)
         val reminderReply = scheduleSlotReply(
             pending.request.intentName,

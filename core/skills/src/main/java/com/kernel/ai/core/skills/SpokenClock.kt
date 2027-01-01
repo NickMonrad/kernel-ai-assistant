@@ -134,6 +134,25 @@ private val SPACED_DIGIT_TIME = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+/**
+ * #3369: "9 p m", "9p m" and "9 p. m.", as speech recognition writes "9 pm". Only directly after a digit or a word of a clock, so "at 9 I am
+ * leaving" and "plan a m" stay. Groups: what stands before, the letter, and a full stop after the "m".
+ */
+private val SPLIT_MERIDIEM = Regex(
+    """(\d|\b(?:$HOUR_WORD|fifteen|twenty|thirty|forty|fifty|o['\u2019]?clock)\b)([ \t\u00a0]*)([ap])(\.?)[ \t\u00a0]+m\b(\.?)(?!['\u2019])""",
+    RegexOption.IGNORE_CASE,
+)
+/** Not "9 p. m. Tuesday": a day or a month has a capital letter too. */
+private val NEW_SENTENCE = Regex("""^\s+(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)|I\b)\p{Lu}""")
+
+/** [text] with a split am or pm joined: "9 p m" is "9 pm". A full stop that ends the sentence stays. */
+internal fun joinSplitMeridiem(text: String): String = SPLIT_MERIDIEM.replace(text) { m ->
+    val (before, gap, letter, dot, stop) = m.destructured
+    // The stop of "p. m." belongs to it, unless a sentence ends there. The stop of "p m." ends one.
+    val end = if (stop.isNotEmpty() && (dot.isEmpty() || NEW_SENTENCE.containsMatchIn(text.substring(m.range.last + 1)))) "." else ""
+    "$before$gap${letter.lowercase()}m$end"
+}
+
 private fun minuteValue(word: String): Int {
     val parts = word.lowercase().split(Regex("[\\s-]+"))
     val tens = TENS_WORDS[parts[0]] ?: return MINUTE_WORD_VALUES.getValue(parts[0])
@@ -164,7 +183,7 @@ private fun clockDigits(hour: Int, minute: Int): String = String.format(Locale.R
  * "half seven" to "7:30", "seven o'clock" to "7 o'clock"). Other words, and "buy one more", are left as spoken.
  */
 internal fun normalizeSpokenClock(text: String): String {
-    var out = HOUR24_HUNDRED_HOURS.replace(text) { m -> clockDigits(hour24Value(m.groupValues[1]), 0) }
+    var out = HOUR24_HUNDRED_HOURS.replace(joinSplitMeridiem(text)) { m -> clockDigits(hour24Value(m.groupValues[1]), 0) }
     out = HOUR_HUNDRED_HOURS.replace(out) { m -> m.groupValues[1] + clockDigits(hourValue(m.groupValues[2]), 0) }
     out = HOUR24_HUNDRED.replace(out) { m -> m.groupValues[1] + clockDigits(hour24Value(m.groupValues[2]), 0) }
     out = HOUR24_THEN_MINUTE.replace(out) { m -> m.groupValues[1] + clockDigits(hour24Value(m.groupValues[2]), minuteOrOh(m.groupValues[3])) }

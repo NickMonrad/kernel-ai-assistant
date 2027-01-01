@@ -55,7 +55,7 @@ internal object RouterClauses {
 
     /** A command head or a frame head, after any leads. */
     private val HEAD_RE = Regex(
-        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|close|dim|remind|remember|forget|don't|dont|do\\s+not|never|if|note|write|save|message|text|$TRIP_HEAD)\\b",
+        "^$LEAD(?:${RouterFrames.COMMAND_HEAD}|close|dim|remind|remember|forget|don't|dont|do\\s+not|never|if|note|write|save|message|text|$TRIP_HEAD|${TimerWording.REQUEST_HEAD})\\b",
         RegexOption.IGNORE_CASE,
     )
 
@@ -325,9 +325,30 @@ internal object RouterClauses {
         return segments(s, cuts)
     }
 
+    private val COMMA_RE = Regex(",\\s*")
+    private val POLITE_PART_RE = Regex("^(?:please|pls|thanks|thank\\s+you|cheers|ta|(?:don['\u2019]?t|do\\s+not)\\s+forget|remember)[.!?]*$", RegexOption.IGNORE_CASE)
+
+    /** "Call it pasta", "start now", "stop": about the request before it, not a request of its own. */
+    private val ABOUT_THE_LAST_RE = Regex("^$LEAD[\\p{L}'\u2019]+(?:\\s+(?:it|that|this|them|one|now|again)\\b.*)?[.!?]*$", RegexOption.IGNORE_CASE)
+
+    /**
+     * #3368: the requests of "set a timer for 5 minutes, turn on the torch", joined by nothing but commas, or null. [split] does not cut at a
+     * bare comma, since most commas stand inside one request. Here every part must open as a request of its own, and none before the last may
+     * be one that takes the words after it (a text, a note, a reminder, a song). The caller checks that each part runs.
+     */
+    fun commaRequests(text: String): List<String>? {
+        val s = text.trim()
+        if (',' !in s || s.length > PASTE_CHARS || CONDITIONAL_START_RE.containsMatchIn(s) || ADD_LIST_SPAN_RE.find(s)?.value?.contains(',') == true) return null
+        val parts = s.split(COMMA_RE).map { it.trim() }.filter { it.isNotEmpty() && !POLITE_PART_RE.matches(it) }
+        if (parts.size < 2 || parts.dropLast(1).any { modeAt(it, 0) != Mode.FREE }) return null
+        return parts.takeIf { all ->
+            all.all { (HEAD_RE.containsMatchIn(it) || TimerWording.isRequest(it)) && !hasNegation(it) && !ABOUT_THE_LAST_RE.matches(it) && headCount(it) <= 1 }
+        }
+    }
+
     /** A command head, or a frame head ("I need to", "don't", "should I"), starts the clause before a bare connector. */
     private fun commandBefore(clause: String): Boolean =
-        HEAD_RE.containsMatchIn(clause) || RouterFrames.needToRemainder(clause) != null ||
+        HEAD_RE.containsMatchIn(clause) || TimerWording.isRequest(clause) || RouterFrames.needToRemainder(clause) != null ||
             RouterFrames.verdictOf(clause, politeQuestion = false) != null
 
     private fun modeAt(s: String, start: Int): Mode {

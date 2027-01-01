@@ -121,6 +121,8 @@ class SlotFillerManager @Inject constructor(
         now: LocalDateTime = LocalDateTime.now(),
     ): SlotFillResult {
         val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+        withWrittenClock(message, pending.intentName, pending.missingSlot.name).takeIf { it != message }
+            ?.let { return onUserReply(conversationId, it, validationRegistry, now) }
         // #3240: "8am the day after tomorrow" is not tomorrow. The answer to another question, such as a message, keeps its words.
         // "In 2 days" is still asked again (#2982).
         if (pending.missingSlot.name in DAY_SLOTS && message.contains("tomorrow", ignoreCase = true)) {

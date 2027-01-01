@@ -7,6 +7,7 @@ import com.kernel.ai.core.skills.DAY_PART_PARAM
 import com.kernel.ai.core.skills.RepeatWords
 import com.kernel.ai.core.skills.RequestedDay
 import com.kernel.ai.core.skills.RouterFrames
+import com.kernel.ai.core.skills.RouterLeads
 import com.kernel.ai.core.skills.SpokenDates
 import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
 import com.kernel.ai.core.skills.alarmClockParams
@@ -15,6 +16,8 @@ import com.kernel.ai.core.skills.dayAfterIso
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.natives.resolveTime
+import com.kernel.ai.core.skills.TimerWording
+import com.kernel.ai.core.skills.joinSplitMeridiem
 import com.kernel.ai.core.skills.normalizeSpokenClock
 import com.kernel.ai.core.skills.pendingTimeOfDaySlot
 import com.kernel.ai.core.skills.reminderScheduleParams
@@ -77,6 +80,16 @@ private val REMINDER_NOUN_ITEMS = setOf(
     "bill", "rent", "flight", "haircut", "physio", "vet", "school", "work",
 )
 
+
+/**
+ * #3369: an answer with its clock as it is written: "9 p m" is "9 pm", and "7 30" is "7:30" for an event. A dictated text keeps its
+ * words. Chat and Quick Actions both use it.
+ */
+fun withWrittenClock(answer: String, intentName: String, slotName: String): String {
+    if (slotName in RouterLeads.PAYLOAD_SLOTS) return answer
+    val joined = joinSplitMeridiem(answer)
+    return if (intentName == "create_calendar_event") CalendarSlotExtractor.withClockColon(joined, isTime = slotName == "time") else joined
+}
 
 fun normalizeSlotReply(text: String, slotName: String): String {
     val trimmed = text.trim()
@@ -700,6 +713,8 @@ private val DURATION_RESTATED_COMMAND = Regex(
 private fun normalizeDurationSlotReply(trimmed: String): String {
     // A restated command ("set a time for five minutes") is stripped first; anything else still has to parse on its own.
     val input = trimmed.trim().replace(DURATION_RESTATED_COMMAND, "").lowercase()
+    // "An hour thirty" is an hour and thirty minutes (#3368).
+    TimerWording.secondsOf(input)?.let { return it.toString() }
     // A relative or written duration ("half an hour", "an hour and a half", "in 20 minutes") is its minutes (#2982).
     (RouterFrames.relativeWhen(input) as? RouterFrames.RelativeWhen.Minutes)?.let { return (it.minutes * 60).toString() }
 

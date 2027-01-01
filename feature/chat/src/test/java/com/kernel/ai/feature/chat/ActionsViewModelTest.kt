@@ -137,6 +137,23 @@ class ActionsViewModelTest {
     }
 
     @Test
+    fun `a split pm answers the time of a reminder and an alarm (#3369)`() = runTest(dispatcher) {
+        assertEquals("21:00", askThenReply("remind me to ring Ana", "9 p m")["time"])
+        assertEquals("21:00", askThenReply("set alarm", "9 30 p m").getValue("time").replace(":30", ":00"))
+    }
+
+    @Test
+    fun `a spoken timer length with a bare second number keeps its minutes (#3368)`() {
+        val router = com.kernel.ai.core.skills.QuickIntentRouter()
+        fun seconds(said: String) = (router.route(VoiceCommandNormalizer.normalize(said)) as? com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.RegexMatch)
+            ?.intent?.params?.get("duration_seconds")
+        assertEquals(
+            listOf("5400", "4800", "1020", "600", null),
+            listOf("set a timer for an hour thirty", "set a timer for an hour twenty", "set us a seventeen mine timer", "chuck on a ten minute timer", "set a timer for one thirty").map(::seconds),
+        )
+    }
+
+    @Test
     fun `the day after tomorrow at 7am in the alarm answer is its day (#3240)`() = runTest(dispatcher) {
         val call = askThenReply("set alarm", "the day after tomorrow at 7am")
         val day = java.time.LocalDate.now().plusDays(2).dayOfWeek.name.lowercase()
