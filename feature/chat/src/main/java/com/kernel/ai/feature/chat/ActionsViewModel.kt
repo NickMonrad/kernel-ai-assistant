@@ -940,7 +940,7 @@ class ActionsViewModel @Inject constructor(
         _speakingActionId.value = actionId
         speakActionJob = viewModelScope.launch {
             val maxSentences = voiceOutputPreferences.maxSpokenSentences.first()
-            val spoken = truncateForSpeech(normalizeChatTextForSpeech(text), maxSentences)
+            val spoken = helpReplySpeech(text) ?: truncateForSpeech(normalizeChatTextForSpeech(text), maxSentences)
             if (spoken.isBlank()) {
                 clearActionSpeechState()
                 return@launch
@@ -2067,7 +2067,7 @@ class ActionsViewModel @Inject constructor(
                 stopAllVoiceOutput(SpeechStopReason.NEW_REPLY)
                 val reply = HelpReply.text()
                 // The whole text: the usual spoken summary stops after 180 characters.
-                holdPassedOn = speakForVoice(inputMode, reply, spokenOverride = com.kernel.ai.core.voice.HelpNumberSpeech.spell(reply), holdSeq = holdSeq)
+                holdPassedOn = speakForVoice(inputMode, reply, spokenOverride = helpReplySpeech(reply), holdSeq = holdSeq)
                 quickActionDao.insert(QuickActionEntity(userQuery = text, resultText = reply, isSuccess = true))
             } finally {
                 if (!holdPassedOn) InferenceGenerationService.endVoiceHandoff(holdSeq)
