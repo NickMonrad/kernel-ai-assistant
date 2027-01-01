@@ -84,4 +84,12 @@ class BareToolCallTest {
         assertEquals("leaked_call_shape: marker=present tool=unknown form=other len=40", leakedCallShape("<|tool_call>call:secret_word{a:1}<tool_c"))
         assertNull(leakedCallShape("About two million people live in Paris."))
     }
+
+    @Test
+    fun `nothing of a call is kept of an unfinished reply`() {
+        for (end in 7..call.length) assertEquals("", withoutCallInProgress(call.take(end)), call.take(end))
+        assertEquals("", withoutCallInProgress("call:$call<tool_call|>"))
+        assertEquals("Let me look.", withoutCallInProgress("Let me look.\n${call.dropLast(3)}"))
+        for (text in listOf("", "query", "Paris has", "Wikipedia says", "Use snake_case", "One\nTwo ", "You can call getWeather(city)")) assertEquals(text, withoutCallInProgress(text))
+    }
 }

@@ -5125,6 +5125,7 @@ class ChatViewModel @Inject constructor(
             var rebuildForOverflowRecovery: (suspend (Int) -> Boolean)? = null
             // Set when the failure is a context overflow: only then does the retry halve the replayed history (#1703, N7).
             var overflowRecoveryTrimsHistory = false
+            var isLeakRetry = false // #3404: the next rebuild is for the retry after a leaked call.
             // Honest-failure persistence, shared by the pre-send window check and the generation paths (#2410).
             var gatedPromptTokens = 0
             var loadSkillAbortProbeFailurePersisted = false
@@ -6479,9 +6480,10 @@ class ChatViewModel @Inject constructor(
                         overflowRecoveryTrimsHistory -> ReplayBudgetMode.OVERFLOW_RECOVERY
                         else -> ReplayBudgetMode.TRIGGER
                     },
-                    replayReason = if (blankRetry) "blankResponseRetry" else "overflowRecovery",
+                    replayReason = if (isLeakRetry) "leakedCallRetry" else if (blankRetry) "blankResponseRetry" else "overflowRecovery",
                     reservedPromptTokens = maxOf(currentPromptTokens, retryPromptTokens),
                 )
+                isLeakRetry = false
                 // The rebuild installed the MINIMAL persona on a tool turn: the next turn replays FULL (#1703, #2404). A leak stays known (#3404).
                 if (effectiveIdentityTier == IdentityTier.MINIMAL) afterTurnReplayReason = afterTurnReplayReason ?: "minimalReplay"
                 // The blank-response retry is sent only if it fits beside the rebuilt conversation (#2404). When it does not, the
@@ -7268,7 +7270,7 @@ class ChatViewModel @Inject constructor(
                                 )
                                 // E2E marker: legacy assistant reply size (content is not logged)
                                 Log.d("KernelAI", "llm_tools_assistant_reply: len=${fullContent.length}")
-                                tryExecuteBareCall(written, fullContent, cutAtWindow || cutAfterText, prompt, turnGate, memorySourceIds)
+                                tryExecuteBareCall(written, fullContent, cutAtWindow || cutAfterText, prompt, turnCancellationRequest, turnGate, memorySourceIds)
                             } else null
                             // A legacy text-form call that the gate held or refused, run just above (review L2).
                             if (endHeldTurn(convId, assistantMsgId, withoutFalseRemoval(callClaims.whole(fullContent), claims))) return@collect
@@ -7479,7 +7481,8 @@ class ChatViewModel @Inject constructor(
                                         needsHallucinationRetry = true
                                         // #3404: the engine still holds the leaked call, and the model copies it. The retry starts from the
                                         // rebuilt chat, as a blank reply's does, unless a tool result would be lost with it.
-                                        if (!isHallucination && !kernelAIToolSet.wasToolCalled()) overflowRecoveryPending = true
+                                        isLeakRetry = !isHallucination && !kernelAIToolSet.wasToolCalled()
+                                        if (isLeakRetry) overflowRecoveryPending = true
                                         currentPrompt = retryCorrection + "\n\n" + prompt
                                         // Reset streaming state for the retry pass
                                         accumulatedContent = StringBuilder()
@@ -7870,8 +7873,9 @@ class ChatViewModel @Inject constructor(
     /** What a turn that ends early keeps of its reply: what the screen may have shown. Text after a hint was never shown (#3178), nor an unfinished sentence beside a command (#3167). */
     private fun unfinishedReplyToStore(): String = when {
         kernelAIToolSet.terminalToolIsModelHint() -> ""
-        turnClaims?.gate?.besideCommand == true -> RefusedCallReply.wholeSentences(withoutStreamedLeaks(activeStreamingContent.toString())).trimEnd()
-        else -> withoutUncheckedClaim(withoutStreamedLeaks(activeStreamingContent.toString()))
+        turnClaims?.gate?.besideCommand == true -> RefusedCallReply.wholeSentences(withoutStreamedLeaks(withoutCallInProgress(activeStreamingContent.toString()))).trimEnd()
+        // #3404: a call as text is never kept, also when the chat closes while it is written.
+        else -> withoutUncheckedClaim(withoutStreamedLeaks(withoutCallInProgress(activeStreamingContent.toString())))
     }
 
     /** What is kept of a reply that was stopped, or empty when nothing was written yet. */
@@ -7903,7 +7907,8 @@ class ChatViewModel @Inject constructor(
         _messages.update { msgs ->
             msgs.map { msg ->
                 // A false claim was never shown, so what is shown stays when nothing of the reply is left.
-                val replaces = kernelAIToolSet.codeRefusedInTurn() || streamedClaims.isBlocked || (partialContent.isNotBlank() && partialContent != activeStreamingContent.toString())
+                val replaces = kernelAIToolSet.codeRefusedInTurn() || streamedClaims.isBlocked ||
+                    activeStreamingContent.toString().let { withoutCallInProgress(it) != it } || (partialContent.isNotBlank() && partialContent != activeStreamingContent.toString())
                 if (!msg.isStreaming) msg else if (replaces) msg.copy(content = partialContent, isStreaming = false) else msg.copy(isStreaming = false)
             }
         }
@@ -8203,6 +8208,7 @@ class ChatViewModel @Inject constructor(
         reply: String,
         isCut: Boolean,
         prompt: String,
+        turn: AtomicBoolean,
         framedTurnGate: FramedTurnGate?,
         memorySourceIds: List<String>,
     ): Pair<ToolCallInfo, String>? {
@@ -8213,14 +8219,24 @@ class ChatViewModel @Inject constructor(
         if (isCopiedCall(call, written, said, given = listOf(prompt))) return null
         val arguments = kernelAIToolSet.lookupArgumentsFromText(call.name, call.arguments) ?: return null
         val json = org.json.JSONObject().put("name", call.name).put("arguments", org.json.JSONObject(arguments)).toString()
-        val (info, text) = tryExecuteToolCall(json, framedTurnGate, memorySourceIds) ?: return null
-        if (BuildConfig.DEBUG) Log.d("KernelAI", "leaked_call_run: tool=${call.name} success=${info.isSuccess}")
+        // The chat can close or the user can stop during the lookup: the call is not the reply.
+        if (turn === activeTurnCancellationRequest) activeStreamingContent = StringBuilder()
+        val ran = tryExecuteToolCall(json, framedTurnGate, memorySourceIds)
+        if (BuildConfig.DEBUG) Log.d("KernelAI", "leaked_call_run: tool=${call.name} success=${ran?.first?.isSuccess == true}")
+        // Ends the turn as any other stop does, without a result and without a retry.
+        if (turn.get()) throw CancellationException("Stopped during a lookup")
         val shown = if (call.name == "query_wikipedia") {
             // The result is written for the model. The user sees the article's summary, as when a reply is cut after a lookup (#2595).
-            val article = if (info.isSuccess) wikipediaVisibleResult(info.resultText) else null
-            article?.let { info.copy(resultText = it.text, spokenSummary = it.spokenText) to it.text } ?: return null
+            ran?.first?.takeIf { it.isSuccess }?.let { info ->
+                wikipediaVisibleResult(info.resultText)?.let { info.copy(resultText = it.text, spokenSummary = it.spokenText) to it.text }
+            }
         } else {
-            info to text
+            ran
+        } ?: if (turn === activeTurnCancellationRequest) {
+            return null
+        } else {
+            // The user wrote again during the lookup. A retry would run after that message's turn, so this one ends here.
+            blankReplyText().let { ToolCallInfo(skillName = call.name, requestJson = json, resultText = it, isSuccess = false) to it }
         }
         // The engine's history still holds the call as text, and the model would copy it.
         requestHistoryReplay("leakedText")

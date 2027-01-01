@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import android.util.Log
+import androidx.lifecycle.ViewModelStore
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.skills.KernelAIToolSet
@@ -10,10 +11,13 @@ import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.feature.chat.model.ChatMessage
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.spyk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -45,6 +49,8 @@ class ChatViewModelBareToolCallTest : ChatViewModelTestFixture() {
     private val logs = mutableListOf<String>()
     private val writes = ArrayDeque<String>()
     private var duringPass: () -> Unit = {}
+    private var duringLookup: suspend () -> Unit = {}
+    private var afterToken: suspend () -> Unit = {}
     private var results = mutableMapOf<String, SkillResult>()
 
     private fun skill(skillName: String) = object : Skill {
@@ -53,6 +59,7 @@ class ChatViewModelBareToolCallTest : ChatViewModelTestFixture() {
         override val schema = SkillSchema()
         override suspend fun execute(call: SkillCall): SkillResult {
             ran += call
+            duringLookup()
             return results[skillName] ?: SkillResult.Success("Done.")
         }
     }
@@ -63,6 +70,7 @@ class ChatViewModelBareToolCallTest : ChatViewModelTestFixture() {
         LockedActionGate.install(locked = { false }, optIn = { false })
         results = mutableMapOf("query_wikipedia" to SkillResult.Success(evidence))
         every { Log.d(any<String>(), any<String>()) } answers { logs += secondArg<String>(); 0 }
+        every { Log.i(any<String>(), any<String>()) } answers { logs += secondArg<String>(); 0 }
         coEvery { kernelAIToolSet.withFramedTurnGate<Any?>(any(), any()) } coAnswers { callOriginal() }
         coEvery { skillExecutor.execute(any(), any(), any(), any()) } coAnswers { realExecutor.execute(firstArg(), secondArg(), thirdArg(), arg(3)) }
         val known = setOf("query_wikipedia", "get_weather", "convert_currency", "get_system_info", "search_memory", "save_memory", "run_intent", "run_js")
@@ -74,6 +82,7 @@ class ChatViewModelBareToolCallTest : ChatViewModelTestFixture() {
             flow {
                 duringPass()
                 writes.removeFirstOrNull()?.let { emit(GenerationResult.Token(it)) }
+                afterToken()
                 emit(GenerationResult.Complete(durationMs = 1L))
             }
         }
@@ -195,6 +204,7 @@ class ChatViewModelBareToolCallTest : ChatViewModelTestFixture() {
         assertTrue(engine[retry - 1].contains("What's the capital of France?"), "earlier turns stay")
         assertFalse(engine[retry - 1].contains("query_wikipedia{"))
         assertFalse(engine[retry].contains(lookup))
+        assertTrue(logs.any { it.endsWith("replay_reason=leakedCallRetry") })
     }
 
     @Test
@@ -209,6 +219,69 @@ class ChatViewModelBareToolCallTest : ChatViewModelTestFixture() {
         writes += listOf(lookup, lookup)
         chat(question)
         assertEquals(blank, shown.last())
+    }
+
+    private fun close(model: ChatViewModel) = ViewModelStore().apply { put("chat", model) }.clear()
+
+    @Test
+    fun `closing the chat during the lookup keeps nothing of the call`() = runTest(dispatcher) {
+        duringLookup = { awaitCancellation() }
+        writes += lookup
+        val model = chat(question)
+        assertEquals(1, ran.size)
+        close(model)
+        advanceUntilIdle()
+        assertTrue(shown.none { "query_wikipedia" in it }, shown.toString())
+    }
+
+    @Test
+    fun `closing or stopping while the call is written keeps nothing of it`() = runTest(dispatcher) {
+        afterToken = { awaitCancellation() }
+        for (written in listOf("query_wikipedia", lookup.take(27), lookup.dropLast(1), lookup)) {
+            for (end in listOf(::close, ChatViewModel::cancelGeneration)) {
+                writes += written
+                val model = chat(question)
+                end(model)
+                advanceUntilIdle()
+                assertTrue(shown.none { "query_wikipedia" in it }, written)
+                assertTrue(model.messagesSnapshot.none { it.role == ChatMessage.Role.ASSISTANT && "query_wikipedia" in it.content }, written)
+            }
+        }
+    }
+
+    @Test
+    fun `a stop during the lookup ends the turn, whatever the lookup brings`() = runTest(dispatcher) {
+        for (result in listOf(SkillResult.Failure("query_wikipedia", "no network"), SkillResult.Success(evidence))) {
+            val lookupEnds = CompletableDeferred<Unit>()
+            duringLookup = { lookupEnds.await() }
+            results["query_wikipedia"] = result
+            engine.clear()
+            writes += lookup
+            val model = chat(question)
+            model.cancelGeneration()
+            lookupEnds.complete(Unit)
+            advanceUntilIdle()
+            val bubble = model.messagesSnapshot.last()
+            assertFalse(bubble.isStreaming)
+            assertEquals("Sorry, generation was cancelled.", bubble.content)
+            assertEquals(1, passes().size, "no retry")
+        }
+    }
+
+    @Test
+    fun `a new message during a lookup that fails gets its answer, and no retry runs after it`() = runTest(dispatcher) {
+        val lookupEnds = CompletableDeferred<Unit>()
+        duringLookup = { lookupEnds.await() }
+        results["query_wikipedia"] = SkillResult.Failure("query_wikipedia", "no network")
+        writes += listOf(lookup, "A river.")
+        val model = chat(question, "What is the Seine?")
+        lookupEnds.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(2, passes().size)
+        assertTrue(passes().last().contains("What is the Seine?"))
+        val replies = model.messagesSnapshot.filter { it.role == ChatMessage.Role.ASSISTANT }
+        assertEquals(listOf(blank, "A river."), replies.map { it.content })
+        assertTrue(replies.none { it.isStreaming })
     }
 
     @Test

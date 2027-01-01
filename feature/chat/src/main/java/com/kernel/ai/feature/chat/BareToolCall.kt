@@ -68,6 +68,19 @@ internal fun isCopiedCall(call: BareToolCall, written: String, said: List<String
     return given.any { withoutSpaces(it).contains(core, ignoreCase = true) }
 }
 
+/**
+ * What may be kept of a reply that ends while it is written or while its call runs: [text] without a call. Blank when it holds a finished
+ * call, as the screen shows nothing then. A call that is still open goes with its line, also when only its name is there.
+ */
+internal fun withoutCallInProgress(text: String): String {
+    if (looksLikeUnambiguousToolCall(text)) return ""
+    val line = text.substringAfterLast('\n').trim().removePrefix("call:")
+    val isOpenCall = RawToolCallNames.all.any { name ->
+        if (line.length > name.length) line.startsWith(name) && line[name.length] in "({" else line == name || ('_' in line && name.startsWith(line))
+    }
+    return if (isOpenCall) text.substringBeforeLast('\n', "").trimEnd() else text
+}
+
 private fun withoutSpaces(text: String): String = text.filterNot { it.isWhitespace() }
 
 /** For the log of a debug build: what a leaked call looks like, never its text. Null when [written] holds no call. */
