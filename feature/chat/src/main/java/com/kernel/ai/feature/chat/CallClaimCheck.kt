@@ -142,8 +142,10 @@ internal class CallClaimCheck(userTexts: List<String>, private val started: () -
         }
         // #3329: the words of the message stand between "email" and "sent", so they are no clause of their own.
         TEXT_SENT_RE.find(sentence.replace('\u2019', '\''))?.takeIf { !isQuoted(sentence) && !sentence.trimEnd().endsWith("?") }?.let {
-            // A name in the words of the message is not who it is for.
-            claim(it.groupValues[1] + sentence.substring(it.range.last + 1))
+            // A name or a date in the words of the message is not who it is for or when it was sent.
+            val outside = it.groupValues[1] + sentence.substring(it.range.last + 1)
+            if (FACT_RE.containsMatchIn(outside.lowercase())) return@joinToString sentence
+            claim(outside)
             return@joinToString ""
         }
         if (candidateAt(sentence) != null) RefusedCallReply.withoutClaimsInSentence(sentence, ::isUntrue) else sentence

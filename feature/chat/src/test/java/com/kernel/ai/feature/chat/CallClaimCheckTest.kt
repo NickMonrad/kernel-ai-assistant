@@ -68,6 +68,9 @@ class CallClaimCheckTest {
             "The email saying hello has not been sent yet.", "Once the email about Friday has been sent, you can close the app.",
         ).forEach { assertEquals(it, check(said, it, draft)) }
         assertEquals("The email about the sale was sent by the shop.", check("Who wrote that email", "The email about the sale was sent by the shop."))
+        // A fact about an old email, and a date in the text that is no such fact.
+        assertEquals("The email about the merger was sent in 1998.", check("What is the email from the book", "The email about the merger was sent in 1998."))
+        assertEquals("Your message is ready to send.", check(said, "The email saying see you every Friday has been sent to demo@example.com.", draft))
     }
 
     @Test
