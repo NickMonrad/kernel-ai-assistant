@@ -1,6 +1,11 @@
 package com.kernel.ai.core.inference
 
-/** Arctic Embed M v1.5's asymmetric retrieval preprocessing. */
+/**
+ * Arctic Embed M v1.5's asymmetric retrieval preprocessing.
+ *
+ * Changing anything here, or the vocabulary file, changes the vectors. The shipped NZ fact vectors pin the vocabulary
+ * SHA-256 in their header (#3331), so regenerate `nz_truth_vectors.bin` (see `NzShippedVectors`) after any such change.
+ */
 internal class ArcticEmbeddingTokenizer(
     private val vocabulary: Map<String, Int>,
     private val sequenceLength: Int = SEQUENCE_LENGTH,

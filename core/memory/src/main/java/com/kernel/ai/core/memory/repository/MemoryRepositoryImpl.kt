@@ -19,6 +19,7 @@ import com.kernel.ai.core.memory.profile.ProfileRemovals
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.VectorStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -787,16 +788,32 @@ class MemoryRepositoryImpl @Inject constructor(
         if (rows.isEmpty()) return
         val dimensions = rows.first().second.size
         require(dimensions > 0 && rows.all { it.second.size == dimensions }) { "Seed vectors must share one dimension" }
+        // Checked first: a rebuild drops and recreates the vec tables. While one runs, a vector written now would hit a
+        // missing table, so the rows go in unvectorized and the rebuild fills them from the shipped vectors (#3331 H1).
+        val indexCurrent = indexMigration.ensureCurrent()
         val rowIds = kiwiMemoryDao.insertAll(rows.map { it.first })
+        if (!indexCurrent) {
+            Log.i(TAG, "Stored ${rows.size} kiwi seed rows; the index is rebuilding, so their vectors come from the rebuild")
+            return
+        }
         ensureKiwiVecTable(dimensions)
+        var vectorized = 0
         rows.forEachIndexed { index, (_, vector) ->
             val rowId = rowIds[index]
             // OnConflict IGNORE returns -1 for a row whose id already exists; the seed replaces those beforehand.
             check(rowId > 0) { "Kiwi seed row was not stored" }
-            vectorStore.upsert(KIWI_VEC_TABLE, rowId, vector)
-            kiwiMemoryDao.markVectorized(rowId)
+            try {
+                vectorStore.upsert(KIWI_VEC_TABLE, rowId, vector)
+                kiwiMemoryDao.markVectorized(rowId)
+                vectorized++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Left unvectorized: the next repair embeds it from the shipped vector.
+                Log.w(TAG, "Kiwi seed row $rowId not vectorized: ${e.javaClass.simpleName}")
+            }
         }
-        Log.i(TAG, "Stored ${rows.size} kiwi seed rows with vectors")
+        Log.i(TAG, "Stored ${rows.size} kiwi seed rows, $vectorized with vectors")
     }
 
     override suspend fun resetKiwiVecTable() {

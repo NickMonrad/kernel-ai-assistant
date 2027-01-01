@@ -6,6 +6,7 @@ import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.NzShippedVectors
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import com.kernel.ai.core.memory.repository.MemoryRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,7 +50,21 @@ class NzTruthSeedingService @Inject constructor(
      */
     fun seedIfNeeded() {
         if (_isSeeding.value) return
-        scope.launch { doSeedIfNeeded() }
+        scope.launch { seedSafely() }
+    }
+
+    /**
+     * One seed attempt that never throws. A failure is logged by exception class only and leaves the seeded flag
+     * unset, so the next start tries again (#3331 M1). An uncaught exception here would close the app on every chat.
+     */
+    internal suspend fun seedSafely() {
+        try {
+            doSeedIfNeeded()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "NZ truth seeding failed (${e.javaClass.simpleName}); it will retry on the next start")
+        }
     }
 
     internal suspend fun doSeedIfNeeded() {
@@ -115,7 +130,8 @@ class NzTruthSeedingService @Inject constructor(
                 // Always reset the kiwi vec table to purge ghost entries from any previous seeding cycles.
                 memoryRepository.resetKiwiVecTable()
 
-                // One batch: every row and vector, or none. The flag below is the commit marker.
+                // One insert for all rows. A vector that cannot be written leaves its row unvectorized and the index
+                // repair fills it from the shipped vector. The flag below is the commit marker for the whole seed.
                 memoryRepository.insertKiwiRowsWithVectors(rows)
                 jandalPersona.markTruthsSeeded()
                 Log.i(TAG, "Seeded ${rows.size} NZ truth memories ($shipped from shipped vectors)")

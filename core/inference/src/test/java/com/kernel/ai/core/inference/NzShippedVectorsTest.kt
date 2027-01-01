@@ -95,4 +95,16 @@ class NzShippedVectorsTest {
         assertNotNull(size)
         assertEquals(true, size in 500_000..600_000, "size was $size")
     }
+
+    @Test
+    fun `a file made for another vocabulary is rejected as a whole`() {
+        val file = NzShippedVectors.encode(
+            listOf(entry("nz_001", "hangi", 1)),
+            model,
+            vocabSha256 = "1".repeat(64),
+        )
+        val shipped = NzShippedVectors.fromBytes(file)
+
+        assertNull(shipped.vectorFor("nz_001", "hangi"))
+    }
 }

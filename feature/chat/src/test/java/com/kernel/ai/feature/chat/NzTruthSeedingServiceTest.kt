@@ -149,13 +149,21 @@ class NzTruthSeedingServiceTest {
     }
 
     @Test
-    fun `a failed batch leaves the flag unset so the next start repairs it`() = runBlocking {
+    fun `a failed batch leaves the flag unset and does not throw out of the seed`() = runBlocking {
         coEvery { repository.insertKiwiRowsWithVectors(any()) } throws IllegalStateException("disk")
 
-        assertThrows<IllegalStateException> {
-            service(shippedFor(facts[0] to 1, facts[1] to 2)).doSeedIfNeeded()
-        }
+        service(shippedFor(facts[0] to 1, facts[1] to 2)).seedSafely()
 
+        verify(exactly = 0) { persona.markTruthsSeeded() }
+    }
+
+    @Test
+    fun `a cancelled seed is not swallowed`() = runBlocking {
+        coEvery { repository.insertKiwiRowsWithVectors(any()) } throws kotlinx.coroutines.CancellationException("stop")
+
+        assertThrows<kotlinx.coroutines.CancellationException> {
+            service(shippedFor(facts[0] to 1, facts[1] to 2)).seedSafely()
+        }
         verify(exactly = 0) { persona.markTruthsSeeded() }
     }
 
