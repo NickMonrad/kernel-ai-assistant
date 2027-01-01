@@ -101,6 +101,23 @@ class PronunciationLexiconTest {
     }
 
     @Test
+    fun `round-two owner picks for Inflect tautoko and Heart us entries leave Piper and Emma unchanged`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").readText()))
+        assertEquals("toh-taw-koh", PronunciationLexicon.apply("tautoko", Engine.INFLECT))
+        assertEquals("toe-tor-kor", PronunciationLexicon.apply("tautoko", Engine.PIPER))
+        assertEquals("Pappa-moa", PronunciationLexicon.apply("Pāpāmoa", Engine.KOKORO, Accent.US))
+        assertEquals("Pappa-moa", PronunciationLexicon.apply("Papamoa", Engine.KOKORO, Accent.US))
+        assertEquals("Papper-moa", PronunciationLexicon.apply("Pāpāmoa", Engine.KOKORO, Accent.GB))
+        assertEquals("Papper-moa", PronunciationLexicon.apply("Pāpāmoa", Engine.PIPER))
+        assertEquals("Fung-a-puh-rowa", PronunciationLexicon.apply("Whangaparāoa", Engine.KOKORO, Accent.US))
+        assertEquals("Whangaparāoa", PronunciationLexicon.apply("Whangaparāoa", Engine.KOKORO, Accent.GB))
+        assertEquals("Whangaparāoa", PronunciationLexicon.apply("Whangaparāoa", Engine.PIPER))
+        assertEquals("Fitty-ung-ah", PronunciationLexicon.apply("Whitianga", Engine.KOKORO, Accent.US))
+        assertEquals("Whitianga", PronunciationLexicon.apply("Whitianga", Engine.KOKORO, Accent.GB))
+        assertEquals("Fung-a-puh-rowa", PronunciationLexicon.apply("Whangaparāoa", Engine.INFLECT))
+    }
+
+    @Test
     fun `the inflect picks leave piper and kokoro unchanged`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").readText()))
         assertEquals("Car-pity", PronunciationLexicon.apply("Kāpiti", Engine.PIPER))
@@ -567,7 +584,7 @@ class PronunciationLexiconTest {
         val several = entries.groupBy { it.word }.filterValues { it.size > 1 }
         assertEquals(
             pipedSplit.keys + setOf(
-                "Aotearoa", "Ruapehu", "Kāpiti", "Pāpāmoa", "Rangiora", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe", "katoa", "koutou",
+                "Aotearoa", "Ruapehu", "Kāpiti", "Pāpāmoa", "Rangiora", "Whangaparāoa", "Whitianga", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe", "katoa", "koutou",
                 // #2274 round-2 picks: Piper and Kokoro entries for the same word.
                 "mōrena", "haere", "mai", "nau", "puku", "mā", "wā", "hāngī", "hapū",
                 // #2274 round-3 to round-6 picks and the #2498 phrase entries: Piper and Kokoro entries for one word.
@@ -649,7 +666,9 @@ class PronunciationLexiconTest {
     fun `Heart keeps the Emma respelling for every owner pick that has no us override`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
         val usOverrides = roundSixRespellings.filter { it.us != it.gb }.map { it.word }.toSet()
-        ownerPicks.filterNot { (word, _) -> word in usOverrides || hasOwnerPhonemes(word, Accent.US) }
+        // #2685 round 2: Heart's own spellings for Pāpāmoa (and the two names with no Emma pick) are us overrides too.
+        val round2HeartOverrides = setOf("Pāpāmoa", "Whangaparāoa", "Whitianga")
+        ownerPicks.filterNot { (word, _) -> word in usOverrides || word in round2HeartOverrides || hasOwnerPhonemes(word, Accent.US) }
             .forEach { (word, say) ->
             assertEquals(say, kokoroUs(word), "Heart: $word")
         }

@@ -191,6 +191,10 @@
     { "word": "tamariki", "say": "tummer-ree-kee", "verify": false, "engine": "inflect", "source": "#2685: owner pick by ear, 2026-12-30 (Inflect)" },
     { "word": "Whangamatā", "say": "Fung-a-muh-tah", "verify": false, "engine": "inflect", "source": "#2685: owner pick by ear, 2026-12-30 (Inflect)" },
     { "word": "Whangaparāoa", "say": "Fung-a-puh-rowa", "verify": false, "engine": "inflect", "source": "#2685: owner pick by ear, 2026-12-30 (Inflect)" },
-    { "word": "Whitianga", "say": "Fitty-ung-ah", "verify": false, "engine": "inflect", "source": "#2685: owner pick by ear, 2026-12-30 (Inflect)" }
+    { "word": "Whitianga", "say": "Fitty-ung-ah", "verify": false, "engine": "inflect", "source": "#2685: owner pick by ear, 2026-12-30 (Inflect)" },
+    { "word": "tautoko", "say": "toh-taw-koh", "verify": false, "engine": "inflect", "source": "#2685: owner pick by ear, 2027-01-01 round 2 (Inflect)" },
+    { "word": "Pāpāmoa", "say": "Pappa-moa", "verify": false, "accent": "us", "source": "#2685: owner pick by ear, 2027-01-01 round 2 (Kokoro Heart)" },
+    { "word": "Whangaparāoa", "say": "Fung-a-puh-rowa", "verify": false, "accent": "us", "source": "#2685: owner pick by ear, 2027-01-01 round 2 (Kokoro Heart)" },
+    { "word": "Whitianga", "say": "Fitty-ung-ah", "verify": false, "accent": "us", "source": "#2685: owner pick by ear, 2027-01-01 round 2 (Kokoro Heart)" }
   ]
 }
