@@ -9,6 +9,7 @@ import com.kernel.ai.core.memory.clock.ClockAlarm
 import com.kernel.ai.core.memory.clock.ClockRepository
 import com.kernel.ai.core.memory.clock.SchedulingResult
 import com.kernel.ai.core.skills.AlarmChange
+import com.kernel.ai.core.skills.AlarmName
 import com.kernel.ai.core.skills.BARE_SPOKEN_PARAM
 import com.kernel.ai.core.skills.BARE_TIME_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
@@ -89,16 +90,32 @@ internal class AlarmMover(
     }
 
     /** The alarms called [name]. "My wake up alarm" and "my weekday alarm" are also what people call an alarm that has no such name. */
-    private fun named(alarms: List<ClockAlarm>, name: String): List<ClockAlarm> {
+    fun named(alarms: List<ClockAlarm>, name: String): List<ClockAlarm> {
         val said = WhichAlarm.key(name)
         alarms.filter { it.label != null && WhichAlarm.key(it.label.orEmpty()) == said }.ifEmpty { null }?.let { return it }
         alarms.filter { alarm -> alarm.label?.let { " ${WhichAlarm.key(it)} ".contains(" $said ") } == true }.ifEmpty { null }?.let { return it }
+        PART_AND_NAME.find(said)?.destructured?.let { (part, rest) -> return named(alarms.filter { it.isIn(part) }, rest) }
         return when (said) {
             "wake up", "wakeup", "waking" -> alarms.filter { it.isIn("morning") }
             "weekday", "weekdays", "work day", "workday" -> alarms.filter { it.repeatRule == AlarmRepeatRule.SelectedWeekdays(WEEKDAYS) }
             "weekend" -> alarms.filter { it.repeatRule == AlarmRepeatRule.SelectedWeekdays(WEEKEND) }
             "daily", "everyday" -> alarms.filter { it.repeatRule == AlarmRepeatRule.Daily }
-            else -> emptyList()
+            // "My usual work alarm" is the alarm called "Work", when none has the full name.
+            else -> AlarmName.withoutKind(said).takeIf { it.isNotEmpty() && it != said }?.let { named(alarms, it) }.orEmpty()
+        }
+    }
+
+    /** "You have one at 6:00 am (Gym)." after a request for an alarm that is not there (#3393). At most the next three, without names on a locked phone. */
+    fun whatIsOn(alarms: List<ClockAlarm>): String {
+        val hasNames = LockedActionGate.personalReadsAllowed()
+        val listed = alarms.sortedBy { it.triggerAtMillis }.take(MAX_NAMED).map { alarm ->
+            time(LocalTime.of(alarm.hour, alarm.minute)) + alarm.label?.takeIf { hasNames && it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        }
+        val list = if (listed.size > 1) listed.dropLast(1).joinToString(", ") + " and " + listed.last() else listed.singleOrNull() ?: return ""
+        return when {
+            alarms.size == 1 -> "You have one at $list."
+            alarms.size > MAX_NAMED -> "You have ${alarms.size} alarms on. The next $MAX_NAMED are at $list."
+            else -> "You have alarms at $list."
         }
     }
 
@@ -295,6 +312,10 @@ internal class AlarmMover(
         const val EVENING = 17
         const val SIX_HOURS = 6 * 60
         const val MAX_LISTED = 5
+        const val MAX_NAMED = 3
+
+        /** "Morning gym", for an alarm in the morning called "Gym". */
+        val PART_AND_NAME = Regex("^(morning|afternoon|evening|night) (.+)$")
         const val WEEKDAYS = 0b0011111
         const val WEEKEND = 0b1100000
         val NEW_ALARM_KEYS = setOf("time", "day", "date", DAY_CUE_PARAM)

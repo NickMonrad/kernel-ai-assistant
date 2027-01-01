@@ -7106,7 +7106,9 @@ class QuickIntentRouter(
         if (TimerWording.isChange(input)) RouteResult.FallThrough(input = input.trim()) else AddressedEmail.read(input)?.let { emailRoute(input, it) } ?:
         // #3347: "set us 17 mine timer" and "a timer for an hour thirty" in the words that the patterns read.
         TimerWording.plain(input)?.let(::routeOne)?.takeIf { intentOf(it)?.intentName == "set_timer" }
-            ?: routeOne(input).takeUnless { intentOf(it)?.let(AddressedEmail::hasWordsBehindAddress) == true } ?: RouteResult.FallThrough(input = input.trim())
+            // #3393: the alarm that is cancelled or set by its name.
+            ?: AlarmName.ofCancel(input, clock())?.let { RouteResult.RegexMatch(MatchedIntent(intentName = "cancel_alarm", params = it, source = "regex")) }
+            ?: AlarmName.notTheNextOne(input, AlarmName.route(input, ::routeOne), clock()).takeUnless { intentOf(it)?.let(AddressedEmail::hasWordsBehindAddress) == true } ?: RouteResult.FallThrough(input = input.trim())
 
     /** #3329: an email to a typed address, or one with a subject and a text. Its words stay as they are, so no later step reads them. */
     private fun emailRoute(input: String, email: AddressedEmail.Reading): RouteResult {
@@ -8516,8 +8518,15 @@ class QuickIntentRouter(
      */
     private fun conditionalFrameRoute(clause: String): RouteResult? {
         RouterFrames.conditional(clause) ?: return null
+        // #3378: the "if" of a reason after the request is no condition on it.
+        RequestReason.requestIn(clause)?.let(::routeSingle)?.takeIf(::isCompleteClockRequest)?.let { return it }
         return RouteResult.FallThrough(input = clause.trim(), frame = FallThroughFrame.Conditional)
     }
+
+    /** An alarm, a timer or a reminder that runs as it is, or only has to ask morning or evening. */
+    private fun isCompleteClockRequest(routed: RouteResult): Boolean =
+        intentOf(routed)?.intentName in SELF_CORRECTED_TIME_INTENTS &&
+            (routed is RouteResult.RegexMatch || (routed as? RouteResult.NeedsSlot)?.missingSlot?.name == TIME_OF_DAY_SLOT)
 
     /** A reminder route for [payload] by the existing reminder rules ("remind me to …", frame 5 and the reminder patterns). */
     private fun reminderRoute(payload: String, whenText: String?): RouteResult? {

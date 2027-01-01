@@ -23,6 +23,9 @@ internal object RepeatWords {
     /** An alarm has no task, so "daily" and "on weekdays" are its repeat too. */
     private val ALARM = Regex("$OFTEN|\\b(?:daily|nightly|weekly|weekdays?|weekends|${DAY}s)\\b", RegexOption.IGNORE_CASE)
 
+    /** True when [text], without the name of its alarm, says that the alarm repeats. */
+    fun isSaid(text: String): Boolean = ALARM.containsMatchIn(text)
+
     /** "Called weekly meeting" is a name. "Called gym every day" is a name and a repeat. */
     private val NAMED = Regex("\\b(?:called|named|labell?ed) (?!.*$EVERY).*", RegexOption.IGNORE_CASE)
     private val EVERY_AT_END = Regex("\\s*\\b(?:every|each)$", RegexOption.IGNORE_CASE)

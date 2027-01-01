@@ -113,12 +113,12 @@ object AlarmChange {
     )
 
     /** "Set one more alarm for 8". */
-    private val ANOTHER = setOf("a", "an", "another", "new", "other", "extra", "more", "second")
+    internal val ANOTHER = setOf("a", "an", "another", "new", "other", "extra", "more", "second")
 
     private val ASKS_ONLY_THE_TIME = setOf("change", "move", "shift", "reschedule", "adjust", "update", "edit", "delay", "postpone")
     private val SETS = setOf("make", "set", "put")
 
-    private fun words(clause: String): String {
+    internal fun words(clause: String): String {
         val said = RouterLeads.stripTrailingSignOffs(RouterLeads.strip(clause).text).replace(SPACES, " ").trim(' ', ',', '.', '!', '?')
         return joinSplitMeridiem(RouterFrames.needToPayload(said) ?: said).replace(LAST_WORDS, "")
     }
@@ -201,7 +201,7 @@ object AlarmChange {
     }
 
     /** Which alarm "my [described] alarm" is. Empty when nothing tells, null when it is not one of the user's alarms. */
-    private fun alarmOf(article: String, described: String, now: LocalDateTime): Map<String, String>? {
+    internal fun alarmOf(article: String, described: String, now: LocalDateTime): Map<String, String>? {
         val words = described.trim().split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return if (article.lowercase() in setOf("that", "this")) mapOf(LAST to "true") else emptyMap()
         if (words.any { it.lowercase() in ANOTHER }) return null
@@ -213,6 +213,8 @@ object AlarmChange {
             if (rest.isEmpty()) return whenSaid
             // "Tomorrow's 6am alarm": a day and then a time.
             val restSaid = rest.joinToString(" ")
+            // "My night shift alarm", as it is called when it is set (#3393). "My morning wake up alarm" has no such name.
+            if (OLD_DAY_PART in whenSaid && OLD_DAY !in whenSaid && !AlarmName.isWakeUp(restSaid)) nameOf("$head $restSaid")?.let { return it }
             return whenSaid + (oldTimeOf(restSaid, now)?.takeIf { OLD_TIME !in whenSaid } ?: nameOf(restSaid) ?: return null)
         }
         return nameOf(words.joinToString(" "))
@@ -230,7 +232,7 @@ object AlarmChange {
         return mapOf(OLD_DAY to day.lowercase()) + if (part.isEmpty()) emptyMap() else mapOf(OLD_DAY_PART to part.lowercase())
     }
 
-    private fun oldTimeOf(said: String, now: LocalDateTime): Map<String, String>? {
+    internal fun oldTimeOf(said: String, now: LocalDateTime): Map<String, String>? {
         val read = clockOf(said, now) ?: return null
         val bare = read[BARE_TIME_PARAM]
         val time = bare ?: read["time"] ?: return null
