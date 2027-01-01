@@ -45,7 +45,10 @@ internal object PronunciationLexicon {
      * same eSpeak data as Piper, but its phonemizer is set to the en-us voice, not en-gb. It reads untagged and `"piper"`
      * entries, with an `"inflect"` entry winning over them. Kokoro-tagged entries and phoneme overrides never reach Inflect.
      */
-    enum class Engine(val wire: String) { PIPER("piper"), KOKORO("kokoro"), INFLECT("inflect") }
+    enum class Engine(val wire: String) { PIPER("piper"), KOKORO("kokoro"), INFLECT("inflect"), ANDROID("android") }
+
+    // The built-in Android TTS voice (#2274) reads only `"android"`-tagged entries. Untagged entries do not reach it,
+    // so a respelling meant for another voice never changes its speech.
 
     /** Kokoro voice accent, from the voice locale. Piper has none, so accent-tagged entries never reach it. */
     enum class Accent(val wire: String) { GB("gb"), US("us") }
@@ -63,8 +66,12 @@ internal object PronunciationLexicon {
         val phonemes: String? = null,
     ) {
         fun appliesTo(engine: Engine, accent: Accent?): Boolean =
-            (this.engine == null || this.engine == engine || (engine == Engine.INFLECT && this.engine == Engine.PIPER)) &&
-                (this.accent == null || this.accent == accent)
+            if (engine == Engine.ANDROID) {
+                this.engine == Engine.ANDROID
+            } else {
+                (this.engine == null || this.engine == engine || (engine == Engine.INFLECT && this.engine == Engine.PIPER)) &&
+                    (this.accent == null || this.accent == accent)
+            }
     }
 
     // Field names are read by Gson reflection. @SerializedName plus the keep rule in
@@ -257,7 +264,7 @@ internal object PronunciationLexicon {
         val phonemes = when (engine) {
             Engine.KOKORO -> winners.mapNotNull { (k, entry) -> entry.phonemes?.let { k to it } }.toMap()
             Engine.INFLECT -> winners.mapNotNull { (k, entry) -> entry.phonemes?.takeIf { entry.engine == Engine.INFLECT }?.let { k to it } }.toMap()
-            Engine.PIPER -> emptyMap()
+            Engine.PIPER, Engine.ANDROID -> emptyMap()
         }
         // Words of a multi-word entry ("Kia ora", "Te Awamutu") match across any run of whitespace.
         val alternation = says.keys

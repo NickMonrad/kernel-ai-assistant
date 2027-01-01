@@ -200,6 +200,15 @@
     { "word": "haere rā", "say": "hye-reh-rah", "verify": false, "engine": "inflect", "phonemes": "hˌaɪɾɛɾˈɑː", "source": "#3362: owner pick, round 3 phonemes (Inflect), 2027-01-01; the phrase only, so haere mai and bare haere or ra are unchanged" },
     { "word": "Whangamatā", "say": "Fung-a-muh-tah", "verify": false, "engine": "kokoro", "accent": "us", "phonemes": "fˌʌŋəmətˈɑː", "source": "#3362: owner pick, round 3 phonemes (Kokoro Heart), 2027-01-01" },
     { "word": "kōrero", "say": "kor-reh-roh", "verify": false, "engine": "inflect", "phonemes": "kˈɔɾəɾoʊ", "source": "#3362: owner pick, round 4 phonemes (Inflect), 2027-01-01 listening round" },
-    { "word": "Rangitīkei", "say": "Rangee-ticky", "verify": false, "engine": "inflect", "phonemes": "ɹˌʌŋɐtˈɪki", "source": "#3362: owner pick, round 4 phonemes (Inflect), 2027-01-01 listening round" }
+    { "word": "Rangitīkei", "say": "Rangee-ticky", "verify": false, "engine": "inflect", "phonemes": "ɹˌʌŋɐtˈɪki", "source": "#3362: owner pick, round 4 phonemes (Inflect), 2027-01-01 listening round" },
+    { "word": "Kia ora", "say": "Kee-ora", "verify": false, "engine": "android", "source": "#2274: owner pick, built-in voice, 2027-01-01 listening round" },
+    { "word": "Mōrena", "say": "Maw-reh-nah", "verify": false, "engine": "android", "source": "#2274: owner pick, built-in voice, 2027-01-01 listening round" },
+    { "word": "Taupō", "say": "Toe-paw", "verify": false, "engine": "android", "source": "#2274: owner pick, built-in voice, 2027-01-01 listening round" },
+    { "word": "Whakatāne", "say": "Fukka-ta-nay", "verify": false, "engine": "android", "source": "#2274: owner pick, built-in voice, 2027-01-01 listening round" },
+    { "word": "whānau", "say": "Far-noe", "verify": false, "engine": "android", "source": "#2274: owner pick, built-in voice, 2027-01-01 listening round" },
+    { "word": "haere rā", "say": "hydeh rah", "verify": false, "engine": "android", "source": "#2274: owner pick, built-in voice, 2027-01-01 listening round" },
+    { "word": "Rangitīkei", "say": "Rungatickee", "verify": false, "engine": "android", "source": "#2274: owner pick, built-in voice, 2027-01-01 listening round" },
+    { "word": "Rotorua", "say": "Rota-rooa", "verify": false, "engine": "android", "source": "#2274: owner pick, built-in voice, 2027-01-01 listening round" },
+    { "word": "hāngī", "say": "hah-ngee", "verify": false, "engine": "inflect", "phonemes": "hˈɑːŋɡiː", "source": "#2274: owner pick, Inflect phonemes (as close as we can get), 2027-01-01" }
   ]
 }

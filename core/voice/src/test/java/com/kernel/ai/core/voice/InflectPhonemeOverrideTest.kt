@@ -194,7 +194,8 @@ class InflectPhonemeOverrideTest {
 
     @Test
     fun `phonemizeWithOverrides without an override is the unchanged path`() {
-        PronunciationLexicon.install(shipped())
+        // #2274 gave hāngī an Inflect phoneme override; this test is about text with no override, so that entry is left out.
+        PronunciationLexicon.install(shipped().filterNot { it.word == "hāngī" && it.engine == PronunciationLexicon.Engine.INFLECT })
         val calls = mutableListOf<String>()
         val out = InflectMicroTextFrontend.phonemizeWithOverrides("Say hāngī now.", recordedPhonemizer(calls))
         assertEquals(listOf("Say hāngī now."), calls)
