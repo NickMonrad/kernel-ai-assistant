@@ -10,7 +10,9 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -109,6 +111,50 @@ class KernelAIToolSetTimerLengthTest {
         toolSet.runIntent("set_timer", """{"duration_minutes":"7"}""")
 
         assertEquals("7", calls.single().arguments["duration_minutes"])
+    }
+
+    @Test
+    fun `only the first set_timer of a turn is checked against the message`() = runTest {
+        toolSet.resetTurnState(userMessage = "Eggs 6 minutes. Toast timer too")
+        toolSet.runIntent("set_timer", """{"duration_minutes":"7"}""")
+        toolSet.runIntent("set_timer", """{"duration_minutes":"3"}""")
+
+        assertEquals("360", calls[0].arguments["duration_seconds"])
+        assertEquals("3", calls[1].arguments["duration_minutes"])
+        assertNull(calls[1].arguments["duration_seconds"])
+    }
+
+    @Test
+    fun `a corrected timer is a direct reply, not the model's words`() = runTest {
+        toolSet.resetTurnState(userMessage = "set a timer for 17")
+        toolSet.runIntent("set_timer", """{"duration_minutes":"7"}""")
+
+        assertTrue(toolSet.lastToolWasDirectReply())
+    }
+
+    @Test
+    fun `the app's confirmation is spoken as it is shown`() {
+        val reply = toolSet.directTimerReply(SkillResult.Success("Timer set for 17 minutes.")) as SkillResult.DirectReply
+
+        assertEquals("Timer set for 17 minutes.", reply.content)
+        assertEquals(reply.content, reply.spokenSummary)
+    }
+
+    @Test
+    fun `a timer that matches is not a direct reply`() = runTest {
+        toolSet.resetTurnState(userMessage = "set a timer for 17")
+        toolSet.runIntent("set_timer", """{"duration_minutes":"17"}""")
+
+        assertFalse(toolSet.lastToolWasDirectReply())
+    }
+
+    @Test
+    fun `the text call shares the check, for its first set_timer only`() {
+        toolSet.resetTurnState(userMessage = "Setus 17 mine timer")
+        val first = toolSet.timerArgsFromMessage("set_timer", mapOf("duration_minutes" to "7"))
+        assertEquals("1020", first?.get("duration_seconds"))
+        assertNull(first?.get("duration_minutes"))
+        assertNull(toolSet.timerArgsFromMessage("set_timer", mapOf("duration_minutes" to "7")))
     }
 
     @Test

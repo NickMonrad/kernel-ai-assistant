@@ -8055,11 +8055,29 @@ class ChatViewModel @Inject constructor(
         return kernelAIToolSet.clockCallStopped(intentName, given)
     }
 
+    /**
+     * #3347: a text run_intent call for set_timer runs for the length of the user's message, as the tool call does ([KernelAIToolSet.timerArgsFromMessage]).
+     * Returns the call as it runs, and whether its length was corrected.
+     */
+    private fun textCallWithTimerLength(json: String): Pair<String, Boolean> {
+        val root = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return json to false
+        val arguments = root.optJSONObject("arguments") ?: return json to false
+        val intentName = KernelAIToolSet.resolveRunIntentName(arguments.optString("intent_name").trim())
+        val given = arguments.keys().asSequence().filter { !arguments.isNull(it) }.associateWith { arguments.optString(it) }
+        val corrected = kernelAIToolSet.timerArgsFromMessage(intentName, given) ?: return json to false
+        arguments.remove("duration_minutes")
+        arguments.remove("duration_hours")
+        arguments.put("duration_seconds", corrected.getValue("duration_seconds"))
+        return root.toString() to true
+    }
+
     private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?, memorySourceIds: List<String>): Pair<ToolCallInfo, String>? {
         // E4B often wraps the JSON tool call in prose. Extract the first valid
         // {"name": ..., "arguments": ...} block from anywhere in the response.
-        val extracted = ToolCallExtractor.extractNativeToolCall(raw)
+        val original = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
+        // #3347: the same timer check as the tool call, before the clock gate, so the gate and the skill see the message's length.
+        val (extracted, timerCorrected) = textCallWithTimerLength(original)
         // #3053: the text tool call goes through the same calendar gate as the tool call. A refusal never reaches the skill.
         // A message that only asks to forget is gated first, as for a tool call: no question about an alarm or an event (#3179).
         val isForgetRefused = framedTurnGate?.onlyForgets == true && ToolCallExtractor.intentName(extracted)?.let { framedTurnGate.refusalForIntent(KernelAIToolSet.resolveRunIntentName(it)) } != null
@@ -8080,6 +8098,7 @@ class ChatViewModel @Inject constructor(
         }
         if (!isForgetRefused && clockTextCallStopped(extracted)) return null
         val result = skillExecutor.execute(extracted, framedTurnGate, memorySourceIds, conversationId)
+            .let { if (timerCorrected) kernelAIToolSet.directTimerReply(it) else it }
         kernelAIToolSet.noteKept(extracted, result)
         // This save was carried out, or its refusal is told.
         if ("save_memory" in extracted) saveDropped = false

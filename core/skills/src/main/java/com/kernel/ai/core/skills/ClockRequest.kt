@@ -220,29 +220,33 @@ object ClockRequest {
 
     // ---- The length that the message gives (#3347) -------------------------------------------------------------------
 
-    /** A sum, a fraction, a change, a second timer or a reference to an earlier turn: no single length to read. */
+    /** A sum, a fraction, a change, a second timer, a part of a longer time or a reference to an earlier turn: no single length to read. */
     private val NOT_PLAIN_LENGTH = Regex(
         "\\b(?:half|quarters?|twice|double|triple|again|same|add|plus|minus|more|extra|another|instead|less|fewer|longer|shorter|times|lots?|" +
-            "each|both|per|every|total|together|combined|and|until|till|second|third|other|next|first|last|not|no|never|don't|cancel|stop|change|remove|delete)\\b|" +
-            "\\bx\\b|[*+\u00d7\u00f7/]",
+            "each|both|per|every|total|together|combined|and|until|till|second|third|other|next|first|last|not|no|never|don't|cancel|stop|change|remove|delete|" +
+            "off|up|down|ago|already|early|before|left|rest|remaining|halfway)\\b|\\bx\\b|[*+\u00d7\u00f7/\u00bd\u00bc\u00be]",
     )
 
-    /** A number: digits, or written-out words such as "seventeen" and "forty five". "a" and "an" are not numbers ("a timer"). */
-    private val LENGTH_NUMBER = Regex("\\d+|\\b(?:(?:$WRITTEN_TENS)(?:[\\s-]+(?:$WRITTEN_UNITS))?|twelve|$WRITTEN_TEENS|ten|$WRITTEN_UNITS)\\b")
+    /**
+     * A number: digits, written-out words ("seventeen", "forty five"), or "a"/"an" before a unit ("an hour"). "a timer" is no number.
+     */
+    private val LENGTH_NUMBER = Regex(
+        "\\d+|\\b(?:(?:$WRITTEN_TENS)(?:[\\s-]+(?:$WRITTEN_UNITS))?|twelve|$WRITTEN_TEENS|ten|$WRITTEN_UNITS)\\b|" +
+            "\\ban?(?=\\s+(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\\b)",
+    )
     private val LENGTH_UNIT_AFTER = Regex("^\\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\\b")
-    /** "17 mine timer", "17 pasta timer": a bare number before a timer. */
-    private val TIMER_AFTER_NUMBER = Regex("^\\s+(?:[a-z]+\\s+)?(?:timers?|countdown)\\b")
-    /** "set a timer for 17": a bare number after "timer for". */
-    private val TIMER_FOR_BEFORE_NUMBER = Regex("(?:timers?|countdown) for\\s*$")
-    /** "17am", "5 pm", "5:30", "17.5": a clock time or a decimal, not a length. */
-    private val NOT_BARE_LENGTH_AFTER = Regex("^\\s*(?:am|pm)\\b|^[:.]\\d")
+    /** "17 mine timer": one of the words that a mis-heard "minutes" becomes, then the timer. A plural "timers" is not this. */
+    private val MINUTE_WORD_THEN_TIMER = Regex("^\\s+(?:mine|mines|min|mins|minute|minutes)\\s+timer\\b")
+    /** "set a timer for 17", "…for 17 please", "…for 17 thanks": the number ends the message, or only a thanks or please follows it. */
+    private val TIMER_FOR_NUMBER_END = Regex("^[\\s.!?,]*(?:(?:please|thanks|thank you)[\\s.!?,]*)?$")
+    private val TIMER_FOR_BEFORE_NUMBER = Regex("timer for\\s*$")
 
     /**
      * #3347: the one length that the user's own message gives for a timer, in seconds, or null when the message gives none clearly.
-     * A length is one number with a unit ("17 min", "seventeen minutes", "90 seconds"), or one bare number that is a timer's
-     * ("Setus 17 mine timer", "timer for 17"). A bare number is minutes. Null for no number, several numbers (so "2 hours 15 minutes",
-     * "5 minutes and 10 minutes" and "the 2 pizzas, 12 minutes" leave the model's call), a sum, a fraction or a reference, and
-     * for a number that is not a length ("timer 2", "for level 5", "until 5pm"). Parsing is the router's [QuickIntentRouter.parseTimerDuration].
+     * A length is one number with a unit ("17 min", "seventeen minutes", "90 seconds", "an hour"), or one bare number that is minutes
+     * in one of two shapes: "<n> mine timer" (a mis-heard "minutes") or "timer for <n>" that ends the message, or is followed only by
+     * "please" or "thanks". Anything else is null: several numbers, a plural "timers", a counted thing ("timer for 3 eggs"), a sum,
+     * a fraction, a change or a reference, and a number that is not a length. Parsing is the router's [QuickIntentRouter.parseTimerDuration].
      */
     internal fun timerLengthInMessage(userText: String?): Long? {
         if (userText.isNullOrBlank() || userText.length > MAX_READ) return null
@@ -253,12 +257,12 @@ object ClockRequest {
         if (amount <= 0) return null
         val after = text.substring(number.range.last + 1)
         val unit = LENGTH_UNIT_AFTER.find(after)?.groupValues?.get(1)
-        val seconds = if (unit != null) {
-            QuickIntentRouter.parseTimerDuration("$amount $unit")
-        } else {
-            val bare = !NOT_BARE_LENGTH_AFTER.containsMatchIn(after) &&
-                (TIMER_AFTER_NUMBER.containsMatchIn(after) || TIMER_FOR_BEFORE_NUMBER.containsMatchIn(text.substring(0, number.range.first)))
-            if (bare) QuickIntentRouter.parseTimerDuration("$amount minutes") else null
+        val seconds = when {
+            unit != null -> QuickIntentRouter.parseTimerDuration("$amount $unit")
+            MINUTE_WORD_THEN_TIMER.containsMatchIn(after) -> QuickIntentRouter.parseTimerDuration("$amount minutes")
+            TIMER_FOR_BEFORE_NUMBER.containsMatchIn(text.substring(0, number.range.first)) && TIMER_FOR_NUMBER_END.matches(after) ->
+                QuickIntentRouter.parseTimerDuration("$amount minutes")
+            else -> null
         }
         return seconds?.takeIf { it > 0 }?.toLong()
     }
