@@ -1355,6 +1355,19 @@ class KernelAIToolSet @Inject constructor(
         )
         args.putAll(normalizedArgs.mapValues { it.value.orEmpty() })
 
+        // #3347: a set_timer runs for the length that the user's own message gives, when the model's call gives another one.
+        // The skill's confirmation then states the length that is really set. Any other message, or no clear length, leaves the call as the model made it.
+        if (resolvedIntentName == "set_timer") {
+            val said = ClockRequest.timerLengthInMessage(turnUserMessage)
+            val modelled = runIntentArguments("set_timer", args.toMap())["duration_seconds"]?.trim()?.toLongOrNull()
+            if (said != null && modelled != null && modelled > 0 && said != modelled) {
+                Log.i(TAG, "ToolSet: set_timer length taken from the message, the model's call differed")
+                args.remove("duration_minutes")
+                args.remove("duration_hours")
+                args["duration_seconds"] = said.toString()
+            }
+        }
+
         // #2424 — an invented intent name gets a hint the model can act on (load_skill, or a near valid name).
         // Only the first one per turn; a second unknown name falls through to the user-facing failure.
         if (isUnknownRunIntentName(resolvedIntentName) &&
