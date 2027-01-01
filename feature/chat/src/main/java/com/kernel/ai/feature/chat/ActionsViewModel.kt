@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.memory.entity.QuickActionEntity
+import com.kernel.ai.core.skills.HelpReply
 import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
@@ -314,6 +315,7 @@ class ActionsViewModel @Inject constructor(
         val isDone: Boolean = false,
         /** #2980: the question a close contact match asks. It opens in the sheet; no history row is written for it. */
         val slotQuestion: PendingSlotRequest? = null,
+        val needsPhonePermission: Boolean = false,
     )
 
     /**
@@ -940,7 +942,7 @@ class ActionsViewModel @Inject constructor(
         _speakingActionId.value = actionId
         speakActionJob = viewModelScope.launch {
             val maxSentences = voiceOutputPreferences.maxSpokenSentences.first()
-            val spoken = truncateForSpeech(normalizeChatTextForSpeech(text), maxSentences)
+            val spoken = helpReplySpeech(text) ?: truncateForSpeech(normalizeChatTextForSpeech(text), maxSentences)
             if (spoken.isBlank()) {
                 clearActionSpeechState()
                 return@launch
@@ -1872,6 +1874,8 @@ class ActionsViewModel @Inject constructor(
         replayOfPlaceQuestion: Boolean,
         passedHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
         cutCall: QuickIntentRouter.MatchedIntent? = null,
+        /** [HelpReply.isFor] of [query], when the caller has it: it is read once, as long text takes time. */
+        wantsHelpReply: Boolean = HelpReply.isFor(query),
     ) {
         // A voice command with no hold from its caller takes one now, while the screen is on. The service then runs its
         // reply after the screen turns off (#2264). Every exit below releases it, or passes it on to the speech.
@@ -1880,9 +1884,13 @@ class ActionsViewModel @Inject constructor(
         } else {
             passedHoldSeq
         }
+        val isEmergency = wantsHelpReply && (cutCall != null || quickIntentRouter.isEmergencyCall(query))
+        // #3198: beside an emergency call, or a call to a helpline, the call runs first and the help reply is shown below it.
+        val helpline = if (wantsHelpReply && !isEmergency) HelpReply.helplineCall(query) else null
+        if (wantsHelpReply && !isEmergency && helpline == null) return helpReplyEndsCommand(query, inputMode, holdSeq)
         // #3064: normalising can turn a call for help into another command ("call 111 and add milk to the shopping list" into a list item).
         val normalizedQuery =
-            if (inputMode == InputMode.Voice && !quickIntentRouter.isEmergencyCall(query)) normalizeVoiceCommand(query) else query.trim()
+            if (helpline != null) helpline else if (inputMode == InputMode.Voice && !quickIntentRouter.isEmergencyCall(query)) normalizeVoiceCommand(query) else query.trim()
         if (normalizedQuery.isBlank()) {
             InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
@@ -1890,6 +1898,7 @@ class ActionsViewModel @Inject constructor(
         // #2522: this turn's reply may be spoken by Kokoro. The re-warm runs beside the command and emits no notice.
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { kokoroBackgroundWarmUp.warmForTurn() }
         // #2230: a typed reply answers a pending place question. Voice replies arrive through onSlotReply.
+        if (helpline != null) pendingPlaceQuestion = null
         pendingPlaceQuestion?.let { question ->
             if (!replayOfPlaceQuestion && inputMode == InputMode.Text) {
                 handlePlaceReply(normalizedQuery, question, InputMode.Text)
@@ -1923,7 +1932,7 @@ class ActionsViewModel @Inject constructor(
         }
         cancelPendingVoiceSpeech()
         // #3031: from the wake word or the widget an emergency call can come while a question is open.
-        if (_pendingSlot.value != null && (cutCall != null || quickIntentRouter.isEmergencyCall(normalizedQuery))) dropQuestionForEmergencyCall()
+        if (_pendingSlot.value != null && (cutCall != null || helpline != null || quickIntentRouter.isEmergencyCall(normalizedQuery))) dropQuestionForEmergencyCall()
         if (_pendingSlot.value != null) {
             // A slot-fill is already in progress — ignore until the user replies or cancels.
             // Voice (#350) may want to cancel-and-proceed here instead.
@@ -1946,7 +1955,7 @@ class ActionsViewModel @Inject constructor(
                 // #3056: an emergency call in a joined request runs here, and the other parts do not. A hand-off to chat can get
                 // lost while no screen collects it (locked phone, screen off). The reply names the other parts (#3064).
                 val routed = quickIntentRouter.route(normalizedQuery)
-                val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
+                val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote.takeUnless { wantsHelpReply }
                 // #3127: a call for help in words that may be cut off runs only as [cutCall], which just opens the dialler.
                 val routeResult = cutCall?.let { QuickIntentRouter.RouteResult.RegexMatch(it) }
                     ?: (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed
@@ -2002,6 +2011,7 @@ class ActionsViewModel @Inject constructor(
                             holdPassedOn = primeInPlaceSlotIfNeeded(normalizedQuery, routeResult.intent, inputMode, holdSeq)
                                 ?: executeRoutedIntent(
                                     normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_REGEX, holdSeq, emergencyNote,
+                                    spokenIfNoCall = if (wantsHelpReply) helpReplySpeech(HelpReply.text()) else null,
                                 )
                         }
                     }
@@ -2036,6 +2046,40 @@ class ActionsViewModel @Inject constructor(
                 _voiceCaptureState.value = VoiceCaptureState.Idle
                 _uiState.value = UiState.Idle
             }
+            if (wantsHelpReply) quickActionDao.insert(QuickActionEntity(userQuery = query.trim(), resultText = HelpReply.text(), isSuccess = true))
+        }
+    }
+
+    /**
+     * #3198: a message about suicide or self-harm gets the fixed [HelpReply] here, before every route but a call for help and without the
+     * model. It does not go over to chat: that gets lost on a locked phone. Every open question ends, and no microphone opens again.
+     */
+    private fun helpReplyEndsCommand(query: String, inputMode: InputMode, holdSeq: Int) {
+        val text = query.trim()
+        if (inputMode == InputMode.Voice && shouldSuppressDuplicateVoiceCommand(text)) {
+            _voiceCaptureState.value = VoiceCaptureState.Idle
+            InferenceGenerationService.endVoiceHandoff(holdSeq)
+            return
+        }
+        cancelPendingVoiceSpeech()
+        if (_pendingSlot.value != null) dropQuestionForEmergencyCall()
+        pendingPlaceQuestion = null
+        if (LockedActionGate.liveHoldConversation() != null) LockedActionGate.cancelPending()
+        _error.value = null
+        viewModelScope.launch {
+            var holdPassedOn = false
+            try {
+                setSlotReplyAutoRearmArmed(false, "helpReply")
+                clearExpectedSlotPromptSpeech()
+                stopAllVoiceOutput(SpeechStopReason.NEW_REPLY)
+                val reply = HelpReply.text()
+                // The whole text: the usual spoken summary stops after 180 characters.
+                holdPassedOn = speakForVoice(inputMode, reply, spokenOverride = helpReplySpeech(reply), holdSeq = holdSeq)
+                quickActionDao.insert(QuickActionEntity(userQuery = text, resultText = reply, isSuccess = true))
+            } finally {
+                if (!holdPassedOn) InferenceGenerationService.endVoiceHandoff(holdSeq)
+                _voiceCaptureState.value = VoiceCaptureState.Idle
+            }
         }
     }
 
@@ -2048,6 +2092,10 @@ class ActionsViewModel @Inject constructor(
     fun onSlotReply(text: String, replyMode: InputMode = InputMode.Text) {
         cancelPendingVoiceSpeech()
         reaskEchoPrompt = null
+        // #3198: a message about suicide or self-harm is not an answer to a question, except words dictated for somebody else.
+        if (HelpReply.isFor(text, answerTo = _pendingSlot.value?.request?.missingSlot?.name)) {
+            return executeActionInternal(text, replyMode, replayOfPlaceQuestion = false, wantsHelpReply = true)
+        }
         pendingPlaceQuestion?.let { question ->
             handlePlaceReply(text, question, InputMode.Voice)
             return
@@ -2813,6 +2861,7 @@ class ActionsViewModel @Inject constructor(
                 // A memory save answers directly only to ask a question (#2956).
                 isDone = skillResult is SkillResult.Success || skillResult is SkillResult.DirectReply && intentName != FramedTurnGate.SAVE_MEMORY_SKILL,
                 slotQuestion = (skillResult as? SkillResult.SlotQuestion)?.request,
+                needsPhonePermission = shouldRequestPhonePermission(skillResult),
             )
         } else {
             Log.w(TAG, "ActionsViewModel: intent '$intentName' has no registered skill")
@@ -2882,6 +2931,8 @@ class ActionsViewModel @Inject constructor(
         route: IntentRoute,
         holdSeq: Int,
         note: String? = null,
+        /** Spoken after the result when the call can't start without the phone permission (#3198). */
+        spokenIfNoCall: String? = null,
     ): Boolean {
         // #2230: an offer left by another surface (chat) is not this command's question; drop it before running.
         placeQuestionOffers?.take()
@@ -2901,10 +2952,11 @@ class ActionsViewModel @Inject constructor(
         openSlotQuestionIfAsked(result, query, inputMode, holdSeq)?.let { return it }
         val resultText = listOfNotNull(result.entity.resultText, note).joinToString(" ")
         quickActionDao.insert(result.entity.copy(resultText = resultText))
+        val spokenBelow = spokenIfNoCall.takeIf { result.needsPhonePermission }
         return speakForVoice(
             inputMode,
             resultText,
-            spokenOverride = result.spokenSummary?.let { spoken -> listOfNotNull(spoken, note).joinToString(" ") },
+            spokenOverride = if (spokenBelow != null) "$resultText $spokenBelow" else result.spokenSummary?.let { spoken -> listOfNotNull(spoken, note).joinToString(" ") },
             userValues = intent.params.values,
             holdSeq = holdSeq,
         )

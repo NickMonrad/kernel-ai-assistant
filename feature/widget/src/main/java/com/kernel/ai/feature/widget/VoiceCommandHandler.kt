@@ -5,7 +5,9 @@ import android.util.Log
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.entity.QuickActionEntity
+import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.permissions.requiredReply
+import com.kernel.ai.core.skills.HelpReply
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.skills.SkillRegistry
@@ -15,6 +17,7 @@ import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.SpeechPause
 import com.kernel.ai.core.skills.ToolPresentationJson
 import com.kernel.ai.core.skills.toSpokenSummary
+import com.kernel.ai.core.voice.HelpNumberSpeech
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import javax.inject.Inject
@@ -31,16 +34,32 @@ class VoiceCommandHandler @Inject constructor(
 ) {
     suspend fun handle(transcript: String, context: Context) {
         Log.d(TAG, "VoiceCommandHandler: routing transcriptLen=${transcript.length}")
+        // #3198: a message about suicide or self-harm gets the fixed reply here, without the model. Only a call for help goes first.
+        val reply = if (HelpReply.isFor(transcript)) HelpReply.text() else null
+        val isEmergency = reply != null && quickIntentRouter.isEmergencyCall(transcript)
+        // A call to a helpline goes first too, as if it were said alone.
+        val helpline = if (reply != null && !isEmergency) HelpReply.helplineCall(transcript) else null
+        if (reply != null && !isEmergency && helpline == null) {
+            voiceOutputController.speak(VoiceSpeakRequest(HelpNumberSpeech.spell(reply)))
+            quickActionDao.insert(QuickActionEntity(userQuery = transcript, resultText = reply, isSuccess = true))
+            return
+        }
+        route(helpline ?: transcript, context, helpReplyBelow = reply != null)
+        // Beside a call for help the reply is shown below it, not spoken over it. It is spoken when the call needs a permission.
+        if (reply != null) quickActionDao.insert(QuickActionEntity(userQuery = transcript, resultText = reply, isSuccess = true))
+    }
+
+    private suspend fun route(transcript: String, context: Context, helpReplyBelow: Boolean) {
         // #3064: an emergency call in a joined request runs in place, like a single one.
         val routed = quickIntentRouter.route(transcript)
-        val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
+        val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote.takeUnless { helpReplyBelow }
         when (val result = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed) {
             is QuickIntentRouter.RouteResult.RegexMatch -> {
                 Log.d(TAG, "VoiceCommandHandler: RegexMatch → ${result.intent.intentName}")
                 if (result.intent.intentName in setOf("start_meal_planner", "forget_memory", "undo_forget")) {
                     navigator.navigateToChat(context, transcript)
                 } else {
-                    executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_REGEX, emergencyNote)
+                    executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_REGEX, emergencyNote, helpReplyBelow)
                 }
             }
             is QuickIntentRouter.RouteResult.ClassifierMatch -> {
@@ -80,6 +99,7 @@ class VoiceCommandHandler @Inject constructor(
         context: Context,
         route: IntentRoute,
         note: String? = null,
+        helpReplyBelow: Boolean = false,
     ) {
         // A deterministic slot question must open the Actions slot sheet, which owns the SlotReply mic (#2082).
         if (quickIntentRouter.pendingSlotFor(intentName, params) != null) {
@@ -134,7 +154,10 @@ class VoiceCommandHandler @Inject constructor(
         )
         quickActionDao.insert(entity)
         // The widget speaks in one call, so a calendar intro pause (SpeechPause) becomes a plain space.
-        val spokenText = SpeechPause.strip(entity.spokenSummary ?: entity.resultText)
+        val result = SpeechPause.strip(entity.spokenSummary ?: entity.resultText)
+        // #3198: no call starts without the phone permission, so the help reply shown below is spoken too.
+        val noCall = helpReplyBelow && (skillResult as? SkillResult.CapabilityRequired)?.capabilityKey == CapabilityKey.HandsFreeCalling
+        val spokenText = if (noCall) "$result ${HelpNumberSpeech.spell(HelpReply.text())}" else result
         voiceOutputController.speak(VoiceSpeakRequest(spokenText))
     }
 
