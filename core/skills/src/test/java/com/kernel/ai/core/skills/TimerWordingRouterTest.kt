@@ -149,6 +149,7 @@ class TimerWordingRouterTest {
             "set an alarm for 7, turn off the torch|toggle_flashlight_off + ask time_of_day",
             "set a timer for 5 minutes, what's the weather|set_timer 300 + get_weather",
             "set a timer for 5 minutes, is it going to rain|set_timer 300 + get_weather",
+            "remove oat biscuits from my grocery list, turn on the torch|remove_from_list + toggle_flashlight_on",
             "what's the weather, set a timer for 5 minutes|get_weather + set_timer 300",
         ],
     )

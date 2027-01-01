@@ -7407,7 +7407,9 @@ class QuickIntentRouter(
         if (known.any { it.params["all"] == "true" }) return null
         // "Set an alarm for 6am, wake me up" and "set a timer for 5 minutes, remind me to turn the eggs" are one request.
         if (results.indices.any { i -> results[i] is RouteResult.NeedsSlot && (intents[i]?.intentName == "add_reminder" || known.count { it.intentName == intents[i]?.intentName } > 1) }) return null
-        val (asks, complete) = parts.indices.filter { i -> intents[i]?.let { riskOf(it.intentName) != IntentRiskLevel.HIGH } == true }
+        // "Remove oat biscuits from my grocery list, turn on the torch" removed them before, so it still does.
+        val before by lazy { intentOf(routeOne(text))?.intentName }
+        val (asks, complete) = parts.indices.filter { i -> intents[i]?.let { riskOf(it.intentName) != IntentRiskLevel.HIGH || it.intentName == before } == true }
             .partition { results[it] is RouteResult.NeedsSlot }
         // A question to the user stops the run, so the complete requests go first and one question is asked last.
         val run = complete.take(RouteResult.Clauses.MAX_CLAUSES).let { if (it.size < RouteResult.Clauses.MAX_CLAUSES) it + asks.take(1) else it }
