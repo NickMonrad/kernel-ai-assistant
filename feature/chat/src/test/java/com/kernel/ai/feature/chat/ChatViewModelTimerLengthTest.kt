@@ -187,4 +187,14 @@ class ChatViewModelTimerLengthTest : ChatViewModelTestFixture() {
         verify(atLeast = 2) { kernelAIToolSet.clearTimerCorrection() }
         assertFalse(shown.last().contains("Timer set for 17 minutes."), shown.toString())
     }
+
+    @Test
+    fun `a text call with a duration key and no unit runs as the message says`() = runTest(dispatcher) {
+        modelAnswer = """{"name": "run_intent", "arguments": {"intent_name": "set_timer", "duration": "7"}}"""
+        send("Setus 17 mine timer")
+
+        assertEquals("1020", ran.single()["duration_seconds"])
+        assertFalse(ran.single().containsKey("duration"), ran.single().toString())
+        assertTrue(shown.contains("Timer set for 17 minutes."), shown.toString())
+    }
 }

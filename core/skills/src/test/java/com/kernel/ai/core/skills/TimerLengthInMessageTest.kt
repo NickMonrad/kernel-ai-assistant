@@ -1,5 +1,7 @@
 package com.kernel.ai.core.skills
 
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -158,6 +160,27 @@ class TimerLengthInMessageTest {
         assertEquals(
             "I've set a timer for 17 minutes. I've set a timer for 3 minutes.",
             reply("I've set a timer for 7 minutes. I've set a timer for 3 minutes."),
+        )
+    }
+
+    @Test
+    fun `a number with no time unit is flagged, and a unit is not`() {
+        assertTrue(ClockRequest.hasNumberButNoTimeUnit("set a timer for 3 eggs"))
+        assertTrue(ClockRequest.hasNumberButNoTimeUnit("set a timer for the 2 pizzas"))
+        assertFalse(ClockRequest.hasNumberButNoTimeUnit("set a timer for 3 minutes"))
+        assertFalse(ClockRequest.hasNumberButNoTimeUnit("set a timer"))
+        assertFalse(ClockRequest.hasNumberButNoTimeUnit(null))
+    }
+
+    @Test
+    fun `a reply with no usable length from the model gets the user's length for every timer sentence`() {
+        val none = ClockRequest.NO_TIMER_LENGTH
+        assertEquals("Timer set for 17 minutes.\n\nDone!", ClockRequest.withTimerLength("Done!", none, 1020))
+        assertEquals("Timer set for 17 minutes.", ClockRequest.withTimerLength("", none, 1020))
+        assertEquals("Timer set for 17 minutes.", ClockRequest.withTimerLength("Timer set for 7 minutes.", none, 1020))
+        assertEquals(
+            "Timer set for 17 minutes.\n\nYour other timer has 7 minutes left.",
+            ClockRequest.withTimerLength("Your other timer has 7 minutes left.", none, 1020),
         )
     }
 }

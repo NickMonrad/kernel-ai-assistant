@@ -232,6 +232,17 @@ object ClockRequest {
 
     /** Every number in a message, and the words and signs for a part of one. */
     private val QUANTITY = Regex("\\d+|\\b(?:$COUNT|$ONE_UNIT|half|quarters?|hundred|thousand)\\b|\\p{No}")
+    private val TIME_UNIT = Regex("\\b(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)\\b")
+
+    /** #3347: the length that a correction says the model gave when it gave none usable. Any length the reply names for a timer is wrong. */
+    internal const val NO_TIMER_LENGTH = -1L
+
+    /** #3347: the message has a number, and no time unit: "set a timer for 3 eggs". A unit key in the call is then a guess. */
+    internal fun hasNumberButNoTimeUnit(userText: String?): Boolean {
+        if (userText.isNullOrBlank() || userText.length > MAX_READ) return false
+        val text = normalize(userText)
+        return QUANTITY.containsMatchIn(text) && !TIME_UNIT.containsMatchIn(text)
+    }
     private val TIMER_LENGTHS = listOf(
         // "17 min timer", "17 minute egg timer" and the mis-heard "17 mine timer". Not "3 minutes start timer".
         Regex("$LENGTH_START($UNIT|mines?)(?:(?<!s) \\w+)? timer\\b"),
@@ -296,9 +307,10 @@ object ClockRequest {
             REPLY_LENGTH.replace(clause) { said ->
                 val (count, unit, bare) = said.destructured
                 val given = seconds(count.ifEmpty { bare }, unit)
-                total += if (given == wrong) right else given
+                val wrongOne = wrong < 0 || given == wrong
+                total += if (wrongOne) right else given
                 when {
-                    given != wrong -> said.value
+                    !wrongOne -> said.value
                     THEN_TIMER.containsMatchIn(clause.substring(said.range.last + 1)) -> length.removeSuffix("s")
                     else -> length
                 }

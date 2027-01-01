@@ -8075,9 +8075,8 @@ class ChatViewModel @Inject constructor(
         val intentName = KernelAIToolSet.resolveRunIntentName(arguments.optString("intent_name").trim())
         val given = arguments.keys().asSequence().filter { !arguments.isNull(it) }.associateWith { arguments.optString(it) }
         val corrected = kernelAIToolSet.timerArgsFromMessage(intentName, given) ?: return json
-        arguments.remove("duration_minutes")
-        arguments.remove("duration_hours")
-        arguments.put("duration_seconds", corrected.getValue("duration_seconds"))
+        for (key in KernelAIToolSet.TIMER_LENGTH_KEYS) arguments.remove(key)
+        corrected["duration_seconds"]?.let { arguments.put("duration_seconds", it) }
         return root.toString()
     }
 

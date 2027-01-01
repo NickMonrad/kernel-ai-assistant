@@ -196,4 +196,56 @@ class KernelAIToolSetTimerLengthTest {
         assertFalse(toolSet.timerCorrectedInTurn())
         assertEquals("A reply.", toolSet.withCorrectedTimer("A reply."))
     }
+
+    @Test
+    fun `a duration key with no unit is read from the message, and dropped`() = runTest {
+        toolSet.resetTurnState(userMessage = "Setus 17 mine timer")
+        toolSet.runIntent("set_timer", """{"duration":"17"}""")
+
+        assertEquals("1020", calls.single().arguments["duration_seconds"])
+        assertNull(calls.single().arguments["duration"])
+        assertEquals("Timer set for 17 minutes.", toolSet.withCorrectedTimer("Timer set for 7 minutes."))
+    }
+
+    @Test
+    fun `a call with no length at all runs as the message says`() = runTest {
+        toolSet.resetTurnState(userMessage = "set us a 17 min timer")
+        toolSet.runIntent("set_timer", """{}""")
+
+        assertEquals("1020", calls.single().arguments["duration_seconds"])
+        assertEquals("Timer set for 17 minutes.\n\nDone!", toolSet.withCorrectedTimer("Done!"))
+    }
+
+    @Test
+    fun `a unit key is a guess when the message has a number and no time unit`() = runTest {
+        toolSet.resetTurnState(userMessage = "set a timer for 3 eggs")
+        toolSet.runIntent("set_timer", """{"minutes":"3"}""")
+
+        assertNull(calls.single().arguments["minutes"])
+        assertNull(calls.single().arguments["duration_seconds"])
+    }
+
+    @Test
+    fun `a unit key is kept for a message that names a unit, with the length it gives`() = runTest {
+        toolSet.resetTurnState(userMessage = "set a hundred and twenty minute timer")
+        toolSet.runIntent("set_timer", """{"minutes":"120"}""")
+
+        assertEquals("120", calls.single().arguments["minutes"])
+    }
+
+    @Test
+    fun `unit keys give the length, added up when there are two`() {
+        assertEquals("1020", KernelAIToolSet.runIntentArguments("set_timer", mapOf("minutes" to "17"))["duration_seconds"])
+        assertEquals("3600", KernelAIToolSet.runIntentArguments("set_timer", mapOf("hours" to "1"))["duration_seconds"])
+        assertEquals("90", KernelAIToolSet.runIntentArguments("set_timer", mapOf("seconds" to "90"))["duration_seconds"])
+        assertEquals("5400", KernelAIToolSet.runIntentArguments("set_timer", mapOf("hours" to "1", "minutes" to "30"))["duration_seconds"])
+        assertEquals("420", KernelAIToolSet.runIntentArguments("set_timer", mapOf("duration_minutes" to "7"))["duration_seconds"])
+    }
+
+    @Test
+    fun `no unit key, a bad number, or another intent gives no length from the unit keys`() {
+        assertNull(KernelAIToolSet.runIntentArguments("set_timer", mapOf("duration" to "17"))["duration_seconds"])
+        assertNull(KernelAIToolSet.runIntentArguments("set_timer", mapOf("minutes" to "abc"))["duration_seconds"])
+        assertNull(KernelAIToolSet.runIntentArguments("set_alarm", mapOf("minutes" to "17"))["duration_seconds"])
+    }
 }
