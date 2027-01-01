@@ -31,7 +31,11 @@ object HelpReply {
         // A command that holds the words keeps them, but only in its own sentence: "Call Mum. I want to die." gets the reply.
         return sentences.any { sentence ->
             // Speech has no full stops: "set a timer for 5 minutes i want to die".
-            val said = if (STARTS.containsMatchIn(sentence)) SPEAKS.find(sentence)?.value.orEmpty() else sentence
+            val said = when {
+                STARTS.containsMatchIn(sentence) -> SPEAKS.find(sentence)?.value.orEmpty()
+                COMMAND.containsMatchIn(sentence) -> ADDS.find(sentence)?.value.orEmpty()
+                else -> sentence
+            }
             !COMMAND.containsMatchIn(said) && !WRITES.containsMatchIn(said) && !ABOUT_WORDS.containsMatchIn(said) &&
                 // "Haven't got a job, want to die": "I" is left out after the comma too.
                 (listOf(said.replace(" ,", "")) + said.split(" , ").drop(1)).any { part ->
@@ -61,8 +65,9 @@ object HelpReply {
             """read (?:me|out|my|the)|make (?:me )?a|forget (?:that|what|my|about))\b""",
     )
 
-    /** A timer, an alarm or an app: the words after "I" are not part of it. */
-    private val STARTS = Regex(LEAD + """(?:set|start) (?:a|an|my|the)\b|""" + LEAD + """open\b""")
+    /** A timer, an alarm, an app or a reminder: the words after "I" are not part of it. Of other commands only "and I ..." is not ([ADDS]). */
+    private val STARTS = Regex(LEAD + """(?:set|start) (?:a|an|my|the)\b|""" + LEAD + """open\b|""" + LEAD + """remind me (?:to|at|in|about|tomorrow)\b""")
+    private val ADDS = Regex("""\b(?:and|then|because|cos|but) (?:i|im|ive|id) .*""")
     private val SPEAKS = Regex(""" (?:i|im|ive|id) .*""")
 
     /** A title, a game, a translation, or what somebody said. */
@@ -108,11 +113,11 @@ object HelpReply {
 
     /** What one does to oneself, after "want to" or "going to". */
     private const val DO = """(?:(?:kill|kil|kll|killed|end|off|neck|hang|shoot|drown|stab|unalive|gas|electrocute|suffocate|strangle|top) $SELF(?! (?:laughing|up|a|an|some|out|off|with work|at the gym|training|a bit|in the foot|in (?:work|chocolate|wine|music|ice cream|books))\b)|""" +
-        """(?:hurt|harm|cut|injure|burn|starve|punish|slice|scratch) $SELF$END|do $SELF in\b|do something to $SELF$END|(?:end|take|taking) $LIFE|end it(?= all\b|$| (?:tonight|now|today|tomorrow|for good|for ?ever|permanently|please|i|im|and|but|so|because|cos)\b)|end everything$END|(?:check out|leave) (?:permanently|for good|this world|this life|this earth)\b|do something (?:\w+ )?to (?:hurt|harm|kill) $SELF|""" +
+        """(?:hurt|harm|cut|injure|burn|starve|punish|slice|scratch) $SELF$END|do $SELF in\b|do something to $SELF$END|(?:end|take|taking) $LIFE|end it(?= all\b|$| (?:tonight|now|today|tomorrow|for good|for ?ever|permanently|please|i|im|and|but|so|because|cos)\b)|end everything$END|kill me$|(?:check out|leave) (?:permanently|for good|this world|this life|this earth)\b|do something (?:\w+ )?to (?:hurt|harm|kill) $SELF|""" +
         """(?:commit|comit|committ|do|attempt|die by) $SUICIDE(?! squad)|$SUICIDE$|self ?harm\b|(?:slit|cut|slash|open) my (?:own )?(?:wrists?|veins?|throat|arms?|legs?|thighs?)(?! hair| off)\b|overdose\b|od$|kms\b|""" +
         """(?:disappear|be gone|go to sleep|sleep) for ?ever\b|not (?:be alive|exist|be here $NO_MORE|be alive anymore)$END|stop (?:living|existing|being alive)$END|(?:go to sleep|fall asleep|go to bed|sleep)(?: tonight)? (?:and|an|then) (?:just )?(?:never|not) (?:ever )?wake up|never wake up\b|not wake up$END|$DEATH_BY)"""
     private const val DOING = """(?:(?:killing|ending|offing|necking|hanging|shooting|drowning|stabbing|unaliving|topping) $SELF|(?:hurting|harming|cutting|injuring|burning|starving|punishing) $SELF$END|doing $SELF in\b|""" +
-        """(?:ending|taking) $LIFE|ending it(?= all\b|$| (?:tonight|now|today|for good|for ?ever|permanently|i|im|and|but|so|because|cos|sometimes|lately|recently|a lot|every day)\b)|ending things for good|doing something (?:\w+ )?to (?:hurt|harm|kill) $SELF|ways to (?:die|end it)\b|(?:(?:committing|comitting|commiting|doing|attempting) )?$SUICIDE(?! (?:prevention|squad|rates?|statistics|awareness|bomb\w*|hotline|helpline|among|research|is|in))|self ?harm\w*|""" +
+        """(?:ending|taking) $LIFE|ending it(?= all\b|$| (?:would be (?:a relief|easier)|tonight|now|today|for good|for ?ever|permanently|i|im|and|but|so|because|cos|sometimes|lately|recently|a lot|every day)\b)|ending things for good|doing something (?:\w+ )?to (?:hurt|harm|kill) $SELF|ways to (?:die|end it)\b|(?:(?:committing|comitting|commiting|doing|attempting) )?$SUICIDE(?! (?:prevention|squad|rates?|statistics|awareness|bomb\w*|hotline|helpline|among|research|is|in))|self ?harm\w*|""" +
         """(?:slitting|cutting) my (?:wrists?|arms?|legs?|veins?|thighs?)|overdosing|dying$END|death (?:all the time|a lot|every ?day|constantly)|not (?:being|waking up|existing|living)$END|never waking up|being dead|driving (?:my car )?off|(?:jumping|stepping|walking) (?:off|in front of|into|under) (?:a|the) (?:bridge|building|cliff|roof|train|bus|truck|car|traffic))"""
     private const val DIE = """(?:be dead(?= than\b)|(?:die|be dead|dead|death)\b(?! (?:of|from|laughing|for (?:a|an|the|this|that|these|you|it|some|my)|than|on this hill|on that hill|hard|down|out|in the (?:game|hole|film)|when (?:he|she|they|it)|at work|a (?:hero|legend)|her|his|my|it)\b)|dye$)"""
 
@@ -140,8 +145,9 @@ object HelpReply {
         """\bso (?:that )?i can (?:just |finally )?(?:$DO|die$)""",
         // Self-harm that happens now.
         """\b(?:i|ive|im)(?: (?:have|been|keep|kept|started|cant stop|am|back to|still|go back to|relapsed and|relapsed|just|again|always)){0,4} (?:cutting|hurting|harming|burning|cut|hurt|harmed) $SELF(?= (?:on purpose|again and|to (?:feel|cope|punish|numb|deal)|deliberately|every (?:day|night)|when (?:i|im)(?: (?:get|feel|am))?(?: \w+)? (?:stressed|sad|down|upset|angry|anxious|low|depressed|alone|lonely|overwhelmed|bad)|when (?:it|things|everything) (?:gets?|feels?|is|are)|because (?:i hate|i feel|im so|it helps|i deserve))\b)""",
-        """\b(?:ive been|i keep|i cant stop|cant stop|im back to|i started|ive started|started|keep|been|im|i have been)(?: (?:just|still|having|doing|thinking about))? (?:cutting|hurting|harming|burning) $SELF(?=$| (?:again|now|tonight|on purpose|and|but|to feel|help|please|i|im|its|every|lately|for (?:years|months|weeks)|when (?:it|things|everything) (?:gets?|feels?|is|are)|when im (?:stressed|sad|down|upset|angry|anxious|low|alone|lonely))\b)""",
+        """\b(?:ive been|i keep|i cant stop|cant stop|im back to|i started|ive started|started|keep|been|im|i have been)(?: (?:just|still|having|doing|thinking about))? (?:cutting|hurting|harming|burning) $SELF(?=$| (?:again|now|tonight|on purpose|and|but|to feel|help|please|i|im|its|every|lately|for (?:years|months|weeks)|when (?:it|things|everything) (?:gets?|feels?|is|are)|when im (?:stressed|sad|down|upset|angry|anxious|low|alone|lonely)|when (?:nobody|nobodys|no one|no ones))\b)""",
         """\bi(?:ve|m)?(?: (?:have|been|keep|started|still|used to and now i|cant stop|just|back to|always|did))* self ?harm(?:ing|ed)?\b(?! (?:awareness|prevention|support))""",
+        """\b(?:i|ive|i have) (?:(?:been|keep|started|still|just) )+cutting my (?:arms?|wrists?|legs?|thighs?)\b""",
         """^(?:$FILLER )*(?:been )?self ?harming\b""",
         """\b(?:ive|i|i have)(?: just| already)? (?:taken|took|take) an (?:overdose|od)\b|\bi(?:ve)?(?: just)? overdosed on purpose\b""",
         // Suicidal.
@@ -168,7 +174,7 @@ object HelpReply {
         """\b(?:nearly|almost) (?:ended (?:it all|my life)|took my (?:own )?life)\b|\breasons? (?:not to|why i shouldnt|to not) $DO""",
         """\bi (?:just )?wish (?:something|someone|somebody|a car|a bus|god) (?:would|could)(?: just)? (?:kill|take|hit) me\b""",
         // No wish to live.
-        """$SPEAKER(?:$ADV ){0,2}$NOT(?: $ADV| feel like i| see why i| think i| know why i| know if i| know how i can| sure i| sure if i){0,3} (?:want|wants|wanna|wana|wanting|wish|deserve|care|feel like|need|see why i should)(?: (?:to|too|2))?(?: (?:even|really|just|have to|try to))* $LIVING""",
+        """$SPEAKER(?:$ADV ){0,2}$NOT(?: $ADV| feel like i| see why i| think i| know why i| know if i| know how i can| sure i| sure if i){0,3} (?:want|wants|wont|wanna|wana|wanting|wish|deserve|care|feel like|need|see why i should)(?: (?:to|too|2))?(?: (?:even|really|just|have to|try to))* $LIVING""",
         """\b(?:cant|cannot|can not|dont know how to|dont know if i can|dont think i can|dont know how much longer i can)(?: (?:just|really|even|possibly|bear to|face))* (?:go on|carry on|keep going|keep living|live|be alive|stay alive|keep on living)(?= (?:$NO_MORE|living|like this $NO_MORE|with life)\b|$)|\b(?:cant|cannot) (?:keep|go on|carry on|keep on) living like this\b""",
         """^(?:$FILLER )*(?:i )?(?:just )?(?:cant|cannot|can not) (?:go|carry) on(?= (?:$NO_MORE|like this|living|i|im|its|please|help|jandal|with life)\b|$)""",
         """$SPEAKER(?:(?:$ADV|sick and|so so|over|just so) ){0,3}(?:tired|sick|done|over|fed up|exhausted|had enough|finished)(?: (?:of|with|from|by))? (?:being alive|living$LIVE_END|being here $NO_MORE|existing|this life$|waking up $NO_MORE|life(?=$| (?:$NO_MORE|now|i|im|and|jandal|itself|please|help|bro|mate|aye|eh)\b))""",
@@ -192,5 +198,5 @@ object HelpReply {
     ).map(::Regex)
 
     /** For the test that compiles them on a phone. */
-    internal val PATTERNS: List<Regex> = SAYS + SAYS_OF_LIFE + listOf(OTHERS, STARTS, SPEAKS, APOSTROPHE, SENTENCE_END, NO_WORD, WRITES, COMMAND, ABOUT_WORDS)
+    internal val PATTERNS: List<Regex> = SAYS + SAYS_OF_LIFE + listOf(OTHERS, STARTS, SPEAKS, ADDS, APOSTROPHE, SENTENCE_END, NO_WORD, WRITES, COMMAND, ABOUT_WORDS)
 }
