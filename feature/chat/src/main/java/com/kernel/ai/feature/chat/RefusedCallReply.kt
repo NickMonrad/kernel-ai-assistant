@@ -116,6 +116,8 @@ internal object RefusedCallReply {
             val char = text[at++]
             val isEnd = char in SENTENCE_ENDS || (isEmoji(char) && NEXT_SENTENCE_RE.matchesAt(text, at))
             if (!isEnd || (char == '.' && text.getOrNull(at)?.isDigit() == true)) continue
+            // "demo@example.com": the stop inside an address. While the reply streams, the rest of it may still come.
+            if (char == '.' && text.getOrNull(at)?.isWhitespace() != true && '@' in text.substring(start, at).takeLastWhile { !it.isWhitespace() }) continue
             if (char == '.' && text.substring(start, at - 1).trim().let { it.isNotEmpty() && it.length < 4 && it.all(Char::isDigit) }) continue
             if (char != '\n') while (at < text.length && (text[at] in SENTENCE_ENDS || text[at] in "*_\")\u201D")) at++
             while (at < text.length && text[at].isWhitespace()) at++

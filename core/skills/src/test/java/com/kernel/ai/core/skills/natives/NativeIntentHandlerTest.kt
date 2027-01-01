@@ -931,7 +931,7 @@ class NativeIntentHandlerTest {
             mapOf("contact" to "Mary Jane Watson", "subject" to "Hello", "body" to "World"),
         )
 
-        assertEquals(SkillResult.Success("Email composer opened to mary@example.com."), result)
+        assertEquals(SkillResult.Success("Your email to mary@example.com is ready. Check it, then press send."), result)
         verify(exactly = 1) { context.startActivity(any()) }
     }
 
@@ -1039,7 +1039,7 @@ class NativeIntentHandlerTest {
                 mapOf("contact" to "Mary Jane Watson", "subject" to "Hello", "body" to "World"),
             )
 
-            assertEquals(SkillResult.Success("Email composer opened to mary@example.com."), result)
+            assertEquals(SkillResult.Success("Your email to mary@example.com is ready. Check it, then press send."), result)
             assertEquals(1, parsed.size)
             assertTrue(parsed.single().startsWith("mailto:mary@example.com?"))
         } finally {
@@ -1272,8 +1272,50 @@ class NativeIntentHandlerTest {
             mapOf("contact" to "susan@example.com", "subject" to "Hello", "body" to "World"),
         )
 
-        assertEquals(SkillResult.Success("Email composer opened to susan@example.com."), result)
+        assertEquals(SkillResult.Success("Your email to susan@example.com is ready. Check it, then press send."), result)
         verify(exactly = 0) { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) }
+    }
+
+    /** #3329: the address and the text reach the email app as they were written, and nothing says that the email was sent. */
+    @Test
+    fun `send_email keeps every character of the address and the text`() {
+        fun composed(contact: String, subject: String?, body: String): String {
+            val parsed = mutableListOf<String>()
+            every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+            val result = handleIntent("send_email", listOfNotNull("contact" to contact, subject?.let { "subject" to it }, "body" to body).toMap())
+            assertEquals(SkillResult.Success("Your email to $contact is ready. Check it, then press send."), result)
+            return parsed.single()
+        }
+        assertEquals(
+            "mailto:demo+test@example.com?body=fish%20%26%20chips%3F%2050%25%20off%20%231",
+            composed("demo+test@example.com", null, "fish & chips? 50% off #1"),
+        )
+        assertEquals("mailto:Demo@example.com?subject=Q1%20%26%20Q2%3F%20%233&body=A%20%2B%20b", composed("Demo@example.com", "Q1 & Q2? #3", "A + b"))
+        assertEquals("mailto:a%26b%23c%25d@example.com?body=hi", composed("a&b#c%d@example.com", null, "hi"))
+    }
+
+    /** Review of #3396: "Email demo@example.com I'm running late" opened a draft to the whole phrase. */
+    @Test
+    fun `send_email opens nothing for words behind an address`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
+        every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
+        listOf("demo@example.com I'm running late", "demo@example.com and test@example.com").forEach {
+            assertTrue(handleIntent("send_email", mapOf("contact" to it, "body" to "hello")) is SkillResult.Failure, it)
+        }
+        verify(exactly = 0) { context.startActivity(any()) }
+        assertTrue(handleIntent("send_email", mapOf("contact" to "demo@example.com, test@example.com", "body" to "hello")) is SkillResult.Success)
+    }
+
+    /** #3329: a name that is in no contact is said first, and no subject is asked for. */
+    @Test
+    fun `send_email to an unknown name without a subject says so`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.lookup(any()) } returns AliasLookup.None
+        every { contentResolver.query(any(), any(), any(), any(), any()) } returns null
+        val failure = handleIntent("send_email", mapOf("contact" to "Zephyrine Test", "body" to "hello")) as SkillResult.Failure
+        assertEquals("I couldn't find Zephyrine Test in your contacts. Add them in Tools, People and Contacts.", failure.error)
+        verify(exactly = 0) { context.startActivity(any()) }
     }
 
     // #3325: the model may give the recipient under another key than `contact`.
@@ -1288,7 +1330,7 @@ class NativeIntentHandlerTest {
             try {
                 val result = handleIntent("send_email", mapOf(key to "demo@example.com", "subject" to "Hello", "body" to "saying hello"))
 
-                assertEquals(SkillResult.Success("Email composer opened to demo@example.com."), result, key)
+                assertEquals(SkillResult.Success("Your email to demo@example.com is ready. Check it, then press send."), result, key)
                 assertTrue(parsed.single().startsWith("mailto:demo@example.com?"), key)
             } finally {
                 unmockkConstructor(Intent::class)
@@ -1310,7 +1352,7 @@ class NativeIntentHandlerTest {
                 mapOf("contact" to "susan@example.com", "to" to "other@example.com", "subject" to "Hello", "body" to "World"),
             )
 
-            assertEquals(SkillResult.Success("Email composer opened to susan@example.com."), result)
+            assertEquals(SkillResult.Success("Your email to susan@example.com is ready. Check it, then press send."), result)
             assertTrue(parsed.single().startsWith("mailto:susan@example.com?"))
         } finally {
             unmockkConstructor(Intent::class)
@@ -1331,7 +1373,7 @@ class NativeIntentHandlerTest {
             mapOf("recipient" to "Mary Jane Watson", "subject" to "Hello", "body" to "World"),
         )
 
-        assertEquals(SkillResult.Success("Email composer opened to mary@example.com."), result)
+        assertEquals(SkillResult.Success("Your email to mary@example.com is ready. Check it, then press send."), result)
         verify(exactly = 1) { context.startActivity(any()) }
     }
 
@@ -1406,7 +1448,7 @@ class NativeIntentHandlerTest {
         try {
             val result = handleIntent("send_email", mapOf("to" to "demo@example.com", "body" to "saying hello"))
 
-            assertEquals(SkillResult.Success("Email composer opened to demo@example.com."), result)
+            assertEquals(SkillResult.Success("Your email to demo@example.com is ready. Check it, then press send."), result)
             assertEquals(listOf("mailto:demo@example.com?body=saying%20hello"), parsed)
         } finally {
             unmockkConstructor(Intent::class)

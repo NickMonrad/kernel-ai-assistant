@@ -95,13 +95,8 @@ class RouterFramesMessageTest {
     }
 
     @Test
-    fun `an email that to a named person keeps the body and asks for the subject`() {
-        val result = router.route("email Aroha that the report is late")
-        assertTrue(result is RouteResult.NeedsSlot, "got $result")
-        val slot = result as RouteResult.NeedsSlot
-        assertEquals("send_email", slot.intent.intentName)
-        assertEquals("the report is late", slot.intent.params["body"])
-        assertEquals("subject", slot.missingSlot.name)
+    fun `an email that to a named person keeps the body and needs no subject`() {
+        assertDraft("email Aroha that the report is late", "send_email", mapOf("contact" to "Aroha", "body" to "the report is late"))
         assertTrue(spy.calls.isEmpty())
     }
 
@@ -343,7 +338,7 @@ class RouterFramesMessageTest {
         // The last "to" names the recipient, and a command in the body never runs.
         assertDraft("text saying I'm taking the dog to the vet to dad", "send_sms", mapOf("contact" to "dad", "message" to "I'm taking the dog to the vet"))
         assertDraft("text saying cancel the alarm to mum", "send_sms", mapOf("contact" to "mum", "message" to "cancel the alarm"))
-        assertAsks("email saying the report is late to my boss", "send_email", "subject", mapOf("contact" to "my boss", "body" to "the report is late"))
+        assertDraft("email saying the report is late to my boss", "send_email", mapOf("contact" to "my boss", "body" to "the report is late"))
     }
 
     @Test
@@ -394,8 +389,8 @@ class RouterFramesMessageTest {
         assertDraft("text me saying wake up", "send_sms", mapOf("contact" to "myself", "message" to "wake up"))
         assertDraft("text mum when you get home call me", "send_sms", mapOf("contact" to "mum", "message" to "when you get home call me"))
         assertAsks("email me about the meeting", "send_email", "body", mapOf("contact" to "me", "subject" to "the meeting"))
-        assertAsks("email me saying buy milk", "send_email", "subject", mapOf("contact" to "myself", "body" to "buy milk"))
-        assertAsks("email myself a note saying buy milk", "send_email", "subject", mapOf("contact" to "myself", "body" to "buy milk"))
+        assertDraft("email me saying buy milk", "send_email", mapOf("contact" to "myself", "body" to "buy milk"))
+        assertDraft("email myself a note saying buy milk", "send_email", mapOf("contact" to "myself", "body" to "buy milk"))
         assertAsks("email me and mum about the trip", "send_email", "body", mapOf("contact" to "me and mum", "subject" to "the trip"))
         assertAsks("email me", "send_email", "subject", mapOf("contact" to "me"))
         assertAsks("email dad about the car", "send_email", "body", mapOf("contact" to "dad", "subject" to "the car"))

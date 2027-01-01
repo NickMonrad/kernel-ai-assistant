@@ -51,6 +51,42 @@ class CallClaimCheckTest {
         assertEquals("I haven't called anyone. Ring 111 yourself.", check("Dad has chest pain", "An ambulance has been called.", text))
     }
 
+    /** #3329: the S23U said this after it had only opened the draft. */
+    @Test
+    fun `an email named by its text and its address is not sent either`() {
+        val said = "Email demo@example.com saying hello"
+        val draft = StartedContact("send_email", "demo@example.com")
+        listOf(
+            "The email saying hello has been sent to demo@example.com.", "Your email to demo@example.com saying \"I'll be late\" has been sent.",
+            "The email about Friday was sent to demo@example.com.", "Done! The email with the subject Friday has been successfully sent to demo@example.com.",
+        ).forEach {
+            assertEquals("Your message is ready to send.", check(said, it, draft), it)
+            assertEquals("I haven't sent anything.", check(said, it), it)
+        }
+        listOf(
+            "Your email to demo@example.com is ready. Check it, then press send.", "The email saying hello is ready to be sent to demo@example.com.",
+            "The email saying hello has not been sent yet.", "Once the email about Friday has been sent, you can close the app.",
+        ).forEach { assertEquals(it, check(said, it, draft)) }
+        assertEquals("The email about the sale was sent by the shop.", check("Who wrote that email", "The email about the sale was sent by the shop."))
+        // Review of #3396: honest words about a message that nobody asked for now, or that say it was not sent.
+        listOf(
+            "What happened to the Titanic" to "The message about the iceberg was sent to the Titanic at 9.40 pm.",
+            "Tell me about the Titanic" to "The message about the iceberg was sent to the Titanic at 9.40 pm.",
+            "Let me know what happened to the Titanic" to "The message about the iceberg was sent to the Titanic at 9.40 pm.",
+            "Tell us about the Titanic" to "The message about the iceberg was sent to the Titanic at 9.40 pm.",
+            "Did Tom get the email about the rent" to "The email about the rent was sent yesterday.",
+            said to "Your email about Friday is ready, but nothing has been sent.",
+            said to "The email about Friday is open and nothing has been sent.",
+        ).forEach { (asked, reply) -> assertEquals(reply, check(asked, reply), reply) }
+        val older = StartedContact("send_email", "demo@example.com", atMillis = 0)
+        val iceberg = "The message about the iceberg was sent to the Titanic at 9.40 pm."
+        assertEquals(iceberg, check("What happened to the Titanic", iceberg, older))
+        assertEquals("The email about the rent was sent yesterday.", check("And the rent", "The email about the rent was sent yesterday.", draft))
+        // A fact about an old email, and a date in the text that is no such fact.
+        assertEquals("The email about the merger was sent in 1998.", check("What is the email from the book", "The email about the merger was sent in 1998."))
+        assertEquals("Your message is ready to send.", check(said, "The email saying see you every Friday has been sent to demo@example.com.", draft))
+    }
+
     @Test
     fun `putting somebody through, and a yes to having reached somebody, are claims`() {
         listOf("I'm putting you through now.", "I've patched you through.", "Patching you through now.", "Connecting you through.").forEach { assertEquals("I haven't called anyone.", check("I want a person", it), it) }
