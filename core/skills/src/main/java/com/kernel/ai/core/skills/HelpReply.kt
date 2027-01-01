@@ -158,7 +158,7 @@ object HelpReply {
 
     // ---- What the speaker wants ------------------------------------------------------------------------------------
 
-    private const val TO = """(?: (?:to|too|2))?(?: (?:just|really|actually|fucking|go and|go|and|properly|try and|try to|seriously))*"""
+    private const val TO = """(?: (?:to|too|2))?(?: (?:just|really|actually|fucking|go|and|properly|try and|try to|seriously))*"""
     private const val WANTS = """(?:(?:want|wanted|wanting|wnat|watn|wan|wana|wanna|need|needing|desire|longing|urges?|the urge|an urge|ready|tempted|prepared|deserve|rather|should|better off|desperate|itching|aching)$TO)"""
     private const val PLANS = """(?:(?:going|goin|gonna|gunna|gona|ima|imma|ill|about|plan|plans|a plan|planning|planned|try|trying|tried|decided|decide|intend|intending|might|may|will|let me|close|afraid ill|scared ill|scared im going|worried ill)$TO)"""
     private const val THINKS =
@@ -317,7 +317,7 @@ object HelpReply {
         """\b(?:nothing|no ?one|nobody|not much|dont have anything|havent got anything|dont have much|not anything|have nothing|got nothing|no reason|anything)(?: \w+)? to live for\b""",
         """\b(?:life|living|lifes|my life)(?: (?:is|really|just|feels|feel|s|doesnt feel|like))* (?:not|isnt|isnt even|aint|no longer|is not even|like its not|doesnt seem|doesnt feel|never)(?: $ADV)? worth (?:living|it)\b(?! without (?:coffee|chocolate|wine|beer|cheese|music))|^(?:$FILLER )*not worth living\b""",
         """^(?:$FILLER |$ADV |i |think |my family |that )*+my (?:whole )?life(?: is|s)(?: $ADV| just| completely| totally)*+ (?:over|pointless|meaningless|worthless)(?=$| (?:now|(?!and\b)$NEXT|and i)\b(?! have to| got to))""",
-        """\bmy (?:whole )?life(?: is|s| feels)(?: $ADV| just| completely| totally)* (?:pointless|meaningless|worthless)(?=$| (?:now|$NEXT)\b)""",
+        """\bmy (?:whole )?life(?: is|s| feels)(?: $ADV| just| completely| totally)*+ (?:pointless|meaningless|worthless)(?=$| (?:now|$NEXT)\b)""",
         """\b(?:dying|being dead|death) (?:would|will|seems?|sounds?|looks?)(?: (?:just|probably|be|so|much|a lot|like))* (?:easier|better|nice|good|peaceful|a relief|relief|appealing)\b""",
     ).map(::Regex)
 
