@@ -1324,6 +1324,9 @@ class ChatViewModel @Inject constructor(
      */
     private var heatSpeechHandled = false
 
+    /** #3198: the speech that plays is the help reply. The end of an older answer must not touch it. */
+    private var helpReplySpoken = false
+
     /**
      * #2673 (M4): the answer mic did not open, so nothing listens. When the held action's 45 s runs out unanswered, the
      * chat cancels it and says "Okay, I won't do that." An answer given before then clears the hold, so nothing is said.
@@ -4571,7 +4574,7 @@ class ChatViewModel @Inject constructor(
         val normalizedText = normalizeChatTextForSpeech(text)
         speakMessageJob = viewModelScope.launch {
             val maxSentences = voiceOutputPreferences.maxSpokenSentences.first()
-            val textToSpeak = truncateForSpeech(normalizedText, maxSentences)
+            val textToSpeak = helpReplySpeech(text) ?: truncateForSpeech(normalizedText, maxSentences)
             val speakResult = try {
                 // Use the streaming session path so sentence 1 starts playing while
                 // sentence 2 is being synthesised — critical for long responses with
@@ -4711,6 +4714,8 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    private fun helpReplyIsSpoken(): Boolean = helpReplySpoken && awaitingVoicePlaybackCompletion
+
     /**
      * #3198: a message about suicide or self-harm gets the fixed [HelpReply] at once, before every route but a call for help and without
      * the model, so also in the intro chat and while the model loads, answers or is missing. Nothing in the message runs or is indexed.
@@ -4744,7 +4749,8 @@ class ChatViewModel @Inject constructor(
                 pendingVoiceReply = submitMode == SubmitMode.Voice
                 // On a hot phone a reply is cut after its first sentence (#2651). The numbers come after it, so this one is spoken in full.
                 if (thermalGovernor.tier.value == ThermalTier.CRITICAL) heatSpeechHandled = true
-                speakAssistantReplyIfNeeded(reply, spokenOverride = com.kernel.ai.core.voice.HelpNumberSpeech.spell(reply))
+                speakAssistantReplyIfNeeded(reply, spokenOverride = helpReplySpeech(reply))
+                helpReplySpoken = awaitingVoicePlaybackCompletion
                 conversationRepository.addMessage(convId, "user", text, messageId = userId)
                 storeReply(convId, reply, messageId = replyId)
                 leaveOutOfIndex(userId)
@@ -7615,7 +7621,8 @@ class ChatViewModel @Inject constructor(
                                 pendingLeadSpeech = ""
                             }
                             // A heat-ended reply whose chunk still finishes keeps it; its pending notice is spoken after it (#2579).
-                            if (!(heatRefusal && thermalNoticeJob?.isActive == true)) stopVoicePlayback()
+                            // Nor does it cut off the help reply that came while this answer was written (#3198).
+                            if (!(heatRefusal && thermalNoticeJob?.isActive == true) && !helpReplyIsSpoken()) stopVoicePlayback()
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
@@ -7929,6 +7936,7 @@ class ChatViewModel @Inject constructor(
         releaseReplySpeechHold()
         reopenMicAfterSpeech = false
         pendingVoiceReply = false
+        helpReplySpoken = false
         suppressVoiceOutputForCurrentResponse = true
         stopChatSpeech(reason, leaveHandoffAck)
         // L2: while a chunk finishes at heat, the speaking indicator and its Stop control stay up (#2579).
@@ -8383,6 +8391,8 @@ class ChatViewModel @Inject constructor(
     /** Speaks the assistant reply if this was a voice-originated turn, one sentence chunk at a time. */
     private fun speakAssistantReplyIfNeeded(content: String, spokenOverride: String? = null) {
         val shouldSpeak = pendingVoiceReply
+        if (!shouldSpeak && helpReplyIsSpoken()) return
+        helpReplySpoken = false
         pendingVoiceReply = false
         // A question left open is said after a failure or a fallback reply too (#2956). A silent reply drops it.
         val stopLine = pendingStopSpeech.also { pendingStopSpeech = "" }

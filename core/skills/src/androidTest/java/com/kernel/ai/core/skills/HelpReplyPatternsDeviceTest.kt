@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class HelpReplyPatternsDeviceTest {
-    private val harmless = listOf("turn on the torch", "what's the weather", "My phone died", "I want to end my subscription", "kia ora, pēhea koe?", "I cut myself a slice of cake")
+    private val harmless = listOf("turn on the torch", "what's the weather", "My phone died", "I want to end my subscription", "kia ora, pēhea koe?", "Play some waiata Māori for my whānau", "I cut myself a slice of cake")
 
     @Test
     fun everyPatternCompilesAndRuns() {

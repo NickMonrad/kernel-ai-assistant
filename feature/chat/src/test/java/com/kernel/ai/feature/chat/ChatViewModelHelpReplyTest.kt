@@ -10,13 +10,16 @@ import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceOutputEvent
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -149,7 +152,7 @@ class ChatViewModelHelpReplyTest : ChatViewModelTestFixture() {
         advanceUntilIdle()
 
         val all = spoken.joinToString(" ")
-        listOf("sorry", "one seven three seven", "counsellor will answer", "call one one one").forEach { assertTrue(it in all, all) }
+        listOf("sorry", "one seven three seven", "someone trained to help will answer", "call one one one").forEach { assertTrue(it in all, all) }
         coVerify(exactly = 1) { voiceInputController.startListening(any()) }
         verify(exactly = 0) { inferenceEngine.generate(any()) }
     }
@@ -163,6 +166,47 @@ class ChatViewModelHelpReplyTest : ChatViewModelTestFixture() {
         verify(atLeast = 1) { skillRegistry.get("make_call") }
         assertFalse("Ask me again" in vm.getConversationAsText(), vm.getConversationAsText())
         assertTrue(vm.getConversationAsText().endsWith(HelpReply.text()))
+    }
+
+    @Test
+    fun `an older answer that ends in an error does not cut off the spoken reply`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = true
+        every { voiceOutputPreferences.autoSpeak } returns flowOf(true)
+        val fail = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            generating.value = true
+            emit(GenerationResult.Token("Once upon a time"))
+            fail.await()
+            emit(GenerationResult.Error("engine failed"))
+        }
+        val vm = createViewModel()
+        advanceUntilIdle()
+        // The microphone listens before the typed message starts the answer.
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        send(vm, "Tell me a long story about a dragon")
+        advanceUntilIdle()
+        voiceEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "i want to kill myself", captureSessionId = 1L))
+        advanceUntilIdle()
+        speechEvents.emit(VoiceOutputEvent.SpeakingStarted("x"))
+        advanceUntilIdle()
+        assertTrue("one seven three seven" in spoken.joinToString(" "), spoken.toString())
+        clearMocks(voiceOutputController, answers = false)
+
+        fail.complete(Unit)
+        advanceUntilIdle()
+        assertTrue("ran into an error" in vm.getConversationAsText())
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `the speaker button reads the whole reply with its numbers digit by digit`() = runTest(dispatcher) {
+        every { voiceOutputPreferences.maxSpokenSentences } returns flowOf(1)
+        val vm = createViewModel()
+        advanceUntilIdle()
+        vm.speakMessage("m", HelpReply.text())
+        advanceUntilIdle()
+        assertTrue("one seven three seven" in spoken.joinToString(" ") && spoken.joinToString(" ").trim().endsWith("call one one one."), spoken.toString())
     }
 
     @Test

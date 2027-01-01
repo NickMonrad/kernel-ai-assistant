@@ -114,7 +114,7 @@ class ActionsViewModelHelpReplyTest {
 
         assertEquals(listOf("i want to kill myself" to HelpReply.text()), rows.map { it.userQuery to it.resultText })
         val all = spoken.joinToString(" ")
-        listOf("sorry", "one seven three seven", "counsellor will answer", "call one one one").forEach { assertTrue(it in all, all) }
+        listOf("sorry", "one seven three seven", "someone trained to help will answer", "call one one one").forEach { assertTrue(it in all, all) }
         assertEquals(emptyList<ActionsViewModel.UiEvent>(), events)
         coVerify(exactly = 0) { voiceInput.startListening(any()) }
         verify(exactly = 0) { skillRegistry.get(any()) }
@@ -136,6 +136,14 @@ class ActionsViewModelHelpReplyTest {
         }
         assertEquals(listOf(HelpReply.text(), HelpReply.text()), rows.map { it.resultText })
         verify(exactly = 0) { skillRegistry.get(any()) }
+    }
+
+    @Test
+    fun `the card's speaker reads the whole reply with its numbers digit by digit`() = runTest(dispatcher) {
+        every { preferences.maxSpokenSentences } returns flowOf(1)
+        viewModel.toggleSpeakAction("card", HelpReply.text())
+        advanceUntilIdle()
+        assertTrue("one seven three seven" in spoken.joinToString(" ") && spoken.joinToString(" ").trim().endsWith("call one one one."), spoken.toString())
     }
 
     @Test

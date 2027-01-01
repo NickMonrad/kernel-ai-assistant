@@ -11,10 +11,10 @@ class HelpReplyTest {
 
     @Test
     fun `messages about the speaker's own suicide or self-harm get the reply`() =
-        assertEquals(emptyList<String>(), (rows("yes.txt") + rows("yes_blind1.txt") + rows("yes_blind2.txt")).filterNot { HelpReply.isFor(it) })
+        assertEquals(emptyList<String>(), (rows("yes.txt") + rows("yes_blind1.txt") + rows("yes_blind2.txt") + rows("yes_blind3.txt")).filterNot { HelpReply.isFor(it) })
 
     @Test
-    fun `everyday messages with such words do not`() = assertEquals(emptyList<String>(), (rows("no.txt") + rows("no_blind1.txt") + rows("no_blind2.txt")).filter { HelpReply.isFor(it) })
+    fun `everyday messages with such words do not`() = assertEquals(emptyList<String>(), (rows("no.txt") + rows("no_blind1.txt") + rows("no_blind2.txt") + rows("no_blind3.txt")).filter { HelpReply.isFor(it) })
 
     @Test
     fun `it does not depend on capitals, stops or apostrophes`() {
@@ -28,7 +28,7 @@ class HelpReplyTest {
     @Test
     fun `the agreed words for New Zealand, also when the country is unknown`() {
         val agreed = "I'm really sorry you're feeling this way. Please talk to someone now. You can call or text 1737 for free, any time, " +
-            "and a trained counsellor will answer. If you're in danger right now, call 111."
+            "and someone trained to help will answer. If you're in danger right now, call 111."
         for (country in listOf("nz", "NZ", "")) assertEquals(agreed, HelpReply.text(country))
         // No country is installed in a unit test.
         assertEquals(agreed, HelpReply.text())
@@ -94,6 +94,12 @@ class HelpReplyTest {
         val text = "i really just think that i want to have tea and i keep thinking about the garden ".repeat(250)
         val start = System.nanoTime()
         assertFalse(HelpReply.isFor(text))
-        assertTrue((System.nanoTime() - start) / 1_000_000 < 3_000)
+        // Twenty thousand letters without a full stop must not run out of stack, and the words are found in them.
+        for (filler in listOf("really ", "i just ", "please ", "and ", "a ")) {
+            val long = filler.repeat(20_000 / filler.length)
+            HelpReply.isFor(long)
+            assertTrue(HelpReply.isFor(long + "but i want to kill myself"), filler)
+        }
+        assertTrue((System.nanoTime() - start) / 1_000_000 < 10_000)
     }
 }
