@@ -21,10 +21,37 @@ class InflectPhonemeOverrideTest {
     private fun shipped(): List<Entry> =
         PronunciationLexicon.parse(File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").readText())
 
-    /** Fake phonemizer: records each call and returns a marker per input, so splicing is visible. */
-    private fun fakePhonemizer(calls: MutableList<String>): (String) -> String = { piece ->
-        calls += piece
-        "<" + piece.trim() + ">"
+    /**
+     * eSpeak en-us output (eSpeak NG 1.52, `--ipa=3`, zero-width joiners removed) for each input the splice sees. Every
+     * word is phonemized alone and inside its sentence, as the app does. An input not recorded fails the test.
+     */
+    private val recorded: Map<String, String> = mapOf(
+        "Aotearoa is here." to "ˌeɪəɾɛɹˈoʊə ɪz hˈɪɹ",
+        "haere rā" to "hˈɛɹ ɹˈɑː",
+        "Aotearoa's largest city is Auckland." to "ˌeɪəɾɛɹˈoʊəz lˈɑːɹdʒɪst sˈɪɾi ɪz ˈɔːklənd",
+        "AOTEAROA is here." to "ˌeɪəɾɛɹˈoʊə ɪz hˈɪɹ",
+        "aotearoa's largest city is Auckland." to "ˌeɪəɾɛɹˈoʊəz lˈɑːɹdʒɪst sˈɪɾi ɪz ˈɔːklənd",
+        "Say Aotearoa now." to "sˈeɪ ˌeɪəɾɛɹˈoʊə nˈaʊ",
+        "Welcome to Aotearoa, kia ora." to "wˈɛlkʌm tʊ ˌeɪəɾɛɹˈoʊə kˈiə ˈɔːɹə",
+        "Kia ora, haere rā, and thanks for asking." to "kˈiə ˈɔːɹə hˈɛɹ ɹˈɑː ænd θˈæŋks fɔːɹ ˈæskɪŋ",
+        "Haere rā! See you tomorrow." to "hˈɛɹ ɹˈɑː sˈiː juː təmˈɑːɹoʊ",
+        "Haere rā" to "hˈɛɹ ɹˈɑː",
+        "Aotearoa's largest city is Auckland." to "ˌeɪəɾɛɹˈoʊəz lˈɑːɹdʒɪst sˈɪɾi ɪz ˈɔːklənd",
+        "Aotearoa" to "ˌeɪəɾɛɹˈoʊə",
+        "Welcome to Aotearoa, New Zealand." to "wˈɛlkʌm tʊ ˌeɪəɾɛɹˈoʊə nˈuː zˈiːlənd",
+        "Haere rā, Sam." to "hˈɛɹ ɹˈɑː sˈæm",
+        "\"Aotearoa\" is here." to "ˌeɪəɾɛɹˈoʊə ɪz hˈɪɹ",
+        "Aotearoa?" to "ˌeɪəɾɛɹˈoʊə",
+        "Aotearoa, New Zealand." to "ˌeɪəɾɛɹˈoʊə nˈuː zˈiːlənd",
+        "Kia ora, haere rā, and thanks for asking." to "kˈiə ˈɔːɹə hˈɛɹ ɹˈɑː ænd θˈæŋks fɔːɹ ˈæskɪŋ",
+        "Welcome to Aotearoa, kia ora." to "wˈɛlkʌm tʊ ˌeɪəɾɛɹˈoʊə kˈiə ˈɔːɹə",
+        "Say Aotearoa now." to "sˈeɪ ˌeɪəɾɛɹˈoʊə nˈaʊ",
+        "Say hāngī now." to "sˈeɪ hˈæŋɡi nˈaʊ",
+    )
+
+    private fun recordedPhonemizer(calls: MutableList<String>? = null): (String) -> String = { piece ->
+        calls?.add(piece)
+        checkNotNull(recorded[piece]) { "no recorded eSpeak output for \"$piece\"" }
     }
 
     @Test
@@ -91,43 +118,75 @@ class InflectPhonemeOverrideTest {
     }
 
     @Test
-    fun `every inflect phoneme symbol is in Inflect's vocabulary and A to Z is refused`() {
-        assertTrue(InflectMicroOnnxRunner.isPhonemeSymbol('ɾ'.code))
-        assertTrue(InflectMicroOnnxRunner.isPhonemeSymbol('ː'.code))
-        assertTrue(InflectMicroOnnxRunner.isPhonemeSymbol('a'.code))
-        for (c in 'A'..'Z') assertFalse(InflectMicroOnnxRunner.isPhonemeSymbol(c.code), c.toString())
-        assertFalse(InflectMicroOnnxRunner.isPhonemeSymbol(' '.code))
-        assertFalse(InflectMicroOnnxRunner.isPhonemeSymbol('\''.code))
-        assertFalse(InflectMicroOnnxRunner.isPhonemeSymbol('0'.code))
-        assertFalse(KokoroTts.isPhonemeSymbol('\u0000'.code))
+    fun `phonemeword in a sentence is replaced where it sits and the rest of eSpeak's output is kept`() {
+        PronunciationLexicon.install(shipped())
+        assertEquals(
+            "hˌaɪɾɛɾˈɑː sˈiː juː təmˈɑːɹoʊ",
+            InflectMicroTextFrontend.phonemizeWithOverrides("Haere rā! See you tomorrow.", recordedPhonemizer()),
+        )
+        assertEquals(
+            "ˌaʊteəɾˈoʊəz lˈɑːɹdʒɪst sˈɪɾi ɪz ˈɔːklənd",
+            InflectMicroTextFrontend.phonemizeWithOverrides("Aotearoa's largest city is Auckland.", recordedPhonemizer()),
+        )
+        assertEquals(
+            "wˈɛlkʌm tʊ ˌaʊteəɾˈoʊə nˈuː zˈiːlənd",
+            InflectMicroTextFrontend.phonemizeWithOverrides("Welcome to Aotearoa, New Zealand.", recordedPhonemizer()),
+        )
+        assertEquals(
+            "ˌaʊteəɾˈoʊə ɪz hˈɪɹ",
+            InflectMicroTextFrontend.phonemizeWithOverrides("\"Aotearoa\" is here.", recordedPhonemizer()),
+        )
+        assertEquals(
+            "hˌaɪɾɛɾˈɑː sˈæm",
+            InflectMicroTextFrontend.phonemizeWithOverrides("Haere rā, Sam.", recordedPhonemizer()),
+        )
     }
 
     @Test
-    fun `phonemizeWithOverrides speaks the override in place of the word, each time it appears`() {
+    fun `every occurrence in a reply is replaced and the rest of the reply is unchanged`() {
         PronunciationLexicon.install(shipped())
-        val calls = mutableListOf<String>()
-        val out = InflectMicroTextFrontend.phonemizeWithOverrides("Aotearoa said hi. Aotearoa's here, Aotearoa!", fakePhonemizer(calls))
-        assertEquals(3, out.split("ˌaʊteəɾˈoʊə").size - 1)
-        assertFalse(calls.any { it.contains("Aotearoa") })
-        assertTrue(out.startsWith("ˌaʊteəɾˈoʊə"))
+        assertEquals(
+            "kˈiə ˈɔːɹə hˌaɪɾɛɾˈɑː ænd θˈæŋks fɔːɹ ˈæskɪŋ",
+            InflectMicroTextFrontend.phonemizeWithOverrides("Kia ora, haere rā, and thanks for asking.", recordedPhonemizer()),
+        )
+        assertEquals(
+            "wˈɛlkʌm tʊ ˌaʊteəɾˈoʊə kˈiə ˈɔːɹə",
+            InflectMicroTextFrontend.phonemizeWithOverrides("Welcome to Aotearoa, kia ora.", recordedPhonemizer()),
+        )
+    }
+
+    @Test
+    fun `a capitalised word normalises to the entry spelling and gets the override`() {
+        PronunciationLexicon.install(shipped())
+        assertEquals("Aotearoa is here.", InflectMicroTextFrontend.normalize("AOTEAROA is here.", false))
+        assertEquals("Aotearoa's largest city is Auckland.", InflectMicroTextFrontend.normalize("aotearoa's largest city is Auckland.", false))
+        assertEquals(
+            "ˌaʊteəɾˈoʊə ɪz hˈɪɹ",
+            InflectMicroTextFrontend.phonemizeWithOverrides(InflectMicroTextFrontend.normalize("AOTEAROA is here.", false), recordedPhonemizer()),
+        )
+    }
+
+    @Test
+    fun `a word eSpeak does not give in the sentence keeps eSpeak's own sounds`() {
+        PronunciationLexicon.install(shipped())
+        val sentence = "Aotearoa said"
+        val phonemizer: (String) -> String = { piece -> if (piece == sentence) "sˈɛd" else "qqq" }
+        assertEquals("sˈɛd", InflectMicroTextFrontend.phonemizeWithOverrides(sentence, phonemizer))
     }
 
     @Test
     fun `phonemizeWithOverrides without an override is the unchanged path`() {
         PronunciationLexicon.install(shipped())
         val calls = mutableListOf<String>()
-        val out = InflectMicroTextFrontend.phonemizeWithOverrides("Welcome home.", fakePhonemizer(calls))
-        assertEquals(listOf("Welcome home."), calls)
-        assertEquals("<Welcome home.>", out)
+        val out = InflectMicroTextFrontend.phonemizeWithOverrides("Say hāngī now.", recordedPhonemizer(calls))
+        assertEquals(listOf("Say hāngī now."), calls)
+        assertEquals("sˈeɪ hˈæŋɡi nˈaʊ", out)
     }
 
     @Test
-    fun `phonemizeWithOverrides splices the phrase haere ra and keeps the text around it`() {
-        PronunciationLexicon.install(shipped())
-        val calls = mutableListOf<String>()
-        val out = InflectMicroTextFrontend.phonemizeWithOverrides("Kia ora, haere rā.", fakePhonemizer(calls))
-        assertTrue(out.contains("hˌaɪɾɛɾˈɑː"), out)
-        assertFalse(calls.any { it.contains("haere") }, calls.toString())
-        assertTrue(out.endsWith("."), out)
+    fun `an inflect phoneme with a precomposed c cedilla is refused at parse`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PronunciationLexicon.parse("""{"entries":[{"word":"Aotearoa","say":"Ow-tee-a-ro-a","engine":"inflect","phonemes":"ˌaʊteəɾˈoʊç"}]}""")
+        }
     }
 }

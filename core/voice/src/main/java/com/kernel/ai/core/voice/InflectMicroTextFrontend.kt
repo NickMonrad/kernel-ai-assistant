@@ -374,39 +374,28 @@ object InflectMicroTextFrontend {
     }
 
     /**
-     * Phonemes for [text] with each Inflect phoneme override (#3362) spoken in place of its written span. The text
-     * between overrides is phonemized on its own by [phonemize] and the override's IPA goes in order. Text with no
-     * override takes the same path as before: [phonemize] then [applyPhonemeOverrides].
+     * Phonemes for [text] with each Inflect phoneme override (#3362) in place of its word. The whole text is phonemized
+     * as usual, so eSpeak keeps the sentence's stress, linking, pauses and punctuation. Each override word is phonemized
+     * alone, that string is found in the sentence output, and the override replaces it. A word not found keeps eSpeak's
+     * own sounds, so speech is never silenced.
      */
     fun phonemizeWithOverrides(text: String, phonemize: (String) -> String): String {
         val spans = PronunciationLexicon.inflectPhonemeSpans(text)
-        if (spans.isEmpty()) return applyPhonemeOverrides(phonemize(text))
+        val sentence = phonemize(text)
+        if (spans.isEmpty()) return applyPhonemeOverrides(sentence)
         val nfc = Normalizer.normalize(text, Normalizer.Form.NFC)
-        val parts = mutableListOf<String>()
+        var out = sentence
         var cursor = 0
         for (span in spans) {
-            appendInflectLiteral(parts, nfc.substring(cursor, span.start), phonemize)
-            parts += span.phonemes
-            cursor = span.end
+            val alone = phonemize(nfc.substring(span.start, span.end)).trim()
+            if (alone.isEmpty()) continue
+            val at = out.indexOf(alone, cursor)
+            if (at < 0) continue
+            out = out.substring(0, at) + span.phonemes + out.substring(at + alone.length)
+            cursor = at + span.phonemes.length
         }
-        appendInflectLiteral(parts, nfc.substring(cursor), phonemize)
-        return applyPhonemeOverrides(parts.joinToString(" "))
+        return applyPhonemeOverrides(out)
     }
-
-    private fun appendInflectLiteral(parts: MutableList<String>, piece: String, phonemize: (String) -> String) {
-        val trimmed = piece.trim()
-        if (trimmed.isEmpty()) return
-        if (trimmed.none { Character.isLetterOrDigit(it) }) {
-            // Punctuation alone has no phonemes from the phonemizer. Keep the marks Inflect can speak as pauses.
-            val marks = trimmed.filter { it in INFLECT_PAUSE_MARKS }
-            if (marks.isNotEmpty()) parts += marks
-            return
-        }
-        val phonemes = applyPhonemeOverrides(phonemize(trimmed))
-        if (phonemes.isNotBlank()) parts += phonemes
-    }
-
-    private const val INFLECT_PAUSE_MARKS = ",.;:!?"
 
     data class PhonemizedChunk(
         val text: String,

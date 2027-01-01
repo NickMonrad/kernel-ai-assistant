@@ -86,7 +86,13 @@ internal object PronunciationLexicon {
      * Combined pattern over folded words (longest first), folded word → say, and folded word → phonemes for the
      * entries that override Kokoro's phonemes (Kokoro tables only).
      */
-    private data class Table(val pattern: Pattern?, val says: Map<String, String>, val phonemes: Map<String, String>)
+    private data class Table(
+        val pattern: Pattern?,
+        val says: Map<String, String>,
+        val phonemes: Map<String, String>,
+        /** Inflect only (#3362): the entry's own spelling for a phoneme word, written in place of the text. */
+        val spellings: Map<String, String> = emptyMap(),
+    )
 
     private val EMPTY = Table(pattern = null, says = emptyMap(), phonemes = emptyMap())
 
@@ -157,11 +163,13 @@ internal object PronunciationLexicon {
         require(phonemes.isNotEmpty()) { "lexicon entry \"$word\": phonemes must not be blank" }
         if (engine == Engine.INFLECT) {
             // Inflect (#3362): one string for the whole written span, so a phrase such as "haere rā" is one token.
-            require(phonemes.none { it.isWhitespace() }) { "lexicon entry \"$word\": inflect phonemes are one string with no spaces" }
-            require(phonemes.codePoints().allMatch { InflectMicroOnnxRunner.isPhonemeSymbol(it) }) {
+            // Validated after NFD, the form applyPhonemeOverrides passes on, so a precomposed "ç" is refused here.
+            val nfd = Normalizer.normalize(phonemes, Normalizer.Form.NFD)
+            require(nfd.none { it.isWhitespace() }) { "lexicon entry \"$word\": inflect phonemes are one string with no spaces" }
+            require(nfd.codePoints().allMatch { InflectMicroOnnxRunner.isPhonemeSymbol(it) }) {
                 "lexicon entry \"$word\": phonemes use a symbol Inflect cannot speak"
             }
-            return phonemes
+            return nfd
         }
         val words = word.split(WHITESPACE)
         require(words.all { WORD_TOKEN.matches(it) }) {
@@ -256,7 +264,13 @@ internal object PronunciationLexicon {
             .sortedByDescending { it.length }
             .joinToString("|") { k -> k.split(' ').joinToString(WHITESPACE_PATTERN) { Pattern.quote(it) } }
         val pattern = Pattern.compile("(?<![\\p{L}\\p{N}])(?:$alternation)(?![\\p{L}\\p{N}])")
-        return Table(pattern, says, phonemes)
+        val spellings = if (engine == Engine.INFLECT) {
+            winners.filter { (_, entry) -> entry.phonemes != null && entry.engine == Engine.INFLECT }
+                .mapValues { (_, entry) -> entry.word }
+        } else {
+            emptyMap()
+        }
+        return Table(pattern, says, phonemes, spellings)
     }
 
     /**
@@ -323,7 +337,9 @@ internal object PronunciationLexicon {
             if (isAcronym(nfc, matcher.start(), matcher.end())) {
                 out.append(nfc, matcher.start(), matcher.end())
             } else if (folded in current.phonemes) {
-                out.append(nfc, matcher.start(), matcher.end())
+                // Kokoro keeps the written word. Inflect writes the entry's own spelling, so AOTEAROA and Aotearoa match (#3362).
+                val spelling = current.spellings[folded]
+                if (spelling != null) out.append(spelling) else out.append(nfc, matcher.start(), matcher.end())
             } else {
                 out.append(current.says.getValue(folded))
             }
