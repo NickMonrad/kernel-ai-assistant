@@ -355,15 +355,31 @@ class KernelAIToolSet @Inject constructor(
             "addalarm" to "set_alarm",
         )
 
+        /** #3347: the keys that give a set_timer length with its unit in the name, and the seconds of one unit. */
+        private val TIMER_UNIT_KEYS = listOf("duration_hours" to 3600.0, "hours" to 3600.0, "duration_minutes" to 60.0, "minutes" to 60.0, "seconds" to 1.0)
+
+        /** #3347: every key that a set_timer call may give its length under. `duration` has no unit, so only the message can read it. */
+        val TIMER_LENGTH_KEYS: Set<String> = setOf("duration", "duration_seconds") + TIMER_UNIT_KEYS.map { it.first }
+
+        /** #3347: the unit keys that are new with the message check. */
+        private val NEW_UNIT_KEYS = setOf("minutes", "hours", "seconds")
+
         /**
-         * #3177: the arguments of a run_intent call as the intent takes them. A set_timer that gives its length only as
-         * `duration_minutes` or `duration_hours` gets `duration_seconds`. A length that is no positive number stays as it is.
+         * #3177: the arguments of a run_intent call as the intent takes them. A set_timer that gives its length with a unit in the name
+         * (`duration_minutes`, `duration_hours`, `minutes`, `hours`, `seconds`) gets `duration_seconds`; two or more of them are added up.
+         * A length that is not a positive number stays as it is. `duration` alone stays: its unit is unknown.
          */
         internal fun runIntentArguments(intentName: String, args: Map<String, String>): Map<String, String> {
             if (intentName != "set_timer" || !args["duration_seconds"].isNullOrBlank()) return args
-            val (name, seconds) = listOf("duration_minutes" to 60, "duration_hours" to 3600).filter { it.first in args }.singleOrNull() ?: return args
-            val total = args.getValue(name).trim().toDoubleOrNull()?.times(seconds)?.takeIf { it >= 1 && it <= Int.MAX_VALUE } ?: return args
-            return args - name + ("duration_seconds" to total.roundToInt().toString())
+            val given = TIMER_UNIT_KEYS.filter { it.first in args }
+            if (given.isEmpty()) return args
+            var total = 0.0
+            for ((key, unit) in given) {
+                val amount = args.getValue(key).trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: return args
+                total += amount * unit
+            }
+            if (total < 1 || total > Int.MAX_VALUE) return args
+            return args - given.map { it.first }.toSet() + ("duration_seconds" to total.roundToInt().toString())
         }
 
         // #2424 — an unknown run_intent name gets this many model-facing hints per turn; after that the
@@ -668,6 +684,8 @@ class KernelAIToolSet @Inject constructor(
         turnCalendarRefused = false
         turnCalendarCreated = false
         turnClockStopped = false
+        timerSetThisTurn = false
+        turnTimerFix = null
         turnClockQuestion = ""
         turnHeldClock = null
         turnRefusedCancel = null
@@ -798,6 +816,7 @@ class KernelAIToolSet @Inject constructor(
     fun noteKept(skillName: String, args: Map<String, String>, result: SkillResult) {
         val isDone = result is SkillResult.Success || (result is SkillResult.DirectReply && !result.content.endsWith("?"))
         if (isDone && resolveRunIntentName(args["intent_name"] ?: skillName) == "create_calendar_event") turnCalendarCreated = true
+        if (result is SkillResult.Success && resolveRunIntentName(args["intent_name"].orEmpty()) == "set_timer") timerSetThisTurn = true
         when {
             skillName == "save_memory" -> (result as? SkillResult.Success)?.let { codesKeptThisTurn += UnaskedSecrets.keptIn(it.savedText ?: it.content, codesToldThisTurn) }
             // A question back ("Which list?") kept nothing.
@@ -1355,6 +1374,13 @@ class KernelAIToolSet @Inject constructor(
         )
         args.putAll(normalizedArgs.mapValues { it.value.orEmpty() })
 
+        // #3347: a set_timer runs for the length that the user's own message gives, when the model's call gives another one.
+        val timerArgs = timerArgsFromMessage(resolvedIntentName, args)
+        if (timerArgs != null) {
+            args.clear()
+            args.putAll(timerArgs)
+        }
+
         // #2424 — an invented intent name gets a hint the model can act on (load_skill, or a near valid name).
         // Only the first one per turn; a second unknown name falls through to the user-facing failure.
         if (isUnknownRunIntentName(resolvedIntentName) &&
@@ -1423,6 +1449,52 @@ class KernelAIToolSet @Inject constructor(
         captureTerminalResult("run_intent")
         return result
     }
+
+    /** #3347: a set_timer worked in this turn. Only the first one that works is checked against the message. */
+    private var timerSetThisTurn = false
+
+    /** #3347: the length in seconds of the model's last checked set_timer call and the user's own, when they differ. */
+    private var turnTimerFix: Pair<Long, Long>? = null
+
+    /**
+     * #3347: the arguments that a set_timer call runs with, shared by the tool call ([runIntent]) and the text tool call (ChatViewModel).
+     * The length of the user's message replaces the model's when the two differ. Null when the call stays as the model made it.
+     */
+    fun timerArgsFromMessage(intentName: String?, args: Map<String, String>): Map<String, String>? {
+        if (intentName != "set_timer" || timerSetThisTurn) return null
+        turnTimerFix = null
+        val said = ClockRequest.timerLengthInMessage(turnUserMessage, turnPreviousAssistantReply)
+        if (said == null) {
+            // A number that is no time, and no time unit: a new unit key (#3347) is the model's guess, and it does not run.
+            // duration_minutes and duration_hours are #3177 and stay as they are.
+            val guessed = args.keys.any { it in NEW_UNIT_KEYS }
+            if (!guessed || !ClockRequest.hasNumberButNoTimeUnit(turnUserMessage)) return null
+            Log.i(TAG, "ToolSet: set_timer unit key not run, the message has a number and no time unit")
+            return args - NEW_UNIT_KEYS
+        }
+        val modelled = runIntentArguments(intentName, args)["duration_seconds"]?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+        if (modelled == said) return null
+        // No usable length from the model (missing, blank, not a number, or under an unknown key) counts as a wrong one.
+        turnTimerFix = (modelled ?: ClockRequest.NO_TIMER_LENGTH) to said
+        Log.i(TAG, "ToolSet: set_timer length taken from the message, the model's call differed")
+        return (args - TIMER_LENGTH_KEYS) + ("duration_seconds" to said.toString())
+    }
+
+    /** #3347: a new send drops the last turn's correction, so a reply of the next turn (even a refused one) never repeats it. */
+    fun clearTimerCorrection() {
+        timerSetThisTurn = false
+        turnTimerFix = null
+    }
+
+    /** #3347: the message gives a timer's length and none is set yet, so what the model says of it may be wrong and isn't spoken early. */
+    fun timerLengthPendingInTurn(): Boolean = !timerSetThisTurn && ClockRequest.timerLengthInMessage(turnUserMessage, turnPreviousAssistantReply) != null
+
+    /** #3347: a timer runs in this turn with the user's length, not the model's. */
+    fun timerCorrectedInTurn(): Boolean = timerSetThisTurn && turnTimerFix != null
+
+    /** #3347: [reply] with the length that the corrected timer really has. The same text when no timer was corrected. */
+    fun withCorrectedTimer(reply: String): String =
+        turnTimerFix?.takeIf { timerSetThisTurn }?.let { (wrong, right) -> ClockRequest.withTimerLength(reply, wrong, right) } ?: reply
 
     /**
      * #3053: the calendar gate, shared by the tool call ([runIntent]) and the text tool call (ChatViewModel). True when a
