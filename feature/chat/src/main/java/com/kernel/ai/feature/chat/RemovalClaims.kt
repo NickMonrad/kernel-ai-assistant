@@ -237,7 +237,15 @@ private val DONE_BY_JANDAL = PLAIN_CLAIMS + listOf(
     // Without "I": "Deleted it.", "Cancelled!", "Removed milk from your list."
     Regex("$LEAD_WORDS$REMOVED_FOR_SURE(?: $IT|[.!]{0,3}$| (?:$WORD){1,8}?(?:from|off) (?:your|the) (?:$OWN_WORD){0,3}?$KEPT)"),
     Regex("${LEAD_WORDS}found (?:$WORD){1,8}?and $REMOVED $IT"),
+    // #3157: "Cancelling all your alarms now." says the cancel is under way, and "I went ahead and tried to cancel" says an attempt was made.
+    Regex("${LEAD_WORDS}(?:i'm |i am |i'll be |i'll |we're |we are )?(?:now |just |still )?(?:cancell?|delet|remov|dismiss)ing (?:$WORD){0,8}?$KEPT$TO_THE_END"),
 )
+
+/** #3157: "I went ahead and tried to cancel" says an attempt was made. Read per clause, but not when the sentence says it failed. */
+private val TRIED_TO_REMOVE = Regex("${LEAD_WORDS}(?:i'?ve |i have |i )?(?:(?:gone|went) ahead and )?(?:tried|attempted) to $REMOVE\\b")
+
+/** A try that failed or was limited is no claim: "I tried to cancel it, but there was no alarm at 7" stays (the sentence, not the clause, is read). */
+private val TRY_FAILED = Regex("\\b(?:but|couldn't|could not|no|nothing|didn't|did not|failed)\\b")
 
 private const val STILL = "(?: $SOFT_WORD| all| already){0,3}"
 private const val IS_NOW = "(?:'s|'re| is| are|(?:'s|'ve| has| have)$STILL been)$STILL "
@@ -348,6 +356,7 @@ private class RemovalReader(private val asked: RemovalAsked, private val reply: 
             val before = upTo.dropLast(clause.length)
             isAdvice = isAdvice || EXPLAINS.containsMatchIn(clause)
             doneByJandal.any { isClaim(it, clause, before) } ||
+                (!TRY_FAILED.containsMatchIn(text) && isClaim(TRIED_TO_REMOVE, clause, before)) ||
                 (!isQuestion && !isExplained && !isAdvice && !CONDITION.containsMatchIn(upTo) && !IN_AN_APP.containsMatchIn(upTo) &&
                     (isGone.any { isClaim(it, clause, before) } ||
                         (isGone.size > NAMED_GONE.size && !isEmptyListTrue && isClaim(LIST_IS_EMPTY, clause, before))))

@@ -256,17 +256,17 @@ class KernelAIToolSetUnknownIntentHintTest {
 
     @Test
     fun `load_skill is offered exactly when the run_intent compact result fits the budget`() {
-        // The compact instruction result estimates to 878 tokens (LoadSkillToolResultBudget).
-        assertEquals(878, KernelAIToolSet.RUN_INTENT_COMPACT_RESULT_TOKENS)
-        assertFalse(KernelAIToolSet.loadSkillCanReturnInstructions(877))
-        assertTrue(KernelAIToolSet.loadSkillCanReturnInstructions(878))
+        // The compact instruction result estimates to 885 tokens (LoadSkillToolResultBudget).
+        assertEquals(885, KernelAIToolSet.RUN_INTENT_COMPACT_RESULT_TOKENS)
+        assertFalse(KernelAIToolSet.loadSkillCanReturnInstructions(884))
+        assertTrue(KernelAIToolSet.loadSkillCanReturnInstructions(885))
         assertTrue(KernelAIToolSet.loadSkillCanReturnInstructions(null))
     }
 
     @Test
     fun `the hint at the exact threshold still offers load_skill`() = runTest {
         toolSet.resetTurnState("turn on bluetooth")
-        toolSet.setLoadSkillToolResultTokenBudget(878) {}
+        toolSet.setLoadSkillToolResultTokenBudget(885) {}
 
         val error = toolSet.runIntent("toggle_bluetoth", "{}")["error"].orEmpty()
 

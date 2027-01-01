@@ -629,6 +629,46 @@ class ChatViewModelRetryStateMachineTest {
         assertFalse(arguments.has("day"), "the call runs as the model made it")
     }
 
+    @Test
+    fun `issue3157 a cancel of all that nobody asked for plainly is refused, as a tool call and as text`() = runTest(dispatcher) {
+        val refusal = "I haven't cancelled any alarms. To cancel every alarm, say \"cancel all my alarms\"."
+        setupRunIntent()
+        val asText = mutableListOf<String>()
+        coEvery { skillExecutor.execute(capture(asText), any(), any(), any()) } returns SkillResult.Success("Cancelled 3 alarms.")
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        coEvery { inferenceEngine.generate(any()) } answers {
+            toolChainFlow(tokens = emptyList(), chain = { realToolSet.runIntent("cancel_alarm", """{"all":"true"}""") })
+        }
+        send(viewModel, "cancel all my alarms except the gym one")
+        assertEquals(refusal, savedContents.last(), "the model says nothing")
+
+        coEvery { inferenceEngine.generate(any()) } answers {
+            toolChainFlow(tokens = listOf("I've cancelled all your alarms. Sleep well."), chain = { realToolSet.runIntent("cancel_alarm", """{"all":"true"}""") })
+        }
+        send(viewModel, "does airplane mode turn off all my alarms")
+        assertEquals("Sleep well.\n\n$refusal", savedContents.last())
+
+        val call = """{"name":"run_intent","arguments":{"intent_name":"cancel_alarm","all":"true"}}"""
+        coEvery { inferenceEngine.generate(any()) } answers { toolChainFlow(tokens = listOf(call)) }
+        send(viewModel, "cancel all the alarms I don't use")
+        assertEquals(refusal, savedContents.last())
+        for ((message, args) in listOf("cancel all my alarms except the gym one" to ""","label":"gym"""", "cancel all the alarms I don't use" to "")) {
+            coEvery { inferenceEngine.generate(any()) } answers {
+                toolChainFlow(tokens = listOf("""{"name":"run_intent","arguments":{"intent_name":"cancel_alarm"$args}}"""))
+            }
+            send(viewModel, message)
+            assertEquals(refusal, savedContents.last(), "$message $args")
+        }
+        assertEquals(emptyList<String>(), asText)
+        coVerify(exactly = 0) { skillRegistry.get("run_intent")!!.execute(any()) }
+
+        coEvery { inferenceEngine.generate(any()) } answers { toolChainFlow(tokens = listOf(call)) }
+        send(viewModel, "all of them")
+        assertEquals(1, asText.size, "the answer to the refusal is plain")
+    }
+
     /** The exact call of #3149. */
     private fun dentistCall(vararg tokens: String) = toolChainFlow(
         tokens = tokens.toList(),

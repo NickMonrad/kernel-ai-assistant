@@ -487,7 +487,11 @@ class KernelAIToolSet @Inject constructor(
 
         /** The source of a call that waits for a yes (#3141). */
         const val HELD_CLOCK_SOURCE = "clock_hold"
+
+        /** #3157: a yes or "all of them" to the question after "both" with another count of alarms. */
+        fun answersCancelCountQuestion(text: String): Boolean = PlainAllCancel.answersAllOfThem(text)
         private const val CLOCK_STOPPED = "Nothing was set. Answer the user's message normally and do not say that anything was set. The app asks about it itself."
+        private const val CANCEL_REFUSED = "Nothing was cancelled: the user did not plainly ask for every alarm or timer. Cancel only one that the user names, by its label or time. Don't say that anything was cancelled."
 
         fun resolveRunIntentName(
             intentName: String,
@@ -548,6 +552,8 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var turnClockStopped = false
     @Volatile private var turnClockQuestion = ""
     @Volatile private var turnHeldClock: QuickIntentRouter.MatchedIntent? = null
+    /** #3157: the intent of the first cancel of this turn that was refused, because the user did not plainly ask for all. */
+    @Volatile private var turnRefusedCancel: String? = null
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
     // #2424/#2463 — the terminal result executed nothing: a hint for the model (#3178), or a refused open_app Settings.
@@ -664,6 +670,7 @@ class KernelAIToolSet @Inject constructor(
         turnClockStopped = false
         turnClockQuestion = ""
         turnHeldClock = null
+        turnRefusedCancel = null
         gateRefusals.clear()
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
@@ -1400,9 +1407,10 @@ class KernelAIToolSet @Inject constructor(
         if (clockCallStopped(resolvedIntentName, args)) {
             Log.i(TAG, "ToolSet: $resolvedIntentName not run, asked=${turnHeldClock != null}")
             recordRunIntentRejected(IntentOutcome.FAILURE)
-            val toolResult = mapOf("status" to "stopped", "error" to CLOCK_STOPPED)
+            val stopped = lastToolResult ?: CLOCK_STOPPED
+            val toolResult = mapOf("status" to "stopped", "error" to stopped)
             recordLocalToolResult(
-                diagnosticOrder, "Stopped", CLOCK_STOPPED, toolResult, succeeded = false, directReply = false, deliveredToModel = true,
+                diagnosticOrder, "Stopped", stopped, toolResult, succeeded = false, directReply = false, deliveredToModel = true,
             )
             return toolResult
         }
@@ -1436,6 +1444,10 @@ class KernelAIToolSet @Inject constructor(
      * The first held call of a turn waits for the yes, and the question says that another one isn't set.
      */
     fun clockCallStopped(intentName: String, args: Map<String, String>): Boolean {
+        if (cancelRefused(intentName, args)) {
+            if (turnRefusedCancel == null) turnRefusedCancel = intentName
+            return stopClockCall(CANCEL_REFUSED)
+        }
         val decision = when {
             ClockRequest.isClockIntent(intentName) -> ClockRequest.decide(intentName, runIntentArguments(intentName, args) - "intent_name", turnUserMessage, turnPreviousAssistantReply)
             // #3149: a calendar event is asked about only for its day.
@@ -1452,18 +1464,33 @@ class KernelAIToolSet @Inject constructor(
                 turnClockQuestion = "I haven't set ${decision.what}. Ask me again for that one.\n\n$turnClockQuestion"
             }
         }
+        return stopClockCall(CLOCK_STOPPED)
+    }
+
+    private fun stopClockCall(resultForModel: String): Boolean {
         turnClockStopped = true
-        lastToolResult = CLOCK_STOPPED
+        lastToolResult = resultForModel
         terminalToolIsNoAction = true
         recordToolOutcome("run_intent", succeeded = false)
         return true
     }
 
+    /** #3157: `all` or `count` without a plain request for it, any cancel for "all except …", and after that every cancel that names no alarm or timer, so they don't go one by one. */
+    private fun cancelRefused(intentName: String, args: Map<String, String>): Boolean =
+        PlainAllCancel.refusesCall(intentName, args, turnUserMessage, turnPreviousAssistantReply) ||
+            PlainAllCancel.refusesOne(intentName, args, turnUserMessage) ||
+            (turnRefusedCancel != null && intentName in RouterFrames.CANCEL_INTENTS && listOf("label", "time", "name").all { args[it].isNullOrBlank() })
+
+    /** After a refused cancel (#3157): [reply] without the sentences that say something was cancelled, and without [otherDenial], which [clockQuestion] repeats. */
+    fun withoutRefusedCancel(reply: String, otherDenial: String): String =
+        if (turnRefusedCancel == null) reply else ClockRequest.withoutClaims(reply.replace(otherDenial, "").trim(), PlainAllCancel::claimsCancelled)
+
     /** True when an alarm, timer or reminder was stopped this turn, after a no or for a question. */
     fun clockStoppedInTurn(): Boolean = turnClockStopped
 
-    /** The question for [heldClockCall]. Empty after a no. */
-    fun clockQuestion(): String = turnClockQuestion
+    /** What the app says about the stopped calls: that nothing was cancelled (#3157), and the question for [heldClockCall]. Empty after a no. */
+    fun clockQuestion(): String =
+        listOfNotNull(turnRefusedCancel?.let { PlainAllCancel.refusal(it, isPartDone = actionToolSucceededThisTurn) }, turnClockQuestion.ifEmpty { null }).joinToString("\n\n")
 
     /** The exact call that a yes to [clockQuestion] runs. */
     fun heldClockCall(): QuickIntentRouter.MatchedIntent? = turnHeldClock
