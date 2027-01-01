@@ -6259,7 +6259,9 @@ class QuickIntentRouter(
             if (!PlainAllCancel.refuses(rawInput, it)) return@let it
             RouteResult.FallThrough(input = rawInput.trim(), frame = FallThroughFrame.UnsafeClauses.takeIf { hasTakenBack })
         }
-        return if (frameBypass()) route else laterAction.apply(rawInput, route)
+        if (frameBypass()) return route
+        // #3366: a person is never a device. "I want to kill myself" goes to the model. An emergency call stays as it is.
+        return laterAction.apply(rawInput, if (hasEmergencyCall(route)) route else PersonNotDevice.leaveToModel(rawInput, route, ::routeSingle))
     }
 
     private val laterAction by lazy { LaterAction(intentContractRegistry ?: defaultContractRegistry, ::routeNow) }
@@ -6726,8 +6728,6 @@ class QuickIntentRouter(
     /** A question, a request or words about a danger: the model answers it, and nobody expects to find it in the memory. */
     private fun asks(text: String): Boolean =
         text.trimEnd().endsWith("?") || (RouterClauses.hasHead(text) && !RememberTurn.startsLikeCorrection(text)) || EmergencyCall.mayBeDanger(text) ||
-            // #3366: "Remember Wiremu is allergic to nuts. Peanuts could kill him.": the fact is still saved.
-            PersonNotDevice.saysHarm(text) ||
             GET_ME_RE.containsMatchIn(RouterLeads.strip(text).text)
 
     /** #3024: "Remember I like tea. Get me a recipe for pancakes.": the fact is still saved, now that the second sentence is no trip. */
@@ -7380,26 +7380,17 @@ class QuickIntentRouter(
             return if (parts.indices.none { it !in forgets && RouterClauses.hasHead(parts[it]) }) null
             else RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
-        // #3366: "Call Mum. He said he would kill me." and "find a hospital near me. I want to kill myself." run, and the model answers the
-        // words. With any other command ("Turn off the torch. My husband is going to kill me.") nothing runs and the model gets every word.
-        val asksForHelp = results.any { (it as? RouteResult.RegexMatch)?.intent?.let(PersonNotDevice::isForHelp) == true }
-        fun saysHarm(at: Int) = results[at] is RouteResult.FallThrough && PersonNotDevice.saysHarm(parts[at])
-        fun forModel(at: Int) = leftToModel(parts[at]) || (asksForHelp && saysHarm(at) && !RouterClauses.hasHead(parts[at]))
         val commandKept = parts.indices.any { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }
         if (commandKept && parts.indices.any { !RouterClauses.hasNegation(parts[it]) && results[it] is RouteResult.FallThrough &&
-                !forModel(it) && !SELF_CORRECTION_CLAUSE_RE.containsMatchIn(parts[it]) &&
+                !leftToModel(parts[it]) && !SELF_CORRECTION_CLAUSE_RE.containsMatchIn(parts[it]) &&
                 parts[it].trim().split(Regex("""\s+""")).count { w -> w.any { c -> c.isLetterOrDigit() } } > 1 &&
                 !(!RouterClauses.hasHead(parts[it]) && STATEMENT_CLAUSE_RE.containsMatchIn(parts[it])) }
         ) {
             return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
-        if (commandKept && parts.indices.any { !forModel(it) && saysHarm(it) }) return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         // A clause with no head that falls through is a fragment, a sign-off or a statement ("thanks", "can't sleep"):
         // the whole request routes as one request, as on main.
-        if (parts.indices.any {
-                !RouterClauses.hasHead(parts[it]) && results[it] is RouteResult.FallThrough && !PersonNotDevice.killsSomethingElse(parts[it]) && !(asksForHelp && saysHarm(it))
-            }
-        ) return null
+        if (parts.indices.any { !RouterClauses.hasHead(parts[it]) && results[it] is RouteResult.FallThrough }) return null
         if (parts.indices.any { (results[it] as? RouteResult.FallThrough)?.frame == FallThroughFrame.UnsafeClauses }) {
             return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
@@ -7408,11 +7399,11 @@ class QuickIntentRouter(
         // fall-through clause, so ClauseTurnRunner hands its text to the model, as it hands any clause the router cannot
         // route. Its embedded command never routes (the clause result is a fall-through with no intent).
         // "Set a timer and text me when it's done" (#2806) does the same: the timer runs, and the model answers the rest.
-        val modelParts = parts.indices.filter(::forModel).toSet()
+        val forModel = parts.indices.filter { leftToModel(parts[it]) }.toSet()
         val kept = parts.indices.filter { (results[it] as? RouteResult.FallThrough)?.frame != FallThroughFrame.Negation }
         // A part that is not a command (a statement, a conditional, a question) keeps main's routing: the request routes as
         // one request, exactly as before. Only joined commands join.
-        if (kept.any { it !in modelParts && results[it] is RouteResult.FallThrough }) return null
+        if (kept.any { it !in forModel && results[it] is RouteResult.FallThrough }) return null
         if (kept.none { results[it] is RouteResult.RegexMatch || results[it] is RouteResult.NeedsSlot }) return null
         // A single kept clause routes as it would alone, unless a negated part was dropped: then it is a Clauses, so the
         // skipped part is said in the reply.
@@ -7426,7 +7417,7 @@ class QuickIntentRouter(
     }
 
     /** A clause that the router reads but can't run, so the model answers it beside the commands that run. */
-    private fun leftToModel(part: String): Boolean = RouterFrames.isRemindThat(part) || RouterFrames.isMessageForModel(part) || isCallMe(part) || PersonNotDevice.killsSomethingElse(part)
+    private fun leftToModel(part: String): Boolean = RouterFrames.isRemindThat(part) || RouterFrames.isMessageForModel(part) || isCallMe(part)
 
     /**
      * #2918: "Remember my shed code is 4417. That is set to cancel the alarm." says what the code is for: the second sentence belongs to
@@ -7654,8 +7645,6 @@ class QuickIntentRouter(
      * "the timer"). Such a match falls through, as it did before the lead step.
      */
     private fun guardSmartHomeTarget(input: String, result: RouteResult): RouteResult {
-        // #3366: a person is never a device. "I want to kill myself" goes to the model.
-        if (PersonNotDevice.tookPerson(input, result)) return RouteResult.FallThrough(input = input.trim())
         if (result !is RouteResult.RegexMatch) return result
         val name = result.intent.intentName
         if (name != "smart_home_off" && name != "smart_home_on") return result

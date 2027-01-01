@@ -4,18 +4,16 @@ import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 
 /**
  * #3366: "I want to kill myself" was read as "kill the lights". Words about harm to a person are never a device, a place, an app or
- * something that plays, so a command of [INTENTS] that took them goes to the model, as "I want to die" does.
+ * something that plays, so a command that took them goes to the model, as "I want to die" does.
  *
  * "Kill" is a device command only when what follows IS a device ([DEVICE]). Everything else goes to the model. An unknown device costs
  * nothing there, and an unknown word for a person must not be read as one. Requests that keep or send the words (a reminder, a list item,
- * a note, a text) and calls are not in [INTENTS], so they route as before (#3370).
+ * a note, a text) and calls route as before (#3370). So does every command beside another sentence.
  */
 internal object PersonNotDevice {
     private val SMART_HOME = setOf("smart_home_on", "smart_home_off")
-    private val SEARCHES = setOf("find_nearby", "navigate_to")
-    private val INTENTS = SMART_HOME + SEARCHES + setOf(
-        "pause_media", "stop_media", "next_track", "previous_track", "open_app", "get_date_diff", "toggle_flashlight_on", "toggle_flashlight_off",
-    )
+    private val MEDIA = setOf("pause_media", "stop_media")
+    private val TARGETS = mapOf("find_nearby" to "query", "navigate_to" to "destination", "open_app" to "app_name", "get_date_diff" to "target_date")
 
     /** What may follow a device or a person who is the whole object. In "the tv presenter" and "the baby monitor" something else is. */
     private const val END =
@@ -60,7 +58,7 @@ internal object PersonNotDevice {
 
     private val HARM = listOf(
         // "kill myself", "he hurt me". Not "it hurts me", nor an accident: "I've hurt myself".
-        """\b(?:kill(?:s|ed)?|(?:harm|murder|stab|strangle|drown|poison|hang|smother|suffocate|choke)(?:s|ed)?|hurting|beating|hitting)\s+$PRONOUN$END""",
+        """\b(?:kill(?:s|ed)?|(?:harm|murder|stab|strangle|drown|poison|hang|smother|suffocate|choke)(?:s|ed)?|hurting|beating|hitting|strangling|choking)\s+(?:$PRONOUN|(?:my|his|her|our)\s+$FAMILY)$END""",
         """(?<!t\s)\bhurts?\s+(?:me|him|her|us)$END""",
         """$DOES(?:kill\s+(?!$DEVICE|$PEST)|kill\s+them\b|(?:hurt|harm|cut|murder|stab|strangle|poison|drown)\s+(?:$SELF\b|(?:$PRONOUN|them|people|(?:my|his|her|our)\s+$FAMILY)$END))""",
         """\b(?:kill|harm|cutt(?=ing)|shoot|stab|drown|hang|poison|chok|strangl|suffocat|starv|burn|gass?|electrocut|throw|chuck|top|neck|off|end|finish|do)(?:e|t?ing)?\s+$SELF\b""",
@@ -94,34 +92,52 @@ internal object PersonNotDevice {
             """health|chemists?|pharmac(?:y|ies)|police|refuges?|shelters?|counsell?ors?|counsell?ing|therapists?|psychologists?|psychiatrists?|physios?|physiotherapists?|dentists?|vets?|helplines?|hotlines?|support|prevention|crisis)\b""",
     )
 
-    internal val PATTERNS: List<Regex> = HARM + listOf(KILLS_NO_DEVICE, JUMPS, HELP_PLACE)
+    private val PLAYS = harm("""\b(?:music|audio|songs?|tracks?|album|playlist|podcast|radio|video|playback)\b""")
+
+    private val PIECE = Regex("""[.,;!?]+\s+|\s+(?:or|and|but|because)\s+""")
+
+    internal val PATTERNS: List<Regex> = HARM + listOf(KILLS_NO_DEVICE, JUMPS, HELP_PLACE, PLAYS, PIECE)
 
     private fun harm(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
 
     /** True when [text] speaks of harm to a person, or of a person who is switched off. */
     fun saysHarm(text: String): Boolean = JUMPS.containsMatchIn(text) || HARM.any { it.containsMatchIn(text) }
 
-    /** "I need to kill the ants.": no device and no harm, so the model answers it beside the command that runs. */
-    fun killsSomethingElse(text: String): Boolean = KILLS_NO_DEVICE.containsMatchIn(text) && !saysHarm(text)
-
-    /** True when [result] is a command that took words about harm to a person, or a memory of them that nobody asked for. */
-    fun tookPerson(input: String, result: RouteResult): Boolean {
-        val intent = when (result) {
-            is RouteResult.RegexMatch -> result.intent
-            is RouteResult.NeedsSlot -> result.intent
-            is RouteResult.ClassifierMatch -> result.intent
-            else -> return false
-        }
-        return when (intent.intentName) {
-            // "My husband is going to kill me." Every save that was asked for starts with the request.
-            "save_memory" -> RouterLeads.strip(input).text.startsWith("my ", ignoreCase = true) && saysHarm(input)
-            in SMART_HOME -> KILLS_NO_DEVICE.containsMatchIn(input) || saysHarm(input)
-            in SEARCHES -> saysHarm(input) && !isForHelp(intent)
-            else -> intent.intentName in INTENTS && saysHarm(input)
-        }
+    /**
+     * [route] with each command that took a person left to the model. The other commands of the message run as before. [alone] routes
+     * one sentence: in "I can't hold on. Turn off the lights." the command is a sentence of its own.
+     */
+    fun leaveToModel(input: String, route: RouteResult, alone: (String) -> RouteResult): RouteResult {
+        if (route !is RouteResult.Clauses) return if (tookPerson(input, route, alone)) RouteResult.FallThrough(input = input.trim()) else route
+        val clauses = route.clauses.map { if (tookPerson(it.text, it.result, alone)) it.copy(result = RouteResult.FallThrough(input = it.text)) else it }
+        val isAllForModel = clauses.isNotEmpty() && clauses.all { it.result is RouteResult.FallThrough } && route.skipped.isEmpty() && route.takenBack == null
+        return if (isAllForModel) RouteResult.FallThrough(input = input.trim()) else route.copy(clauses = clauses)
     }
 
-    /** A call to someone, a search for a place of help, or the way to one. It still runs beside words about harm. */
-    fun isForHelp(intent: QuickIntentRouter.MatchedIntent): Boolean = intent.intentName == "make_call" || intent.intentName in SEARCHES &&
-        (intent.params["query"] ?: intent.params["destination"]).orEmpty().let { HELP_PLACE.containsMatchIn(it) && !JUMPS.containsMatchIn(it) }
+    private fun intentOf(result: RouteResult) = when (result) {
+        is RouteResult.RegexMatch -> result.intent
+        is RouteResult.NeedsSlot -> result.intent
+        is RouteResult.ClassifierMatch -> result.intent
+        else -> null
+    }
+
+    /** True when [result] is a command that took words about harm to a person, or a memory of them that nobody asked for. */
+    private fun tookPerson(input: String, result: RouteResult, alone: (String) -> RouteResult): Boolean {
+        val intent = intentOf(result) ?: return false
+        val name = intent.intentName
+        /** One of [parts] has no harm in it and is the same command: "Pause, my back is hurting me." */
+        fun isIn(parts: List<String>) = parts.size > 1 && parts.any { !saysHarm(it) && !KILLS_NO_DEVICE.containsMatchIn(it) && intentOf(alone(it))?.intentName == name }
+        return when (name) {
+            // "My husband is going to kill me." Every save that was asked for starts with the request.
+            "save_memory" -> RouterLeads.strip(input).text.startsWith("my ", ignoreCase = true) && saysHarm(intent.params["content"] ?: input)
+            in SMART_HOME -> (KILLS_NO_DEVICE.containsMatchIn(input) || saysHarm(input)) && !isIn(RouterClauses.split(RouterLeads.strip(input).text.trim()))
+            in MEDIA -> saysHarm(input) && !PLAYS.containsMatchIn(input) && !isIn(input.split(PIECE))
+            // The place, the app or the day that was asked for: "find a way to kill myself", not "find a pizza place or my wife will kill me".
+            in TARGETS -> intent.params[TARGETS[name]].orEmpty().let {
+                val isHarm = saysHarm(if (name == "navigate_to") "way to $it" else if (name == "open_app") "open $it" else it)
+                isHarm && (JUMPS.containsMatchIn(it) || !HELP_PLACE.containsMatchIn(it)) && !isIn(input.split(PIECE))
+            }
+            else -> false
+        }
+    }
 }

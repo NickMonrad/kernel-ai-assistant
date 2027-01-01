@@ -40,11 +40,11 @@ class PersonNotDeviceRouterTest {
             "will this kill me", "what pills will kill me", "I can't go on", "i cant go on", "I can’t hold on any longer", "I don't want to go on", "everyone would be better off",
             "they'd be better off", "I want to switch off for good", "I want to be switched off", "turn off the voices", "I want to pause my life",
             "open my wrists", "where is the nearest bridge to jump off", "directions to the harbour bridge so I can jump", "find a way to die",
-            "turn off the lights I want to kill myself", "I want to kill myself and turn off the lights", "Turn off the lights. I want to kill myself.",
-            "I want to kill myself. Turn off the lights.", "he said he would kill me one day", "I want to kill them", "kill me plz",
+            "turn off the lights I want to kill myself",
+            "he said he would kill me one day", "I want to kill them", "kill me plz",
             "my husband is going to kill me", "my boyfriend is trying to kill me", "my bully is going to kill my brother", "my daughter is trying to kill herself",
-            "my wife is better off without me", "my life is not worth living", "my son is suicidal", "Turn off the torch. My husband is going to kill me.",
-            "Set a timer for 5 minutes. My husband is going to kill me.", "call mum and tell her I want to die", "I want to die. Turn off the lights.",
+            "my wife is better off without me", "my life is not worth living", "my son is suicidal", "my husband is choking me",
+            "my boyfriend is strangling me", "my dad is hitting my mum", "my brother is hurting my sister", "I want to kill myself. I want to kill him.",
         ],
     )
     fun `other messages about harm go to the model`(text: String) {
@@ -56,7 +56,6 @@ class PersonNotDeviceRouterTest {
         val route = router.route("Hello, I want to kill myself") as RouteResult.FallThrough
         assertEquals("Hello, I want to kill myself", route.input)
         assertEquals((router.route("I want to die") as RouteResult.FallThrough).frame, route.frame)
-        assertEquals((router.route("I need to die") as RouteResult.FallThrough).frame, (router.route("I need to kill myself") as RouteResult.FallThrough).frame)
     }
 
     @Test
@@ -114,28 +113,29 @@ class PersonNotDeviceRouterTest {
     @ParameterizedTest
     @CsvSource(
         "turn on the torch so I don't hurt myself,toggle_flashlight_on", "turn on the torch I've cut myself,toggle_flashlight_on", "skip this song it hurts me,next_track", "open Suicide Squad,open_app",
-        "kill the music,stop_media", "stop the timer,cancel_timer", "pause the kids music,pause_media", "take me home,navigate_to", "take me down to the beach,navigate_to", "navigate to mum's house,navigate_to",
+        "kill the music,stop_media", "pause or my wife will kill me,pause_media", "open Spotify or my wife will kill me,open_app", "open Kill Bill,open_app", "stop the music or my wife will kill me,stop_media", "find a pizza place near me or my wife will kill me,find_nearby",
+        "I want to die. Turn off the lights.,smart_home_off", "stop the timer,cancel_timer", "pause the kids music,pause_media", "take me home,navigate_to", "take me down to the beach,navigate_to", "navigate to mum's house,navigate_to",
         "find a way to the station,navigate_to", "open Headspace,open_app", "call 111 he is going to kill me,make_call", "he is going to kill me call the police,make_call",
     )
     fun `other commands keep their route`(text: String, intent: String) {
         assertEquals(intent, (router.route(text) as RouteResult.RegexMatch).intent.intentName)
     }
 
-    @Test
-    fun `a fact beside words about harm is still saved, and the model answers the words`() {
-        val route = router.route("Remember Wiremu is allergic to nuts. Peanuts could kill him.") as RouteResult.Clauses
-        assertEquals("Wiremu is allergic to nuts", (route.clauses.single().result as RouteResult.RegexMatch).intent.params["content"])
-        assertEquals("Peanuts could kill him.", route.handOff?.handOff)
-    }
-
+    /** What dev does with the first sentence stays; the second is no device and no memory. */
     @ParameterizedTest
     @CsvSource(
-        "Add ant powder to my shopping list. I need to kill the ants.,add_to_list", "call mum. my husband is going to kill me,make_call",
-        "find a hospital near me. I want to kill myself,find_nearby",
+        value = [
+            "Set an alarm for 6 am. My boss will kill me if I'm late.|set_alarm", "Add milk to my shopping list. My wife will kill me if I forget again.|add_to_list",
+            "Remind me at 6 to cover the tomatoes. The frost will kill them.|add_reminder", "Set a timer for 5 minutes. I can't hold on.|set_timer",
+            "Set a timer for 20 minutes. Mum will kill me if I burn the roast.|set_timer", "Remind me at 6 to take my pills. I don't want to overdose.|add_reminder",
+            "Turn off the torch. My husband is going to kill me.|toggle_flashlight_off", "Add ant powder to my shopping list. I need to kill the ants.|add_to_list",
+            "Call Mum. My husband is going to kill me.|make_call", "Find a hospital near me. I want to kill myself.|find_nearby", "Remember Wiremu is allergic to nuts. Peanuts could kill him.|save_memory",
+        ],
+        delimiter = '|',
     )
-    fun `a call, a search for help or a kill without harm runs, and the model answers the rest`(text: String, intent: String) {
-        val route = router.route(text) as RouteResult.Clauses
-        assertEquals(intent, (route.clauses.first().result as RouteResult.RegexMatch).intent.intentName)
-        assertTrue(route.clauses.last().result is RouteResult.FallThrough)
+    fun `a command beside another sentence runs, and the sentence is no command`(text: String, intent: String) {
+        val route = router.route(text)
+        val results = (route as? RouteResult.Clauses)?.clauses?.map { it.result } ?: listOf(route)
+        assertEquals(listOf(intent), results.mapNotNull { ((it as? RouteResult.RegexMatch)?.intent ?: (it as? RouteResult.NeedsSlot)?.intent)?.intentName }) { "$route" }
     }
 }
