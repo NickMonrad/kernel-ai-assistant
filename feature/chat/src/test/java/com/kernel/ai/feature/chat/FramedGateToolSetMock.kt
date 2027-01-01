@@ -20,4 +20,6 @@ internal fun mockFramedGateToolSet(): KernelAIToolSet =
         every { it.gateRefusalsInTurn() } returns emptySet()
         // #3347: the real toolset corrects no timer length here. A relaxed mock would invent one.
         every { it.timerArgsFromMessage(any(), any()) } returns null
+        // #3326: the same for an alarm change.
+        every { it.alarmChangeFromMessage(any(), any()) } returns null
     }

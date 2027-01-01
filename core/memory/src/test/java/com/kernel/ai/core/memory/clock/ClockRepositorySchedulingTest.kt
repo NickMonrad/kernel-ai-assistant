@@ -236,4 +236,52 @@ class ClockRepositorySchedulingTest {
         coVerify(exactly = 0) { scheduledAlarmDao.insert(any()) }
         assertTrue((result as SchedulingResult.SchedulingFailed).message?.contains("Manual intervention") == true)
     }
+
+    // ── Moving an alarm by voice (#3326) ────────────────────────────────
+
+    private fun snoozedWeekdayAlarm(now: Long) = ScheduledAlarmEntity(
+        id = "alarm-move",
+        ownerId = "alarm-move",
+        triggerAtMillis = now + 86_400_000L,
+        label = "Work",
+        createdAt = now - 86_400_000L,
+        enabled = true,
+        entryType = ClockEventType.ALARM.name,
+        alarmHour = 6,
+        alarmMinute = 30,
+        repeatType = "DAILY",
+        soundUri = "content://media/internal/audio/media/7",
+        snoozedUntilMs = now + 300_000L,
+    )
+
+    private val moved = AlarmDraft("Work", 7, 0, AlarmRepeatRule.Daily, ZoneId.systemDefault().id, "content://media/internal/audio/media/7")
+
+    @Test
+    fun `a moved alarm keeps its row, name, days and sound, and its snooze ends`() = runTest {
+        val existing = snoozedWeekdayAlarm(System.currentTimeMillis())
+        coEvery { scheduledAlarmDao.getById("alarm-move") } returns existing
+        every { scheduler.schedule(any()) } returns SchedulingResult.Success(Unit)
+        val saved = mutableListOf<ScheduledAlarmEntity>()
+        coEvery { scheduledAlarmDao.insert(capture(saved)) } just Runs
+
+        assertTrue(repository.updateAlarm("alarm-move", moved) is SchedulingResult.Success)
+
+        val row = saved.single()
+        assertEquals(existing.copy(alarmHour = 7, alarmMinute = 0, triggerAtMillis = row.triggerAtMillis, timeZoneId = moved.timeZoneId, snoozedUntilMs = null), row)
+    }
+
+    @Test
+    fun `when the moved alarm can't be saved, the old one is scheduled again`() = runTest {
+        val existing = snoozedWeekdayAlarm(System.currentTimeMillis())
+        coEvery { scheduledAlarmDao.getById("alarm-move") } returns existing
+        val scheduled = mutableListOf<ClockScheduledEvent>()
+        every { scheduler.schedule(capture(scheduled)) } returns SchedulingResult.Success(Unit)
+        coEvery { scheduledAlarmDao.insert(any()) } throws IllegalStateException("disk full")
+
+        assertTrue(repository.updateAlarm("alarm-move", moved) is SchedulingResult.SchedulingFailed)
+
+        // The last schedule of the alarm and of its snooze are the old ones.
+        assertEquals(existing.triggerAtMillis, scheduled.last { it.eventId == "alarm-move" }.triggerAtMillis)
+        assertTrue(scheduled.any { it.triggerAtMillis == existing.snoozedUntilMs })
+    }
 }
