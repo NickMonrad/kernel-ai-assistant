@@ -6726,6 +6726,8 @@ class QuickIntentRouter(
     /** A question, a request or words about a danger: the model answers it, and nobody expects to find it in the memory. */
     private fun asks(text: String): Boolean =
         text.trimEnd().endsWith("?") || (RouterClauses.hasHead(text) && !RememberTurn.startsLikeCorrection(text)) || EmergencyCall.mayBeDanger(text) ||
+            // #3366: "Remember Wiremu is allergic to nuts. Peanuts could kill him.": the fact is still saved.
+            PersonNotDevice.saysHarm(text) ||
             GET_ME_RE.containsMatchIn(RouterLeads.strip(text).text)
 
     /** #3024: "Remember I like tea. Get me a recipe for pancakes.": the fact is still saved, now that the second sentence is no trip. */
@@ -7643,6 +7645,8 @@ class QuickIntentRouter(
      * "the timer"). Such a match falls through, as it did before the lead step.
      */
     private fun guardSmartHomeTarget(input: String, result: RouteResult): RouteResult {
+        // #3366: a person is never a device. "I want to kill myself" goes to the model.
+        if (PersonNotDevice.tookPerson(input, result)) return RouteResult.FallThrough(input = input.trim())
         if (result !is RouteResult.RegexMatch) return result
         val name = result.intent.intentName
         if (name != "smart_home_off" && name != "smart_home_on") return result
