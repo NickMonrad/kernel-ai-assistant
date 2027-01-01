@@ -172,7 +172,7 @@ class ChatViewModelTimerLengthTest : ChatViewModelTestFixture() {
 
     @Test
     fun `a wrong length written before the call is not spoken`() = runTest(dispatcher) {
-        say("Setus 17 mine timer", listOf("Done."), before = "Okay, I'm starting a timer for 7 minutes now. Just a moment while I do that")
+        say("Time me for 17 minutes", listOf("Done."), before = "Okay, I'm starting a timer for 7 minutes now. Just a moment while I do that")
 
         assertFalse(spoken.any { "7 minutes" in it && "17 minutes" !in it }, spoken.toString())
     }
@@ -191,7 +191,7 @@ class ChatViewModelTimerLengthTest : ChatViewModelTestFixture() {
     @Test
     fun `a text call with a duration key and no unit runs as the message says`() = runTest(dispatcher) {
         modelAnswer = """{"name": "run_intent", "arguments": {"intent_name": "set_timer", "duration": "7"}}"""
-        send("Setus 17 mine timer")
+        send("Time me for 17 minutes")
 
         assertEquals("1020", ran.single()["duration_seconds"])
         assertFalse(ran.single().containsKey("duration"), ran.single().toString())

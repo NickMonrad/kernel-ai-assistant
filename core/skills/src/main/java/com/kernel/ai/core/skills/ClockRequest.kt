@@ -260,6 +260,8 @@ object ClockRequest {
      */
     internal fun timerLengthInMessage(userText: String?, previousReply: String? = null): Long? {
         if (userText.isNullOrBlank() || userText.length > MAX_READ) return null
+        // "Set my ten minute timer to fifteen minutes": never the old length.
+        TimerWording.newLengthOf(userText)?.let { return it }
         val text = normalize(userText)
         if (QUANTITY.findAll(text).count() != 1) return null
         val match = TIMER_LENGTHS.firstNotNullOfOrNull { it.find(text) }
@@ -328,7 +330,7 @@ object ClockRequest {
     private val OPENER = Regex("^(?:(?:hey|hi|hello|kia ora|jandal|oh|um|ok|okay|right|sorry|actually|yeah|yes|no|please|just|also|and|well)\\b[ ,]*)+")
     private val MARKS = Regex("\\p{Mn}+")
 
-    internal fun normalize(text: String): String = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
+    internal fun normalize(text: String): String = Normalizer.normalize(joinSplitMeridiem(text).lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
         .replace('\u2019', '\'').replace('\u2018', '\'')
         .replace(Regex("\\b([ap])\\.m\\b\\.?"), "$1m").replace(Regex("\\bdont\\b"), "don't").replace(Regex("[ \\t\u00a0\u202f]+"), " ").trim()
 }

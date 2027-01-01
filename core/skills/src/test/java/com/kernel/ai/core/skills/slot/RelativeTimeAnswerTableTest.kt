@@ -93,7 +93,7 @@ class RelativeTimeAnswerTableTest {
         Row("timer", "set a timer", listOf("ten minutes"), "14:00", "S=600"),
         Row("timer", "set a timer", listOf("5 minutes"), "14:00", "S=300"),
         Row("timer", "set a timer", listOf("in 5"), "14:00", "INVALID"),
-        Row("timer", "set a timer", listOf("forty five seconds"), "14:00", "INVALID"),
+        Row("timer", "set a timer", listOf("forty five seconds"), "14:00", "S=45"),
         Row("reminder", "remind me to feed the cat", listOf("in 20 minutes please"), "14:00", "T=14:20 D=today", "polite"),
         Row("reminder", "remind me to feed the cat", listOf("in 20 minutes, please"), "14:00", "T=14:20 D=today", "polite"),
         Row("alarm", "set alarm", listOf("in an hour please"), "14:00", "T=15:00 D=today", "polite"),

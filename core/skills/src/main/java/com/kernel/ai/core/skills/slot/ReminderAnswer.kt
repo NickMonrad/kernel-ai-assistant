@@ -6,6 +6,7 @@ import com.kernel.ai.core.skills.SpokenDates
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor.Companion.FullDate
 import com.kernel.ai.core.skills.intent.SpokenDayOrdinals
 import com.kernel.ai.core.skills.natives.resolveTime
+import com.kernel.ai.core.skills.joinSplitMeridiem
 import com.kernel.ai.core.skills.normalizeSpokenClock
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -80,7 +81,6 @@ internal object ReminderAnswer {
 
     private val SPACES = Regex("\\s+")
     private val PUNCTUATION = Regex(",|[.!?](?=\\s)")
-    private val SPACED_MERIDIEM = Regex("(?<=\\d )([ap]) m\\b|(?<=\\d)([ap]) m\\b", RegexOption.IGNORE_CASE)
     private val HALF_PAST = Regex("\\b(half|quarter)-(past|to)\\b", RegexOption.IGNORE_CASE)
     private val TOMORROW = Regex("\\b(?:tomoz|tmrw|tmr)\\b", RegexOption.IGNORE_CASE)
 
@@ -93,8 +93,8 @@ internal object ReminderAnswer {
     private val WITHOUT_ON = Regex("$AFTER_WEEKDAY(?<!\\bon )\\b(?=the (?:$DIGIT_ORDINAL|$WORD_ORDINAL)|(?<![\\d/])\\d{1,2}/\\d{1,2}(?![\\d/%]| (?:an?|of)\\b))", RegexOption.IGNORE_CASE)
 
     /** [answer] with plain spaces and one form for each word, and "monday 4th" as "monday the 4th", so that its date is found. */
-    fun datedText(answer: String): String = withDates(answer.trim().replace("@", " at ").replace(PUNCTUATION, " ").replace(SPACES, " ").trim().trimEnd('.', '!', '?')
-        .replace(SPACED_MERIDIEM, "$1$2m").replace(HALF_PAST, "$1 $2").replace(TOMORROW, "tomorrow").replace(WITHOUT_THE, "the ").replace(WITHOUT_ON, "on "))
+    fun datedText(answer: String): String = withDates(joinSplitMeridiem(answer).trim().replace("@", " at ").replace(PUNCTUATION, " ").replace(SPACES, " ").trim().trimEnd('.', '!', '?')
+        .replace(HALF_PAST, "$1 $2").replace(TOMORROW, "tomorrow").replace(WITHOUT_THE, "the ").replace(WITHOUT_ON, "on "))
 
     /** "The first bus at 9am" and "on the 5th floor" have no date: without "the" they are not read as one. */
     private fun withDates(text: String): String = OF_A_THING.replace(text) { match ->

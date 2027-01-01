@@ -6237,7 +6237,10 @@ class QuickIntentRouter(
      * ADR 0023 step 2 (#2638, owner decision D1): a joined request routes clause by clause ([routeClauses]); anything
      * else routes as one request ([routeSingle]).
      */
-    fun route(rawInput: String): RouteResult {
+    fun route(rawInput: String): RouteResult = routeAsWritten(joinSplitMeridiem(rawInput))
+
+    /** [route] of a text whose "9 p m" is written "9 pm" (#3369): done once here, so no pattern needs its own rule. */
+    private fun routeAsWritten(rawInput: String): RouteResult {
         // #3157: an unclear "cancel all" goes to the model. A call for help is never held back.
         val route = routeNow(rawInput).let {
             if (hasEmergencyCall(it)) return@let it
@@ -7099,6 +7102,11 @@ class QuickIntentRouter(
      * command block. A clause routes through here too, so each clause gets the result it would get said alone.
      */
     internal fun routeSingle(input: String): RouteResult =
+        if (TimerWording.isChange(input)) RouteResult.FallThrough(input = input.trim()) else
+        // #3347: "set us 17 mine timer" and "a timer for an hour thirty" in the words that the patterns read.
+        TimerWording.plain(input)?.let(::routeOne)?.takeIf { intentOf(it)?.intentName == "set_timer" } ?: routeOne(input)
+
+    private fun routeOne(input: String): RouteResult =
         with(ClockWords.withPartBesideDay(RepeatWords.withOneDay(input))) {
             RepeatWords.marked(input, routeFullDate(this, ::routeSingleText) ?: routeSingleText(this))
         }
@@ -7266,7 +7274,7 @@ class QuickIntentRouter(
         val text = RouterLeads.strip(input).text.trim()
         val said = withPurposes(text, RouterClauses.split(text))
         val parts = said.flatMap { alarmsFor(it) ?: listOf(it) }.takeIf { it.size <= RouteResult.Clauses.MAX_CLAUSES } ?: said
-        if (parts.size <= 1) return null
+        if (parts.size <= 1) return routeCommaRequests(text)
         // More than three clauses, or more than three command heads (a bare comma is not a separator, so
         // "turn on the torch, set a timer, stop the music and open the camera" would otherwise lose two commands): the
         // model handles it.
@@ -7340,7 +7348,10 @@ class QuickIntentRouter(
                 parts[it].trim().split(Regex("""\s+""")).count { w -> w.any { c -> c.isLetterOrDigit() } } > 1 &&
                 !(!RouterClauses.hasHead(parts[it]) && STATEMENT_CLAUSE_RE.containsMatchIn(parts[it])) }
         ) {
-            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
+            // "Setus 17 mine timer. What's the capital of France?": the model sets that timer and answers, as before #3347. A refused turn
+            // would do neither.
+            val onlyNewTimers = parts.indices.none { intentOf(results[it]) != null && !isNewTimer(parts[it]) }
+            return if (onlyNewTimers) null else RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
         // A clause with no head that falls through is a fragment, a sign-off or a statement ("thanks", "can't sleep"):
         // the whole request routes as one request, as on main.
@@ -7368,6 +7379,56 @@ class QuickIntentRouter(
         // handOff stays null here: the chat hands the fall-through clauses to the model itself (ClauseTurnRunner). Only
         // answerBesideRemember sets it, for words that are in no fall-through clause (#2956).
         return RouteResult.Clauses(input = text, clauses = clauses, handOff = null, skipped = skipped)
+    }
+
+    /** A timer request that only [TimerWording] reads. */
+    private fun isNewTimer(part: String): Boolean = TimerWording.plain(part) != null && intentOf(routeOne(part)) == null
+
+    /** What is saved can have a comma of its own, and a forget is never joined (#2581). */
+    private val KEEPS_ITS_COMMAS = setOf("save_memory", "create_note", "forget_memory")
+
+    /**
+     * #3368: "set a timer for 5 minutes, turn on the torch" does both, in the order said. A request that needs an answer or opens an app comes last. A call, a text or an email is not started on a comma
+     * alone ("set an alarm for 6am, call mum" can name the alarm): the reply says that it was not done. Null when a part is not a complete
+     * request, so the message routes as one request, as before.
+     */
+    private fun routeCommaRequests(text: String): RouteResult? {
+        val parts = RouterClauses.commaRequests(text) ?: return null
+        val results = parts.map(::routeSingle)
+        val intents = results.map(::intentOf)
+        val unread = parts.indices.filter { intents[it] == null }
+        // A question or a message that only the model can read is named, but only when it was dropped before: never when the model had it all.
+        if (unread.isNotEmpty()) {
+            if (unread.any { !RouterClauses.isAskOrMessage(parts[it]) || EmergencyCall.mayBeDanger(parts[it]) } || intentOf(routeOne(text)) == null) return null
+        }
+        val known = intents.filterNotNull()
+        if (known.any { isEmergencyCall(it) || it.intentName in KEEPS_ITS_COMMAS }) return null
+        // "Cancel all my alarms, set an alarm for 8am" can take back its first half, so nothing is cancelled.
+        if (known.any { it.params["all"] == "true" }) return null
+        // "Set an alarm for 6am, wake me up" and "set a timer for 5 minutes, remind me to turn the eggs" are one request.
+        if (results.indices.any { i -> results[i] is RouteResult.NeedsSlot && (intents[i]?.intentName == "add_reminder" || known.count { it.intentName == intents[i]?.intentName } > 1) }) return null
+        // "Remove oat biscuits from my grocery list, turn on the torch" removed them before, so it still does.
+        val before by lazy { intentOf(routeOne(text))?.intentName }
+        // "What's the weather like, is it going to rain" is one weather answer.
+        val repeats = parts.indices.filter { i ->
+            intents[i]?.intentName == "get_weather" && (0 until i).any { intents[it]?.intentName == "get_weather" && intents[it]!!.params.entries.containsAll(intents[i]!!.params.entries) }
+        }.toSet()
+        val (asks, complete) = parts.indices.filter { i -> intents[i]?.let { riskOf(it.intentName) != IntentRiskLevel.HIGH || it.intentName == before } == true }
+            .partition { results[it] is RouteResult.NeedsSlot }
+        // A question to the user stops the run, and so does an app or a panel that opens ([AppLaunchIntents]). So the requests inside Jandal go
+        // first, and one of the two comes last: the question, or else the app, and then the one that opened before.
+        val (apps, inside) = complete.filter { it !in repeats }.partition { intents[it]?.intentName in AppLaunchIntents.LEAVES_APP }
+        val last = asks.firstOrNull() ?: apps.firstOrNull { intents[it]?.intentName == before } ?: apps.firstOrNull()
+        val run = (inside.take(RouteResult.Clauses.MAX_CLAUSES) + listOfNotNull(last)).take(RouteResult.Clauses.MAX_CLAUSES)
+        val held = parts.indices - run.toSet() - repeats
+        if (run.size == 1 && held.isEmpty()) return null
+        if (run.isEmpty()) return null
+        return RouteResult.Clauses(
+            input = text,
+            clauses = run.map { RouteResult.Clauses.Clause(parts[it], withoutSaves(parts[it], results[it])) },
+            handOff = null,
+            skipped = if (held.isEmpty()) emptyList() else listOf(notDoneLine(held.map { parts[it].trimEnd('.', '!', '?', ' ') })),
+        )
     }
 
     /** A clause that the router reads but can't run, so the model answers it beside the commands that run. */

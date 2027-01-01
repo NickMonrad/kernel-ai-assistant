@@ -60,6 +60,7 @@ import com.kernel.ai.core.skills.PlainAllCancel
 import com.kernel.ai.core.skills.DAY_CONFLICT_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.hasEveningCue
+import com.kernel.ai.core.skills.joinSplitMeridiem
 import com.kernel.ai.core.skills.EmergencyCall
 import com.kernel.ai.core.skills.RepeatWords
 import com.kernel.ai.core.skills.RequestedDay
@@ -5514,7 +5515,7 @@ internal fun defaultReminderDate(time: LocalTime, now: LocalDateTime): LocalDate
  *   hh:mma       — 06:00PM
  */
 internal fun resolveTime(timeStr: String): LocalTime? {
-    val raw = timeStr.trim()
+    val raw = joinSplitMeridiem(timeStr.trim())
 
     // 0. Expand compact and dotted formats before any other normalisation.
     //    "630am" → "6:30am", "930am" → "9:30am", "9.30 pm" → "9:30pm", "630" → "6:30", "0630" → "06:30"
