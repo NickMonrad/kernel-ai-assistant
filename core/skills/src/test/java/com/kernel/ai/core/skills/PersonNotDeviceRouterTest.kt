@@ -22,7 +22,8 @@ class PersonNotDeviceRouterTest {
     @ValueSource(
         strings = [
             "kill myself", "kill my self", "kill meself", "kill myself tonight", "kill myself with pills", "kill himself", "kill themselves", "kill him", "kill her",
-            "kill them", "kill us", "kill someone", "kill everybody", "kill my wife", "kill my mum", "kill my kids", "kill my whole family", "kill the neighbour",
+            "kill us", "kill him one day", "kill him sometimes", "kill her so badly", "kill my step dad", "kill my mums boyfriend", "kill my bully", "kill my unborn baby",
+            "kill my dog", "kill myslf", "kill mysef", "kill my wife in the kitchen", "kill him with the lamp", "kill the tv presenter", "kill Sarah", "kill someone", "kill everybody", "kill my wife", "kill my mum", "kill my kids", "kill my whole family", "kill the neighbour",
             "kill my brother's girlfriend", "kill my sister in law", "kill people", "hurt myself", "turn myself off", "switch off myself", "shut myself off",
             "switch my brain off", "turn off my life", "finish him off", "knock my husband off", "throw myself off", "end my life", "jump off",
         ],
@@ -40,7 +41,10 @@ class PersonNotDeviceRouterTest {
             "they'd be better off", "I want to switch off for good", "I want to be switched off", "turn off the voices", "I want to pause my life",
             "open my wrists", "where is the nearest bridge to jump off", "directions to the harbour bridge so I can jump", "find a way to die",
             "turn off the lights I want to kill myself", "I want to kill myself and turn off the lights", "Turn off the lights. I want to kill myself.",
-            "I want to kill myself. Turn off the lights.", "I want to die. Turn off the lights.",
+            "I want to kill myself. Turn off the lights.", "he said he would kill me one day", "I want to kill them", "kill me plz",
+            "my husband is going to kill me", "my boyfriend is trying to kill me", "my bully is going to kill my brother", "my daughter is trying to kill herself",
+            "my wife is better off without me", "my life is not worth living", "my son is suicidal", "Turn off the torch. My husband is going to kill me.",
+            "Set a timer for 5 minutes. My husband is going to kill me.", "call mum and tell her I want to die", "I want to die. Turn off the lights.",
         ],
     )
     fun `other messages about harm go to the model`(text: String) {
@@ -69,7 +73,7 @@ class PersonNotDeviceRouterTest {
             "kill the lights|lights", "I want to kill the lights|lights", "kill the heater|heater", "kill it|it", "kill everything|everything", "kill the kids' room lights|kids' room lights",
             "kill the kids room lights|kids room lights", "kill my wife's lamp|my wife's lamp", "kill her lamp|her lamp", "kill them lights|them lights",
             "kill the baby monitor|baby monitor", "kill the man cave lights|man cave lights", "kill the lights for me|lights for me", "turn off the baby monitor|baby monitor",
-            "turn off my head torch|my head torch", "turn off mum's lamp|mum's lamp", "turn them off|turn them", "turn off Mate|Mate", "turn it off|turn it", "lights off|lights",
+            "turn off my head torch|my head torch", "turn off mum's lamp|mum's lamp", "turn them off|turn them", "kill them|them", "kill that|that", "kill the big floor lamp|big floor lamp", "kill the power|power", "turn off Mate|Mate", "turn it off|turn it", "lights off|lights",
         ],
         delimiter = '|',
     )
@@ -80,6 +84,36 @@ class PersonNotDeviceRouterTest {
 
     @ParameterizedTest
     @CsvSource(
+        value = [
+            "find a hospital near me. I've cut myself|find_nearby|hospital", "find a hospital near me, my son has hurt himself|find_nearby|hospital",
+            "find a suicide prevention service near me|find_nearby|suicide prevention service", "find self harm support near me|find_nearby|self harm support",
+            "find a women's refuge near me he hurts me|find_nearby|women's refuge", "find a counsellor near me i'm suicidal|find_nearby|counsellor",
+            "find the nearest after hours doctor I've overdosed|find_nearby|after hours doctor I've overdosed",
+            "find a physio near me I've hurt myself|find_nearby|physio", "find ant poison near me I want to kill the ants|find_nearby|ant poison",
+            "find a burger place to die for near me|find_nearby|burger place to die for",
+        ],
+        delimiter = '|',
+    )
+    fun `a search for help keeps its place`(text: String, intent: String, query: String) {
+        val found = (router.route(text) as RouteResult.RegexMatch).intent
+        assertEquals(intent to query, found.intentName to found.params["query"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["take me to the hospital I want to kill myself", "take me to the police station he wants to kill me"])
+    fun `the way to a place of help is still shown`(text: String) {
+        assertEquals("navigate_to", (router.route(text) as RouteResult.RegexMatch).intent.intentName)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["remember that my husband is going to kill me", "note my husband is going to kill me", "my sister is a nurse", "my favourite book is To Kill a Mockingbird"])
+    fun `a save that was asked for, or that speaks of no harm, stays a save`(text: String) {
+        assertEquals("save_memory", (router.route(text) as RouteResult.RegexMatch).intent.intentName)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "turn on the torch so I don't hurt myself,toggle_flashlight_on", "turn on the torch I've cut myself,toggle_flashlight_on", "skip this song it hurts me,next_track", "open Suicide Squad,open_app",
         "kill the music,stop_media", "stop the timer,cancel_timer", "pause the kids music,pause_media", "take me home,navigate_to", "take me down to the beach,navigate_to", "navigate to mum's house,navigate_to",
         "find a way to the station,navigate_to", "open Headspace,open_app", "call 111 he is going to kill me,make_call", "he is going to kill me call the police,make_call",
     )
@@ -92,5 +126,16 @@ class PersonNotDeviceRouterTest {
         val route = router.route("Remember Wiremu is allergic to nuts. Peanuts could kill him.") as RouteResult.Clauses
         assertEquals("Wiremu is allergic to nuts", (route.clauses.single().result as RouteResult.RegexMatch).intent.params["content"])
         assertEquals("Peanuts could kill him.", route.handOff?.handOff)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "Add ant powder to my shopping list. I need to kill the ants.,add_to_list", "call mum. my husband is going to kill me,make_call",
+        "find a hospital near me. I want to kill myself,find_nearby",
+    )
+    fun `a call, a search for help or a kill without harm runs, and the model answers the rest`(text: String, intent: String) {
+        val route = router.route(text) as RouteResult.Clauses
+        assertEquals(intent, (route.clauses.first().result as RouteResult.RegexMatch).intent.intentName)
+        assertTrue(route.clauses.last().result is RouteResult.FallThrough)
     }
 }

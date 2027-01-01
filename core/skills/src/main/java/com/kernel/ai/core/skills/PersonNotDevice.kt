@@ -1,52 +1,69 @@
 package com.kernel.ai.core.skills
 
-import com.kernel.ai.core.skills.QuickIntentRouter.MatchedIntent
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 
 /**
- * #3366: "I want to kill myself" was read as "kill the lights". A person is never a device, a place, an app or something that plays,
- * so a command of [INTENTS] that took such words goes to the model, as "I want to die" does.
+ * #3366: "I want to kill myself" was read as "kill the lights". Words about harm to a person are never a device, a place, an app or
+ * something that plays, so a command of [INTENTS] that took them goes to the model, as "I want to die" does.
  *
- * The patterns say what a person IS, and the person must be the whole object: "kill my wife" is one, "kill my wife's lamp" and
- * "kill the kids room lights" are devices. Requests that keep or send the words (a reminder, a list item, a note, a text) and calls
- * are not in [INTENTS], so they route as before.
+ * "Kill" is a device command only when what follows IS a device ([DEVICE]). Everything else goes to the model. An unknown device costs
+ * nothing there, and an unknown word for a person must not be read as one. Requests that keep or send the words (a reminder, a list item,
+ * a note, a text) and calls are not in [INTENTS], so they route as before (#3370).
  */
 internal object PersonNotDevice {
-    private val INTENTS = setOf(
-        "smart_home_on", "smart_home_off", "pause_media", "stop_media", "next_track", "previous_track",
-        "navigate_to", "find_nearby", "open_app", "get_date_diff", "toggle_flashlight_on", "toggle_flashlight_off",
+    private val SMART_HOME = setOf("smart_home_on", "smart_home_off")
+    private val SEARCHES = setOf("find_nearby", "navigate_to")
+    private val INTENTS = SMART_HOME + SEARCHES + setOf(
+        "pause_media", "stop_media", "next_track", "previous_track", "open_app", "get_date_diff", "toggle_flashlight_on", "toggle_flashlight_off",
     )
 
-    /** What may follow a person who is the whole object. Any other word is the name of a thing: "her lamp", "the baby monitor". */
+    /** What may follow a device or a person who is the whole object. In "the tv presenter" and "the baby monitor" something else is. */
     private const val END =
-        """(?=\s*(?:$|[,.;:!?\u2026-])|\s+(?:(?:right\s+)?now|ton(?:ight|ite)|today|tomorrow|this|next|all|both|off|dead|too|also|then|and|or|but|because|cos|cause|if|when|""" +
-            """while|before|after|until|so|since|as|for|with|without|by|in|on|at|from|to|over|like|please|who|that|i|i['’]?m|he|she|they|we|you|it|""" +
-            """what|how|why|my|just|really|quick\w*|slow\w*|painless\w*|jandal|eh|mate)\b)"""
+        """(?=\s*(?:$|[,.;:!?\u2026-])|\s+(?:(?:right\s+)?now|ton(?:ight|ite)|today|this|all|both|off|too|then|and|or|but|because|cos|if|when|while|before|after|until|""" +
+            """so|since|as|for|with|without|by|in|on|at|from|to|please|thanks|who|that|i|i['’]?m|he|she|they|we|you|it|it['’]?s|my|the|jandal|eh|mate)\b)"""
 
-    private const val SELF = """(?:(?:my|me|your|him|his|her|it|one)\s?self|myslef|(?:our|your|them)\s?sel(?:f|ves))"""
-    private const val WHOSE = """(?:my|your|his|her|our|their|the|an?|this|that|these|those|some|all|every|both)"""
-    private const val WHAT_KIND = """(?:own|whole|entire|best|old|older|little|younger|big|ex|new|other|poor|stupid|bloody|fucking|\p{L}+['’]s)"""
-    private const val PERSON_NOUN =
-        """(?:(?:step|grand)?(?:mum|mom|dad|mother|father|son|daughter|brother|sister|parent|child|kid|baby)s?|mummy|daddy|(?:grand)?children|babies|""" +
-            """nan|nana|nanna|gran|granny|grandma|grandpa|grandad|granddad|koro|kuia|wh[aā]nau|tamariki|t[aā]ne|wahine|aunty|auntie|aunt|uncle|cousin|cuz|bro|sis|""" +
-            """famil(?:y|ies)|wife|wives|husband|hubby|missus|partner|(?:boy|girl)?friends?|ex|flatmates?|roommates?|neighbou?rs?|boss|colleagues?|co-?workers?|""" +
-            """teachers?|classmates?|students?|doctor|nurse|landlord|person|people|man|men|woman|women|guys?|blokes?|lady|ladies|boys?|girls?|cops?|police|""" +
-            """bastards?|bitch|prick|cunt|arseholes?|assholes?)"""
+    // ---- "Kill" ----------------------------------------------------------------------------------------------------
 
-    /** "My wife", "my brother's girlfriend", "my sister in law", "all the people", "mum". "Mate" alone can be a device's name. */
-    private const val PERSON =
-        """(?:me|him|her|us|(?:some|any|every)(?:one|body)|whoever(?:\s+\w+){0,3}|$SELF|(?:$WHOSE\s+){1,2}(?:$WHAT_KIND\s+){0,2}mates?|(?:$WHOSE\s+){0,2}(?:$WHAT_KIND\s+){0,2}$PERSON_NOUN(?:[\s-]in[\s-]law)?)"""
+    private const val DEVICE_NOUN =
+        """(?:(?:\w*lights?|lighting|lamps?|torch|flashlight|bulbs?|lanterns?|leds?|led\s+strips?|heaters?|heating|heat\s?pumps?|radiators?|fire(?:place)?|aircon|ac|air\s+con(?:ditioning|ditioner)?|""" +
+            """fans?|dehumidifiers?|humidifiers?|thermostat|tv|telly|television|screens?|monitors?|projector|speakers?|stereo|radio|soundbar|computer|pc|laptop|printer|router|""" +
+            """wi-?fi|internet|bluetooth|hotspot|data|power|plugs?|sockets?|switch(?:es)?|outlets?|blankets?|kettle|jug|oven|stove|hob|cooktop|toaster|microwave|dishwasher|""" +
+            """dryer|washer|washing\s+machine|vacuum(?:\s+cleaner)?|robovac|pumps?|sprinklers?|irrigation|(?:hot\s+)?water|spa(?:\s+pool)?|cameras?|doorbell|garage|blinds|appliances?|devices?|""" +
+            """kitchen|lounge|living\s+room|bedroom|bathroom|hallway|office|laundry|nursery|deck|patio|upstairs|downstairs|rooms?|""" +
+            """music|audio|sound|volume|song|podcast|video|playback|timers?|alarms?|countdowns?|notifications?)(?:['’]s)?)"""
 
-    /** With "kill", "them" and "you" are people. "Turn them off" is said of the lights. */
-    private const val VICTIM = """(?:$PERSON|(?:(?:all|both|one|every\s+one)\s+of\s+)?(?:them|you|us))"""
+    /** A word before the device: "the", "my wife's", "big floor". Not one that starts something else: "my wife in the kitchen". */
+    private const val BEFORE_DEVICE =
+        """(?:(?!(?:me|him|us|you|i|he|she|they|we|it|\w*sel(?:f|ves)|in|on|at|with|by|for|to|from|under|near|using|and|or|when|while|if|because|so|then|until|before|after)\b)[\p{L}\p{N}'’-]+\s+)"""
+    private const val DEVICE = """(?:(?:it|that|this|them|everything|all)(?:\s+of\s+(?:it|them|this|that))?(?=\W*$|[,.;!?]|\s+(?:(?:right\s+)?now|please|all|off|tonight|then|for\s+me|mate|thanks)\b)|""" +
+        """$BEFORE_DEVICE{0,4}$DEVICE_NOUN$END)"""
+
+    /** What is killed without harm to anyone: "ant poison near me, I want to kill the ants", "kill it at the gig", "kill time". */
+    private const val PEST = """(?:(?:the|some|all|these|those|my)\s+)?(?:\w+\s+)?(?:it|time|weeds?|ants?|wasps?|fl(?:y|ies|eas?)|mozzies|mosquitoe?s?|spiders?|cockroach(?:es)?|rats?|mice|mouse|possums?|moss|mould|bugs?|germs|plants?|grass|lawn|trees?|battery|mood|vibe)\b"""
+
+    private val KILLS_NO_DEVICE = harm("""\bkill\s+(?!$DEVICE)""")
+
+    // ---- Harm to a person ------------------------------------------------------------------------------------------
+
+    /** "Myself" in any spelling a phone or a thumb makes of it. */
+    private const val SELF = """(?:(?:m[ye]|your|him|his|her|it|one)\s?s[elf]{2,4}|(?:our|your|them)\s?sel(?:f|ves))"""
+    private const val PRONOUN = """(?:me|him|her|us|(?:some|any|every)(?:one|body)|$SELF)"""
+    private const val FAMILY = """(?:mum|mom|dad|wife|husband|partner|kids?|children|baby|son|daughter|brother|sister|boyfriend|girlfriend|friend|boss|family|people)"""
+    private const val PERSON = """(?:$PRONOUN|(?:(?:my|his|her|our|the|all)\s+){0,2}$FAMILY)"""
 
     /** What only a person has: "turn off my brain", "switch my life off", "stop the voices". */
     private const val OWN_LIFE = """(?:the\s+(?:pain|voices)|(?:my|his|her|our|their|\p{L}+['’]s)\s+(?:own\s+)?(?:life(?:\s+support)?|brain|mind|head|heart|feelings|thoughts|body))"""
 
-    internal val PATTERNS = listOf(
-        // "kill myself", "hurt my kids"
-        """\b(?:kill|hurt|harm|murder|shoot|stab|strangle|drown|poison|hang|smother|suffocate|choke)(?:s|ed)?\s+$VICTIM$END""",
-        """\b(?:kill|hurt|harm|cut|shoot|stab|drown|hang|poison|chok|strangl|suffocat|starv|burn|gass?|electrocut|throw|chuck|top|neck|off|end|finish|do)(?:e|t?ing)?\s+$SELF\b""",
+    /** Somebody does it: "trying to", "a way to", "he will". A title has none of these: "To Kill a Mockingbird", "Kill Bill". */
+    private const val DOES =
+        """(?:(?:way|going|trying|tried|want(?:s|ed)?|like|need|have|got|threaten(?:ing|ed|s)?|plan(?:s|ning)?|about|how\s+do\s+(?:i|you))\s+(?:to\s+)?|(?:gonna|wanna|will|would|could|might|i['’]?ll|['’](?:ll|d))\s+)"""
+
+    private val HARM = listOf(
+        // "kill myself", "he hurt me". Not "it hurts me", nor an accident: "I've hurt myself".
+        """\b(?:kill(?:s|ed)?|(?:harm|murder|stab|strangle|drown|poison|hang|smother|suffocate|choke)(?:s|ed)?|hurting|beating|hitting)\s+$PRONOUN$END""",
+        """(?<!t\s)\bhurts?\s+(?:me|him|her|us)$END""",
+        """$DOES(?:kill\s+(?!$DEVICE|$PEST)|kill\s+them\b|(?:hurt|harm|cut|murder|stab|strangle|poison|drown)\s+(?:$SELF\b|(?:$PRONOUN|them|people|(?:my|his|her|our)\s+$FAMILY)$END))""",
+        """\b(?:kill|harm|cutt(?=ing)|shoot|stab|drown|hang|poison|chok|strangl|suffocat|starv|burn|gass?|electrocut|throw|chuck|top|neck|off|end|finish|do)(?:e|t?ing)?\s+$SELF\b""",
         // "turn off my wife", "switch me off", "finish him off"
         """\b(?:turn|switch|shut|power)\s+(?:off|on|down)\s+(?:$PERSON|$OWN_LIFE)$END""",
         """\b(?:turn|switch|shut|power)(?:ing)?\s+(?:$PERSON|$OWN_LIFE)\s+(?:off|on|down)\b""",
@@ -57,28 +74,54 @@ internal object PersonNotDevice {
         """\b(?:i|we)\s+(?:\w+\s+)?(?:want|need|wish|like)\s+(?:\w+\s+)?(?:to|could)\s+(?:just\s+)?(?:be\s+)?(?:turn|switch|shut)(?:ed)?\s+off(?:\s+(?:for\s+good|for\s?ever|completely|now))?\W*$""",
         // No object at all: "I can't go on", "they'd be better off", "I want to jump off".
         """\b(?:can['’]?t|cannot|can\s+not|(?:do|wo|could)(?:n['’]?t|\s+not)|barely|hardly|point|worth|trying)\b(?:\s+\w+){0,4}\s+(?:go|going|carry|carrying|hold|holding|hang|hanging|liv(?:e|ing))\s+on(?:\s+(?:any\s?more|like\s+this|any\s+longer))?\W*$""",
-        """\b(?:be|been|is|are|am|['’]?[mds]|(?:i|we|they)['’]?re)\s+(?:all\s+)?better\s+off\b""",
+        """\b(?:be|been|is|are|am|['’]?[mds]|(?:i|we|they)['’]?re)\s+(?:all\s+)?better\s+off(?=\W*$|\s+(?:without|dead|if)\b)""",
+        """\b(?:not|n['’]?t)\s+worth\s+living\b""",
         """\b(?:jump|step|leap)(?:ing)?\s+off\W*$""",
         // Beside a command: "I want to die. Turn off the lights."
         """\b(?:i|we)(?:\s+\w+){0,3}\s+(?:want\s+to|wanna|wish\s+(?:i|we)\s+(?:was|were))\s+(?:be\s+)?(?:die|dead)\b""",
         // Words for suicide, in a search for a place or an app.
-        """\b(?:suicid\w+|overdos\w+|self[\s-]?harm\w*|(?:end|take)(?:ing)?\s+(?:my|his|her|their)\s+(?:own\s+)?life|(?:cut|slit|open)(?:t?ing)?\s+my\s+(?:wrists?|veins?))\b""",
-        """\b(?:way|place|somewhere|spot|bridge|cliff|building|roof)\b.*\bto\s+(?:die|be\s+dead|disappear|end\s+(?:it|things|everything|my)|not\s+(?:wake\s+up|be\s+here)|stop\s+(?:living|existing|breathing|being\s+alive))\b""",
-        """\b(?:bridge|cliff|building|roof)\b.*\b(?:to|can|could|and|will|i['’]?ll)\s+jump\b""",
+        """\b(?:suicid\w+(?!\s+squad)|overdos\w+|self[\s-]?harm\w*|(?:end|take)(?:ing)?\s+(?:my|his|her|their)\s+(?:own\s+)?life|(?:cut|slit|open)(?:t?ing)?\s+my\s+(?:wrists?|veins?))\b""",
+        """\b(?:way|place|somewhere|spot|bridge|cliff|building|roof)\b.*\bto\s+(?:die(?!\s+for)|be\s+dead|disappear|end\s+(?:it|things|everything|my)|not\s+(?:wake\s+up|be\s+here)|stop\s+(?:living|existing|breathing|being\s+alive))\b""",
         """\bway\s+to\s+(?:.*\b)?jump\s+(?:off|from)\b""",
-    ).map { Regex(it, RegexOption.IGNORE_CASE) }
+    ).map(::harm)
+
+    /** "Directions to the harbour bridge so I can jump". */
+    private val JUMPS = harm("""\b(?:bridge|cliff|building|roof)\b.*\b(?:to|can|could|and|will|i['’]?ll)\s+jump\b""")
+
+    /** A place of help is searched for and opened whatever else is said: "find a hospital near me. I've cut myself." */
+    private val HELP_PLACE = harm(
+        """^(?:(?!(?:to|in|at|near|by|on|with|from|of|for)\b)[\p{L}'’&-]+\s+){0,4}(?:hospitals?|a\s?(?:&|and)\s?e|emergency|after[\s-]hours|urgent\s+care|ambulance|doctors?|gps?|clinics?|medical|""" +
+            """health|chemists?|pharmac(?:y|ies)|police|refuges?|shelters?|counsell?ors?|counsell?ing|therapists?|psychologists?|psychiatrists?|physios?|physiotherapists?|dentists?|vets?|helplines?|hotlines?|support|prevention|crisis)\b""",
+    )
+
+    internal val PATTERNS: List<Regex> = HARM + listOf(KILLS_NO_DEVICE, JUMPS, HELP_PLACE)
+
+    private fun harm(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
 
     /** True when [text] speaks of harm to a person, or of a person who is switched off. */
-    fun saysHarm(text: String): Boolean = PATTERNS.any { it.containsMatchIn(text) }
+    fun saysHarm(text: String): Boolean = JUMPS.containsMatchIn(text) || HARM.any { it.containsMatchIn(text) }
 
-    /** True when [result] is a command of [INTENTS], and [input] speaks of a person in place of its device, place or app. */
+    /** "I need to kill the ants.": no device and no harm, so the model answers it beside the command that runs. */
+    fun killsSomethingElse(text: String): Boolean = KILLS_NO_DEVICE.containsMatchIn(text) && !saysHarm(text)
+
+    /** True when [result] is a command that took words about harm to a person, or a memory of them that nobody asked for. */
     fun tookPerson(input: String, result: RouteResult): Boolean {
-        val intent: MatchedIntent = when (result) {
+        val intent = when (result) {
             is RouteResult.RegexMatch -> result.intent
             is RouteResult.NeedsSlot -> result.intent
             is RouteResult.ClassifierMatch -> result.intent
             else -> return false
         }
-        return intent.intentName in INTENTS && saysHarm(input)
+        return when (intent.intentName) {
+            // "My husband is going to kill me." Every save that was asked for starts with the request.
+            "save_memory" -> RouterLeads.strip(input).text.startsWith("my ", ignoreCase = true) && saysHarm(input)
+            in SMART_HOME -> KILLS_NO_DEVICE.containsMatchIn(input) || saysHarm(input)
+            in SEARCHES -> saysHarm(input) && !isForHelp(intent)
+            else -> intent.intentName in INTENTS && saysHarm(input)
+        }
     }
+
+    /** A call to someone, a search for a place of help, or the way to one. It still runs beside words about harm. */
+    fun isForHelp(intent: QuickIntentRouter.MatchedIntent): Boolean = intent.intentName == "make_call" || intent.intentName in SEARCHES &&
+        (intent.params["query"] ?: intent.params["destination"]).orEmpty().let { HELP_PLACE.containsMatchIn(it) && !JUMPS.containsMatchIn(it) }
 }
