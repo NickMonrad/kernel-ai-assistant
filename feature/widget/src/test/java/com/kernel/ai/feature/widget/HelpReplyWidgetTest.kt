@@ -31,6 +31,14 @@ class HelpReplyWidgetTest {
     }
 
     @Test
+    fun `a call to a helpline goes first`() = runTest {
+        handler.handle("call 1737 i want to kill myself", mockk<Context>(relaxed = true))
+        coVerify(atLeast = 1) { skills.get("make_call") }
+        coVerify(exactly = 1) { actions.insert(match { it.userQuery == "call 1737" }) }
+        coVerify(exactly = 1) { actions.insert(match { it.resultText == HelpReply.text() }) }
+    }
+
+    @Test
     fun `a call for help goes first`() = runTest {
         handler.handle("call 111 i want to kill myself", mockk<Context>(relaxed = true))
         coVerify(exactly = 0) { voice.speak(match { "1737" in it.text || "one seven" in it.text }) }

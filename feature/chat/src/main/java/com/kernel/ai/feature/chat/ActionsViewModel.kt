@@ -1872,6 +1872,8 @@ class ActionsViewModel @Inject constructor(
         replayOfPlaceQuestion: Boolean,
         passedHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
         cutCall: QuickIntentRouter.MatchedIntent? = null,
+        /** [HelpReply.isFor] of [query], when the caller has it: it is read once, as long text takes time. */
+        wantsHelpReply: Boolean = HelpReply.isFor(query),
     ) {
         // A voice command with no hold from its caller takes one now, while the screen is on. The service then runs its
         // reply after the screen turns off (#2264). Every exit below releases it, or passes it on to the speech.
@@ -1880,10 +1882,13 @@ class ActionsViewModel @Inject constructor(
         } else {
             passedHoldSeq
         }
-        if (cutCall == null && helpReplyEndsCommand(query, inputMode, holdSeq)) return
+        val isEmergency = wantsHelpReply && (cutCall != null || quickIntentRouter.isEmergencyCall(query))
+        // #3198: beside an emergency call, or a call to a helpline, the call runs first and the help reply is shown below it.
+        val helpline = if (wantsHelpReply && !isEmergency) HelpReply.helplineCall(query) else null
+        if (wantsHelpReply && !isEmergency && helpline == null) return helpReplyEndsCommand(query, inputMode, holdSeq)
         // #3064: normalising can turn a call for help into another command ("call 111 and add milk to the shopping list" into a list item).
         val normalizedQuery =
-            if (inputMode == InputMode.Voice && !quickIntentRouter.isEmergencyCall(query)) normalizeVoiceCommand(query) else query.trim()
+            if (helpline != null) helpline else if (inputMode == InputMode.Voice && !quickIntentRouter.isEmergencyCall(query)) normalizeVoiceCommand(query) else query.trim()
         if (normalizedQuery.isBlank()) {
             InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
@@ -1891,6 +1896,7 @@ class ActionsViewModel @Inject constructor(
         // #2522: this turn's reply may be spoken by Kokoro. The re-warm runs beside the command and emits no notice.
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { kokoroBackgroundWarmUp.warmForTurn() }
         // #2230: a typed reply answers a pending place question. Voice replies arrive through onSlotReply.
+        if (helpline != null) pendingPlaceQuestion = null
         pendingPlaceQuestion?.let { question ->
             if (!replayOfPlaceQuestion && inputMode == InputMode.Text) {
                 handlePlaceReply(normalizedQuery, question, InputMode.Text)
@@ -1924,7 +1930,7 @@ class ActionsViewModel @Inject constructor(
         }
         cancelPendingVoiceSpeech()
         // #3031: from the wake word or the widget an emergency call can come while a question is open.
-        if (_pendingSlot.value != null && (cutCall != null || quickIntentRouter.isEmergencyCall(normalizedQuery))) dropQuestionForEmergencyCall()
+        if (_pendingSlot.value != null && (cutCall != null || helpline != null || quickIntentRouter.isEmergencyCall(normalizedQuery))) dropQuestionForEmergencyCall()
         if (_pendingSlot.value != null) {
             // A slot-fill is already in progress — ignore until the user replies or cancels.
             // Voice (#350) may want to cancel-and-proceed here instead.
@@ -1938,7 +1944,6 @@ class ActionsViewModel @Inject constructor(
 
         viewModelScope.launch {
             var holdPassedOn = false
-            var showHelpReply = false
             try {
                 setSlotReplyAutoRearmArmed(false, "executeAction")
                 clearExpectedSlotPromptSpeech()
@@ -1948,9 +1953,7 @@ class ActionsViewModel @Inject constructor(
                 // #3056: an emergency call in a joined request runs here, and the other parts do not. A hand-off to chat can get
                 // lost while no screen collects it (locked phone, screen off). The reply names the other parts (#3064).
                 val routed = quickIntentRouter.route(normalizedQuery)
-                // #3198: only a call for help gets here with such a message. It runs first, and the fixed reply is shown below it.
-                showHelpReply = HelpReply.isFor(query) && (cutCall != null || quickIntentRouter.isEmergencyCall(query))
-                val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote.takeUnless { showHelpReply }
+                val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote.takeUnless { wantsHelpReply }
                 // #3127: a call for help in words that may be cut off runs only as [cutCall], which just opens the dialler.
                 val routeResult = cutCall?.let { QuickIntentRouter.RouteResult.RegexMatch(it) }
                     ?: (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed
@@ -2038,7 +2041,7 @@ class ActionsViewModel @Inject constructor(
                 _voiceCaptureState.value = VoiceCaptureState.Idle
                 _uiState.value = UiState.Idle
             }
-            if (showHelpReply) quickActionDao.insert(QuickActionEntity(userQuery = query.trim(), resultText = HelpReply.text(), isSuccess = true))
+            if (wantsHelpReply) quickActionDao.insert(QuickActionEntity(userQuery = query.trim(), resultText = HelpReply.text(), isSuccess = true))
         }
     }
 
@@ -2046,13 +2049,12 @@ class ActionsViewModel @Inject constructor(
      * #3198: a message about suicide or self-harm gets the fixed [HelpReply] here, before every route but a call for help and without the
      * model. It does not go over to chat: that gets lost on a locked phone. Every open question ends, and no microphone opens again.
      */
-    private fun helpReplyEndsCommand(query: String, inputMode: InputMode, holdSeq: Int): Boolean {
+    private fun helpReplyEndsCommand(query: String, inputMode: InputMode, holdSeq: Int) {
         val text = query.trim()
-        if (!HelpReply.isFor(text) || quickIntentRouter.isEmergencyCall(text)) return false
         if (inputMode == InputMode.Voice && shouldSuppressDuplicateVoiceCommand(text)) {
             _voiceCaptureState.value = VoiceCaptureState.Idle
             InferenceGenerationService.endVoiceHandoff(holdSeq)
-            return true
+            return
         }
         cancelPendingVoiceSpeech()
         if (_pendingSlot.value != null) dropQuestionForEmergencyCall()
@@ -2074,7 +2076,6 @@ class ActionsViewModel @Inject constructor(
                 _voiceCaptureState.value = VoiceCaptureState.Idle
             }
         }
-        return true
     }
 
     /**
@@ -2088,7 +2089,7 @@ class ActionsViewModel @Inject constructor(
         reaskEchoPrompt = null
         // #3198: a message about suicide or self-harm is not an answer to a question, except words dictated for somebody else.
         if (HelpReply.isFor(text, answerTo = _pendingSlot.value?.request?.missingSlot?.name)) {
-            return executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
+            return executeActionInternal(text, replyMode, replayOfPlaceQuestion = false, wantsHelpReply = true)
         }
         pendingPlaceQuestion?.let { question ->
             handlePlaceReply(text, question, InputMode.Voice)
