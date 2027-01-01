@@ -43,6 +43,10 @@ class AlarmNameDeviceTest {
             "set a 6am alarm named gym for tomorrow" to "set_alarm gym 6:00",
             "I'm sick cancel my work alarm" to "cancel_alarm work null",
             "cancel my gym alarm and my work alarm" to null,
+            "cancel my usual work alarm" to "cancel_alarm usual work null",
+            "set a fresh bread alarm for 7am" to "set_alarm fresh bread 7:00",
+            "set an alarm called work for 7am and one called gym for 6pm" to null,
+            "set an alarm for 6am, I want to be woken if it snows" to null,
             "cancel my upcoming alarm" to "cancel_alarm null null",
         )
         assertEquals(expected, expected.keys.associateWith(::labelAndTime))
@@ -51,7 +55,7 @@ class AlarmNameDeviceTest {
     @Test
     fun longMessages() {
         val messages = listOf(
-            "set a " + "gym ".repeat(37) + "alarm", "set an alarm called " + "gym ".repeat(34), "alarm ".repeat(26), "set an alarm for 7 called ".repeat(6),
+            "set a " + "gym ".repeat(37) + "alarm", "set an alarm called " + "gym ".repeat(34), "alarm ".repeat(26), "set a gym alarm for 7 " + "and 7 ".repeat(23), "set an alarm for 7 called ".repeat(6),
             "cancel my " + "gym ".repeat(36) + "alarm", "turn " + "a ".repeat(70) + "alarm off", "cancel alarm for " + "a ".repeat(70),
             "set an alarm for 6 " + "my boss ".repeat(26) + "if", "a 6 i ".repeat(38) + " if x", "set ".repeat(40), "set an alarm for 7 " + "i am ".repeat(40) + " if ",
         )

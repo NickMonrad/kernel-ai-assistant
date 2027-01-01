@@ -52,7 +52,18 @@ class AlarmNameRouterTest {
             "set the school alarm for 8am on monday|set_alarm school, 8:00, monday",
             "set Mia's alarm for 6:30am|set_alarm Mia's, 6:30",
             "set another gym alarm for 7am|set_alarm gym, 7:00",
-            "set an early work alarm for 5am|set_alarm work, 5:00",
+            "set an early work alarm for 5am|set_alarm early work, 5:00",
+            "set a fresh bread alarm for 7am|set_alarm fresh bread, 7:00",
+            "set a main course alarm for 6pm|set_alarm main course, 18:00",
+            "set a new gym alarm for 7am|set_alarm gym, 7:00",
+            "set an alarm called mum and dad for 7am|set_alarm mum and dad, 7:00",
+            "set an alarm called work for 7am and set an alarm called gym for 6pm|set_alarm work, 7:00 + set_alarm gym, 18:00",
+            // One of the two would be lost.
+            "set an alarm called work for 7am and an alarm called gym for 6pm|model",
+            "set a 7am alarm called gym and an 8am alarm called work|model",
+            "set an alarm called work for 7am and one called gym for 6pm|model",
+            "set a work alarm for 7am and a gym alarm for 6pm|model",
+            "set a gym alarm for 7am and 8am|model",
             "set a wake up alarm for 7am|set_alarm wake up, 7:00",
             "set a night shift alarm for 6pm|set_alarm night shift, 18:00",
             "set a gym alarm for 7am and turn on the torch|set_alarm gym, 7:00 + toggle_flashlight_on",
@@ -78,6 +89,7 @@ class AlarmNameRouterTest {
             "set a tomorrow morning alarm for 6am|set_alarm 6:00",
             "set a weekday alarm for 7am|set_alarm 7:00",
             "set a one time alarm for 7am|set_alarm 7:00",
+            "set an every day alarm for 7am|set_alarm 7:00",
             "set my main alarm for 7am|set_alarm 7:00",
             "set a custom alarm for 7am|set_alarm 7:00",
             "set my alarm for 7am|set_alarm 7:00",
@@ -130,6 +142,10 @@ class AlarmNameRouterTest {
             "cancel the app alarm|cancel_alarm", "cancel the actual alarm|cancel_alarm", "cancel the manual alarm|cancel_alarm", "cancel my one time alarm|model",
             "turn off the vibrating alarm|cancel_alarm",
             // Not the next alarm, whichever that is.
+            "cancel my daily work alarm|cancel_alarm daily work", "cancel my weekday work alarm|cancel_alarm weekday work", "cancel my usual work alarm|cancel_alarm usual work",
+            "cancel my old work alarm|cancel_alarm old work", "cancel my main work alarm|cancel_alarm main work", "cancel my upcoming work alarm|cancel_alarm upcoming work",
+            "cancel my next work alarm|cancel_alarm next work", "cancel my other work alarm|cancel_alarm work", "cancel my monday work alarm|model",
+            "cancel my daily alarm|cancel_alarm", "I'm sick cancel my usual work alarm|cancel_alarm usual work",
             "I'm sick cancel my work alarm|cancel_alarm work",
             "I'm sick, cancel my work alarm|cancel_alarm work",
             "cancel my gym alarm because I'm sick|cancel_alarm gym",
@@ -161,6 +177,7 @@ class AlarmNameRouterTest {
             "set a gym alarm for 6 am my mate will be annoyed if I'm late|set_alarm gym, 6:00",
             "set an alarm for 6 am tomorrow because I get in trouble if I'm late|set_alarm 6:00, tomorrow",
             "wake me up at 6 I'll be in trouble if I'm late|set_alarm 6:00",
+            "set an alarm for 6am I won't wake up if it's quiet|set_alarm 6:00",
             "set an alarm for 7 I don't know what I'll do if I miss this exam|ask time_of_day set_alarm 07:00",
             "set a timer for 10 minutes the cake will burn if I forget|set_timer 600",
             "remind me to take my pills at 8 I get sick if I forget|add_reminder 08:00, tomorrow",
@@ -176,14 +193,15 @@ class AlarmNameRouterTest {
             "if it rains tomorrow set an alarm for 6",
             "set an alarm for 6am, I only need it if I'm working", "set an alarm for 6am, I want it only if it rains", "set an alarm for 6am, it should only ring if it's raining",
             "set an alarm for 6am, I don't want it if it rains", "set a timer for 10 minutes, I only need it if the oven is on", "set an alarm for 6am, it should go off if it rains",
-            "set an alarm for 6am, I won't need it if I'm sick",
+            "set an alarm for 6am, I won't need it if I'm sick", "set an alarm for 6am, I want to be woken if it snows",
+            "set an alarm for 6am, it has to wake me if it rains", "set an alarm for 6am, I won't need waking if it rains",
         ],
     )
     fun `a condition on the request is not run`(phrase: String) = assertEquals("model", outcome(phrase))
 
     @Test
     fun `days after the name are a repeat, as without a name`() {
-        for (phrase in listOf("set an alarm for 7am called gym on weekdays", "set an alarm for 7am called gym every weekday", "set a gym alarm for 7am on weekdays"))
+        for (phrase in listOf("set an alarm for 7am called gym on weekdays", "set an alarm for 7am called gym every weekday", "set a gym alarm for 7am on weekdays", "set a daily work alarm for 7am"))
             assertTrue(RepeatWords.PARAM in (router.route(phrase) as RouteResult.RegexMatch).intent.params, phrase)
     }
 }

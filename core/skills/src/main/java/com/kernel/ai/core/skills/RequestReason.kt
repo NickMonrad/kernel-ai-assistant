@@ -24,7 +24,7 @@ internal object RequestReason {
 
     /** "I only need it if I'm working", "it should ring if it rains": the reason speaks of the alarm itself, so its "if" is a condition. */
     private val ABOUT_THE_REQUEST = Regex(
-        "\\b(?:only|unless|alarms?|timers?|reminders?)\\b|" +
+        "\\b(?:only|unless|alarms?|timers?|reminders?|woken|waking|wak(?:e|es|en) (?:me|us))\\b|" +
             "\\b(?:needs?|wants?|use|set|like|cancel|skip|ignore|stop|delete|bother|play|start) (?:[a-z'\u2019]+ ){0,2}?(?:it|one|that|this)\\b|" +
             "\\bit\\b.{0,30}\\b(?:rings?|ringing|go|goes|going|sounds?|beeps?|plays?|runs?|starts?|needs?|needed|set|on)\\b",
         RegexOption.IGNORE_CASE,

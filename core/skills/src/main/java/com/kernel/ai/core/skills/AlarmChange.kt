@@ -113,7 +113,7 @@ object AlarmChange {
     )
 
     /** "Set one more alarm for 8". */
-    private val ANOTHER = setOf("a", "an", "another", "new", "other", "extra", "more", "second")
+    internal val ANOTHER = setOf("a", "an", "another", "new", "other", "extra", "more", "second")
 
     private val ASKS_ONLY_THE_TIME = setOf("change", "move", "shift", "reschedule", "adjust", "update", "edit", "delay", "postpone")
     private val SETS = setOf("make", "set", "put")

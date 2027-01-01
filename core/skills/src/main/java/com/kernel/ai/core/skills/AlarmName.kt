@@ -16,7 +16,7 @@ internal object AlarmName {
     private const val MAX_CHARS = 160
     private const val MAX_NAME_WORDS = 3
 
-    /** Words that say what kind of alarm it is, or what somebody thinks of it. Before a name they are left out ("another gym alarm"). */
+    /** Words that say what kind of alarm it is, or what somebody thinks of it. Alone they are no name; before one they can be part of it ("fresh bread"). */
     private val KIND = (
         "another new other extra more second third first next last single one early earlier late later quick short little small simple normal regular " +
             "usual same basic separate different additional spare good nice loud louder quiet soft gentle silent proper real urgent important final " +
@@ -63,16 +63,19 @@ internal object AlarmName {
     fun isName(name: String): Boolean {
         val words = name.trim().split(SPACES).filter { it.isNotEmpty() }
         if (isWakeUp(name)) return true
-        // "One time alarm".
-        if (name.trim().equals("time", ignoreCase = true)) return false
+        // "One time alarm", "every day alarm".
+        if (name.trim().lowercase() in setOf("time", "day", "every day")) return false
         return words.size in 1..MAX_NAME_WORDS && !isFiller(words.last()) &&
-            words.all { NAME_WORD.matches(it) && plain(it) !in SMALL_WORDS && plain(it) !in OTHER_THINGS && (!isFiller(it) || plain(it) in DAY_PARTS) }
+            words.all { NAME_WORD.matches(it) && plain(it) !in SMALL_WORDS && plain(it) !in OTHER_THINGS && (!isTime(it) || plain(it) in DAY_PARTS) }
     }
 
-    /** The name at the end of [words], after the words of kind and time. Null when there is none. */
+    /** [name] without its ordinary words: "work" for "usual work", "bread" for "fresh bread". */
+    fun withoutKind(name: String): String = name.split(SPACES).filterNot { plain(it) in KIND }.joinToString(" ")
+
+    /** The name at the end of [words], after a time and words such as "another" and "new". Null when there is none. */
     private fun nameIn(words: List<String>): String? =
         (0 until words.size).firstNotNullOfOrNull { skipped ->
-            words.drop(skipped).joinToString(" ").takeIf { words.take(skipped).all(::isFiller) && isName(it) }
+            words.drop(skipped).joinToString(" ").takeIf { words.take(skipped).all(::isFiller) && plain(words[skipped]) !in AlarmChange.ANOTHER && isName(it) }
         }
 
     // ---- Setting ----------------------------------------------------------------------------------------------------
@@ -109,6 +112,11 @@ internal object AlarmName {
     /** "A 6am alarm for tomorrow" is "an alarm for 6am tomorrow", which the patterns read. */
     private val TIME_BEFORE_ALARM = Regex("\\ban? (\\d{1,2}(?:[:.]\\d{2})?(?: ?[ap]\\.?m\\b\\.?)?) alarm\\b(?: for(?= (?:today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\\b))?", RegexOption.IGNORE_CASE)
 
+    private const val CLOCK = "(?:\\d{1,2}(?:[:.]\\d{2})?(?: ?[ap]\\.?m)?\\b|(?:for|at) $HOUR|$HOUR [ap]\\.?m\\b|(?:noon|midday|midnight)\\b)"
+
+    /** "… for 7am and an alarm called work for 8am", "… for 7am and one called work", "… for 7am and 8am". One route sets one alarm. */
+    private val TWO_ALARMS = Regex("\\balarm\\b.*\\band\\b.*\\b(?:alarm|one (?:called|named|for|at))\\b|\\b$CLOCK.*\\band\\b.*\\b$CLOCK", RegexOption.IGNORE_CASE)
+
     /** [rest] is the request without the name. [isPlain] when it asks for an alarm also where the router knew none. */
     private class Named(val name: String, val rest: String, val isPlain: Boolean)
 
@@ -122,7 +130,9 @@ internal object AlarmName {
         val (start, article, before) = match.destructured
         val words = before.trim().split(' ')
         val name = nameIn(words) ?: return null
-        val kept = words.dropLast(name.split(' ').size).joinToString("") { "$it " }
+        // "A daily work alarm" still says that it repeats.
+        val nameWords = name.split(' ').size
+        val kept = (words.dropLast(nameWords) + words.takeLast(nameWords).filter { plain(it) in KIND }).joinToString("") { "$it " }
         val newArticle = if (kept.isEmpty() && (article.isEmpty() || article.equals("a", ignoreCase = true))) "an" else article
         val rest = listOf(start, newArticle, "${kept}alarm").filter { it.isNotEmpty() }.joinToString(" ")
         return Named(name, text.replaceRange(match.range, rest), isPlain = start.isNotEmpty() && article.isNotEmpty() && !article.equals("the", ignoreCase = true))
@@ -138,6 +148,8 @@ internal object AlarmName {
         val text = input.trim().replace(SPACES, " ")
         val set = alarmOf(plain)
         named(text)?.takeIf { set != null || (it.isPlain && !A_LENGTH.containsMatchIn(it.rest)) }?.let { named ->
+            // The second alarm would be lost without a word.
+            if (TWO_ALARMS.containsMatchIn(text)) return RouteResult.FallThrough(input = input.trim())
             // The route knew this name already: only its capitals are kept. "Called gym on weekdays" hid the repeat from it.
             val hidRepeat = set != null && RepeatWords.PARAM !in set.params && RepeatWords.isSaid(named.rest)
             if (!hidRepeat && named.name.equals(set?.params?.get("label"), ignoreCase = true) && named.name.split(' ').none(::isTime)) return withLabel(plain, named.name)
@@ -149,7 +161,7 @@ internal object AlarmName {
         if (label != null) return if (isAllFiller(label)) withLabel(plain, null) else plain
         if (plain !is RouteResult.NeedsSlot || plain.missingSlot.name != "time") return plain
         val name = FOR_WHAT.find(text)?.groupValues?.get(1)?.removeSuffix(" please")?.trim()?.replace(ARTICLE, "")
-        return if (name != null && isName(name)) withLabel(plain, name) else plain
+        return if (name != null && isName(name) && name == withoutKind(name)) withLabel(plain, name) else plain
     }
 
     private fun isAllFiller(label: String): Boolean = label.split(SPACES).all { it.isEmpty() || isFiller(it) || plain(it) in SMALL_WORDS }
@@ -221,11 +233,14 @@ internal object AlarmName {
         val match = CANCEL_IN_TEXT.find(input.trim().replace(SPACES, " ")) ?: return routed
         val (before, after) = match.destructured
         val words = before.trim().split(' ')
-        val isOne = nameIn(words) != null
+        val name = nameIn(words)
         val isSeveral = words.any { it.equals("and", ignoreCase = true) } && nameIn(words.takeLastWhile { !it.equals("and", ignoreCase = true) }) != null
-        if (!isOne && !isSeveral) return routed
+        if (name == null && !isSeveral) return routed
         if (isSeveral || OTHER_TO_CANCEL.containsMatchIn(after)) return RouteResult.FallThrough(input = input.trim())
-        val params = ofCancel("cancel my ${before}alarm", now) ?: return routed
+        val params = ofCancel("cancel my ${before}alarm", now)
+            // A day is unknown to cancel_alarm: "my monday work alarm".
+            ?: name?.takeIf { words.dropLast(it.split(' ').size).none(::isTime) }?.let { mapOf("label" to it) }
+            ?: return RouteResult.FallThrough(input = input.trim())
         return RouteResult.RegexMatch(cancel.copy(params = params))
     }
 

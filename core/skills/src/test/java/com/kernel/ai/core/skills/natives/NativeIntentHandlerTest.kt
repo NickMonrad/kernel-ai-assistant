@@ -4460,6 +4460,22 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `issue3393 the full name comes first, then the name without its ordinary words`() {
+        val six = cancelTestAlarm("six", null, 6, 0)
+        val work = cancelTestAlarm("work", "Work", 8, 0)
+        for (label in listOf("daily work", "weekday work", "usual work", "old work", "main work", "upcoming work")) {
+            assertEquals(SkillResult.Success("Cancelled app alarm at 8:00 am: Work."), cancelAmong(six, work, params = mapOf("label" to label)), label)
+            assertTrue((cancelAmong(six, params = mapOf("label" to label)) as SkillResult.DirectReply).content.startsWith("You have no alarm called $label,"), label)
+        }
+        cancelAmong(cancelTestAlarm("bread", "Bread", 7, 0), cancelTestAlarm("fresh", "Fresh bread", 9, 0), params = mapOf("label" to "fresh bread", "time" to "09:00"))
+        assertEquals(SkillResult.Success("Cancelled app alarm at 9:00 am: Old work."), cancelAmong(work, cancelTestAlarm("old", "Old work", 9, 0), params = mapOf("label" to "old work", "time" to "09:00")))
+        coVerify(exactly = 6) { clockRepository.cancelAlarm("work") }
+        coVerify(exactly = 0) { clockRepository.cancelAlarm("six") }
+        coVerify(exactly = 0) { clockRepository.cancelAlarm("bread") }
+        coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
     fun `issue3393 the time finds the one alarm without a name`() {
         val params = mapOf("label" to "gym", "time" to "06:00")
         assertEquals(SkillResult.Success("Cancelled app alarm at 6:00 am."), cancelAmong(cancelTestAlarm("six", null, 6, 0), cancelTestAlarm("seven", null, 7, 0), params = params))

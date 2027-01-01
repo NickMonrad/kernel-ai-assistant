@@ -9,6 +9,7 @@ import com.kernel.ai.core.memory.clock.ClockAlarm
 import com.kernel.ai.core.memory.clock.ClockRepository
 import com.kernel.ai.core.memory.clock.SchedulingResult
 import com.kernel.ai.core.skills.AlarmChange
+import com.kernel.ai.core.skills.AlarmName
 import com.kernel.ai.core.skills.BARE_SPOKEN_PARAM
 import com.kernel.ai.core.skills.BARE_TIME_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
@@ -99,7 +100,8 @@ internal class AlarmMover(
             "weekday", "weekdays", "work day", "workday" -> alarms.filter { it.repeatRule == AlarmRepeatRule.SelectedWeekdays(WEEKDAYS) }
             "weekend" -> alarms.filter { it.repeatRule == AlarmRepeatRule.SelectedWeekdays(WEEKEND) }
             "daily", "everyday" -> alarms.filter { it.repeatRule == AlarmRepeatRule.Daily }
-            else -> emptyList()
+            // "My usual work alarm" is the alarm called "Work", when none has the full name.
+            else -> AlarmName.withoutKind(said).takeIf { it.isNotEmpty() && it != said }?.let { named(alarms, it) }.orEmpty()
         }
     }
 
