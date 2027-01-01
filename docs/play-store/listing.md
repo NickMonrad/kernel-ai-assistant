@@ -1,6 +1,6 @@
 # Play Store listing copy (#1262)
 
-**Status: DRAFT for owner review.** Nothing here is published or entered into Play Console. Copy only.
+**Status: live.** The app has been live on Google Play since 26 December 2026; 0.1.31 went to everyone on 30 December 2026. The short description below was entered in Play Console on 31 December 2026. This file does not say that any other field is live.
 Release: 0.1.27 (main `3539d4121`), going straight to production. Screenshots, the feature graphic and the video
 come later from a device; see [`screenshot-plan.md`](screenshot-plan.md).
 
@@ -17,7 +17,7 @@ the text in each code block, without a trailing newline. Re-check after any edit
 | Field | Chars | Limit |
 |---|---:|---:|
 | App name | 9 | 30 |
-| Short description | 42 | 80 |
+| Short description | 77 | 80 |
 | Full description | 3994 | 4000 |
 
 ## App name
@@ -30,10 +30,10 @@ Confirmed: it matches the website, the in-app name and the Play app already used
 
 ## Short description
 
-Chosen (the website headline). The owner delegated this choice and picked it; the alternatives were removed.
+Entered in Play Console on 31 December 2026. It replaces the earlier draft, "The AI assistant that stays on your phone." (the website headline, which is not the short description).
 
 ```
-The AI assistant that stays on your phone.
+An offline AI assistant with Kiwi personality. Your chats stay on your phone.
 ```
 
 ## Full description
@@ -102,7 +102,7 @@ Email jandal.ai.support@gmail.com, or use Email support in the app's About scree
 
 ## Owner decisions and open items
 
-1. **Short description.** The website headline, chosen by the owner. The alternatives were removed from the file.
+1. **Short description.** Entered in Play Console on 31 December 2026 (see the Short description section). The website headline is a different line.
 2. **Download sizes.** Worked out from `KernelModel.kt` and the setup wizard's plan (decimal GB, as Android shows
    sizes): chat model E-2B 2.58 + embeddings 0.11 + speech model (asr4all M) 0.06 + Cori voice 0.12 = 2.87 GB,
    "about 2.9 GB". Flagship tier swaps in E-4B 3.65: 3.94 GB, "about 4 GB". Low-power phones use the built-in
