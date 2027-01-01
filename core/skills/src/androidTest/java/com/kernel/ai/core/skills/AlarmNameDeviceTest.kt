@@ -48,6 +48,8 @@ class AlarmNameDeviceTest {
             "set an alarm for 6am, I only need it if I'm working" to null,
             "set an alarm for 6am, it should only ring if it's raining" to null,
             "set a 6am alarm named gym for tomorrow" to "set_alarm gym 6:00",
+            "set a 6am alarm for tomorrow to go to the gym" to "set_alarm go to the gym 6:00",
+            "set a 5pm alarm for tomorrow\u2019s meeting" to "set_alarm meeting 17:00",
             "I'm sick cancel my work alarm" to "cancel_alarm work null",
             "cancel my gym alarm and my work alarm" to null,
             "cancel my usual work alarm" to "cancel_alarm usual work null",
