@@ -26,6 +26,7 @@ class PronunciationLexiconAndroidTest {
         PronunciationLexicon.install(shipped())
         assertEquals("Kee-ora", android("Kia ora"))
         assertEquals("Kee-ora", android("KIA ORA"))
+        assertEquals("Kee-ora", android("Kiaora"))
         assertEquals("Maw-reh-nah", android("Mōrena"))
         assertEquals("Maw-reh-nah", android("morena"))
         assertEquals("Toe-paw", android("Taupo"))

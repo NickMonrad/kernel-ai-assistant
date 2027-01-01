@@ -9,7 +9,8 @@ import java.text.Normalizer
 import java.util.regex.Pattern
 
 /**
- * Whole-word respellings applied to text before the Piper, Inflect and Kokoro voices speak it (#1852, #2685).
+ * Whole-word respellings applied to text before the Piper, Inflect and Kokoro voices speak it (#1852, #2685), and to the
+ * text the built-in Android TTS voice speaks (#2274, `"android"` entries only).
  *
  * Data: `core/voice/src/lexicon/assets/pronunciation_lexicon.json`. Format and how to add entries:
  * `docs/pronunciation-lexicon.md`.
@@ -196,6 +197,9 @@ internal object PronunciationLexicon {
         }
         return tokens.joinToString(" ")
     }
+
+    /** True once [ensureLoaded] has run (or a test has installed entries). */
+    fun isLoaded(): Boolean = loaded
 
     /** Loads the bundled asset once. A missing or malformed file leaves the lexicon empty. */
     fun ensureLoaded(context: Context) {
