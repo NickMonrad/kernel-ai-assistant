@@ -73,6 +73,57 @@ class KernelAIToolSetClockRequestTest {
         assertNull(toolSet.heldClockCall())
     }
 
+    // #3157
+    @Test
+    fun `cancel all runs only for a plain request, and then nothing is cancelled one by one without a name`() = runTest {
+        toolSet.resetTurnState(userMessage = "cancel all the alarms I don't use")
+        toolSet.beginLocalDiagnosticCapture()
+        val result = toolSet.runIntent("cancel_alarm", """{"all":true}""")
+        assertTrue(result.getValue("error").startsWith("Nothing was cancelled"), result.toString())
+        toolSet.runIntent("cancel_alarm", "{}")
+        toolSet.runIntent("cancel_timer", """{"count":2}""")
+        toolSet.runIntent("cancel_timer_named", "{}")
+        assertEquals(emptyList<SkillCall>(), calls)
+        assertTrue(toolSet.finishLocalDiagnosticCapture().calls.all { it.resultType == "Stopped" && it.succeeded == false })
+        assertFalse(toolSet.actionRanInTurn())
+        assertEquals("I haven't cancelled any alarms. To cancel every alarm, say \"cancel all my alarms\".", toolSet.clockQuestion())
+        assertEquals("Enjoy your run.", toolSet.withoutRefusedCancel("I've cancelled your alarms. Enjoy your run.\n\nNothing went.", otherDenial = "Nothing went."))
+
+        toolSet.runIntent("cancel_alarm", """{"label":"work"}""")
+        assertEquals("work", calls.single().arguments["label"])
+        assertTrue(toolSet.clockQuestion().startsWith("I didn't cancel all your alarms."), toolSet.clockQuestion())
+        calls.clear()
+
+        toolSet.resetTurnState(userMessage = "I need you to cancel all my alarms")
+        toolSet.runIntent("cancel_alarm", """{"all":"true"}""")
+        toolSet.resetTurnState(userMessage = "all of them", previousAssistantReply = "Which alarm should I cancel?")
+        toolSet.runIntent("cancel_alarm", """{"all":"true"}""")
+        toolSet.resetTurnState(userMessage = "cancel my alarm")
+        toolSet.runIntent("cancel_alarm", "{}")
+        assertEquals(3, calls.size, "a new turn starts clean")
+        assertFalse(toolSet.clockStoppedInTurn())
+    }
+
+    // #3157
+    @Test
+    fun `a cancel of one is refused when the user limited all, and without a name when the user asked for all`() = runTest {
+        for (message in listOf("cancel all my alarms except the gym one", "Cancel all my alarms. Keep the gym one.")) {
+            for (args in listOf("{}", """{"label":"gym"}""", """{"time":"07:00"}""")) {
+                toolSet.resetTurnState(userMessage = message)
+                toolSet.runIntent("cancel_alarm", args)
+                assertTrue(toolSet.clockQuestion().startsWith("I haven't cancelled any alarms."), "$message $args")
+            }
+        }
+        toolSet.resetTurnState(userMessage = "cancel all my work alarms")
+        toolSet.runIntent("cancel_alarm", "{}")
+        assertEquals(emptyList<SkillCall>(), calls)
+
+        toolSet.runIntent("cancel_alarm", """{"label":"work"}""")
+        toolSet.resetTurnState(userMessage = "cancel the gym alarm but keep the 7am one")
+        toolSet.runIntent("cancel_alarm", """{"label":"gym"}""")
+        assertEquals(listOf("work", "gym"), calls.map { it.arguments["label"] })
+    }
+
     @Test
     fun `a second held call is named, and the same call twice is not`() = runTest {
         toolSet.resetTurnState(userMessage = visit)

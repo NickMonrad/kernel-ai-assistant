@@ -12,7 +12,7 @@ import java.util.regex.Pattern
  * device.
  *
  * This is NOT a full ICU regex compile: ICU4J (79.1) ships no regex engine. It checks what can be checked on the JVM:
- * 1. every `Regex("...")` literal in [RouterFrames], [RouterLeads] and [QuickIntentRouter] (source), and every
+ * 1. every `Regex("...")` literal in [RouterFrames], [RouterLeads], [QuickIntentRouter] and [PlainAllCancel] (source), and every
  *    Regex-typed field of those classes (reflection), compiles with the JVM engine;
  * 2. no pattern has a `(?U` inline flag, nor an inline group whose flags include U (Unicode character class);
  * 3. no reflected Regex has UNICODE_CHARACTER_CLASS or CANON_EQ set (the flags behind the #1968 crash class);
@@ -23,7 +23,9 @@ import java.util.regex.Pattern
 class RouterRegexAndroidSafetyTest {
 
     private val sourceDir = File("src/main/java/com/kernel/ai/core/skills")
-    private val files = listOf("RouterFrames.kt", "RouterLeads.kt", "QuickIntentRouter.kt", "RouterClauses.kt", "RequestedDay.kt")
+    private val files = listOf(
+        "RouterFrames.kt", "RouterLeads.kt", "QuickIntentRouter.kt", "RouterClauses.kt", "RequestedDay.kt", "PlainAllCancel.kt",
+    )
 
     // Group 1 is the opening quote(s), or empty when the argument is not a string literal.
     private val regexCall = Regex("""Regex\(\s*""")
@@ -127,7 +129,8 @@ class RouterRegexAndroidSafetyTest {
     private fun fromReflection(): List<Checked> =
         regexFields(RouterFrames, RouterFrames::class.java) +
             regexFields(RouterLeads, RouterLeads::class.java) +
-            regexFields(QuickIntentRouter(), QuickIntentRouter::class.java)
+            regexFields(QuickIntentRouter(), QuickIntentRouter::class.java) +
+            regexFields(PlainAllCancel, PlainAllCancel::class.java)
 
     /** The problems with one pattern: a compile failure, a U flag, or a property neither engine knows. */
     private fun problems(where: String, pattern: String, flags: Int?): List<String> {

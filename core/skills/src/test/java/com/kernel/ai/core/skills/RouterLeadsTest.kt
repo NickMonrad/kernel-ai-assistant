@@ -14,6 +14,10 @@ class RouterLeadsTest {
     @CsvSource(delimiter = '|', value = [
         "kia ora Jandal, remind me to cancel the alarm | remind me to cancel the alarm",
         "Kia ora, Jandal, set a timer for 4 minutes | set a timer for 4 minutes",
+        "Good morning, remind me to call Mum on 1 March 2027 at 9am | remind me to call Mum on 1 March 2027 at 9am",
+        "Good morning Jandal, remind me to call Mum | remind me to call Mum",
+        "Good afternoon, set a timer for 5 minutes | set a timer for 5 minutes",
+        "Good evening, remind me to take bins out | remind me to take bins out",
         "morena Jandal set a timer for 4 minutes | set a timer for 4 minutes",
         "hi Jandal turn on the lamp | turn on the lamp",
         "gidday, set an alarm for 6 | set an alarm for 6",
@@ -51,6 +55,7 @@ class RouterLeadsTest {
     @Test
     fun `a greeting or filler on its own is not stripped to nothing`() {
         assertEquals("hi", RouterLeads.strip("hi").text)
+        assertEquals("Good morning", RouterLeads.strip("Good morning").text)
         assertEquals("ok", RouterLeads.strip("ok").text)
         assertEquals("Jandal", RouterLeads.strip("kia ora Jandal").text)
     }
