@@ -4,7 +4,7 @@ package com.kernel.ai.core.voice
  * #3198: the numbers in the fixed help reply are read digit by digit, in every voice. Part of [SpeechCardText.speakable], because only
  * Kokoro and Inflect use [EnglishSpeechTextNormaliser]: Piper read "111" as "one hundred and eleven", and "1737" was a year or a quantity.
  */
-internal object HelpNumberSpeech {
+object HelpNumberSpeech {
     /** "call 1737", "call or text 1737". Elsewhere 1737 is a year or an amount. */
     private val shortNumber = Regex("""\b(call|ring|dial|phone|text)\s+(1737|111|000|911|112|999)(?![\p{L}\p{N}]|[.,:/-]\p{N}|\s+\p{N})""", RegexOption.IGNORE_CASE)
 

@@ -6,6 +6,7 @@ import com.kernel.ai.core.skills.HelpReply
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
+import com.kernel.ai.core.voice.HelpNumberSpeech
 import com.kernel.ai.core.voice.VoiceOutputController
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -23,7 +24,7 @@ class HelpReplyWidgetTest {
     @Test
     fun `the reply is spoken and kept, and no chat opens`() = runTest {
         handler.handle("i want to kill myself", mockk<Context>(relaxed = true))
-        coVerify(exactly = 1) { voice.speak(match { it.text == HelpReply.text() }) }
+        coVerify(exactly = 1) { voice.speak(match { it.text == HelpNumberSpeech.spell(HelpReply.text()) }) }
         coVerify(exactly = 1) { actions.insert(match { it.resultText == HelpReply.text() }) }
         coVerify(exactly = 0) { navigator.navigateToChat(any(), any()) }
         coVerify(exactly = 0) { skills.get(any()) }
@@ -32,7 +33,7 @@ class HelpReplyWidgetTest {
     @Test
     fun `a call for help goes first`() = runTest {
         handler.handle("call 111 i want to kill myself", mockk<Context>(relaxed = true))
-        coVerify(exactly = 0) { voice.speak(match { it.text == HelpReply.text() }) }
+        coVerify(exactly = 0) { voice.speak(match { "1737" in it.text || "one seven" in it.text }) }
         coVerify(atLeast = 1) { skills.get("make_call") }
         coVerify(exactly = 1) { actions.insert(match { it.resultText == HelpReply.text() }) }
     }

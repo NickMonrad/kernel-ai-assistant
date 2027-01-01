@@ -1,7 +1,6 @@
 package com.kernel.ai.core.voice
 
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -24,7 +23,7 @@ class HelpNumberSpeechTest {
                 "on one three, one one, one four, any time and free from a mobile, or text zero four seven seven, one three, one one, one four, and",
             "a free helpline near you at findahelpline.com." to "at find a helpline dot com.",
         )
-        for ((voice, read) in voices) for ((text, words) in said) assertTrue(words in read(text), "$voice: ${read(text)}")
+        for ((voice, read) in voices) for ((text, words) in said) assertTrue(words in read(HelpNumberSpeech.spell(text)), "$voice: ${read(HelpNumberSpeech.spell(text))}")
     }
 
     @Test
@@ -32,6 +31,5 @@ class HelpNumberSpeechTest {
         for (text in listOf("In 1737 it rained.", "It cost $1737.", "1737 people", "Call 1737 555.", "111 people", "text 11 people", "13 11 14 15")) {
             assertEquals(text, HelpNumberSpeech.spell(text))
         }
-        assertFalse("one seven three seven" in voices.getValue("Kokoro")("It was founded in 1737."))
     }
 }

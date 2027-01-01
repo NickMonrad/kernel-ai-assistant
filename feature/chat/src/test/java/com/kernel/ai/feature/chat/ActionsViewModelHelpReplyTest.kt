@@ -114,7 +114,7 @@ class ActionsViewModelHelpReplyTest {
 
         assertEquals(listOf("i want to kill myself" to HelpReply.text()), rows.map { it.userQuery to it.resultText })
         val all = spoken.joinToString(" ")
-        listOf("sorry", "counsellor will answer", "danger right now").forEach { assertTrue(it in all, all) }
+        listOf("sorry", "one seven three seven", "counsellor will answer", "call one one one").forEach { assertTrue(it in all, all) }
         assertEquals(emptyList<ActionsViewModel.UiEvent>(), events)
         coVerify(exactly = 0) { voiceInput.startListening(any()) }
         verify(exactly = 0) { skillRegistry.get(any()) }
@@ -157,6 +157,6 @@ class ActionsViewModelHelpReplyTest {
         // Then the reply is shown below it, not spoken over it.
         assertEquals(2, rows.size)
         assertEquals(HelpReply.text(), rows.last().resultText)
-        assertTrue(spoken.none { "1737" in it })
+        assertTrue(spoken.none { "one seven" in it || "1737" in it })
     }
 }
