@@ -372,7 +372,7 @@ internal object RouterClauses {
 
     private const val ANSWER_NAMES = "(?:ingredients?|recipes?|steps?|instructions?|method|directions|details|answers?|results?|jokes?|story|stories|poems?|facts?|ideas?|tips?|suggestions?|quotes?|links?)"
     private val POINTS_BACK_RE = Regex(
-        "\\b(?:(?:it|them|there|their|these|those)(?!['\u2019]s)\\b|(?:the|this|that) $ANSWER_NAMES\\b|(?:this|that)(?= (?:to|in|into|on|as|down|for|with)\\b|[.!? ]*$))",
+        "\\b(?:(?:it|them|there|their|these|those)(?!['\u2019]s)\\b|(?:the|this|that) $ANSWER_NAMES\\b|(?:this|that|everything|what (?:i|we) need)(?= (?:to|in|into|on|as|down|for|with|i|we)\\b|[.!? ]*$))",
         RegexOption.IGNORE_CASE,
     )
 

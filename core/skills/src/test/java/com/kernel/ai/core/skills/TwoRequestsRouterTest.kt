@@ -139,6 +139,8 @@ class TwoRequestsRouterTest {
             "Find me a curry recipe and add the ingredients to my shopping list",
             "find me a recipe for scones and make a note of it",
             "show me a recipe and email it to mum",
+            "Show me a cake recipe and add everything to my shopping list",
+            "show me a cake recipe and add what I need to my shopping list",
             "tell me a joke and text it to sam",
             "give me some ideas for dinner and add them to my notes",
             "find me a pancake recipe and add the steps to a note",
@@ -148,6 +150,17 @@ class TwoRequestsRouterTest {
     fun `a command on the answer never runs before the answer`(phrase: String) = clocks.forEach { now ->
         val route = QuickIntentRouter(intentContractRegistry = IntentContractRegistry(), clock = { now }).route(phrase)
         assertTrue(route is RouteResult.FallThrough, "$phrase: $route")
+    }
+
+    /** "Everything" is the answer only where nothing follows it. */
+    @Test
+    fun `everything bagels are no answer`() {
+        assertEquals(
+            listOf(false, true, true),
+            listOf("add everything bagels to my list", "add everything to my list", "add what we need to my list").map(RouterClauses::pointsBack),
+        )
+        check("what's the capital of france and add everything bagels to my shopping list", "model: what's the capital of france and add everything bagels to my shopping list")
+        check("show me a cake recipe and add everything bagels to my shopping list", "add_to_list everything bagels + model: show me a cake recipe")
     }
 
     @ParameterizedTest
