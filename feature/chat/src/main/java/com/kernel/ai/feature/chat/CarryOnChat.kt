@@ -4,7 +4,10 @@ import android.util.Log
 import com.kernel.ai.core.memory.prefs.LastExchange
 import com.kernel.ai.core.memory.prefs.LastExchangeStore
 import com.kernel.ai.core.memory.repository.ConversationRepository
+import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
+import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.intent.LockedActionGate
+import com.kernel.ai.core.skills.intent.LockedActionPolicy
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -14,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 class CarryOnChat @Inject constructor(
     val exchanges: LastExchangeStore,
     private val conversations: ConversationRepository,
+    private val mealPlans: MealPlanSessionRepository,
 ) {
     sealed interface Choice {
         /** The words go on in this chat. */
@@ -33,6 +37,7 @@ class CarryOnChat @Inject constructor(
             isLocked = LockedActionGate.isLockedNow(),
             personalAllowed = LockedActionGate.personalReadsAllowed(),
             exists = ::exists,
+            hasOpenMealPlan = mealPlans::hasActiveSessionForConversation,
         )
     } ?: Choice.New
 
@@ -40,7 +45,8 @@ class CarryOnChat @Inject constructor(
     suspend fun mayOpen(chatId: String): Boolean = orNull {
         // The record is read first: after a restart of the process nothing else has loaded it.
         exchanges.last()
-        exists(chatId) && (LockedActionGate.personalReadsAllowed() || exchanges.isAllLocked(chatId))
+        exists(chatId) && !mealPlans.hasActiveSessionForConversation(chatId) &&
+            (LockedActionGate.personalReadsAllowed() || exchanges.isAllLocked(chatId))
     } ?: false
 
     private suspend fun exists(chatId: String): Boolean = conversations.getConversation(chatId)?.let { it.archivedAt == null } ?: false
@@ -58,6 +64,7 @@ class CarryOnChat @Inject constructor(
 /**
  * The rule of [CarryOnChat]. Unlocked: the chat on the screen, at any age, or the last chat while it is recent. Locked: the
  * last chat while it is recent, when this phone may say personal things aloud, or when all of that chat was said locked.
+ * A chat with an unfinished meal plan never goes on: the planner takes every message there as an answer to it.
  */
 internal suspend fun chatForSpokenWords(
     onScreen: String?,
@@ -66,8 +73,23 @@ internal suspend fun chatForSpokenWords(
     isLocked: Boolean,
     personalAllowed: Boolean,
     exists: suspend (String) -> Boolean,
+    hasOpenMealPlan: suspend (String) -> Boolean,
 ): CarryOnChat.Choice {
-    if (onScreen != null && !isLocked && exists(onScreen)) return CarryOnChat.Choice.Same(onScreen)
-    if (last == null || !isRecent || !exists(last.chatId)) return CarryOnChat.Choice.New
+    if (onScreen != null && !isLocked && exists(onScreen)) {
+        return if (hasOpenMealPlan(onScreen)) CarryOnChat.Choice.New else CarryOnChat.Choice.Same(onScreen)
+    }
+    if (last == null || !isRecent || !exists(last.chatId) || hasOpenMealPlan(last.chatId)) return CarryOnChat.Choice.New
     return if (personalAllowed || last.allLocked) CarryOnChat.Choice.Same(last.chatId) else CarryOnChat.Choice.NewWhileLocked
+}
+
+private val PUNCTUATION = Regex("[^\\p{L}\\p{N}' ]")
+
+/** True for a yes, false for a no, null for words that are more than that ("Yes, and add milk"). */
+internal fun bareYesNo(text: String): Boolean? {
+    val words = text.replace('\u2019', '\'').replace(PUNCTUATION, " ").trim().replace(Regex(" +"), " ").lowercase()
+    return when {
+        words in QuickIntentRouter.NEGATIONS || LockedActionPolicy.isNo(words) -> false
+        words in QuickIntentRouter.AFFIRMATIONS || LockedActionPolicy.isYes(words) -> true
+        else -> null
+    }
 }

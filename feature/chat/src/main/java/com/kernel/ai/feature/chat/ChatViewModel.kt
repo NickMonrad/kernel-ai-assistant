@@ -4735,6 +4735,8 @@ class ChatViewModel @Inject constructor(
         if (carryOn) {
             carriedYesNo = conversationId?.let { exchanges?.hasOpenYesNo(it) } == true
             forgetMemoryPending?.clear()
+            // An old chat that is still on the screen: new words are not the answer to its question for a detail.
+            conversationId?.let { if (exchanges?.isRecent(it) != true) slotFillerManager.dropPending(it) }
         }
         replaceInputText(normalized)
         pendingQuickActionHoldSeq = quickActionHoldSeq
@@ -8879,9 +8881,9 @@ class ChatViewModel @Inject constructor(
         // #2837: a yes or no after the hold was cancelled or lapsed (in any way) is answered here, never by the model.
         // Any other message ends that window, so a later yes reaches the model as an ordinary message.
         // #3389: the same for the question of an action that closed with its screen, before the words that go on in the chat.
-        val lapsedYesNo = carriedYesNo && (answer || QuickIntentRouter.isAffirmation(text))
+        val lapsedAnswer = if (carriedYesNo) bareYesNo(text) else null
         carriedYesNo = false
-        val closed = question == null && !held && ((answer && LockedActionGate.closedHoldIdIn(convId) != 0) || lapsedYesNo)
+        val closed = question == null && !held && ((answer && LockedActionGate.closedHoldIdIn(convId) != 0) || lapsedAnswer != null)
         if (question == null && !held && !closed) {
             LockedActionGate.clearClosedHold(convId)
             return false
@@ -8911,7 +8913,7 @@ class ChatViewModel @Inject constructor(
             held -> answerHeldLockedAction(convId, text)
             else -> appendAssistantMessage(
                 convId,
-                if (LockedActionPolicy.isNo(text)) LockedActionReplies.CANCELLED else LockedActionReplies.LAPSED,
+                if (LockedActionPolicy.isNo(text) || lapsedAnswer == false) LockedActionReplies.CANCELLED else LockedActionReplies.LAPSED,
                 shouldIndex = false,
             )
         }

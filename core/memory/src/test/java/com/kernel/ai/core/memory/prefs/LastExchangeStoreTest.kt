@@ -42,6 +42,9 @@ class LastExchangeStoreTest {
             if (failWrite) throw IOException("disk full")
             saved = exchange
         }
+        override suspend fun delete() {
+            saved = null
+        }
     }
 
     private val file = FakeFile()
@@ -203,6 +206,23 @@ class LastExchangeStoreTest {
     }
 
     @Test
+    fun `a failed write never leaves the old safe mark on disk`() = runTest {
+        val store = store()
+        store.exchange("a", personal = false)
+        testScheduler.runCurrent()
+        assertEquals(true, file.saved?.allLocked)
+
+        file.failWrite = true
+        store.turnStarted("a", isNewChat = false, personalAllowed = true)
+        assertNull(file.saved, "the turn goes on only after the old record is gone")
+        assertFalse(store().isAllLocked("a"))
+        file.failWrite = false
+        store.replySaved("a", personalAllowed = true)
+        testScheduler.runCurrent()
+        assertEquals(false, file.saved?.allLocked)
+    }
+
+    @Test
     fun `an open yes or no is kept until the next turn`() = runTest {
         val store = store()
         val number = store.turnStarted("a", isNewChat = true, personalAllowed = true)
@@ -265,6 +285,10 @@ class LastExchangeStoreTest {
             store.turnEnded("a", number, openYesNo = true, stillSpeaking = false)
             val expected = LastExchange("a", now, 7, allLocked = true, openYesNo = true)
             withTimeout(5_000) { while (LastExchangeStore(context).last() != expected) delay(10) }
+            val onDisk = File(dir, "datastore/last_exchange.preferences_pb")
+            assertTrue(onDisk.exists())
+            PreferencesExchangeFile(context).delete()
+            assertFalse(onDisk.exists())
         } finally {
             unmockkStatic(SystemClock::class, Settings.Global::class)
         }

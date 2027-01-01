@@ -12,7 +12,9 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -25,8 +27,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 private const val TAG = "LastExchangeStore"
+private const val FILE_NAME = "last_exchange"
 private val Context.lastExchangeDataStore by preferencesDataStore(
-    name = "last_exchange",
+    name = FILE_NAME,
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
@@ -49,6 +52,9 @@ data class LastExchange(
 interface LastExchangeFile {
     suspend fun read(): LastExchange?
     suspend fun write(exchange: LastExchange)
+
+    /** Removes the record. Needs no free space, so it works when [write] fails on a full disk. */
+    suspend fun delete()
 }
 
 /**
@@ -96,6 +102,9 @@ class LastExchangeStore(
         val stillRunning = synchronized(lock) { running && current?.chatId == exchange.chatId }
         return age in 0..(if (stillRunning) LONGEST_ANSWER_MS else CARRY_ON_MS)
     }
+
+    /** Whether [chatId] is the last chat, and its exchange is recent. */
+    fun isRecent(chatId: String): Boolean = synchronized(lock) { current?.takeIf { it.chatId == chatId } }?.let(::isRecent) == true
 
     /** True when all of [chatId] was said on a locked phone. Any chat but the last one counts as not. */
     fun isAllLocked(chatId: String): Boolean = synchronized(lock) { current?.let { it.chatId == chatId && it.allLocked } == true }
@@ -177,7 +186,17 @@ class LastExchangeStore(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Could not save the last exchange: ${e.javaClass.simpleName}")
+            deleteOld()
         }
+    }
+
+    /** The record on disk is older than the chat and can still say that all of it was said locked. No record is a new chat. */
+    private suspend fun deleteOld() = try {
+        file.delete()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Could not delete the last exchange: ${e.javaClass.simpleName}")
     }
 
     private suspend fun load() {
@@ -210,7 +229,7 @@ class LastExchangeStore(
     }
 }
 
-private class PreferencesExchangeFile(private val context: Context) : LastExchangeFile {
+internal class PreferencesExchangeFile(private val context: Context) : LastExchangeFile {
     private val chatId = stringPreferencesKey("chat_id")
     private val endedAt = longPreferencesKey("ended_at")
     private val bootCount = intPreferencesKey("boot_count")
@@ -226,6 +245,12 @@ private class PreferencesExchangeFile(private val context: Context) : LastExchan
             allLocked = prefs[allLocked] ?: false,
             openYesNo = prefs[openYesNo] ?: false,
         )
+    }
+
+    /** The file itself is removed: an edit of the store would have to write. The store writes the whole record the next time. */
+    override suspend fun delete() {
+        val file = context.preferencesDataStoreFile(FILE_NAME)
+        if (!file.delete() && file.exists()) throw IOException("not deleted")
     }
 
     override suspend fun write(exchange: LastExchange) {

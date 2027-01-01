@@ -37,7 +37,7 @@ class ChatViewModelCarryOnTest : ChatViewModelTestFixture() {
     private val clock = TestClock()
     private val file = MemoryExchangeFile()
     private val exchanges = exchangeStore(CoroutineScope(dispatcher), clock, file)
-    override val carryOnChat = CarryOnChat(exchanges, conversationRepository)
+    override val carryOnChat = CarryOnChat(exchanges, conversationRepository, mealPlanSessionRepository)
 
     private var lockedNow = false
     private var optInNow = false
@@ -264,6 +264,39 @@ class ChatViewModelCarryOnTest : ChatViewModelTestFixture() {
         advanceUntilIdle()
         assertFalse(replies.contains(LockedActionReplies.LAPSED))
         assertFalse(exchanges.hasOpenYesNo(CHAT))
+    }
+
+    @Test
+    fun `a bare yes or no counts with punctuation and in all the router's words`() = runTest(dispatcher) {
+        val yes = listOf("Yes, please.", "okay.", "Sure!", "Go ahead.", "confirm")
+        val no = listOf("nah", "No, thanks.", "Yeah, nah.", "don’t")
+        for (words in yes + no) {
+            lastExchange(openYesNo = true)
+            open(words)
+        }
+        assertEquals(yes.map { LockedActionReplies.LAPSED } + no.map { LockedActionReplies.CANCELLED }, replies)
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test
+    fun `a yes with more words is not a bare yes`() = runTest(dispatcher) {
+        for (words in listOf("Yes, and add milk", "no, make it Tuesday")) {
+            lastExchange(openYesNo = true)
+            open(words)
+        }
+        assertEquals(2, asked.size)
+    }
+
+    @Test
+    fun `an open question for a detail ends when the chat on the screen is old`() = runTest(dispatcher) {
+        lastExchange()
+        clock.nowMs += 2 * 60_000
+        open("call mum")
+        io.mockk.verify(exactly = 0) { slotFillerManager.dropPending(CHAT) }
+
+        clock.nowMs += 4 * 60_000
+        open("how do I poach an egg")
+        io.mockk.verify(exactly = 1) { slotFillerManager.dropPending(CHAT) }
     }
 
     @Test

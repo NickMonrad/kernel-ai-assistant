@@ -6,6 +6,7 @@ import com.kernel.ai.core.memory.prefs.LastExchange
 import com.kernel.ai.core.memory.prefs.LastExchangeFile
 import com.kernel.ai.core.memory.prefs.LastExchangeStore
 import com.kernel.ai.core.memory.repository.ConversationRepository
+import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.feature.chat.CarryOnChat.Choice
 import io.mockk.coEvery
@@ -29,6 +30,9 @@ internal class MemoryExchangeFile(var saved: LastExchange? = null) : LastExchang
     override suspend fun write(exchange: LastExchange) {
         saved = exchange
     }
+    override suspend fun delete() {
+        saved = null
+    }
 }
 
 internal class TestClock(var nowMs: Long = 10_000_000L)
@@ -43,6 +47,7 @@ internal fun exchangeStore(
 class CarryOnChatTest {
 
     private val conversations: ConversationRepository = mockk()
+    private val mealPlans: MealPlanSessionRepository = mockk()
     private val clock = TestClock()
     private var locked = false
     private var optIn = false
@@ -53,6 +58,7 @@ class CarryOnChatTest {
         every { Log.w(any<String>(), any<String>()) } returns 0
         LockedActionGate.install(locked = { locked }, optIn = { optIn })
         coEvery { conversations.getConversation(any()) } answers { chat(firstArg()) }
+        coEvery { mealPlans.hasActiveSessionForConversation(any()) } returns false
     }
 
     @AfterEach
@@ -70,7 +76,7 @@ class CarryOnChatTest {
         val turn = store.turnStarted("a", isNewChat = true, personalAllowed = personal)
         store.turnEnded("a", turn, openYesNo = false, stillSpeaking = false)
         clock.nowMs += agoMs
-        return CarryOnChat(store, conversations)
+        return CarryOnChat(store, conversations, mealPlans)
     }
 
     @Test
@@ -121,7 +127,23 @@ class CarryOnChatTest {
         coEvery { conversations.getConversation("a") } returns chat("a", archivedAt = 5L)
         assertEquals(Choice.New, carryOn.forSpokenWords("a"))
         assertFalse(carryOn.mayOpen("a"))
-        assertEquals(Choice.New, CarryOnChat(exchangeStore(backgroundScope, clock), conversations).forSpokenWords(null))
+        assertEquals(Choice.New, CarryOnChat(exchangeStore(backgroundScope, clock), conversations, mealPlans).forSpokenWords(null))
+    }
+
+    @Test
+    fun `a chat on the screen with an unfinished meal plan is left, and words go to a new chat`() = runTest {
+        coEvery { mealPlans.hasActiveSessionForConversation("plan") } returns true
+        assertEquals(Choice.New, after().forSpokenWords("plan"), "also when another chat is recent")
+    }
+
+    @Test
+    fun `a last chat with an unfinished meal plan is a new chat, locked or not`() = runTest {
+        val carryOn = after()
+        coEvery { mealPlans.hasActiveSessionForConversation("a") } returns true
+        assertEquals(Choice.New, carryOn.forSpokenWords(null))
+        assertFalse(carryOn.mayOpen("a"))
+        locked = true
+        assertEquals(Choice.New, carryOn.forSpokenWords(null), "the lock is not the reason, so nothing is said")
     }
 
     @Test
