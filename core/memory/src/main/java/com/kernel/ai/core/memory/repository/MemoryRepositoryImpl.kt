@@ -816,27 +816,6 @@ class MemoryRepositoryImpl @Inject constructor(
         Log.i(TAG, "Stored ${rows.size} kiwi seed rows, $vectorized with vectors")
     }
 
-    override suspend fun resetKiwiVecTable() {
-        if (!indexMigration.ensureCurrent()) {
-            kiwiMemoryDao.markAllUnvectorized()
-            return
-        }
-        kiwiVecMutex.withLock {
-            val dim = kiwiVecDimensions.get().takeIf { it > 0 } ?: coreVecDimensions.get()
-            vectorStore.dropTable(KIWI_VEC_TABLE)
-            if (dim > 0) {
-                vectorStore.createTable(KIWI_VEC_TABLE, dim)
-                kiwiVecDimensions.set(dim)
-                Log.i(TAG, "Reset kiwi vec table dim=$dim — all ghost entries purged")
-            } else {
-                Log.i(TAG, "Reset kiwi vec table — will recreate lazily (dim not yet known)")
-            }
-            kiwiVecTableCreated.set(dim > 0)
-        }
-        kiwiMemoryDao.markAllUnvectorized()
-    }
-
-
     override fun observeAllKiwiMemories(): Flow<List<KiwiMemoryEntity>> = kiwiMemoryDao.observeAll()
 
     override suspend fun getAllKiwiMemories(): List<KiwiMemoryEntity> = kiwiMemoryDao.getAll()

@@ -116,7 +116,6 @@ class NzTruthSeedingServiceTest {
 
         coVerify(exactly = 0) { repository.insertKiwiRowsWithVectors(any()) }
         coVerify(exactly = 0) { repository.deleteAllKiwiMemoriesBySource(any()) }
-        coVerify(exactly = 0) { repository.resetKiwiVecTable() }
         verify(exactly = 0) { persona.markTruthsSeeded() }
     }
 
@@ -132,7 +131,6 @@ class NzTruthSeedingServiceTest {
         coVerify(exactly = 0) { engine.embedDocument(any()) }
         coVerify(exactly = 0) { repository.insertKiwiRowsWithVectors(any()) }
         coVerify(exactly = 0) { repository.deleteAllKiwiMemoriesBySource(any()) }
-        coVerify(exactly = 0) { repository.resetKiwiVecTable() }
         verify(exactly = 0) { persona.markTruthsSeeded() }
     }
 
@@ -146,13 +144,6 @@ class NzTruthSeedingServiceTest {
         verify { persona.resetTruthsSeeded() }
         coVerify(exactly = 1) { repository.insertKiwiRowsWithVectors(any()) }
         verify { persona.markTruthsSeeded() }
-    }
-
-    @Test
-    fun `seeding never drops the kiwi vec table`() = runBlocking {
-        service(shippedFor(facts[0] to 1, facts[1] to 2)).doSeedIfNeeded()
-
-        coVerify(exactly = 0) { repository.resetKiwiVecTable() }
     }
 
     @Test

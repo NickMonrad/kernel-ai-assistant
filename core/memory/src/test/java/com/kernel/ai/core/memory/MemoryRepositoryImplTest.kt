@@ -831,8 +831,11 @@ class MemoryRepositoryImplTest {
 
         repository.insertKiwiRowsWithVectors(seedRows())
 
-        coVerify(exactly = 1) { kiwiMemoryDao.markVectorized(1L) }
-        coVerify(exactly = 1) { kiwiMemoryDao.markVectorized(2L) }
-        verify(exactly = 2) { vectorStore.upsert("kiwi_memories_vec", any(), any()) }
+        coVerifyOrder {
+            vectorStore.upsert("kiwi_memories_vec", 1L, any())
+            kiwiMemoryDao.markVectorized(1L)
+            vectorStore.upsert("kiwi_memories_vec", 2L, any())
+            kiwiMemoryDao.markVectorized(2L)
+        }
     }
 }

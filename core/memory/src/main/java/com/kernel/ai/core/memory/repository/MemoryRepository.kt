@@ -91,11 +91,6 @@ interface MemoryRepository {
     suspend fun insertKiwiRowsWithVectors(rows: List<Pair<KiwiMemoryEntity, FloatArray>>)
     /** Delete all kiwi memories from a given source (e.g. "jandal_persona") for clean re-seeding. */
     suspend fun deleteAllKiwiMemoriesBySource(source: String)
-    /**
-     * Drop and recreate the kiwi vec table to purge ghost entries. Marks kiwi rows unvectorized so
-     * the semantic-index migration rebuilds all vectors from canonical content on next use.
-     */
-    suspend fun resetKiwiVecTable()
     /** Observe all kiwi memories (for UI). */
     fun observeAllKiwiMemories(): Flow<List<KiwiMemoryEntity>>
     /** Return all kiwi memories as a snapshot list. */
