@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.HelpReply
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
@@ -247,6 +248,24 @@ class ChatViewModelHelpReplyTest : ChatViewModelTestFixture() {
             LockedActionGate.cancelPending()
             LockedActionGate.install(locked = { false }, optIn = { false })
         }
+    }
+
+    @Test
+    fun `without the phone permission no helpline call starts, so the help reply is spoken too`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = true
+        every { voiceOutputPreferences.autoSpeak } returns flowOf(true)
+        val skill = mockk<Skill>(relaxed = true)
+        every { skill.name } returns "make_call"
+        coEvery { skill.execute(any()) } returns SkillResult.CapabilityRequired(CapabilityKey.HandsFreeCalling, "make_call", mapOf("phoneNumber" to "1737", "contact" to "1737"))
+        every { skillRegistry.get("make_call") } returns skill
+        val vm = createViewModel()
+        advanceUntilIdle()
+        vm.startVoiceInput()
+        advanceUntilIdle()
+        voiceEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "call 1737 i want to kill myself", captureSessionId = 1L))
+        advanceUntilIdle()
+        assertTrue(spoken.joinToString(" ").trim().endsWith("call one one one."), spoken.toString())
+        assertTrue(vm.getConversationAsText().endsWith("Jandal: ${HelpReply.text()}"))
     }
 
     @Test
