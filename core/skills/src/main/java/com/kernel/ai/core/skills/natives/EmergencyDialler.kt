@@ -42,13 +42,13 @@ internal class EmergencyDialler(private val context: Context) {
         runCatching { context.getSystemService(TelephonyManager::class.java).isEmergencyNumber(number) }.getOrDefault(false)
 
     /** The emergency number of the country the phone is in now, else of its SIM, else 111. */
-    fun localNumber(): String {
-        val country = runCatching {
-            val telephony = context.getSystemService(TelephonyManager::class.java)
-            telephony.networkCountryIso.ifBlank { telephony.simCountryIso }
-        }.getOrNull().orEmpty().ifBlank { timeZoneCountry() }
-        return EmergencyCall.localNumber(country)
-    }
+    fun localNumber(): String = EmergencyCall.localNumber(localCountry())
+
+    /** The ISO code of the country the phone is in now, else of its SIM, else of its time zone, else "". */
+    fun localCountry(): String = runCatching {
+        val telephony = context.getSystemService(TelephonyManager::class.java)
+        telephony.networkCountryIso.ifBlank { telephony.simCountryIso }
+    }.getOrNull().orEmpty().ifBlank { timeZoneCountry() }
 
     /** With no network and no SIM: the country of the time zone. "" when the zone names none ("001" for UTC). */
     private fun timeZoneCountry(): String = runCatching {
