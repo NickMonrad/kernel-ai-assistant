@@ -25,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.kernel.ai.core.memory.turn.isInterruptedTurnNotice
+import com.kernel.ai.core.memory.turn.withoutHelpExchanges
 
 private val INPUT_TOO_LONG_MARKERS = listOf(
     "Input token ids are too long",
@@ -294,13 +295,14 @@ Return only standalone memory sentences, one per line, with no bullets or number
             // Read before the messages: a forget that runs during this run makes the store discard it (#2939).
             val forgetEpochAtRead = memoryRepository.forgetEpoch()
             // The interrupted-reply notice is not conversation content (#2389).
-            val messages = (
+            // Nor is a message about suicide, with the fixed reply to it (#3198).
+            val messages = withoutHelpExchanges(
                 if (lastDistilledAt != null) {
                     messageDao.getModelFacingByConversationSince(conversationId, lastDistilledAt)
                 } else {
                     messageDao.getModelFacingByConversation(conversationId)
-                }
-                ).filterNot { isInterruptedTurnNotice(it.role, it.content) }
+                }.filterNot { isInterruptedTurnNotice(it.role, it.content) },
+            )
             // The chat counts as distilled up to the newest moment it holds (#3069). Clock-ahead case: if the device clock
             // is behind a chat's own timestamps (a clock reset, a restored backup), `now` is earlier than those timestamps.
             // Stamping with `now` alone would leave the chat's messages newer than `lastDistilledAt`, so every catch-up would

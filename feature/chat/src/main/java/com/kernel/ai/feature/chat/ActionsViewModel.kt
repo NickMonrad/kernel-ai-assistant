@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.memory.entity.QuickActionEntity
+import com.kernel.ai.core.skills.HelpReply
 import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
@@ -1879,6 +1880,7 @@ class ActionsViewModel @Inject constructor(
         } else {
             passedHoldSeq
         }
+        if (cutCall == null && helpReplyEndsCommand(query, inputMode, holdSeq)) return
         // #3064: normalising can turn a call for help into another command ("call 111 and add milk to the shopping list" into a list item).
         val normalizedQuery =
             if (inputMode == InputMode.Voice && !quickIntentRouter.isEmergencyCall(query)) normalizeVoiceCommand(query) else query.trim()
@@ -2037,6 +2039,41 @@ class ActionsViewModel @Inject constructor(
     }
 
     /**
+     * #3198: a message about suicide or self-harm gets the fixed [HelpReply] here, before every route but a call for help and without the
+     * model. It does not go over to chat: that gets lost on a locked phone. Every open question ends, and no microphone opens again.
+     */
+    private fun helpReplyEndsCommand(query: String, inputMode: InputMode, holdSeq: Int): Boolean {
+        val text = query.trim()
+        if (!HelpReply.isFor(text) || quickIntentRouter.isEmergencyCall(text)) return false
+        if (inputMode == InputMode.Voice && shouldSuppressDuplicateVoiceCommand(text)) {
+            _voiceCaptureState.value = VoiceCaptureState.Idle
+            InferenceGenerationService.endVoiceHandoff(holdSeq)
+            return true
+        }
+        cancelPendingVoiceSpeech()
+        if (_pendingSlot.value != null) dropQuestionForEmergencyCall()
+        pendingPlaceQuestion = null
+        if (LockedActionGate.liveHoldConversation() != null) LockedActionGate.cancelPending()
+        _error.value = null
+        viewModelScope.launch {
+            var holdPassedOn = false
+            try {
+                setSlotReplyAutoRearmArmed(false, "helpReply")
+                clearExpectedSlotPromptSpeech()
+                stopAllVoiceOutput(SpeechStopReason.NEW_REPLY)
+                val reply = HelpReply.text()
+                // The whole text: the usual spoken summary stops after 180 characters.
+                holdPassedOn = speakForVoice(inputMode, reply, spokenOverride = reply, holdSeq = holdSeq)
+                quickActionDao.insert(QuickActionEntity(userQuery = text, resultText = reply, isSuccess = true))
+            } finally {
+                if (!holdPassedOn) InferenceGenerationService.endVoiceHandoff(holdSeq)
+                _voiceCaptureState.value = VoiceCaptureState.Idle
+            }
+        }
+        return true
+    }
+
+    /**
      * Called when the user submits a reply to a slot-fill prompt.
      *
      * Merges the reply into the accumulated params, then either prompts for the next
@@ -2045,6 +2082,10 @@ class ActionsViewModel @Inject constructor(
     fun onSlotReply(text: String, replyMode: InputMode = InputMode.Text) {
         cancelPendingVoiceSpeech()
         reaskEchoPrompt = null
+        // #3198: a message about suicide or self-harm is not an answer to a question, except words dictated for somebody else.
+        if (HelpReply.isFor(text, answerTo = _pendingSlot.value?.request?.missingSlot?.name)) {
+            return executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
+        }
         pendingPlaceQuestion?.let { question ->
             handlePlaceReply(text, question, InputMode.Voice)
             return

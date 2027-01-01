@@ -37,6 +37,9 @@ object EmergencyCall {
 
     fun localNumber(): String = dialler?.localNumber() ?: localNumber("")
 
+    /** The country [localNumber] is for, as an ISO code. "" when nothing tells it. */
+    fun localCountry(): String = dialler?.localCountry().orEmpty()
+
     /** What to keep of the contact in "call <contact>": the emergency number as digits, or the service as it was said. */
     fun target(contact: String): String? = numberIn(contact) ?: serviceIn(contact)
 

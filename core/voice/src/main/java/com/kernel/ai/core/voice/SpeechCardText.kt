@@ -37,7 +37,7 @@ object SpeechCardText {
     )
 
     fun speakable(text: String): String {
-        var value = emoji.replace(SpeechLinkText.strip(text), "")
+        var value = emoji.replace(HelpNumberSpeech.spell(SpeechLinkText.strip(text)), "")
         value = arrow.replace(value, " to ")
         value = bracketedConversion.replace(value) { match -> match.groupValues[1] }
         value = highLow.replace(value) { m ->

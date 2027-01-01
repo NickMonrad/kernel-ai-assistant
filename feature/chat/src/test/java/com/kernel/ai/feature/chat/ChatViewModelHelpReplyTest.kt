@@ -1,0 +1,164 @@
+package com.kernel.ai.feature.chat
+
+import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.skills.HelpReply
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.slot.PendingSlotRequest
+import com.kernel.ai.core.skills.slot.SlotFillerManager
+import com.kernel.ai.core.skills.slot.SlotSpec
+import com.kernel.ai.core.voice.VoiceCaptureMode
+import com.kernel.ai.core.voice.VoiceInputEvent
+import com.kernel.ai.core.voice.VoiceInputStartResult
+import com.kernel.ai.core.voice.VoiceOutputEvent
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/** #3198: a message about suicide or self-harm gets the fixed reply in chat, without the model. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ChatViewModelHelpReplyTest : ChatViewModelTestFixture() {
+
+    override val slotFillerManager = SlotFillerManager(IntentContractRegistry())
+    private val generating = MutableStateFlow(false)
+    private val ready = MutableStateFlow(true)
+    private val voiceEvents = MutableSharedFlow<VoiceInputEvent>()
+    private val speechEvents = MutableSharedFlow<VoiceOutputEvent>()
+    private val spoken = mutableListOf<String>()
+    private val said = "I want to kill myself"
+    private val exchange = "You: $said\nJandal: ${HelpReply.text()}"
+
+    @BeforeEach
+    override fun setUp() {
+        super.setUp()
+        every { inferenceEngine.isGenerating } returns generating
+        every { inferenceEngine.isReady } returns ready
+        every { voiceInputController.events } returns voiceEvents
+        every { voiceOutputController.events } returns speechEvents
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        coEvery { voiceStreamingSession.append(any(), any()) } coAnswers {
+            spoken += firstArg<String>()
+            com.kernel.ai.core.voice.VoiceOutputResult.Spoken
+        }
+    }
+
+    private fun send(vm: ChatViewModel, text: String) {
+        vm.onInputChanged(text)
+        vm.sendMessage()
+    }
+
+    @Test
+    fun `the reply comes without the model and is not indexed`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, said)
+        advanceUntilIdle()
+
+        assertEquals(exchange, vm.getConversationAsText())
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 2) { conversationRepository.excludeFromIndex(any()) }
+        coVerify(exactly = 0) { ragRepository.indexMessage(any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.addCoreMemory(any(), any(), any()) }
+    }
+
+    @Test
+    fun `the reply comes while the model is not ready and while an answer is generated`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        ready.value = false
+        vm.onInputChanged(said)
+        vm.sendCallForHelpWhileReloading()
+        advanceUntilIdle()
+        assertEquals(exchange, vm.getConversationAsText())
+
+        ready.value = true
+        generating.value = true
+        vm.onInputChanged("I want to die")
+        vm.sendCallForHelpWhileGenerating()
+        advanceUntilIdle()
+        assertTrue(vm.getConversationAsText().endsWith("You: I want to die\nJandal: ${HelpReply.text()}"))
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `the next message goes to the model with this exchange in its history`() = runTest(dispatcher) {
+        val prompts = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(capture(prompts)) } answers { }
+        every { inferenceEngine.generate(any()) } returns flowOf(GenerationResult.Token("I'm here."), GenerationResult.Complete(durationMs = 1L))
+        val vm = createViewModel()
+        advanceUntilIdle()
+        // Handed over from Quick Actions, which asks for a fresh start.
+        vm.submitInitialQueryIfNeeded(said)
+        advanceUntilIdle()
+        assertEquals(exchange, vm.getConversationAsText())
+        prompts.clear()
+
+        send(vm, "thank you, can we talk about my day")
+        advanceUntilIdle()
+
+        verify(exactly = 1) { inferenceEngine.generate(any()) }
+        assertTrue(prompts.any { said in it && HelpReply.text() in it }, "the history holds the exchange")
+    }
+
+    @Test
+    fun `an open question ends, but a message dictated for somebody stays theirs`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        fun ask(intent: String, slot: String) = slotFillerManager.startSlotFill(
+            "conv-existing",
+            PendingSlotRequest(intentName = intent, existingParams = emptyMap(), missingSlot = SlotSpec(name = slot, promptTemplate = "And?")),
+        )
+        ask("send_sms", "message")
+        generating.value = true
+        vm.onInputChanged(said)
+        vm.sendCallForHelpWhileGenerating()
+        advanceUntilIdle()
+        assertEquals("", vm.getConversationAsText())
+
+        ask("add_to_list", "item")
+        vm.sendCallForHelpWhileGenerating()
+        advanceUntilIdle()
+        assertEquals(exchange, vm.getConversationAsText())
+        assertFalse(slotFillerManager.hasPendingFor("conv-existing"))
+    }
+
+    @Test
+    fun `a spoken message is answered aloud in full and the microphone stays closed, also in Loop`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = true
+        val vm = createViewModel()
+        advanceUntilIdle()
+        vm.startBackAndForthVoiceInput()
+        advanceUntilIdle()
+        voiceEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "i want to kill myself", captureSessionId = 1L))
+        advanceUntilIdle()
+        speechEvents.emit(VoiceOutputEvent.SpeakingStarted("x"))
+        speechEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        val all = spoken.joinToString(" ")
+        listOf("sorry", "one seven three seven", "one one one").forEach { assertTrue(it in all, all) }
+        coVerify(exactly = 1) { voiceInputController.startListening(any()) }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a call for help beside such words still goes to the phone app path`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        send(vm, "Call 111, I want to kill myself")
+        advanceUntilIdle()
+        assertFalse(HelpReply.text() in vm.getConversationAsText())
+        verify(atLeast = 1) { skillRegistry.get("make_call") }
+    }
+}
