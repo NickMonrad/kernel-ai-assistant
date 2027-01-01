@@ -111,9 +111,9 @@ internal class AlarmMover(
         if (params[AlarmChange.REPLACE] == "true") return setInstead(described, params)
         // The same request twice in a row, as a model can send it: not "you have no alarm at 6:00", which sounds as if nothing was done.
         val moved = last?.takeIf { it.movedFrom != null && clock.millis() - it.atMillis < SAME_REQUEST_MS }
-        val isMoved = hours != null && moved?.movedFrom?.let { it.hour in hours.first && it.minute == hours.second } == true
-        alarms.firstOrNull { isMoved && it.id == moved?.id }?.let {
-            return SkillResult.DirectReply("I've already moved your ${time(moved?.movedFrom ?: return@let)} alarm to ${time(LocalTime.of(it.hour, it.minute))}.")
+        val from = moved?.movedFrom?.takeIf { hours != null && it.hour in hours.first && it.minute == hours.second }
+        if (from != null) alarms.firstOrNull { it.id == moved.id }?.let {
+            return SkillResult.DirectReply("I've already moved your ${time(from)} alarm to ${time(LocalTime.of(it.hour, it.minute))}.")
         }
         if (params[AlarmChange.ALARM_ID] != null) return SkillResult.DirectReply("That alarm isn't on any more, so I haven't changed anything.")
         return SkillResult.DirectReply("You have $described, so I haven't changed anything.")

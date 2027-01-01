@@ -1,6 +1,8 @@
 package com.kernel.ai.core.skills.natives
 
 import android.util.Log
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.memory.clock.AlarmDraft
 import com.kernel.ai.core.memory.clock.AlarmRepeatRule
 import com.kernel.ai.core.memory.clock.ClockAlarm
@@ -33,6 +35,9 @@ import java.time.ZoneId
 
 /** #3326: which alarm moves, to when, and what is said. It is Friday 1 January 2027, 21:00. */
 class AlarmMoverTest {
+
+    /** As the user's own locale writes it: "Mon 4 Jan", or "Mon, Jan 4" in the US. */
+    private val monday get() = JandalDateTimeFormat.formatWeekdayDayMonth(LocalDate.of(2027, 1, 4), DateTimeDisplaySettings.current())
 
     private val zone = ZoneId.systemDefault()
     private val now = LocalDateTime.of(2027, 1, 1, 21, 0)
@@ -169,7 +174,7 @@ class AlarmMoverTest {
     fun `several alarms ask which one`() {
         have(*several)
         val asked = move("time" to "08:00")
-        assertEquals("You have 3 alarms that fit. Which one should I change: 6:30 am tomorrow, 7:00 am tomorrow (Gym) or 7:00 pm on Mon 4 Jan?", text(asked))
+        assertEquals("You have 3 alarms that fit. Which one should I change: 6:30 am tomorrow, 7:00 am tomorrow (Gym) or 7:00 pm on $monday?", text(asked))
         assertNothingChanged()
         for ((reply, id) in mapOf("the gym one" to "b", "gym" to "b", "half past six" to "a", "the 7am one" to "b", "the 7 pm alarm" to "c", "monday" to "c", "the second one" to "b", "the last one" to "c")) {
             drafts.clear()
@@ -276,7 +281,7 @@ class AlarmMoverTest {
         have(alarm("a", 23, day = now.toLocalDate()))
         // 8 pm today has passed at 9 pm.
         assertEquals("Moved your 11:00 pm alarm to 8:00 pm tomorrow.", text(move("new_bare_time" to "08:00")))
-        assertEquals("Moved your 11:00 pm alarm to 11:00 pm on Mon 4 Jan.", text(move("day" to "monday")))
+        assertEquals("Moved your 11:00 pm alarm to 11:00 pm on $monday.", text(move("day" to "monday")))
         drafts.clear()
         assertEquals("8:00 pm tonight has passed, so I haven't changed your 11:00 pm alarm.", text(move("time" to "20:00", "day" to "today", "day_cue" to "tonight")))
         assertEquals("Your alarm is already set for 11:00 pm today.", text(move("time" to "23:00")))
