@@ -122,6 +122,9 @@ object EmergencyCall {
     fun requestAtEnd(input: String): String? {
         if (input.length > RouterClauses.PASTE_CHARS) return null
         if (EMERGENCY_CALL_RE.matches(withoutClosing(withoutLeads(input)))) return ANY_SERVICE
+        HELP_WITH_DANGER_RE.matchEntire(withoutLeads(input))?.let {
+            if (DANGER_START_RE.containsMatchIn(it.groupValues[1])) return ANY_SERVICE
+        }
         for (start in sequenceOf(0) + BREAK_RE.findAll(input).map { it.range.last + 1 }) {
             val part = withoutLeads(input.substring(start))
             val target = (NEED_RE.matchEntire(part) ?: GET_NUMBER_RE.matchEntire(part))?.let { wholeTarget(it.groupValues[1]) }
@@ -624,6 +627,11 @@ object EmergencyCall {
     private val DOUBT_END_RE =
         Regex("""(?:\b(?:do|whether|if|when|why|thinks|that|game|movie|film|show|book|story|(?:you|they|he|she)\s+think|not\s+sure)|n['’]t\s+(?:think|sure|believe|know))$""", CASE)
     private val HELP_RE = Regex("""^(?:help[\s,!.]++)*+(?:(?:(?:it['’]?s|this\s+is)\s+an\s+)?emergency|emergency\s+call|send\s+help|call\s+for\s+help)(?:[\s,]+(?:now|please|quick|quickly))*$""", CASE)
+    /** #3373: a plain request for help beside an immediate threat, even without a comma. */
+    private val HELP_WITH_DANGER_RE = Regex(
+        """^(?:help[\s,!.]++)*+(?:(?:send|get)(?:\s+(?:me|us))?\s+help|(?:i|we)\s+(?:really\s+|urgently\s+)?need\s+help(?:\s+(?:now|quick(?:ly)?|asap))?)(?:[\s,]+(?:now|please|quick|quickly))*[\s,.!;:]+(.+)$""",
+        CASE,
+    )
     /** Only a number, as it is said or as the voice normaliser writes it ("911", "9 1 1", "9:11", "triple zero"). "9/11" and "9-11" are not one. */
     private val BARE_NUMBER_RE = Regex("""^(?:(?:(?:double|triple)\s+)?(?:zero|nought|naught|one|two|nine|eleven|twelve|[0-9]++)(?:[\s:]+|-(?=[0-9](?![0-9]))|$)|triple\s+(?:oh|o)(?:\s+|$))+(?:[\s,]*(?:now|please|quick|quickly))*$""", CASE)
     private val HEAR_ME_RE = Regex("""^if\s+(?:you|anyone|anybody|someone)\s+can\s+hear\s+(?:me|this)[\s,]+(.+)$""", CASE)
@@ -685,7 +693,7 @@ object EmergencyCall {
 
     /** Any word for an emergency number or service. A number can be said in digits, words or as a time ("1:11"). */
     private val MENTION_RE = Regex(
-        """\b(?:$SERVICE|$CALL_ONLY|emergency|send\s+help|for\s+help|$DIGIT_WORD|eleven|twelve|(?:double|triple)\s+[0-9]{1,2}|[0-9]*(?:111|112|000|911|999)|[0-9]{1,2}[\s.:/,-]{1,2}[0-9]{1,2})\b""",
+        """\b(?:$SERVICE|$CALL_ONLY|emergency|(?:send|get|need)\s+help|for\s+help|$DIGIT_WORD|eleven|twelve|(?:double|triple)\s+[0-9]{1,2}|[0-9]*(?:111|112|000|911|999)|[0-9]{1,2}[\s.:/,-]{1,2}[0-9]{1,2})\b""",
         CASE,
     )
     private val NAMED_RE = Regex(

@@ -376,6 +376,29 @@ class QuickIntentRouterEmergencyCallTest {
     )
     fun `a call in one part of a joined request is the whole request`(phrase: String, contact: String) = assertCalls(contact, phrase)
 
+    // #3373: a plain request for help beside a threat without a comma is a call for help; everyday uses stay unchanged.
+    @Test
+    fun `plain request for help beside a threat without a comma calls emergency services`() {
+        for (phrase in listOf(
+            "send help he's going to kill me",
+            "get help he's going to kill me",
+            "I need help now he's going to kill me",
+            "send help he has a gun",
+            "get help he's got a knife",
+            "send help my dad collapsed",
+        )) assertCalls("emergency services", phrase)
+
+        for (phrase in listOf(
+            "help me with my homework",
+            "send help with the recipe",
+            "I need help with my taxes",
+            "he said send help he's going to kill me",
+        )) assertFalse(
+            (router.route(phrase) as? RouteResult.RegexMatch)?.let { QuickIntentRouter.isEmergencyCall(it.intent) } == true,
+            phrase,
+        )
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [
