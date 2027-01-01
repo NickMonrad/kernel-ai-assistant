@@ -1722,6 +1722,24 @@ class KernelAIToolSet @Inject constructor(
         }
     }
 
+    /**
+     * #3404: the arguments with which the tool call [toolName] runs its skill, for the same call written as text. Only for lookups that
+     * change nothing and answer with text for the user, with exactly the arguments the tool declares. Null for any other call: an action,
+     * a save or a memory search runs only as a real tool call. Null too when a tool was called in this turn, as its result may hold the text.
+     */
+    fun lookupArgumentsFromText(toolName: String, given: Map<String, String>): Map<String, String>? {
+        if (isSafeModelTestActive() || toolCalledInThisTurn) return null
+        return when (toolName) {
+            "query_wikipedia" -> given.takeIf { it.keys == setOf("query") && it.getValue("query").isNotBlank() }
+                ?.plus(listOfNotNull(turnUserMessage?.let { QueryWikipediaSkill.QUESTION_ARGUMENT to it }))
+            "convert_currency" -> given.takeIf { it.keys == setOf("amount", "from_currency", "to_currency") && it.values.none(String::isBlank) }
+            "get_weather" -> given.takeIf { (it.keys - setOf("location", "forecast_days")).isEmpty() }?.let {
+                it.filter { (key, value) -> key == "location" && value.isNotBlank() } + forecastWindowArgs(it["forecast_days"].orEmpty(), turnUserMessage)
+            }
+            else -> null
+        }
+    }
+
     @Tool(description = "Look up a named person, place, organisation, event, or other encyclopedia topic on Wikipedia. Use ONLY for explicit Wikipedia searches or fact lookups about a specific named entity. NOT for unit, measurement, or cooking conversions (cups, grams, ml, tbsp), arithmetic, weather, date/time, definitions, or how-to questions — answer those directly without a tool.")
     fun queryWikipedia(
         @ToolParam(description = "Topic or article title.") query: String,

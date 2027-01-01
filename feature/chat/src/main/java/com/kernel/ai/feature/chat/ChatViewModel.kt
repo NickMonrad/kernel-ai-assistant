@@ -105,6 +105,7 @@ import com.kernel.ai.core.skills.natives.UnaskedSecrets
 import com.kernel.ai.core.skills.natives.SaveRequest
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.toSpokenSummary
+import com.kernel.ai.core.skills.wikipediaVisibleResult
 import com.kernel.ai.core.skills.natives.memorySearchReply
 import com.kernel.ai.core.skills.natives.toVisibleMemorySearchResult
 import com.kernel.ai.core.skills.natives.isPersonalMemoryRecallQuery
@@ -6481,8 +6482,8 @@ class ChatViewModel @Inject constructor(
                     replayReason = if (blankRetry) "blankResponseRetry" else "overflowRecovery",
                     reservedPromptTokens = maxOf(currentPromptTokens, retryPromptTokens),
                 )
-                // The rebuild installed the MINIMAL persona on a tool turn: the next turn replays FULL (#1703, #2404).
-                if (effectiveIdentityTier == IdentityTier.MINIMAL) afterTurnReplayReason = "minimalReplay"
+                // The rebuild installed the MINIMAL persona on a tool turn: the next turn replays FULL (#1703, #2404). A leak stays known (#3404).
+                if (effectiveIdentityTier == IdentityTier.MINIMAL) afterTurnReplayReason = afterTurnReplayReason ?: "minimalReplay"
                 // The blank-response retry is sent only if it fits beside the rebuilt conversation (#2404). When it does not, the
                 // history shrinks to zero once before the refusal: a zero-history retry may still fit. A refusal is persisted here,
                 // so the turn body gains no suspension point.
@@ -6831,8 +6832,8 @@ class ChatViewModel @Inject constructor(
                 if (overflowRecoveryPending) {
                     overflowRecoveryPending = false
                     conversationTokens = null
-                    // A blank-response retry rebuild is the one that follows a blank pass, not an overflow (see overflowRecoveryTrimsHistory).
-                    val blankRetry = blankResponseRetryAttempted && !overflowRecoveryTrimsHistory
+                    // A blank-response retry rebuild is the one that follows a blank pass or a leaked call (#3404), not an overflow (see overflowRecoveryTrimsHistory).
+                    val blankRetry = (blankResponseRetryAttempted || rawToolCallRetryAttempted) && !overflowRecoveryTrimsHistory
                     val retryFits = rebuildForOverflowRecovery?.invoke(
                         if (blankRetry) contextWindowManager.estimateTokens(currentPrompt) else -1,
                     ) ?: true
@@ -7267,7 +7268,7 @@ class ChatViewModel @Inject constructor(
                                 )
                                 // E2E marker: legacy assistant reply size (content is not logged)
                                 Log.d("KernelAI", "llm_tools_assistant_reply: len=${fullContent.length}")
-                                tryExecuteToolCall(fullContent, turnGate, memorySourceIds)
+                                tryExecuteBareCall(written, fullContent, cutAtWindow || cutAfterText, prompt, turnGate, memorySourceIds)
                             } else null
                             // A legacy text-form call that the gate held or refused, run just above (review L2).
                             if (endHeldTurn(convId, assistantMsgId, withoutFalseRemoval(callClaims.whole(fullContent), claims))) return@collect
@@ -7476,6 +7477,9 @@ class ChatViewModel @Inject constructor(
                                             if (isHallucination) "hallucination_retry_attempted" else "raw_tool_call_retry_attempted",
                                         )
                                         needsHallucinationRetry = true
+                                        // #3404: the engine still holds the leaked call, and the model copies it. The retry starts from the
+                                        // rebuilt chat, as a blank reply's does, unless a tool result would be lost with it.
+                                        if (!isHallucination && !kernelAIToolSet.wasToolCalled()) overflowRecoveryPending = true
                                         currentPrompt = retryCorrection + "\n\n" + prompt
                                         // Reset streaming state for the retry pass
                                         accumulatedContent = StringBuilder()
@@ -8188,6 +8192,39 @@ class ChatViewModel @Inject constructor(
         val given = arguments.keys().asSequence().filter { !arguments.isNull(it) }.associateWith { arguments.optString(it) }
         val moved = kernelAIToolSet.alarmChangeFromMessage(intentName, given) ?: return json
         return root.put("arguments", org.json.JSONObject(moved)).toString()
+    }
+
+    /**
+     * #3404: a reply that is nothing but one complete lookup, written without its opening marker, runs as a text tool call does, with the same
+     * checks. Everything else goes to [tryExecuteToolCall] as it is. A lookup without an answer for the user is left to the retry.
+     */
+    private suspend fun tryExecuteBareCall(
+        written: String,
+        reply: String,
+        isCut: Boolean,
+        prompt: String,
+        framedTurnGate: FramedTurnGate?,
+        memorySourceIds: List<String>,
+    ): Pair<ToolCallInfo, String>? {
+        if (BuildConfig.DEBUG) leakedCallShape(written)?.let { Log.d("KernelAI", it) }
+        val call = bareToolCall(written)?.takeIf { !isCut && reply.trim() == written.trim() && !callClaims.isNearDanger }
+            ?: return tryExecuteToolCall(reply, framedTurnGate, memorySourceIds)
+        val said = _messages.value.filterNot { it.isStreaming }.flatMap { listOfNotNull(it.content, it.engineContent, it.toolCall?.resultText) }
+        if (isCopiedCall(call, written, said, given = listOf(prompt))) return null
+        val arguments = kernelAIToolSet.lookupArgumentsFromText(call.name, call.arguments) ?: return null
+        val json = org.json.JSONObject().put("name", call.name).put("arguments", org.json.JSONObject(arguments)).toString()
+        val (info, text) = tryExecuteToolCall(json, framedTurnGate, memorySourceIds) ?: return null
+        if (BuildConfig.DEBUG) Log.d("KernelAI", "leaked_call_run: tool=${call.name} success=${info.isSuccess}")
+        val shown = if (call.name == "query_wikipedia") {
+            // The result is written for the model. The user sees the article's summary, as when a reply is cut after a lookup (#2595).
+            val article = if (info.isSuccess) wikipediaVisibleResult(info.resultText) else null
+            article?.let { info.copy(resultText = it.text, spokenSummary = it.spokenText) to it.text } ?: return null
+        } else {
+            info to text
+        }
+        // The engine's history still holds the call as text, and the model would copy it.
+        requestHistoryReplay("leakedText")
+        return shown
     }
 
     private suspend fun tryExecuteToolCall(raw: String, framedTurnGate: FramedTurnGate?, memorySourceIds: List<String>): Pair<ToolCallInfo, String>? {
