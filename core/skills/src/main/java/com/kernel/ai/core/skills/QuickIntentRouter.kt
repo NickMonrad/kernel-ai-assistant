@@ -6237,7 +6237,9 @@ class QuickIntentRouter(
      */
     fun route(rawInput: String): RouteResult {
         val route = routeNow(rawInput)
-        return if (frameBypass()) route else laterAction.apply(rawInput, route)
+        if (frameBypass()) return route
+        // #3366: a person is never a device. "I want to kill myself" goes to the model. An emergency call stays as it is.
+        return laterAction.apply(rawInput, if (hasEmergencyCall(route)) route else PersonNotDevice.leaveToModel(rawInput, route, ::routeSingle))
     }
 
     private val laterAction by lazy { LaterAction(intentContractRegistry ?: defaultContractRegistry, ::routeNow) }

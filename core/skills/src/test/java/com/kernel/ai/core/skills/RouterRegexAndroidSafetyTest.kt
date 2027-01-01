@@ -168,7 +168,7 @@ class RouterRegexAndroidSafetyTest {
         val composed = regexCall.findAll(files.joinToString("\n") { File(sourceDir, it).readText() }).count() - source.size
         println("RouterRegexAndroidSafetyTest: $composed Regex( calls compose their pattern, not checked")
 
-        val reflected = fromReflection()
+        val reflected = fromReflection() + PersonNotDevice.PATTERNS.mapIndexed { i, it -> Checked("PersonNotDevice:$i", it.pattern, it.toPattern().flags()) }
         assertTrue(reflected.size > 20, "expected the reflected router fields, found ${reflected.size}")
         val all = source + reflected
         println("RouterRegexAndroidSafetyTest: checking ${all.size} patterns (${reflected.size} reflected)")

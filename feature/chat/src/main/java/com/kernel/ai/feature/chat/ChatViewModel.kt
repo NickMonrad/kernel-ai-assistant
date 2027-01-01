@@ -67,6 +67,7 @@ import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 import com.kernel.ai.core.memory.usecase.summarySkippedForHeatLine
 import com.kernel.ai.core.memory.prefs.ChatPreferences
+import com.kernel.ai.core.skills.HelpReply
 import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.AppLaunchIntents
 import com.kernel.ai.core.skills.CalendarEventRequest
@@ -1302,6 +1303,9 @@ class ChatViewModel @Inject constructor(
      * accepted as-is (the notice is still spoken once per handled episode).
      */
     private var heatSpeechHandled = false
+
+    /** #3198: the speech that plays is the help reply. The end of an older answer must not touch it. */
+    private var helpReplySpoken = false
 
     /**
      * #2673 (M4): the answer mic did not open, so nothing listens. When the held action's 45 s runs out unanswered, the
@@ -4123,7 +4127,7 @@ class ChatViewModel @Inject constructor(
     private fun handleHeardText(heard: String): Boolean {
         val openSlot = openSlotName()
         val cutCall = cutCallForHelp(heard)
-        if (cutCall != null && emergencyCallEndsTurn(heard, SubmitMode.Voice, cutCall)) {
+        if (cutCall != null && emergencyCallEndsTurn(heard, SubmitMode.Voice, cutCall, showHelpReply = HelpReply.isFor(heard))) {
             chatVoiceAwaitingFinal = false
             return true
         }
@@ -4538,7 +4542,7 @@ class ChatViewModel @Inject constructor(
         val normalizedText = normalizeChatTextForSpeech(text)
         speakMessageJob = viewModelScope.launch {
             val maxSentences = voiceOutputPreferences.maxSpokenSentences.first()
-            val textToSpeak = truncateForSpeech(normalizedText, maxSentences)
+            val textToSpeak = helpReplySpeech(text) ?: truncateForSpeech(normalizedText, maxSentences)
             val speakResult = try {
                 // Use the streaming session path so sentence 1 starts playing while
                 // sentence 2 is being synthesised — critical for long responses with
@@ -4662,7 +4666,9 @@ class ChatViewModel @Inject constructor(
     /** #3126: the keyboard's Send key while an answer is generated. Only a call for help goes through; other text stays in the box. */
     fun sendCallForHelpWhileGenerating() {
         // The answer can end just before the tap: then this is an ordinary send.
-        if (!inferenceEngine.isGenerating.value) sendMessage() else emergencyCallEndsTurn(_inputText.value.trim(), SubmitMode.Text)
+        if (!inferenceEngine.isGenerating.value) return sendMessage()
+        val text = _inputText.value.trim()
+        callOrHelpReplyEndsTurn(text, SubmitMode.Text)
     }
 
     /** Send from the keyboard while the model loads again (#3264): only a call for help goes out, the draft stays for the rest. */
@@ -4671,8 +4677,69 @@ class ChatViewModel @Inject constructor(
         if (inferenceEngine.isReady.value) {
             sendMessage()
         } else {
-            emergencyCallEndsTurn(_inputText.value.trim(), SubmitMode.Text, modelReloading = true)
+            val text = _inputText.value.trim()
+            callOrHelpReplyEndsTurn(text, SubmitMode.Text, modelReloading = true)
         }
+    }
+
+    /** A call for help first, then the help reply (#3198). Long text takes time to read, so it is read for that once. */
+    private fun callOrHelpReplyEndsTurn(text: String, submitMode: SubmitMode, modelReloading: Boolean = false): Boolean {
+        val openSlot = conversationId?.takeUnless { needsConversationReset }?.let(slotFillerManager::pendingRequestFor)?.missingSlot?.name
+        val wantsHelpReply = HelpReply.isFor(text, answerTo = openSlot)
+        return emergencyCallEndsTurn(text, submitMode, modelReloading = modelReloading, showHelpReply = wantsHelpReply) ||
+            (wantsHelpReply && helpReplyEndsTurn(text, submitMode))
+    }
+
+    private fun helpReplyIsSpoken(): Boolean = helpReplySpoken && awaitingVoicePlaybackCompletion
+
+    /**
+     * #3198: a message about suicide or self-harm gets the fixed [HelpReply] at once, before every route but a call for help and without
+     * the model, so also in the intro chat and while the model loads, answers or is missing. Nothing in the message runs or is indexed.
+     * The microphone stays closed. The next message goes to the model as always, with this exchange in its history.
+     */
+    private fun helpReplyEndsTurn(text: String, submitMode: SubmitMode): Boolean {
+        val convId = conversationId ?: return false
+        stopVoicePlayback(leaveHandoffAck = true)
+        suppressVoiceOutputForCurrentResponse = false
+        _voiceMode.value = null
+        replaceInputText("")
+        dropQuestionsForEmergencyCall(convId)
+        pendingPlaceDidYouMean = null
+        if (LockedActionGate.isHeldIn(convId)) LockedActionGate.cancelPending()
+        // A command handed over from Actions starts afresh. That reset is done by the replay, which must hold this exchange.
+        needsConversationReset = false
+        requestHistoryReplay("helpReply")
+        val reply = HelpReply.text()
+        val userId = UUID.randomUUID().toString()
+        val firstMessage = _messages.value.isEmpty()
+        _messages.update { it + ChatMessage(id = userId, role = ChatMessage.Role.USER, content = text) }
+        // The service stays up until the reply is spoken, also when the screen goes off.
+        val holdSeq = InferenceGenerationService.holdForAcceptedReply()
+        viewModelScope.launch {
+            try {
+                // On screen and spoken first: saving must not delay it.
+                val replyId = UUID.randomUUID().toString()
+                _messages.update { it + ChatMessage(id = replyId, role = ChatMessage.Role.ASSISTANT, content = reply) }
+                pendingVoiceReply = submitMode == SubmitMode.Voice
+                // On a hot phone a reply is cut after its first sentence (#2651). The numbers come after it, so this one is spoken in full.
+                if (thermalGovernor.tier.value == ThermalTier.CRITICAL) heatSpeechHandled = true
+                speakAssistantReplyIfNeeded(reply, spokenOverride = helpReplySpeech(reply))
+                helpReplySpoken = awaitingVoicePlaybackCompletion
+                conversationRepository.addMessage(convId, "user", text, messageId = userId)
+                storeReply(convId, reply, messageId = replyId)
+                leaveOutOfIndex(userId)
+                leaveOutOfIndex(replyId)
+                if (firstMessage && _conversationTitle.value == null && !titleGenerationStarted) {
+                    val placeholder = text.replace('\n', ' ').take(40) + "…"
+                    conversationRepository.renameConversation(convId, placeholder)
+                    _conversationTitle.value = placeholder
+                    titleIsPlaceholder = true
+                }
+            } finally {
+                if (awaitingVoicePlaybackCompletion) holdReplySpeech(holdSeq) else InferenceGenerationService.endVoiceHandoff(holdSeq)
+            }
+        }
+        return true
     }
 
     /**
@@ -4686,19 +4753,25 @@ class ChatViewModel @Inject constructor(
         submitMode: SubmitMode,
         cutCall: QuickIntentRouter.MatchedIntent? = null,
         modelReloading: Boolean = false,
+        showHelpReply: Boolean = false,
     ): Boolean {
         val busy = modelReloading || inferenceEngine.isGenerating.value || _isLoadingModel.value || _isPreparingResponse.value
-        if (cutCall == null && !busy && !pendingIntro && !needsConversationReset) return false
+        // #3198: beside the call, a message about suicide or self-harm still shows the fixed reply, so it comes here too.
+        // A call to a helpline does the same. It is run as if it were said alone, with the question of a locked phone (#2673).
+        val helpline = if (showHelpReply && cutCall == null) HelpReply.helplineCall(text) else null
+        if (cutCall == null && !busy && !pendingIntro && !needsConversationReset && !showHelpReply) return false
         val convId = conversationId ?: return false
         // A due reset drops the open question before routing, so the words are not an answer to it.
         val openSlot = if (needsConversationReset) null else slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name
-        if (cutCall == null && !quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)) return false
-        val routed = quickIntentRouter.route(text)
+        val isEmergency = cutCall != null || quickIntentRouter.isEmergencyCall(text, answerTo = openSlot)
+        if (!isEmergency && helpline == null) return false
+        val routed = quickIntentRouter.route(if (isEmergency) text else helpline ?: text)
         val call = cutCall
             ?: ((routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed as? QuickIntentRouter.RouteResult.RegexMatch)?.intent
+            ?.takeIf { isEmergency || it.intentName == "make_call" }
             ?: return false
         // #3064: what the reply adds about the other parts of the words, which do not run.
-        val note = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
+        val note = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote.takeUnless { showHelpReply }
         fun noted(reply: String) = listOfNotNull(reply, note).joinToString(" ")
 
         stopVoicePlayback(leaveHandoffAck = true)
@@ -4712,11 +4785,14 @@ class ChatViewModel @Inject constructor(
         if (LockedActionGate.isHeldIn(convId)) LockedActionGate.cancelPending()
         val firstMessage = _messages.value.isEmpty()
         _messages.update { it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text) }
+        if (showHelpReply) requestHistoryReplay("helpReply")
+        if (!isEmergency && !busy) LockedActionGate.beginTurn(convId)
         viewModelScope.launch {
             val skill = skillRegistry.get(call.intentName)
             val params = if (skill != null) call.params else mapOf("intent_name" to call.intentName) + call.params
             val result = (skill ?: skillRegistry.get("run_intent"))?.let { SkillOutcomeEvents.execute(it, params, IntentRoute.QUICK_REGEX) }
-            conversationRepository.addMessage(convId, "user", text)
+            val userMessageId = conversationRepository.addMessage(convId, "user", text)
+            if (showHelpReply) leaveOutOfIndex(userMessageId)
             if (firstMessage && _conversationTitle.value == null && !titleGenerationStarted) {
                 val placeholder = text.trim().replace('\n', ' ').take(40) + "…"
                 conversationRepository.renameConversation(convId, placeholder)
@@ -4733,7 +4809,14 @@ class ChatViewModel @Inject constructor(
                 }
                 is SkillResult.CapabilityRequired -> {
                     pendingVoiceReply = voice
-                    presentCapabilityRequired(convId, text, call.intentName, call.params, submitMode, result)
+                    val noCall = showHelpReply && result.capabilityKey == CapabilityKey.HandsFreeCalling
+                    presentCapabilityRequired(convId, text, call.intentName, call.params, submitMode, result, speak = !noCall)
+                    if (noCall) {
+                        // No call starts without the permission, so the help reply is spoken too, and in full on a hot phone (#2651).
+                        if (thermalGovernor.tier.value == ThermalTier.CRITICAL) heatSpeechHandled = true
+                        val spoken = "${result.capabilityKey.requiredReply()} ${helpReplySpeech(HelpReply.text())}"
+                        speakAssistantReplyIfNeeded(spoken, spokenOverride = spoken)
+                    }
                 }
                 else -> {
                     val reply = (result as? SkillResult.Success)?.content ?: (result as? SkillResult.Failure)?.error ?: "I couldn't complete that request."
@@ -4742,6 +4825,8 @@ class ChatViewModel @Inject constructor(
                     speakAssistantReplyIfNeeded(noted(reply), result?.let(::spokenSummaryFrom)?.let(::noted))
                 }
             }
+            // Shown, not spoken, when the call was made: the phone app is open and the call's own reply is heard.
+            if (showHelpReply) appendAssistantMessage(convId, HelpReply.text(), shouldIndex = false, speak = false)
         }
         return true
     }
@@ -4813,7 +4898,7 @@ class ChatViewModel @Inject constructor(
             return
         }
 
-        if (!safeRunIntentTest && emergencyCallEndsTurn(text, submitMode)) return
+        if (!safeRunIntentTest && callOrHelpReplyEndsTurn(text, submitMode)) return
 
         // Voice mode: if generating or loading, reset voice state and return (preserves original behaviour)
         // #2673 (M2): a yes or no to a live hold needs no engine, so it is answered while the engine is busy.
@@ -7516,7 +7601,8 @@ class ChatViewModel @Inject constructor(
                                 pendingLeadSpeech = ""
                             }
                             // A heat-ended reply whose chunk still finishes keeps it; its pending notice is spoken after it (#2579).
-                            if (!(heatRefusal && thermalNoticeJob?.isActive == true)) stopVoicePlayback()
+                            // Nor does it cut off the help reply that came while this answer was written (#3198).
+                            if (!(heatRefusal && thermalNoticeJob?.isActive == true) && !helpReplyIsSpoken()) stopVoicePlayback()
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
@@ -7830,6 +7916,7 @@ class ChatViewModel @Inject constructor(
         releaseReplySpeechHold()
         reopenMicAfterSpeech = false
         pendingVoiceReply = false
+        helpReplySpoken = false
         suppressVoiceOutputForCurrentResponse = true
         stopChatSpeech(reason, leaveHandoffAck)
         // L2: while a chunk finishes at heat, the speaking indicator and its Stop control stay up (#2579).
@@ -8284,6 +8371,8 @@ class ChatViewModel @Inject constructor(
     /** Speaks the assistant reply if this was a voice-originated turn, one sentence chunk at a time. */
     private fun speakAssistantReplyIfNeeded(content: String, spokenOverride: String? = null) {
         val shouldSpeak = pendingVoiceReply
+        if (!shouldSpeak && helpReplyIsSpoken()) return
+        helpReplySpoken = false
         pendingVoiceReply = false
         // A question left open is said after a failure or a fallback reply too (#2956). A silent reply drops it.
         val stopLine = pendingStopSpeech.also { pendingStopSpeech = "" }
