@@ -149,6 +149,13 @@ class NzTruthSeedingServiceTest {
     }
 
     @Test
+    fun `seeding never drops the kiwi vec table`() = runBlocking {
+        service(shippedFor(facts[0] to 1, facts[1] to 2)).doSeedIfNeeded()
+
+        coVerify(exactly = 0) { repository.resetKiwiVecTable() }
+    }
+
+    @Test
     fun `a failed batch leaves the flag unset and does not throw out of the seed`() = runBlocking {
         coEvery { repository.insertKiwiRowsWithVectors(any()) } throws IllegalStateException("disk")
 

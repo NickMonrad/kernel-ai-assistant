@@ -127,8 +127,8 @@ class NzTruthSeedingService @Inject constructor(
                     Log.i(TAG, "Cleaning up $legacyCoreCount legacy jandal_persona entries from core_memories")
                     memoryRepository.deleteAllCoreMemoriesBySource("jandal_persona")
                 }
-                // Always reset the kiwi vec table to purge ghost entries from any previous seeding cycles.
-                memoryRepository.resetKiwiVecTable()
+                // The rows above and their vectors are removed by deleteAllKiwiMemoriesBySource. The vec table is not dropped
+                // here: a drop during a start races the integrity scan, which then finds no table (#3352 check 2).
 
                 // One insert for all rows. A vector that cannot be written leaves its row unvectorized and the index
                 // repair fills it from the shipped vector. The flag below is the commit marker for the whole seed.
