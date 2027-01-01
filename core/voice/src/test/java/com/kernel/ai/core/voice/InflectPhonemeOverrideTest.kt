@@ -26,6 +26,12 @@ class InflectPhonemeOverrideTest {
      * word is phonemized alone and inside its sentence, as the app does. An input not recorded fails the test.
      */
     private val recorded: Map<String, String> = mapOf(
+        "We had a kōrero about Rangitīkei, and then lunch." to "wiː hæd ɐ kˈɔːɹoʊ ɐbˌaʊt ɹˈændʒɪtˌaɪkaɪ ænd ðˈɛn lˈʌntʃ",
+        "kōrero" to "kˈɔːɹoʊ",
+        "Rangitīkei" to "ɹˈændʒɪtˌaɪkaɪ",
+        "Korero" to "kˈɔːɹoʊ",
+        "rangitikei" to "ɹˈændʒɪtˌaɪkaɪ",
+        "Welcome to Whangamatā, Sam." to "wˈɛlkʌm tə wˌæŋɡɐmˈɑːɾə sˈæm",
         "Aotearoa is here." to "ˌeɪəɾɛɹˈoʊə ɪz hˈɪɹ",
         "haere rā" to "hˈɛɹ ɹˈɑː",
         "Aotearoa's largest city is Auckland." to "ˌeɪəɾɛɹˈoʊəz lˈɑːɹdʒɪst sˈɪɾi ɪz ˈɔːklənd",
@@ -140,6 +146,18 @@ class InflectPhonemeOverrideTest {
             "hˌaɪɾɛɾˈɑː sˈæm",
             InflectMicroTextFrontend.phonemizeWithOverrides("Haere rā, Sam.", recordedPhonemizer()),
         )
+    }
+
+    @Test
+    fun `kōrero and Rangitīkei take their round-four phonemes with and without macrons`() {
+        PronunciationLexicon.install(shipped())
+        assertEquals(
+            "wiː hæd ɐ kˈɔɾəɾoʊ ɐbˌaʊt ɹˌʌŋɐtˈɪki ænd ðˈɛn lˈʌntʃ",
+            InflectMicroTextFrontend.phonemizeWithOverrides("We had a kōrero about Rangitīkei, and then lunch.", recordedPhonemizer()),
+        )
+        assertEquals("kˈɔɾəɾoʊ", InflectMicroTextFrontend.phonemizeWithOverrides("Korero", recordedPhonemizer()))
+        assertEquals("Rangee-ticky", PronunciationLexicon.apply("rangitikei", Engine.PIPER))
+        assertEquals("kōrero", PronunciationLexicon.apply("korero", Engine.INFLECT))
     }
 
     @Test

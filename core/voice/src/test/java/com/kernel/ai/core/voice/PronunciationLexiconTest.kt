@@ -584,7 +584,7 @@ class PronunciationLexiconTest {
         val several = entries.groupBy { it.word }.filterValues { it.size > 1 }
         assertEquals(
             pipedSplit.keys + setOf(
-                "Aotearoa", "Whangamatā", "Ruapehu", "Kāpiti", "Pāpāmoa", "Rangiora", "Whangaparāoa", "Whitianga", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe", "katoa", "koutou",
+                "Aotearoa", "Whangamatā", "Rangitīkei", "Ruapehu", "Kāpiti", "Pāpāmoa", "Rangiora", "Whangaparāoa", "Whitianga", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe", "katoa", "koutou",
                 // #2274 round-2 picks: Piper and Kokoro entries for the same word.
                 "mōrena", "haere", "mai", "nau", "puku", "mā", "wā", "hāngī", "hapū",
                 // #2274 round-3 to round-6 picks and the #2498 phrase entries: Piper and Kokoro entries for one word.

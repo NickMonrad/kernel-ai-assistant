@@ -198,6 +198,8 @@
     { "word": "Whitianga", "say": "Fitty-ung-ah", "verify": false, "accent": "us", "source": "#2685: owner pick by ear, 2027-01-01 round 2 (Kokoro Heart)" },
     { "word": "Aotearoa", "say": "Ow-tee-a-ro-a", "verify": false, "engine": "inflect", "phonemes": "ˌaʊteəɾˈoʊə", "source": "#3362: owner pick, round 3 phonemes (Inflect), 2027-01-01" },
     { "word": "haere rā", "say": "hye-reh-rah", "verify": false, "engine": "inflect", "phonemes": "hˌaɪɾɛɾˈɑː", "source": "#3362: owner pick, round 3 phonemes (Inflect), 2027-01-01; the phrase only, so haere mai and bare haere or ra are unchanged" },
-    { "word": "Whangamatā", "say": "Fung-a-muh-tah", "verify": false, "engine": "kokoro", "accent": "us", "phonemes": "fˌʌŋəmətˈɑː", "source": "#3362: owner pick, round 3 phonemes (Kokoro Heart), 2027-01-01" }
+    { "word": "Whangamatā", "say": "Fung-a-muh-tah", "verify": false, "engine": "kokoro", "accent": "us", "phonemes": "fˌʌŋəmətˈɑː", "source": "#3362: owner pick, round 3 phonemes (Kokoro Heart), 2027-01-01" },
+    { "word": "kōrero", "say": "kor-reh-roh", "verify": false, "engine": "inflect", "phonemes": "kˈɔɾəɾoʊ", "source": "#3362: owner pick, round 4 phonemes (Inflect), 2027-01-01 listening round" },
+    { "word": "Rangitīkei", "say": "Rangee-ticky", "verify": false, "engine": "inflect", "phonemes": "ɹˌʌŋɐtˈɪki", "source": "#3362: owner pick, round 4 phonemes (Inflect), 2027-01-01 listening round" }
   ]
 }
