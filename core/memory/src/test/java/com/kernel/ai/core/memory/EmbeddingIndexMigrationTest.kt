@@ -2,6 +2,7 @@ package com.kernel.ai.core.memory
 
 import android.content.Context
 import com.kernel.ai.core.inference.EmbeddingEngine
+import com.kernel.ai.core.inference.NzShippedVectors
 import com.kernel.ai.core.inference.prefs.ModelPreferences
 import com.kernel.ai.core.memory.dao.CoreMemoryDao
 import com.kernel.ai.core.memory.dao.EpisodicMemoryDao
@@ -1104,5 +1105,36 @@ class EmbeddingIndexMigrationTest {
         assertTrue(migration.awaitRepair())
 
         assertEquals(0, rowIdScans)
+    }
+
+    @Test
+    fun `an unvectorized kiwi fact with a shipped vector is repaired without the engine`() = runTest {
+        // #3331: a kiwi row whose text has a shipped vector is repaired from that vector, so the model is not needed.
+        val shipped = NzShippedVectors.fromBytes(
+            NzShippedVectors.encode(
+                listOf(NzShippedVectors.Entry("kiwi-1", NzShippedVectors.sha256Hex("canonical kiwi"), FloatArray(EmbeddingIndexMigration.DIMENSIONS) { 0.5f })),
+                com.kernel.ai.core.inference.download.KernelModel.ARCTIC_EMBED_M_V1_5.sha256.orEmpty(),
+            ),
+        )
+        migration = EmbeddingIndexMigration(
+            embeddingEngine = embeddingEngine,
+            vectorStore = vectorStore,
+            messageDao = messageDao,
+            messageEmbeddingDao = messageEmbeddingDao,
+            coreMemoryDao = coreMemoryDao,
+            episodicMemoryDao = episodicMemoryDao,
+            kiwiMemoryDao = kiwiMemoryDao,
+            modelPreferences = modelPreferences,
+            context = context,
+            shippedVectors = shipped,
+        )
+        kiwiVectorized.clear()
+        vectors[EmbeddingIndexMigration.KIWI_TABLE] = mutableSetOf()
+
+        assertTrue(settle())
+
+        assertEquals(emptyList<String>(), embeddedDocuments())
+        assertEquals(0.5f, vectorValues[EmbeddingIndexMigration.KIWI_TABLE to 13L])
+        assertTrue(13L in kiwiVectorized)
     }
 }
