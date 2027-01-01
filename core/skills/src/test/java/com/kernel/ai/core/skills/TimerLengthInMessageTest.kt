@@ -28,12 +28,28 @@ class TimerLengthInMessageTest {
             "set a timer for 17" to 1020L,
             "set a timer for seventeen please" to 1020L,
             "set a timer for 17, thanks." to 1020L,
-            "17 minutes" to 1020L,
-            "an hour please" to 3600L,
             "actually make the timer longer, make it 20 minutes" to 1200L,
         )) {
             assertEquals(seconds, length(text), text)
         }
+    }
+
+    @Test
+    fun `a whole message that is a length needs a reply that asks how long the timer should be`() {
+        assertEquals(1020L, length("17 minutes", "How long should the timer be?"))
+        assertEquals(3600L, length("an hour please", "How long for the timer? Say a length."))
+        assertNull(length("an hour please", "How long for? Say a length."))
+        assertNull(length("17 minutes"))
+        assertNull(length("3 minutes", "How long have the eggs already been on?"))
+        assertNull(length("3 minutes", "Timer set for 7 minutes."))
+        assertNull(length("3 minutes", "How long should the pasta cook?"))
+    }
+
+    @Test
+    fun `a hundred and another number give no length`() {
+        assertNull(length("set a hundred and twenty minute timer"))
+        assertNull(length("a hundred and twenty minute timer please"))
+        assertNull(length("set a hundred minute timer"))
     }
 
     @Test
@@ -123,6 +139,18 @@ class TimerLengthInMessageTest {
         assertEquals("Timer set for 17 minutes.", reply(""))
         assertEquals("Timer set for 17 minutes.\n\nDone!", reply(reply("Done!")))
         assertEquals("Timer set for 1 min 30 sec.", reply("Timer set for 1 min 30 sec.", right = 90))
+    }
+
+    @Test
+    fun `the length of another or a still-running timer stays`() {
+        assertEquals(
+            "Timer set for 17 minutes.\n\nYour other timer has 7 minutes left.",
+            reply("Your other timer has 7 minutes left."),
+        )
+        assertEquals(
+            "Timer set for 17 minutes.\n\nYour still-running timer has 7 minutes left.",
+            reply("Your still-running timer has 7 minutes left."),
+        )
     }
 
     @Test

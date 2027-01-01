@@ -1455,6 +1455,12 @@ class KernelAIToolSet @Inject constructor(
         return (args - "duration_minutes" - "duration_hours") + ("duration_seconds" to said.toString())
     }
 
+    /** #3347: a new send drops the last turn's correction, so a reply of the next turn (even a refused one) never repeats it. */
+    fun clearTimerCorrection() {
+        timerSetThisTurn = false
+        turnTimerFix = null
+    }
+
     /** #3347: the message gives a timer's length and none is set yet, so what the model says of it may be wrong and isn't spoken early. */
     fun timerLengthPendingInTurn(): Boolean = !timerSetThisTurn && ClockRequest.timerLengthInMessage(turnUserMessage, turnPreviousAssistantReply) != null
 

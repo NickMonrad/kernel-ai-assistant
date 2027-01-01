@@ -4826,6 +4826,8 @@ class ChatViewModel @Inject constructor(
     ) {
         // A new turn drops a heat notice still waiting for its chunk (#2579, M1). A refused turn adds its own below.
         cancelThermalNotice()
+        // #3347: the last turn's timer correction ends with that turn, before any reply of this one can use it.
+        kernelAIToolSet.clearTimerCorrection()
         // A typed send or voice submit cancels a running episodic sweep at once (#2499).
         EpisodicSweepActivity.userActed()
         if (submitMode == SubmitMode.Text) cancelPendingChatRetryPrompt()

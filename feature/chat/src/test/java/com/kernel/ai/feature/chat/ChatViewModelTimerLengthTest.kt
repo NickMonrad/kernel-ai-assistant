@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import io.mockk.verify
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.Skill
@@ -174,5 +175,16 @@ class ChatViewModelTimerLengthTest : ChatViewModelTestFixture() {
         say("Setus 17 mine timer", listOf("Done."), before = "Okay, I'm starting a timer for 7 minutes now. Just a moment while I do that")
 
         assertFalse(spoken.any { "7 minutes" in it && "17 minutes" !in it }, spoken.toString())
+    }
+
+    @Test
+    fun `a new send clears the last turn's correction before its reply`() = runTest(dispatcher) {
+        modelAnswer = """{"name": "run_intent", "arguments": {"intent_name": "set_timer", "duration_minutes": "7"}}"""
+        send("set a timer for 17")
+        modelAnswer = "Sure."
+        send("what's the weather")
+
+        verify(atLeast = 2) { kernelAIToolSet.clearTimerCorrection() }
+        assertFalse(shown.last().contains("Timer set for 17 minutes."), shown.toString())
     }
 }

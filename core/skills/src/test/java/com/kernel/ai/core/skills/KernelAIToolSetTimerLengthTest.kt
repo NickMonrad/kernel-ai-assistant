@@ -184,4 +184,16 @@ class KernelAIToolSetTimerLengthTest {
         assertEquals("07:00", calls.single().arguments["time"])
         assertNull(calls.single().arguments["duration_seconds"])
     }
+
+    @Test
+    fun `clearing the correction forgets it for the reply`() = runTest {
+        toolSet.resetTurnState(userMessage = "set a 17 min timer")
+        toolSet.runIntent("set_timer", """{"duration_minutes":"7"}""")
+        assertTrue(toolSet.timerCorrectedInTurn())
+
+        toolSet.clearTimerCorrection()
+
+        assertFalse(toolSet.timerCorrectedInTurn())
+        assertEquals("A reply.", toolSet.withCorrectedTimer("A reply."))
+    }
 }

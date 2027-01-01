@@ -231,15 +231,17 @@ object ClockRequest {
     private const val LENGTH_ENDS = "(?= ?(?:$|[,.;!?\\n]|(?:please|thanks|thank you|cheers|for|called|named|and|now)\\b))"
 
     /** Every number in a message, and the words and signs for a part of one. */
-    private val QUANTITY = Regex("\\d+|\\b(?:$COUNT|$ONE_UNIT|half|quarters?)\\b|\\p{No}")
+    private val QUANTITY = Regex("\\d+|\\b(?:$COUNT|$ONE_UNIT|half|quarters?|hundred|thousand)\\b|\\p{No}")
     private val TIMER_LENGTHS = listOf(
         // "17 min timer", "17 minute egg timer" and the mis-heard "17 mine timer". Not "3 minutes start timer".
         Regex("$LENGTH_START($UNIT|mines?)(?:(?<!s) \\w+)? timer\\b"),
         Regex("\\btimer for (?:about )?$LENGTH$LENGTH_ENDS"),
         Regex("\\btimer for ($COUNT)$POLITE_END"),
-        Regex("^$LENGTH$POLITE_END"),
     )
     private val MAKE_IT_LENGTH = Regex("\\bmake it $LENGTH$LENGTH_ENDS")
+    /** The whole message is the length ("3 minutes"): an answer to a question about a timer's length, and only that. */
+    private val WHOLE_MESSAGE_LENGTH = Regex("^$LENGTH$POLITE_END")
+    private val HOW_LONG_ASKED = Regex("\\bhow long (?:should|for)\\b")
 
     /**
      * #3347: the one length, in seconds, that [userText] gives for a timer. Null when it isn't in one of the forms above, or when the message
@@ -251,9 +253,14 @@ object ClockRequest {
         if (QUANTITY.findAll(text).count() != 1) return null
         val match = TIMER_LENGTHS.firstNotNullOfOrNull { it.find(text) }
             ?: MAKE_IT_LENGTH.find(text)?.takeIf { "timer" in text || previousReply?.contains("timer", ignoreCase = true) == true }
+            ?: WHOLE_MESSAGE_LENGTH.find(text)?.takeIf { askedHowLong(previousReply) }
             ?: return null
         return seconds(match.groupValues[1], match.groupValues.getOrElse(2) { "" }).takeIf { it in 1..Int.MAX_VALUE }
     }
+
+    /** The reply before asked how long a timer should be ("How long should the timer be?"). "How long have the eggs been on?" is no ask. */
+    private fun askedHowLong(previousReply: String?): Boolean =
+        previousReply != null && previousReply.lowercase().let { "timer" in it && HOW_LONG_ASKED.containsMatchIn(it) }
 
     private fun seconds(count: String, unit: String): Long {
         val number = count.toIntOrNull() ?: writtenQuantity(count.lowercase()) ?: return 0
@@ -262,6 +269,8 @@ object ClockRequest {
 
     private val REPLY_LENGTH = Regex("$LENGTH|(?<=\\bfor )($COUNT)(?=\\W*$)", RegexOption.IGNORE_CASE)
     private val THEN_TIMER = Regex("^ (?:\\w+ )?(?:timer|countdown)\\b", RegexOption.IGNORE_CASE)
+    /** "Your other timer has 7 minutes left": another timer's length, or one that is still running, stays as it is. */
+    private val OTHER_TIMER = Regex("\\b(?:other|still)\\b")
     /** What [claimsSet] does not know: "Your 7-minute timer", "Starting a timer", "It'll ring in …". Not advice: "Set a timer for 7 minutes". */
     private val OWN_TIMER = Regex(
         "\\byour (?:[\\w-]+ ){0,2}(?:timer|countdown)\\b|\\b(?:timer|countdown)(?::|(?:'s| is)?(?: now)? (?:set|started|running|on)\\b)|" +
@@ -280,7 +289,8 @@ object ClockRequest {
         var saysLength = false
         val text = (listOf(0) + ends).zipWithNext { from, to -> reply.substring(from, to) }.joinToString("") { clause ->
             // "Timer's set, 7 minutes."
-            isTimer = claimsSet(clause) || OWN_TIMER.containsMatchIn(normalize(clause)) || (isTimer && REPLY_LENGTH.replace(clause, "").none(Char::isLetter))
+            isTimer = !OTHER_TIMER.containsMatchIn(normalize(clause)) &&
+                (claimsSet(clause) || OWN_TIMER.containsMatchIn(normalize(clause)) || (isTimer && REPLY_LENGTH.replace(clause, "").none(Char::isLetter)))
             if (!isTimer) return@joinToString clause
             var total = 0L
             REPLY_LENGTH.replace(clause) { said ->
