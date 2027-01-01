@@ -61,6 +61,7 @@ import com.kernel.ai.core.skills.DAY_CONFLICT_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.EmergencyCall
+import com.kernel.ai.core.skills.RepeatWords
 import com.kernel.ai.core.skills.RequestedDay
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.ForgetWording
@@ -1165,7 +1166,7 @@ class NativeIntentHandler @Inject constructor(
                             "The alarm may not persist across device restarts."
                     }
                 }.joinToString(" ")
-                val confirmation = "Alarm set for $formattedTime${if (label != null) " — $label" else ""}."
+                val confirmation = "Alarm set for $formattedTime${if (label != null) " — $label" else ""}." + RepeatWords.alarmNote(params)
                 val message = buildString {
                     append(confirmation)
                     if (warningText.isNotEmpty()) append(" $warningText")
@@ -4222,7 +4223,7 @@ class NativeIntentHandler @Inject constructor(
         val listPhrase = if (persistedListName.endsWith("list", ignoreCase = true)) persistedListName else "$persistedListName list"
         ListsDataChanged.broadcast(context)
         return SkillResult.DirectReply(
-            "Added \"$item\" to your $listPhrase, with a reminder $dayPhrase at $timeDisplay.",
+            "Added \"$item\" to your $listPhrase, with a reminder $dayPhrase at $timeDisplay." + RepeatWords.reminderNote(params),
             presentation = ToolPresentation.Status(
                 icon = "⏰",
                 title = item,
@@ -5823,9 +5824,11 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
                 resolveRecurringDate(java.time.Month.from(t).value, java.time.MonthDay.from(t).dayOfMonth, today)
             },
     )
+    // The formats know "March" only, and an answer or a model call can say "5 march" (#2826).
+    val monthInCapitals = MONTH_WORD_RE.replace(normalized) { it.value.replaceFirstChar(Char::uppercase) }
     for ((fmt, resolver) in formatters) {
         try {
-            val parsed = fmt.parse(input)
+            val parsed = fmt.parse(monthInCapitals)
             return resolver?.invoke(parsed) ?: LocalDate.from(parsed)
         } catch (_: DateTimeParseException) { /* try next */ }
         catch (_: java.time.DateTimeException) { /* try next */ }
@@ -5835,6 +5838,8 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
     return CalendarSlotExtractor.datesWithYear(dateStr, today).singleOrNull()
         ?.takeIf { it.range.first == dateStr.indexOfFirst { c -> !c.isWhitespace() } && dateStr.substring(it.range.last + 1).trim(' ', '.', ',').isEmpty() }?.date
 }
+
+private val MONTH_WORD_RE = Regex("""\b[a-z]{3,}""")
 
 /**
  * A date format that reads a year: `uuuu` rather than `yyyy`, in STRICT resolution, so "29 Feb 27" is refused rather

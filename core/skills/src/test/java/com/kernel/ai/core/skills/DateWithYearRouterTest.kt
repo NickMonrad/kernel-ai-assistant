@@ -155,7 +155,6 @@ class DateWithYearRouterTest {
     @CsvSource(
         "remind me tomorrow at 9am to book flights for 1 March 2027,book flights for 1 March 2027,tomorrow",
         "remind me to pay the invoice dated 1 March 2025 tomorrow at 9am,pay the invoice dated 1 March 2025,tomorrow",
-        "remind me to pay the invoice from 1 March 2025 at 5pm,pay the invoice from 1 March 2025,",
         "remind me to check the 1 March 2027 booking at 5pm,check the 1 March 2027 booking,",
         "remind me at 5pm to book a table for 1 March 2027,book a table for 1 March 2027,",
         "remind me at 5pm to tell mum I'm back on 1 March 2027,tell mum I'm back on 1 March 2027,",
@@ -166,6 +165,16 @@ class DateWithYearRouterTest {
         assertEquals(day, p["day"])
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        "remind me to pay the invoice from 1 March 2025 at 5pm,pay the invoice from 1 March 2025",
+        "remind me to book flights for 1 March 2027 at 9am,book flights for 1 March 2027",
+    )
+    fun `a clock beside the date of the task is asked`(phrase: String, item: String) {
+        val asked = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, route(phrase), phrase)
+        assertEquals("time" to mapOf("item" to item), asked.missingSlot.name to asked.intent.params)
+    }
+
     @Test
     fun `a date in the reason for an alarm is not its day`() {
         assertNull(params("set an alarm for 7am because the exam is on 1 March 2027", "set_alarm")["day"])
@@ -174,7 +183,6 @@ class DateWithYearRouterTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "remind me to book flights for 1 March 2027 at 9am",
             "set an alarm for 7am on 2 March 2027 and remind me to call mum",
             "remind me to call mum on 1 March 2027 and 5 March 2027 at 9am",
         ],
@@ -183,9 +191,9 @@ class DateWithYearRouterTest {
         assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(phrase), phrase)
     }
 
-    /** Each sentence with the route it had before #3322 (`dev` at 9a0ae4280). Better readings of these are #2996 and #2826. */
+    /** Each sentence with its route. The rows date from before #3322; #2826 changed the ones that lost their date or saved a task as a memory. */
     @Test
-    fun `a date without a year keeps the route it had`() {
+    fun `a date without a year keeps its route`() {
         val rows = javaClass.getResource("/router/dates_without_year.tsv")!!.readText().trim().lines().map { it.split("\t") }
         assertTrue(rows.size > 200)
         val changed = rows.filter { (phrase, before) -> describe(checkedRouter.route(phrase)) != before }
@@ -257,7 +265,7 @@ class DateWithYearRouterTest {
 
     @ParameterizedTest
     @CsvSource(
-        "remind me to call mum at 2030,call mum,20:00",
+        "remind me to call mum at 2030,call mum,20:30",
         "remind me to buy a 2027 diary at 5pm,buy a 2027 diary,17:00",
         "remind me to buy 2 mars bars at 5pm,buy 2 mars bars,17:00",
     )
@@ -273,5 +281,23 @@ class DateWithYearRouterTest {
         assertEquals("1 March 2027", params("add dentist on 1 March 2027 at 3pm to my calendar", "create_calendar_event")["date"])
         assertEquals("dad's birthday", params("don't forget dad's birthday on 5 May 2027", "save_important_date")["label"])
         assertEquals("set an alarm for 7am on 2 March 2027", params("text Sam to set an alarm for 7am on 2 March 2027", "send_sms")["message"])
+    }
+
+    /** The day stands before the month, so the number after it is a clock: these were 7 January 2030 and 10 January 2030. */
+    @ParameterizedTest
+    @CsvSource(
+        "remind me to ring mum on 20 january 7 30 pm,20 January",
+        "remind me to ring mum on 5 jan 10 30 am,5 January",
+        "remind me to ring mum on 5 january 27 at 9am,5 January 2027",
+        "remind me to ring mum on january 5 27 at 9am,5 January 2027",
+        "remind me to ring mum at 9 january 5 27,5 January 2027",
+    )
+    fun `a clock after the month is not a year`(phrase: String, day: String) {
+        val params = when (val route = route(phrase)) {
+            is QuickIntentRouter.RouteResult.RegexMatch -> route.intent.params
+            is QuickIntentRouter.RouteResult.NeedsSlot -> route.intent.params
+            else -> emptyMap()
+        }
+        assertEquals(day, params["day"], "$phrase $params")
     }
 }

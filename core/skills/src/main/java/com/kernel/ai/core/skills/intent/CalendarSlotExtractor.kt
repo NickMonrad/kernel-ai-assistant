@@ -504,7 +504,9 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
                     val end = last + 1 + (DAY_SUFFIX.find(input.substring(last + 1))?.value?.length ?: 0)
                     val said = FULL_DATE_YEAR.find(input.substring(end))
                     val (year, stop) = if (said == null) {
-                        // "1 March 27" has its year in the calendar's own group.
+                        // "1 March 27" has its year in the calendar's own group. "20 january 7 30" is not 7 January 2030: its day stands
+                        // before the month, so "7 30" is a clock.
+                        if (groups.first == 2 && DAY_BEFORE_MONTH.containsMatchIn(input.substring(0, match.range.first))) return@mapNotNull null
                         val year = readTrailingNumber(match.groupValues[3], today.year).year?.toInt() ?: return@mapNotNull null
                         year to match.range.last
                     } else {
@@ -535,6 +537,8 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
             return all.filterIndexed { i, date -> all.take(i).none { it.range.last >= date.range.first } }
         }
 
+        private val DAY_BEFORE_MONTH =
+            Regex("(?<!\\bat |[\\w:./-])(?:\\d{1,2}(?:st|nd|rd|th)?|${SpokenDayOrdinals.PATTERN})\\s+(?:of\\s+)?$", RegexOption.IGNORE_CASE)
         private val CHRISTMAS_DAY = Regex("christmas(?:\\s+day)?,?\\s+", RegexOption.IGNORE_CASE)
         private val DAY_SUFFIX = Regex("^(?:st|nd|rd|th)\\b", RegexOption.IGNORE_CASE)
         private val MONTH_STARTS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")

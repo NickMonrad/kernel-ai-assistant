@@ -21,10 +21,20 @@ fun nextMissCount(misses: Int, cap: Int = SLOT_MAX_RETRIES): Int? = (misses + 1)
  * "cancel the 5pm one" is not cancel, and a bare "no" is not cancel. Plain ICU-compatible syntax (#1968).
  */
 private val SLOT_CANCEL_REPLY = Regex(
-    """(?:(?:ok(?:ay)?|no|just|please)[\s,.!]+)*(?:stop|cancel|never\s*mind|forget\s+it|no\s+thanks|leave\s+it)""" +
+    """(?:(?:ok(?:ay)?|no|just|please|actually)[\s,.!]+)*(?:stop|cancel|never\s*mind|forget\s+it|no\s+thank(?:s|\s+you)|leave\s+it)""" +
         """(?:\s+(?:it|that))?(?:[\s,.!]+(?:please|thanks|thank you))*[\s,.!?]*""",
     RegexOption.IGNORE_CASE,
 )
 
 /** True when [message] is a cancel word on its own; see [SLOT_CANCEL_REPLY]. */
 fun isSlotCancelReply(message: String): Boolean = SLOT_CANCEL_REPLY.matches(message.trim())
+
+/** "Nah" and "don't worry" can be the text of a message, so they end only the question about a reminder's time. */
+private val TIME_CANCEL_REPLY = Regex(
+    """(?:(?:ok(?:ay)?|no|nah|nope|actually)[\s,.!]+)*(?:nah|nope|don['’]?t\s+(?:worry|bother)(?:\s+about\s+(?:it|that))?)(?:[\s,.!]+(?:please|thanks|thank you|mate))*[\s,.!?]*""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** [isSlotCancelReply] for the question about [slotName] of [intentName]. */
+fun isSlotCancelReply(message: String, intentName: String, slotName: String): Boolean =
+    isSlotCancelReply(message) || (intentName == "add_reminder" && slotName == "time" && TIME_CANCEL_REPLY.matches(message.trim()))

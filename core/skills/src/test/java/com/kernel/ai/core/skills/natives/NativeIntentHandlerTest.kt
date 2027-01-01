@@ -3846,6 +3846,12 @@ class NativeIntentHandlerTest {
         assertEquals(success.content, success.spokenSummary)
         coVerify(exactly = 1) { clockRepository.createAlarm(any()) }
         verify(exactly = 0) { context.startActivity(any()) }
+
+        // #3012: "every friday" rings once, and the reply says so.
+        assertTrue("rings once" !in success.content)
+        val repeat = handleIntent("set_alarm", mapOf("time" to "07:00", "repeat_said" to "every friday")) as SkillResult.Success
+        assertTrue(repeat.content.endsWith(" It rings once. You can make it repeat on the Alarms screen."), repeat.content)
+        assertEquals(repeat.content, repeat.spokenSummary)
     }
 
     @Test
@@ -7421,6 +7427,96 @@ class NativeIntentHandlerTest {
             val result = handleIntent("add_reminder", mapOf("item" to "dentist", "day" to "tomorrow", "time" to "9:00"))
             assertEquals(
                 "Added \"dentist\" to your to-do list, with a reminder tomorrow at 9:00 am.",
+                assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
+            )
+        }
+
+        /** #2826: router, answer, handler, stored date. The answer path lower-cases the day. */
+        @ParameterizedTest
+        @CsvSource(
+            "remind me to renew my licence on 5 March,9am,2027-03-05",
+            "remind me to renew my licence on march 5,at 9am,2027-03-05",
+            "remind me to renew my licence on the fifth of march,nine am,2027-03-05",
+            "remind me to renew my licence on 5 march please,9 in the morning,2027-03-05",
+            "remind me to renew my licence on 1/3,9am,2027-03-01",
+            "remind me to renew my licence on 5 march in the morning,9,2027-03-05",
+            "remind me to renew my licence on sept 20,9am,2027-09-20",
+            "remind me to renew my licence on 5 March 2028,9am,2028-03-05",
+            "remind me to renew my licence on the 20th,9am,2027-01-20",
+            "remind me to renew my licence on the twentieth,nine am,2027-01-20",
+            "remind me to renew my licence on the 1st of every month,9am,2027-01-01",
+            "don't forget to renew my licence on 5 march,9am,2027-03-05",
+            "remind me on 5 march 2027 that my licence is due,9am,2027-03-05",
+            "remind me on the 20th that my licence is due,9am,2027-01-20",
+            "remind me on 5 march that my licence expires,9am,2027-03-05",
+            "remind me to renew my licence on tuesdays,9am,2027-01-05",
+            "remind me to renew my licence on 5 march in the morning at 9,,2027-03-05",
+            "remind me to renew my licence on friday in the morning at 9,,2027-01-01",
+            "remind me to renew my licence on tuesdays at 9am,,2027-01-05",
+            "remind me on 5 march 2027 at 9am that my licence is due,,2027-03-05",
+            "remind me at 9am on tuesdays to renew my licence,,2027-01-05",
+            "remind me to renew my licence on tuesdays in the morning at 9,,2027-01-05",
+            "remind me on fridays in the morning at 9 to renew my licence,,2027-01-01",
+            "remind me at 9am to ask about a licence for working on fridays,,2026-12-30",
+            "remind me at 9am to ask if licence tests are on fridays,,2026-12-30",
+            "remind me to change my licence class to tuesdays at 9am,,2026-12-30",
+            "remind me to email hemi about swapping licence tests to fridays at 9am,,2026-12-30",
+            "remind me to renew my licence from 5 march at 8am,tomorrow at 9am,2026-12-30",
+            "remind me to move my licence test to 5 march at 8am,friday at 9am,2027-01-01",
+            "remind me to renew my licence,5 march at 9am,2027-03-05",
+            "remind me to renew my licence,the 5th at 9,2027-01-05",
+            "remind me to renew my licence,friday 9am,2027-01-01",
+            "remind me to renew my licence,9 on friday,2027-01-01",
+            "remind me to renew my licence,1/3 at 9am,2027-03-01",
+            "remind me to renew my licence from 5 march at 8am,march 5 at 9am,2027-03-05",
+            "remind me to renew my licence on friday,5 march at 9am,2027-03-05",
+            "remind me to renew my licence on 5 march in the morning,9,2027-03-05",
+            "set a reminder,renew my licence on 5 march at 9am,2027-03-05",
+        )
+        fun `a date without a time is stored for that date after the answer`(phrase: String, answer: String?, date: String) {
+            val now = LocalDateTime.of(2026, 12, 29, 20, 0)
+            val routed = QuickIntentRouter(clock = { now }).route(phrase)
+            val params = if (answer == null) assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, routed).intent.params else answered(routed, answer, now)
+            val stored = slot<ListItemEntity>()
+            coEvery { listItemDao.insert(capture(stored)) } just Runs
+            coEvery { listItemDao.getByList(1L) } answers { if (stored.isCaptured) listOf(stored.captured.copy(id = 42L)) else emptyList() }
+            handleIntent(handlerAt(now), "add_reminder", params)
+            assertTrue(stored.isCaptured, "$phrase: $params")
+            assertEquals(params["item"], stored.captured.text)
+            assertTrue(stored.captured.text.contains("licence") && !stored.captured.text.contains("9"), stored.captured.text)
+            assertEquals(
+                java.time.LocalDate.parse(date).atTime(9, 0),
+                java.time.Instant.ofEpochMilli(requireNotNull(stored.captured.dueAt)).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime(),
+            )
+        }
+
+        private fun answered(routed: QuickIntentRouter.RouteResult, answer: String, now: LocalDateTime): Map<String, String> {
+            val need = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, routed)
+            val slots = com.kernel.ai.core.skills.slot.SlotFillerManager(com.kernel.ai.core.skills.intent.IntentContractRegistry())
+            slots.startSlotFill("r", com.kernel.ai.core.skills.slot.PendingSlotRequest(need.intent.intentName, need.intent.params, need.missingSlot))
+            return assertInstanceOf(com.kernel.ai.core.skills.slot.SlotFillResult.Completed::class.java, slots.onUserReply("r", answer, now = now)).params
+        }
+
+        @Test
+        fun `a month in any case is a date`() {
+            val clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-29T00:00:00Z"), java.time.ZoneOffset.UTC)
+            for (said in listOf("5 March", "5 march", "5 MARCH", "march 5", "5 mar", "5 of march", "5th march")) {
+                assertEquals(java.time.LocalDate.of(2027, 3, 5), resolveCalendarDate(said, clock), said)
+            }
+            assertEquals(java.time.LocalDate.of(2028, 3, 5), resolveCalendarDate("5 march 2028", clock))
+            assertEquals(null, resolveCalendarDate("31 june", clock))
+        }
+
+        @Test
+        fun `add_reminder says that it cannot repeat (#3012)`() {
+            val insertedItemSlot = slot<ListItemEntity>()
+            coEvery { listItemDao.insert(capture(insertedItemSlot)) } just Runs
+            coEvery { listItemDao.getByList(1L) } answers {
+                if (insertedItemSlot.isCaptured) listOf(insertedItemSlot.captured.copy(id = 42L)) else emptyList()
+            }
+            val result = handleIntent("add_reminder", mapOf("item" to "dentist", "day" to "tomorrow", "time" to "9:00", "repeat_said" to "every day"))
+            assertEquals(
+                "Added \"dentist\" to your to-do list, with a reminder tomorrow at 9:00 am. It's just the once: I can't repeat reminders yet.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }

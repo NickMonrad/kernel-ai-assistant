@@ -4,8 +4,10 @@ import com.kernel.ai.core.skills.BARE_SPOKEN_PARAM
 import com.kernel.ai.core.skills.BARE_TIME_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.DAY_PART_PARAM
+import com.kernel.ai.core.skills.RepeatWords
 import com.kernel.ai.core.skills.RequestedDay
 import com.kernel.ai.core.skills.RouterFrames
+import com.kernel.ai.core.skills.SpokenDates
 import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
 import com.kernel.ai.core.skills.alarmClockParams
 import com.kernel.ai.core.skills.alarmTimeParams
@@ -109,7 +111,7 @@ private fun dayConflicts(existingDay: String?): Boolean = existingDay != null &&
 private val REMINDER_SCHEDULE_KEYS = setOf("day", "time", BARE_TIME_PARAM, BARE_SPOKEN_PARAM, DAY_CUE_PARAM, DAY_PART_PARAM)
 
 private val DAY_TOKEN = Regex(
-    """\b((?:next\s+)?(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))\b""",
+    """\b((?:next\s+)?(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|weds?|thurs?|fri|sat|sun))\b""",
     RegexOption.IGNORE_CASE,
 )
 
@@ -271,18 +273,14 @@ fun parseReminderSlotReply(
             return if (isInItem) ReminderSlotReply(value = trimmed, schedule = emptyMap()) else parseReminderSlotReply(weekday, missingSlot, existingParams, now)
         }
     }
-    // #3322: "1 March 2027 at 9am" was read as 9am tomorrow. The date is read as a weekday, as the router does. In the answer to what the
-    // reminder is about, a date is the day only when no day or time was given before.
-    val mayHaveDate = missingSlot in REMINDER_SCHEDULE_SLOTS || (missingSlot != TIME_OF_DAY_SLOT && existingDay == null && existingParams["time"] == null)
-    if (mayHaveDate) {
-        CalendarSlotExtractor.datesWithYear(trimmed, now.toLocalDate()).singleOrNull()?.takeIf { it.weekday == null }?.let { said ->
-            val isInItem = missingSlot !in REMINDER_SCHEDULE_SLOTS &&
-                (RequestedDay.DATE_OF_ITEM.containsMatchIn(trimmed.substring(0, said.range.first).trim()) || RequestedDay.isDateInItem(trimmed, said.range))
-            val weekday = if (trimmed.contains("monday", ignoreCase = true)) "tuesday" else "monday"
-            val reply = parseReminderSlotReply(trimmed.replaceRange(said.range, weekday), missingSlot, existingParams, now)
-            if (!isInItem && reply.schedule["day"] == weekday && reply.value?.contains(weekday) != true) {
-                return reply.copy(schedule = reply.schedule + ("day" to said.text))
-            }
+    // #3322, #2996: a date is read as a weekday, as the router does, so "5 march at 9am" is never an hour of today. In the answer to what
+    // the reminder is about, a date is the day only when no day or time was given before.
+    if (missingSlot != TIME_OF_DAY_SLOT && missingSlot !in REMINDER_SCHEDULE_SLOTS && existingDay == null && existingParams["time"] == null) {
+        itemWithDate(trimmed, missingSlot, existingParams, now)?.let { return it }
+        // "Water the ferns on tuesdays at 6pm" is the next Tuesday, once, as in a whole request.
+        (RepeatWords.oneDayOf(trimmed) ?: RepeatWords.onceInTask(trimmed))?.let { (once, said) ->
+            val reply = parseReminderSlotReply(once, missingSlot, existingParams, now)
+            if (reply.value != null) return reply.copy(schedule = reply.schedule + (RepeatWords.PARAM to said))
         }
     }
     if (missingSlot == TIME_OF_DAY_SLOT) {
@@ -301,13 +299,12 @@ fun parseReminderSlotReply(
     if (missingSlot in REMINDER_SCHEDULE_SLOTS) {
         // A time answer that is a length the parser cannot read, or a relative time on a day already set, is refused:
         // the reply stays as the value, which the time validator rejects, and the question is asked again (#2982).
-        if (missingSlot == "time" && RouterFrames.refusesTimeAnswer(spoken)) return ReminderSlotReply(value = trimmed, schedule = emptyMap())
+        if (missingSlot == "time" && RouterFrames.refusesTimeAnswer(normalizeSpokenClock(ReminderAnswer.withoutDays(trimmed, now.toLocalDate())))) return ReminderSlotReply(value = trimmed, schedule = emptyMap())
         relativeClockAnswer(spoken, now)?.let { relative ->
             if (missingSlot == "time" && dayConflicts(existingDay)) return ReminderSlotReply(value = trimmed, schedule = emptyMap())
             return ReminderSlotReply(value = null, schedule = reminderScheduleParams(relative.clock, relative.day, false, now))
         }
-        val schedule = parseReminderPhraseSchedule(spoken, existingDay, now, existingParams[DAY_PART_PARAM])
-        return ReminderSlotReply(value = if (schedule.isEmpty()) trimmed else null, schedule = schedule)
+        return ReminderAnswer.time(trimmed, now, existingParams["item"]) { parseReminderPhraseSchedule(normalizeSpokenClock(it), existingDay, now, existingParams[DAY_PART_PARAM]) }
     }
     val phrase = spoken.trimEnd('.', '!', '?')
     if (isReminderSchedulePhrase(phrase)) {
@@ -325,6 +322,24 @@ fun parseReminderSlotReply(
         if (schedule.isNotEmpty()) return ReminderSlotReply(value = head.replace(TRAILING_PREPOSITION, ""), schedule = schedule)
     }
     return ReminderSlotReply(value = trimmed, schedule = emptyMap())
+}
+
+/** The answer to the item question when it names one date, or null when it has none, or the date cannot be told from the task. */
+private fun itemWithDate(answer: String, missingSlot: String, existingParams: Map<String, String>, now: LocalDateTime): ReminderSlotReply? {
+    val dates = SpokenDates.find(answer, now.toLocalDate())
+    val said = dates.singleOrNull() ?: return null
+    fun read(text: String) = parseReminderSlotReply(text, missingSlot, existingParams, now)
+    ReminderAnswer.dateOfTask(answer, said, ::read)?.let { return it }
+    val (plain, weekday) = ReminderAnswer.itemWithWeekday(answer, said)
+    val reply = read(plain)
+    if (reply.value?.contains(weekday) == true) {
+        if (!ReminderAnswer.isDayOfReminder(answer, said) || ReminderAnswer.dateIn(answer, now.toLocalDate()) == null) return null
+        return ReminderSlotReply(value = answer.trimEnd('.', '!', '?'), schedule = mapOf("day" to said.text))
+    }
+    val day = ReminderAnswer.dayFor(said, weekday, reply.schedule["day"]) ?: return null
+    // "Ring mum on 31 april" has no such day: nothing is kept, and the question is asked again.
+    if (ReminderAnswer.dateIn(answer, now.toLocalDate()) == null) return ReminderSlotReply(value = null, schedule = emptyMap())
+    return reply.copy(schedule = reply.schedule + ("day" to day))
 }
 
 /**
@@ -638,17 +653,17 @@ fun completedSlotParams(params: Map<String, String>): Map<String, String> {
 }
 
 
-private val DATE_WITH_YEAR = Regex("\\d{1,2} [A-Z][a-z]+ \\d{4}")
+private val DATE_AS_READ = Regex("\\d{1,2} [A-Z][a-z]+(?: \\d{4})?")
 
 private fun normalizeReminderDay(raw: String): String {
-    // "1 March 2027" is a date, not a day name (#3322).
-    if (DATE_WITH_YEAR.matches(raw)) return raw
+    // "1 March 2027" and "1 March" are dates, not a day name (#3322).
+    if (DATE_AS_READ.matches(raw)) return raw
     val maybeNext = if (raw.startsWith("next ", ignoreCase = true)) "next " else ""
     val day = raw.removePrefix("next ").removePrefix("Next ").lowercase()
     val normalized = when (day) {
         "mon" -> "monday"
         "tue", "tues" -> "tuesday"
-        "wed" -> "wednesday"
+        "wed", "weds" -> "wednesday"
         "thu", "thur", "thurs" -> "thursday"
         "fri" -> "friday"
         "sat" -> "saturday"
