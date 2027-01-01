@@ -791,6 +791,36 @@ class MemoryRepositoryImplTest {
     }
 
     @Test
+    fun `deleting a source removes each of its vectors and then its rows`() = runTest {
+        // Facts a newer seed drops leave no vector behind: the source's vectors go with its rows, before the rows do.
+        coEvery { indexMigration.ensureCurrent() } returns true
+        coEvery { kiwiMemoryDao.getRowIdsBySource("jandal_persona") } returns listOf(1L, 2L)
+        every { vectorStore.delete(any(), any()) } just Runs
+        coEvery { kiwiMemoryDao.deleteBySource("jandal_persona") } just Runs
+
+        repository.deleteAllKiwiMemoriesBySource("jandal_persona")
+
+        verify(exactly = 1) { vectorStore.delete("kiwi_memories_vec", 1L) }
+        verify(exactly = 1) { vectorStore.delete("kiwi_memories_vec", 2L) }
+        coVerify(exactly = 1) { kiwiMemoryDao.deleteBySource("jandal_persona") }
+    }
+
+    @Test
+    fun `a failed vector delete does not stop the rows from being deleted`() = runTest {
+        // A vector that survives this is a stray: the integrity check at the next start removes it.
+        coEvery { indexMigration.ensureCurrent() } returns true
+        coEvery { kiwiMemoryDao.getRowIdsBySource("jandal_persona") } returns listOf(1L, 2L)
+        every { vectorStore.delete("kiwi_memories_vec", 1L) } throws IllegalStateException("no such table")
+        every { vectorStore.delete("kiwi_memories_vec", 2L) } just Runs
+        coEvery { kiwiMemoryDao.deleteBySource("jandal_persona") } just Runs
+
+        repository.deleteAllKiwiMemoriesBySource("jandal_persona")
+
+        verify(exactly = 1) { vectorStore.delete("kiwi_memories_vec", 2L) }
+        coVerify(exactly = 1) { kiwiMemoryDao.deleteBySource("jandal_persona") }
+    }
+
+    @Test
     fun `a row is marked only after its own vector write returns`() = runTest {
         // Ordering guard for the rebuild race: the mark follows the write for each row, never runs ahead of it.
         coEvery { indexMigration.ensureCurrent() } returns true
