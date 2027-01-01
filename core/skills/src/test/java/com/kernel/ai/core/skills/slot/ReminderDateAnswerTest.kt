@@ -94,7 +94,7 @@ class ReminderDateAnswerTest {
             "no", "20 percent", "not 20", "not friday", "8pm or 9pm", "8 or 9", "in march at 5", "31st of april at 5", "31/4 at 9am", "thursday 5 march at 9am",
             "5 march and 6 march at 9am", "5 march or 6 march", "friday or saturday at 9", "friday next week at 9am", "room 9", "5 people", "cancel the 8pm one",
             "call me on 021 555 0199", "at lunchtime", "at work", "between 7 and 8", "later", "at 5 march",
-            "9 no 10", "what's the weather at 9", "what's the weather at 9pm", "I have 9 cats", "at 9 mill road", "9% of it", "9am isn't good", "9am, actually 10am", "9am for 3 of us",
+            "9 no 10", "what's the weather at 9", "what's the weather at 9pm", "I have 9 cats", "at 9 mill road", "9% of it", "9am isn't good", "9am, actually 10am", "9am or 10am", "9am or 10", "9am actually 10", "9am 10", "9pm not am", "9am on friday not saturday",
             "7 to 8 pm", "6 to 7 pm", "2 to 3 pm", "friday 7 to 8 pm", "7pm to 8pm", "7-8pm", "monday 5th at 9am", "today the 30th at 9am", "tomorrow friday at 9am",
             "turn on the lights at 9", "remind me to feed the dog at 5pm", "9am every other friday", "xmas at 9am",
         ],
@@ -130,6 +130,7 @@ class ReminderDateAnswerTest {
     @CsvSource(
         "like 9,09:00", "hmm 9am,9:00", "I reckon 9,09:00", "nah 9am,9:00", "wait 10am,10:00", "can you do 9am,9:00", "9am if you can,9:00", "9 on the dot,09:00", "9am before work,9:00",
         "9am so I'm not late,9:00", "first thing at 9,09:00", "9 instead,09:00", "will 9 do,09:00", "9 with the kids,09:00", "the first bus at 9am,9:00", "remind me to ring mum at 5pm,17:00", "remind me about it at 9am,9:00",
+        "9am for two people,9:00", "9am with 2 kids,9:00", "9am for 3 of us,9:00", "5pm at level 5,17:00", "5pm on the 5th floor,17:00",
         "930am,9:30", "930,09:30", "at 930,09:30", "745pm,19:45", "after 5pm,17:00", "5 to 8,07:55", "10 to 8,07:50", "20 to 8,07:40", "7 to 8,19:00", "does 9am work,9:00", "9 p m,21:00", "7 30 p m,19:30", "half-past nine,09:30",
     )
     fun `other words do not matter when there is one clear clock`(answer: String, time: String) {

@@ -15,7 +15,7 @@ import java.time.LocalDateTime
  * Reads the answer to "What time should I remind you …?" (#2996, #3012). It is read when it has one clear clock and at most one day. A second
  * clock, a number that is not part of the clock or the date ("20 percent"), a range, a "not" beside the clock or a date that cannot be read
  * makes it unclear, and the question is asked again. Other words do not matter: "9am if you can". A bare "9" could be a count, so it needs
- * [FILLERS] before it and an ending or a joining word after it.
+ * [FILLERS] before it and an ending or a joining word after it. A clock with am/pm or a colon that opens the answer is not made unclear by a later number.
  */
 internal object ReminderAnswer {
 
@@ -115,10 +115,14 @@ internal object ReminderAnswer {
         val said = normalizeSpokenClock(text).lowercase().replace('\u2019', '\'').replace(SPACES, " ").trim()
         val start = said.split(" ").dropWhile { it in FILLERS && it !in REQUEST_STARTS }.joinToString(" ")
         val clocks = CLOCK.findAll(said).toList()
-        val rest = clocks.foldRight(said) { clock, left -> left.replaceRange(clock.range, "|") }
-        if (OTHER_DAY.containsMatchIn(rest) || NUMBER.containsMatchIn(rest) || clocks.size > 1) return null
+        // A clock with am/pm or a colon that opens the answer is the clock. A bare number after it is a count ("for two people", "level 5"),
+        // unless a correction or a joining word comes before it ("or 10", "actually 10", "9am 10").
+        val lead = clocks.firstOrNull()?.takeIf { opensWithClock(said, it) }
+        val counted = if (lead == null) clocks else clocks.filter { clock -> clock == lead || STRONG_CLOCK.containsMatchIn(clock.value) || isCorrection(said, clock) }
+        val rest = counted.foldRight(said) { clock, left -> left.replaceRange(clock.range, "|") }
+        if (OTHER_DAY.containsMatchIn(rest) || (lead == null && NUMBER.containsMatchIn(rest)) || counted.size > 1) return null
         val day = oneDay(said, today, date, dateWord) ?: return null
-        val clock = clocks.singleOrNull() ?: return text.takeUnless { isNot(said, DAY.find(said)?.range) || " or " in said }
+        val clock = counted.singleOrNull() ?: return text.takeUnless { isNot(said, DAY.find(said)?.range) || " or " in said }
         if (REQUEST.containsMatchIn(start) || REQUEST.containsMatchIn(said) || isNot(said, clock.range) || isNot(said, DAY.find(said)?.range)) return null
         if (clock.groupValues[1].isEmpty() && !isBareClock(said, clock.range)) return null
         val parts = DAY_PART.findAll(said).toList()
@@ -134,6 +138,18 @@ internal object ReminderAnswer {
     private val SHORT_CLOCK = Regex("^(\\d)([0-5]\\d)(?!\\d)")
     private val PART_WORD = Regex("$PART$")
     private val REQUEST_STARTS = setOf("what", "how", "call", "remind", "set", "make", "is", "do")
+
+    private val STRONG_CLOCK = Regex("[ap]m\\b|\\d:\\d", RegexOption.IGNORE_CASE)
+
+    /** [clock] is the first thing in [said] after fillers, and it has am/pm or a colon. */
+    private fun opensWithClock(said: String, clock: MatchResult): Boolean =
+        said.substring(0, clock.range.first).split(" ").all { it.isEmpty() || it in FILLERS } && STRONG_CLOCK.containsMatchIn(clock.value)
+
+    /** A bare number that follows a word of alternative or correction ("9am or 10", "9am, actually 10"), or another number ("9am 10"). */
+    private fun isCorrection(said: String, clock: MatchResult): Boolean =
+        said.substring(0, clock.range.first).trimEnd().substringAfterLast(' ').let { word -> word in CORRECTION_WORDS || word.any { it.isDigit() } }
+
+    private val CORRECTION_WORDS = setOf("or", "actually", "not", "no", "nope", "nah", "than", "to", "and", "till", "until", "instead", "rather", "sorry", "wait")
 
     private fun isNot(said: String, range: IntRange?): Boolean =
         range != null && (NOT_BEFORE.containsMatchIn(said.substring(0, range.first)) || NOT_AFTER.containsMatchIn(said.substring(range.last + 1)))
