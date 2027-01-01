@@ -1,6 +1,6 @@
 # Jandal AI roadmap
 
-> **Last updated:** 2026-12-30
+> **Last updated:** 2027-01-01
 
 This page says what we plan to build next, in what order, and what is already done. Got an idea? [Open an issue](https://github.com/NickMonrad/kernel-ai-assistant/issues/new).
 
@@ -29,7 +29,7 @@ Each build has one theme and one GitHub milestone. The milestone holds the full 
 - **Times and answers.** "In 20 minutes" and "half 5" are read correctly ([#2982](https://github.com/NickMonrad/kernel-ai-assistant/issues/2982), [#2999](https://github.com/NickMonrad/kernel-ai-assistant/issues/2999)).
 - **Under the hood:** the new way memories are stored ([#1828](https://github.com/NickMonrad/kernel-ai-assistant/issues/1828)), a memory test suite ([#1813](https://github.com/NickMonrad/kernel-ai-assistant/issues/1813)) and pinned model downloads ([#3023](https://github.com/NickMonrad/kernel-ai-assistant/issues/3023)).
 
-**Depends on:** nothing later in this list. Builds 17 and 20 build on its memory storage. [MEMORY_PLAN.md](MEMORY_PLAN.md) says where memory is going.
+**Depends on:** nothing later in this list. Build 17 builds on its memory storage. [MEMORY_PLAN.md](MEMORY_PLAN.md) says where memory is going.
 
 ## Build 16 — understands how you talk
 
