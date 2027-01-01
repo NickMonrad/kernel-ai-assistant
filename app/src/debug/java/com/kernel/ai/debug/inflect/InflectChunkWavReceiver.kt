@@ -107,9 +107,9 @@ class InflectChunkWavReceiver : BroadcastReceiver() {
                     unavailable = null,
                     chunker = { raw, onSkip ->
                         InflectMicroTextFrontend.speechPieces(raw, DateTimeDisplaySettings.current().twentyFourHour, onSkip) { chunkText ->
-                            InflectMicroTextFrontend.applyPhonemeOverrides(
-                                InflectPhonemizer.phonemize(chunkText, dataDirectory),
-                            )
+                            InflectMicroTextFrontend.phonemizeWithOverrides(chunkText) { piece ->
+                                InflectPhonemizer.phonemize(piece, dataDirectory)
+                            }
                         }
                     },
                     synthesize = { piece ->
