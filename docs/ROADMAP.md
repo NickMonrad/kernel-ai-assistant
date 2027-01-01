@@ -53,6 +53,7 @@ Each build has one theme and one GitHub milestone. The milestone holds the full 
 
 > “I can see what Jandal remembers, why, and undo it.”
 
+- Back up and restore everything in Jandal ([#1532](https://github.com/NickMonrad/kernel-ai-assistant/issues/1532)). This comes first, so that nothing is lost while the way memories are stored changes.
 - Tidy up memories while Jandal is idle, with a short list to review ([#1829](https://github.com/NickMonrad/kernel-ai-assistant/issues/1829)).
 - See every change to memory, undo it, and ask "why do you know this?" ([#1830](https://github.com/NickMonrad/kernel-ai-assistant/issues/1830)).
 - Your profile becomes facts you can check, change and forget, like any other memory ([#1831](https://github.com/NickMonrad/kernel-ai-assistant/issues/1831)). Setup can fill it in ([#2014](https://github.com/NickMonrad/kernel-ai-assistant/issues/2014)).
@@ -108,13 +109,12 @@ The rest of the build:
 
 **Depends on:** Build 18, which updates the software Hey Jandal runs on ([#3077](https://github.com/NickMonrad/kernel-ai-assistant/issues/3077)). Sleeping while it's quiet could miss the start of "Hey Jandal", so it gets a design and a review first. The retrain needs many more good recordings.
 
-## Build 20 — lists, reminders and a safe copy
+## Build 20 — lists and reminders
 
 [Milestone](https://github.com/NickMonrad/kernel-ai-assistant/milestone/29)
 
-> “My lists and reminders just work, and I can’t lose my data.”
+> “My lists and reminders just work.”
 
-- Back up and restore everything in Jandal ([#1532](https://github.com/NickMonrad/kernel-ai-assistant/issues/1532)).
 - Repeating reminders ([#2924](https://github.com/NickMonrad/kernel-ai-assistant/issues/2924)).
 - Open a list straight from an answer ([#1776](https://github.com/NickMonrad/kernel-ai-assistant/issues/1776)) or from its reminder ([#1004](https://github.com/NickMonrad/kernel-ai-assistant/issues/1004)).
 - Move items to another list ([#2732](https://github.com/NickMonrad/kernel-ai-assistant/issues/2732)), and add items in a smaller panel ([#1648](https://github.com/NickMonrad/kernel-ai-assistant/issues/1648)).
@@ -123,7 +123,7 @@ The rest of the build:
 - A ringing timer can always be stopped ([#2300](https://github.com/NickMonrad/kernel-ai-assistant/issues/2300)), and reminders stay right when the clock or time zone changes ([#3038](https://github.com/NickMonrad/kernel-ai-assistant/issues/3038)).
 - **Under the hood:** alarms and timers that vibrate ([#2866](https://github.com/NickMonrad/kernel-ai-assistant/issues/2866)), daylight saving ([#2995](https://github.com/NickMonrad/kernel-ai-assistant/issues/2995)), adding the same item twice ([#2915](https://github.com/NickMonrad/kernel-ai-assistant/issues/2915)), and a YouTube Music design with no build work yet ([#596](https://github.com/NickMonrad/kernel-ai-assistant/issues/596)).
 
-**Depends on:** Build 17 for backup, because the way memories are stored has to settle first.
+**Depends on:** nothing.
 
 ## Build 21 — easier to use, with more Kiwi in it
 
@@ -192,7 +192,7 @@ The rest of the build:
 - One switch that keeps Jandal offline ([#1836](https://github.com/NickMonrad/kernel-ai-assistant/issues/1836)).
 - **Under the hood:** keep personal details out of the technical log ([#1875](https://github.com/NickMonrad/kernel-ai-assistant/issues/1875)).
 
-**Depends on:** a working backup from Build 20, because encrypting existing data would be risky. The offline switch also needs the permission work from Build 22.
+**Depends on:** a working backup from Build 17, because encrypting existing data would be risky. The offline switch also needs the permission work from Build 22.
 
 ## Build 25 — meals you can trust
 
