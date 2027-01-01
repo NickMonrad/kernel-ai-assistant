@@ -370,6 +370,15 @@ internal object RouterClauses {
     /** #3384: a question, or a request for a recipe, a joke or the like, that gets an answer and runs nothing. */
     fun asksForAnswer(part: String): Boolean = (isQuestion(part) || INFORMATION_RE.containsMatchIn(part)) && !hasNegation(part) && !ABOUT_THE_LAST_RE.matches(part)
 
+    private const val ANSWER_NAMES = "(?:ingredients?|recipes?|steps?|instructions?|method|directions|details|answers?|results?|jokes?|story|stories|poems?|facts?|ideas?|tips?|suggestions?|quotes?|links?)"
+    private val POINTS_BACK_RE = Regex(
+        "\\b(?:(?:it|them|there|their|these|those)(?!['\u2019]s)\\b|(?:the|this|that) $ANSWER_NAMES\\b|(?:this|that)(?= (?:to|in|into|on|as|down|for|with)\\b|[.!? ]*$))",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "Add the ingredients to my list", "email it to mum": after something to answer, this is a command on the answer. */
+    fun pointsBack(part: String): Boolean = POINTS_BACK_RE.containsMatchIn(part)
+
     private val JOINER_RE = Regex(",?\\s+(?:and\\s+then|and\\s+also|then|and)\\s+|,\\s+", RegexOption.IGNORE_CASE)
 
     /**

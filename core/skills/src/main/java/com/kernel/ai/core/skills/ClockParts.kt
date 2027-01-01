@@ -43,7 +43,10 @@ internal object ClockParts {
 
     private const val END = "(?= |$)"
     private val CLOCK_AT = Regex("(?:(?:for|at) )?($CLOCK)(${AlarmTimes.HALF})?$END", RegexOption.IGNORE_CASE)
-    private val DAY_AT = Regex("(?:for )?((?:on )?${AlarmTimes.DAY})$END", RegexOption.IGNORE_CASE)
+    private const val WEEKDAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day"
+    /** Written out as said, so that the reply still says that the alarm rings once (#3012). */
+    private const val REPEAT = "(?:every day|(?:on )?(?:weekdays|weekends)|$WEEKDAY to $WEEKDAY)"
+    private val DAY_AT = Regex("(?:for )?(?:from )?($REPEAT|(?:on )?${AlarmTimes.DAY})$END", RegexOption.IGNORE_CASE)
     private val LENGTH_AT = Regex("(?:(?:for|of) )?($LENGTH)$END", RegexOption.IGNORE_CASE)
     /** "An egg timer for 5" is minutes. "For 5, 10 and 15 minutes" has its unit at the end. */
     private val COUNT_AT = Regex("for ($NUMBER)$END", RegexOption.IGNORE_CASE)
@@ -169,8 +172,8 @@ internal object ClockParts {
         val part = tail(rest, kind, isOwn = false, isWake)?.with(isBare = rest == words) ?: return null
         if (!part.hasTime && part.day.isEmpty()) return null
         if (kind != Kind.TIMER || rest != words || before == null) return part
-        // "An hour and 10 minutes" is one length, and "5 minutes and 10" has no unit.
-        return part.takeIf { part.length.isEmpty() || before.length.isEmpty() || part.name != null || sizeOf(part.length, last = false) >= sizeOf(before.length, last = true) }
+        // "An hour and 10 minutes" is one length, also "for the roast", and "5 minutes and 10" has no unit.
+        return part.takeIf { part.length.isEmpty() || before.length.isEmpty() || before.name != null && part.name != null || sizeOf(part.length, last = false) >= sizeOf(before.length, last = true) }
     }
 
     /** "A 10 minute egg timer for the kids", "a gym alarm for 7am", "a timer". */
@@ -255,7 +258,8 @@ internal object ClockParts {
     /** Words that start another thought, so that they are in no name here: "for work and what's the weather", "if I'm late". */
     private val NOT_IN_A_NAME = (
         "what what's whats how when where who who's why which if unless or but so because i i'm i'll i've it it's is are was were not don't no please that this it " +
-            "alarm alarms timer timers reminder reminders list calendar diary every each daily weekly minute minutes hour hours second seconds am pm"
+            "alarm alarms timer timers reminder reminders list calendar diary every each daily weekly minute minutes hour hours second seconds am pm " +
+            "monday tuesday wednesday thursday friday saturday sunday weekday weekdays weekend weekends"
         ).split(' ').toSet()
 
     private fun nameOf(words: String): String? {

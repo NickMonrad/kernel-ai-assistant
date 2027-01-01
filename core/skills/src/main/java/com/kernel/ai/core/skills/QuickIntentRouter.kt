@@ -6270,17 +6270,31 @@ class QuickIntentRouter(
     /**
      * #3384: a question to the user stops the run, and so does an app or a panel that opens ([AppLaunchIntents]). So what Jandal does itself goes
      * first, then a question, then an app, whatever the order said, as [routeCommaRequests] does. What the model answers comes last, since it
-     * is given after a stop too.
+     * is given after a stop too. What can ask for a permission stops the run as well, so it comes after what can't. A call to a helpline
+     * keeps its place, as an emergency call does.
      */
     private fun withAppsLast(route: RouteResult): RouteResult {
-        if (route !is RouteResult.Clauses) return route
+        if (route !is RouteResult.Clauses || route.clauses.any { isHelplineCall(it.result) }) return route
         fun place(result: RouteResult): Int = when (result) {
-            is RouteResult.NeedsSlot -> 1
-            is RouteResult.RegexMatch -> if (result.intent.intentName in AppLaunchIntents.LEAVES_APP) 2 else 0
-            else -> 3
+            is RouteResult.NeedsSlot -> 2
+            is RouteResult.RegexMatch -> if (result.intent.intentName in AppLaunchIntents.LEAVES_APP) 3 else if (result.intent.intentName in MAY_ASK_PERMISSION) 1 else 0
+            else -> 4
         }
         return route.copy(clauses = route.clauses.sortedBy { place(it.result) })
     }
+
+    /** These return `CapabilityRequired` when their permission is missing. What opens an app is in [AppLaunchIntents]. */
+    private val MAY_ASK_PERMISSION = setOf(
+        "get_weather", "read_calendar_events", "create_calendar_event", "get_date_diff", "toggle_dnd_on", "toggle_dnd_off", "set_brightness",
+    )
+
+    private val HELPLINE_RE = Regex(
+        """\b(?:1737|13 ?11 ?14|lifeline|youthline|healthline|samaritans|(?:suicide|crisis|poisons?|mental health) (?:help ?)?(?:line|hotline|cent(?:re|er)|control)|help ?line)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun isHelplineCall(result: RouteResult): Boolean =
+        intentOf(result)?.takeIf { it.intentName == "make_call" }?.params?.get("contact")?.let(HELPLINE_RE::containsMatchIn) == true
 
     private val laterAction by lazy { LaterAction(intentContractRegistry ?: defaultContractRegistry, ::routeNow) }
 
@@ -7308,7 +7322,8 @@ class QuickIntentRouter(
      * was lost is cut off.
      */
     private fun withAnswer(part: String): List<String>? {
-        val pairs = RouterClauses.besideAnswer(part).ifEmpty { return null }
+        // "Find me a recipe and email it to mum": the command needs the answer, so it can't run beside it.
+        val pairs = RouterClauses.besideAnswer(part).filterNot { (first, second) -> RouterClauses.asksForAnswer(first) && RouterClauses.pointsBack(second) }.ifEmpty { return null }
         val before = intentOf(routeSingle(part))
         return pairs.firstOrNull { (first, second) ->
             val isAnswerFirst = RouterClauses.asksForAnswer(first)
@@ -7322,7 +7337,16 @@ class QuickIntentRouter(
                 request in TAKES_NO_WORDS -> before == null || before.intentName == request || before.intentName == answer
                 else -> before != null && (before.intentName == answer || before.intentName == request && before.params == requested.params)
             }
-        }?.let { (first, second) -> if (RouterClauses.asksForAnswer(first) && !RouterClauses.asksForAnswer(second)) listOf(first) + RouterClauses.split(second) else listOf(first, second) }
+        }?.let { (first, second) ->
+            if (RouterClauses.asksForAnswer(second)) requestsIn(first)?.plus(second) else requestsIn(second)?.let { listOf(first) + it }
+        }
+    }
+
+    /** The requests of [words], or null when one of them would be lost: "set an alarm for 7am, turn on the torch". */
+    private fun requestsIn(words: String): List<String>? {
+        val parts = RouterClauses.split(words)
+        if (parts.size > 1 || RouterClauses.headCount(words) <= 1) return parts
+        return (routeCommaRequests(words) as? RouteResult.Clauses)?.takeIf { it.skipped.isEmpty() }?.clauses?.map { it.text }
     }
 
     private val ANSWERED_IN_APP = setOf("get_weather", "get_time", "get_date_diff", "get_battery", "list_timers", "get_timer_remaining", "get_list_items",
@@ -7409,7 +7433,9 @@ class QuickIntentRouter(
         // The model answers these beside the commands that run. After a full stop the older rules decide (#2815, #3167).
         val answers = if (SENTENCE_STOP_RE.containsMatchIn(text)) emptySet() else parts.indices.filter { i ->
             // "How do I set an alarm and turn on the torch" asks about both, so a question about a command is not one of these.
-            (results[i] as? RouteResult.FallThrough)?.let { it.frame == null && it.handOff == null } == true && RouterClauses.asksForAnswer(parts[i])
+            (results[i] as? RouteResult.FallThrough)?.let { it.frame == null && it.handOff == null } == true && RouterClauses.asksForAnswer(parts[i]) &&
+                // "Find me a curry recipe and add the ingredients to my list": the list would get "the ingredients" before there are any.
+                parts.drop(i + 1).none(RouterClauses::pointsBack)
         }.toSet()
         // #2815 (Opus round 1): a clause that falls through makes the whole turn fall through, so no part of the request is run
         // alone ("dim the lights and turn on the fan" must not run the fan). A remind-that clause is kept as before.

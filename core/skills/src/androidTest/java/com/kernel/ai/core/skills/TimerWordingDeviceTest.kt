@@ -46,7 +46,9 @@ class TimerWordingDeviceTest {
             "set a 6am and a 7am alarm" to listOf("set an alarm for 6 am", "set an alarm for 7 am"),
             "set an alarm for noon and midnight" to listOf("set an alarm for 12 pm", "set an alarm for 12 am"),
             "set two 5 minute timers" to listOf("set a timer for 5 minutes", "set a timer for 5 minutes"),
+            "set an alarm for monday to friday at 7am and saturday at 9am" to listOf("set an alarm for 7 am monday to friday", "set an alarm for 9 am saturday"),
             "set a timer for an hour and 10 minutes" to null,
+            "set a timer for 1 hour and 20 minutes for the roast" to null,
             "set a 1 hour and 15 minute timer" to null,
             "set a timer for 10 minutes for the eggs and bacon" to null,
         )
@@ -56,5 +58,9 @@ class TimerWordingDeviceTest {
             RouterClauses.besideAnswer("I need a good pancake recipe and wake me at 7:45am tomorrow"),
         )
         assertEquals(emptyList<Pair<String, String>>(), RouterClauses.besideAnswer("add fish and chips to my list"))
+        assertEquals(
+            listOf(true, true, true, false, false),
+            listOf("email it to mum", "add the ingredients to my list", "save that", "remind me that it\u2019s bin day", "set an alarm for 7am").map(RouterClauses::pointsBack),
+        )
     }
 }

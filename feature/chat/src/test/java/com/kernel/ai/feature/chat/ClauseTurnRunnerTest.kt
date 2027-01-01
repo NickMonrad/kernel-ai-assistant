@@ -132,6 +132,25 @@ class ClauseTurnRunnerTest {
     }
 
     @Test
+    fun `a lookup without its permission does not cost the alarm (#3384)`() = runTest {
+        val needed = SkillResult.CapabilityRequired(capabilityKey = com.kernel.ai.core.permissions.CapabilityKey.CalendarLookup, skillName = "lookup")
+        val exec = FakeExecutor(
+            mapOf(
+                "read_calendar_events" to ClauseOutcome.NeedsCapability(needed, "read_calendar_events", emptyMap()),
+                "get_weather" to ClauseOutcome.NeedsCapability(needed, "get_weather", emptyMap()),
+                "set_alarm" to done("set_alarm"),
+            ),
+        )
+        for (message in listOf("what's on my calendar tomorrow and wake me at 6am", "what's the weather tomorrow and set an alarm for 7am")) {
+            val clauses = com.kernel.ai.core.skills.QuickIntentRouter().route(message) as RouteResult.Clauses
+            val report = ClauseTurnRunner().run(message, clauses, exec)!!
+            assertEquals(setOf("set_alarm"), report.ranIntents, message)
+            assertEquals(emptyList<String>(), report.notRun, message)
+            assertInstanceOf(ClauseOutcome.NeedsCapability::class.java, report.stop)
+        }
+    }
+
+    @Test
     fun `a slot stops the run, the later clauses are not run and are named`() = runTest {
         val exec = FakeExecutor(
             mapOf(

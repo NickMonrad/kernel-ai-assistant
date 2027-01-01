@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.time.LocalDateTime
 
 /** #3379, #3384: two requests in one sentence are both done, in an order in which neither stops the other, or the reply names what is not. */
@@ -107,6 +108,10 @@ class TwoRequestsRouterTest {
             "set a timer for 10 minutes for the eggs and bacon|timer 600",
             "set an alarm for 6am and an alarm for 6am|alarm 6:00",
             "set an alarm for 12|ask alarm",
+            "Set a timer for 1 hour and 20 minutes for the roast|timer 4800",
+            "set a timer for 2 minutes and 30 seconds for the eggs|timer 150",
+            "set a timer for 1 hour and 20 minutes called roast|timer 4800 roast",
+            "set a timer for 1 hour and 20 minutes to check the roast|timer 4800",
             "remind me at 5pm to check the weather and what's on tv|add_reminder 17:00 check the weather and what's on tv",
             "add what's the time to my shopping list|add_to_list what's the time",
             "set an alarm for 7am called where's the coffee|alarm 7:00 where's the coffee",
@@ -115,6 +120,59 @@ class TwoRequestsRouterTest {
         ],
     )
     fun `one request stays one`(phrase: String, expected: String) = check(phrase, expected)
+
+    /** "To friday" is no name, and the days between must not be lost without a word. */
+    @ParameterizedTest
+    @ValueSource(strings = ["Set an alarm for monday to friday at 7am and saturday at 9am", "set an alarm for 7am monday to friday and 9am on saturday", "set an alarm for 7am from monday to friday and a timer for 10 minutes"])
+    fun `a range of days is no name`(phrase: String) = clocks.forEach { now ->
+        val route = QuickIntentRouter(intentContractRegistry = IntentContractRegistry(), clock = { now }).route(phrase)
+        val intents = (route as? RouteResult.Clauses)?.clauses?.map { (it.result as RouteResult.RegexMatch).intent } ?: listOf((route as RouteResult.RegexMatch).intent)
+        assertTrue(intents.none { "label" in it.params }, "$phrase: $intents")
+        assertEquals("monday to friday", intents.first().params["repeat_said"], phrase)
+        assertEquals(2, intents.size, phrase)
+    }
+
+    /** What the model answers comes after the commands, so a command on that answer is not run before it. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Find me a curry recipe and add the ingredients to my shopping list",
+            "find me a recipe for scones and make a note of it",
+            "show me a recipe and email it to mum",
+            "tell me a joke and text it to sam",
+            "give me some ideas for dinner and add them to my notes",
+            "find me a pancake recipe and add the steps to a note",
+            "tell me about the museum and navigate there",
+        ],
+    )
+    fun `a command on the answer never runs before the answer`(phrase: String) = clocks.forEach { now ->
+        val route = QuickIntentRouter(intentContractRegistry = IntentContractRegistry(), clock = { now }).route(phrase)
+        assertTrue(route is RouteResult.FallThrough, "$phrase: $route")
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "what's on my calendar tomorrow and wake me at 6am|alarm 6:00 + read_calendar_events",
+            "what's the weather tomorrow and set an alarm for 7am|alarm 7:00 + get_weather tomorrow",
+            "turn on do not disturb and set an alarm for 6am|alarm 6:00 + toggle_dnd_on",
+        ],
+    )
+    fun `what can ask for a permission comes after what can not`(phrase: String, expected: String) = check(phrase, expected)
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "call 1737 and turn on the torch|make_call 1737 + toggle_flashlight_on",
+            "call lifeline and set a timer for 5 minutes|make_call lifeline + timer 300",
+            "ring healthline and turn on the torch|make_call healthline + toggle_flashlight_on",
+            "call the poison centre and turn on the lights|make_call the poison centre + smart_home_on",
+            "turn on the torch and call lifeline|toggle_flashlight_on + make_call lifeline",
+        ],
+    )
+    fun `a call to a helpline keeps its place`(phrase: String, expected: String) = check(phrase, expected)
 
     @ParameterizedTest
     @CsvSource(
@@ -142,9 +200,9 @@ class TwoRequestsRouterTest {
             "set a timer for 5 minutes and what's the capital of france|timer 300 + model: what's the capital of france",
             "set an alarm for 7 a.m. and what's the capital of france|alarm 7:00 + model: what's the capital of france",
             "open spotify and give me a recipe for scones|open_app spotify + model: give me a recipe for scones",
-            "what's the weather tomorrow and set an alarm for 7am|get_weather tomorrow + alarm 7:00",
             "set an alarm for 7am and what's the weather tomorrow|alarm 7:00 + get_weather tomorrow",
-            "what's the weather and turn on the torch and set a timer for 5 minutes|get_weather + toggle_flashlight_on + timer 300",
+            "what's the weather and turn on the torch and set a timer for 5 minutes|toggle_flashlight_on + timer 300 + get_weather",
+            "set an alarm for 7am, turn on the torch and what's the weather|alarm 7:00 + toggle_flashlight_on + get_weather",
             "add milk to my shopping list and what's the weather|add_to_list milk + get_weather",
             "remind me to call mum at 5pm and what's the weather|add_reminder 17:00 call mum + get_weather",
         ],

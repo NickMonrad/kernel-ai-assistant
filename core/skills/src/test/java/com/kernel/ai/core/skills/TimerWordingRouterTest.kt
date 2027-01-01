@@ -147,7 +147,7 @@ class TimerWordingRouterTest {
     fun `one weather question with a comma gives one answer`() {
         assertEquals("get_weather", outcome("what's the weather like, is it going to rain"))
         assertEquals("get_weather", outcome("what's the weather tomorrow, is it going to rain"))
-        assertEquals("get_weather + set_timer 300", outcome("what's the weather like, is it going to rain, set a timer for 5 minutes"))
+        assertEquals("set_timer 300 + get_weather", outcome("what's the weather like, is it going to rain, set a timer for 5 minutes"))
     }
 
     @Test
@@ -169,7 +169,7 @@ class TimerWordingRouterTest {
             "set a timer for 5 minutes, what's the weather|set_timer 300 + get_weather",
             "set a timer for 5 minutes, is it going to rain|set_timer 300 + get_weather",
             "remove oat biscuits from my grocery list, turn on the torch|remove_from_list + toggle_flashlight_on",
-            "what's the weather, set a timer for 5 minutes|get_weather + set_timer 300",
+            "what's the weather, set a timer for 5 minutes|set_timer 300 + get_weather",
         ],
     )
     fun `the complete requests run and the question comes last`(phrase: String, expected: String) {
