@@ -38,6 +38,30 @@ internal object TimerWording {
     private val WHOLE_NUMBER = Regex("^(?:for |about |around )?($NUMBER)$", RegexOption.IGNORE_CASE)
     private const val MAX_BARE_MINUTES = 180
 
+    /**
+     * "Set my ten minute timer to fifteen minutes", "make my 10 minute timer 15 minutes": the last length is the new one. Groups of the new
+     * length as in [LENGTH], after its bare number. "To take the bread out" is what the timer is for.
+     */
+    private val CHANGE = Regex(
+        "^(?:(?:$HEAD|change|make|move|switch|adjust|extend|increase|reduce|shorten) )?(?:(?:$ARTICLE)|that |this )?$LENGTH ${KIND}timer " +
+            "(?:to (?:be )?(?:about )?($NUMBER)|(?:(?:to|for) )?(?:be )?(?:about )?$LENGTH)(?: instead| now)?$",
+        RegexOption.IGNORE_CASE,
+    )
+    private const val NEW_NUMBER = 8
+
+    /** True when [clause] gives a timer that has a length another one. The app can't change a running timer, so the model answers. */
+    fun isChange(clause: String): Boolean = clause.length <= MAX_CHARS && clause.contains("timer", ignoreCase = true) && CHANGE.matches(words(clause))
+
+    /** The new length of a change request, in seconds, or null when [clause] is none or the length is not clear. */
+    fun newLengthOf(clause: String): Long? {
+        if (!isChange(clause)) return null
+        val groups = CHANGE.find(words(clause))?.groupValues ?: return null
+        if (groups[NEW_NUMBER].isNotEmpty()) return numberOf(groups[NEW_NUMBER])?.let { (it * 60).toLong() }?.takeIf { it > 0 }
+        return seconds(groups.subList(NEW_NUMBER + 1, NEW_NUMBER + 1 + LENGTH_GROUPS))
+    }
+
+    private const val LENGTH_GROUPS = 7
+
     /** The index of the group after [LENGTH]: [KIND] in the first pattern, the tail in the second. */
     private const val AFTER_LENGTH = 8
 
@@ -66,11 +90,11 @@ internal object TimerWording {
         .replace(SPACES, " ").trim(' ', ',', '.', '!', '?')
 
     /** True when [clause] is a timer with its length and nothing else, with or without a verb: "17 minute timer". */
-    fun isRequest(clause: String): Boolean = clause.length <= MAX_CHARS && words(clause).let { LENGTH_FIRST.matches(it) || TIMER_FIRST.matches(it) }
+    fun isRequest(clause: String): Boolean = clause.length <= MAX_CHARS && !isChange(clause) && words(clause).let { LENGTH_FIRST.matches(it) || TIMER_FIRST.matches(it) }
 
     /** [clause] in the words that the timer patterns read, or null when it is no timer request or they read it already. */
     fun plain(clause: String): String? {
-        if (clause.length > MAX_CHARS || !clause.contains("timer", ignoreCase = true)) return null
+        if (clause.length > MAX_CHARS || !clause.contains("timer", ignoreCase = true) || isChange(clause)) return null
         val said = words(clause)
         LENGTH_FIRST.find(said)?.let { match ->
             if (isRead(match, mayHaveTwo = false)) return null
@@ -98,6 +122,10 @@ internal object TimerWording {
         return WHOLE_LENGTH.find(said)?.takeIf { PLAIN_UNIT.matches(it.groupValues[3]) }?.let(::seconds)
     }
 
+    /** True when [answer] is a length whose parts do not add up to one: "5 minutes and 10". */
+    fun isUnclearLength(answer: String): Boolean = answer.length <= MAX_CHARS &&
+        WHOLE_LENGTH.find(words(answer))?.let { PLAIN_UNIT.matches(it.groupValues[3]) && seconds(it) == null } == true
+
     /** Digits with their own units: the patterns read those, except "1h30m". */
     private fun isRead(match: MatchResult, mayHaveTwo: Boolean): Boolean {
         val (count, half, unit, halfAfter, _, rest, restUnit) = match.destructured
@@ -106,8 +134,11 @@ internal object TimerWording {
     }
 
     /** Null when the parts do not add up to one length: "an hour 75", "ten minutes two hours". */
-    private fun seconds(match: MatchResult): Long? {
-        val (count, half, unit, halfAfter, and, rest, restUnit) = match.destructured
+    private fun seconds(match: MatchResult): Long? = seconds(match.groupValues.subList(1, 1 + LENGTH_GROUPS))
+
+    private fun seconds(groups: List<String>): Long? {
+        val (count, half, unit, halfAfter, and) = groups
+        val (rest, restUnit) = groups.drop(5)
         if (count.isEmpty()) return HALF_HOUR
         val size = sizeOf(unit)
         var total = (numberOf(count) ?: return null) * size

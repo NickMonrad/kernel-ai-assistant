@@ -111,6 +111,67 @@ class TimerWordingRouterTest {
         assertEquals(listOf("I haven't done the rest yet: call Ana. Ask me again."), result.skipped)
     }
 
+    /** The app can't change a running timer, so the model gets the request, as it gets "change my timer". Never the old length. */
+    @ParameterizedTest
+    @CsvSource(
+        "set my ten minute timer to fifteen minutes,900",
+        "set the ten minute timer to 15 minutes,900",
+        "set the twenty minute timer to thirty minutes,1800",
+        "set my ten minute timer to 15,900",
+        "set my 10 minute timer to 15 minutes,900",
+        "set my 10 minute timer to 15 minutes please,900",
+        "set my 10 minute egg timer to an hour thirty,5400",
+        "change my ten minute timer to fifteen minutes,900",
+        "make my ten minute timer fifteen minutes,900",
+        "make my 10 minute timer 15 minutes,900",
+        "make my 10 minute timer 15 minutes instead,900",
+    )
+    fun `a new length for a timer never sets the old one`(phrase: String, seconds: Long) {
+        assertEquals("model", outcome(phrase))
+        assertEquals(seconds, ClockRequest.timerLengthInMessage(phrase), "the model's call")
+    }
+
+    @Test
+    fun `a new length in a joined request never sets the old one`() =
+        listOf("turn on the torch and set my ten minute timer to fifteen minutes", "turn on the torch, set my 10 minute timer to 15 minutes")
+            .forEach { assertEquals(false, "600" in outcome(it), it) }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["set a ten minute timer to take the bread out", "set a 10 minute timer to call mum", "set a ten minute timer to feed 2 cats"])
+    fun `what a timer is for is no new length`(phrase: String) = assertEquals("set_timer 600", outcome(phrase))
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "set a timer, turn on the torch|toggle_flashlight_on + ask duration_seconds",
+            "turn on the torch, set a timer|toggle_flashlight_on + ask duration_seconds",
+            "set an alarm for 7, turn off the torch|toggle_flashlight_off + ask time_of_day",
+            "set a timer for 5 minutes, what's the weather|set_timer 300 + get_weather",
+            "set a timer for 5 minutes, is it going to rain|set_timer 300 + get_weather",
+            "what's the weather, set a timer for 5 minutes|get_weather + set_timer 300",
+        ],
+    )
+    fun `the complete requests run and the question comes last`(phrase: String, expected: String) {
+        val result = router.route(phrase) as RouteResult.Clauses
+        assertEquals(expected, show(result))
+        assertEquals(emptyList<String>(), result.skipped)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "set a timer for 5 minutes, text sam dinner is ready|text sam dinner is ready",
+            "set a timer for 5 minutes, how long do I boil eggs?|how long do I boil eggs",
+        ],
+    )
+    fun `a message or a question that does not run is named`(phrase: String, named: String) {
+        val result = router.route(phrase) as RouteResult.Clauses
+        assertEquals("set_timer 300", show(result))
+        assertEquals(listOf("I haven't done the rest yet: $named. Ask me again."), result.skipped)
+    }
+
     @Test
     fun `a fourth request is named`() {
         val result = router.route("set a timer for 5 minutes, turn on the torch, stop the music, open the camera") as RouteResult.Clauses
@@ -150,5 +211,5 @@ class TimerWordingRouterTest {
 
     @Test
     fun `an unclear answer is not a length`() =
-        listOf("one thirty", "20 mine").forEach { assertNotEquals(true, normalizeSlotReply(it, "duration_seconds").all(Char::isDigit), it) }
+        listOf("one thirty", "20 mine", "5 minutes and 10", "five minutes and ten").forEach { assertNotEquals(true, normalizeSlotReply(it, "duration_seconds").all(Char::isDigit), it) }
 }

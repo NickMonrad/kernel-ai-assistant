@@ -715,6 +715,8 @@ private fun normalizeDurationSlotReply(trimmed: String): String {
     val input = trimmed.trim().replace(DURATION_RESTATED_COMMAND, "").lowercase()
     // "An hour thirty" is an hour and thirty minutes (#3368).
     TimerWording.secondsOf(input)?.let { return it.toString() }
+    // "5 minutes and 10" is asked again, as in a command. The 10 is never dropped.
+    if (TimerWording.isUnclearLength(input)) return trimmed
     // A relative or written duration ("half an hour", "an hour and a half", "in 20 minutes") is its minutes (#2982).
     (RouterFrames.relativeWhen(input) as? RouterFrames.RelativeWhen.Minutes)?.let { return (it.minutes * 60).toString() }
 

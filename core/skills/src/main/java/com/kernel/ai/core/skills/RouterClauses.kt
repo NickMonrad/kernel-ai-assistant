@@ -331,6 +331,14 @@ internal object RouterClauses {
     /** "Call it pasta", "start now", "stop": about the request before it, not a request of its own. */
     private val ABOUT_THE_LAST_RE = Regex("^$LEAD[\\p{L}'\u2019]+(?:\\s+(?:it|that|this|them|one|now|again)\\b.*)?[.!?]*$", RegexOption.IGNORE_CASE)
 
+    private val QUESTION_RE = Regex("^$LEAD(?:what|what['\u2019]?s|how|when|when['\u2019]?s|where|where['\u2019]?s|who|who['\u2019]?s|which|is|will)\\s", RegexOption.IGNORE_CASE)
+    private val MESSAGE_RE = Regex("^$LEAD(?:text|message|email|call|ring|phone)\\s", RegexOption.IGNORE_CASE)
+
+    private fun isQuestion(part: String): Boolean = QUESTION_RE.containsMatchIn(part)
+
+    /** A question or a message: when it does not run beside another request, the reply names it. "Is that OK" is about the other request. */
+    fun isAskOrMessage(part: String): Boolean = (isQuestion(part) || MESSAGE_RE.containsMatchIn(part)) && !ABOUT_THE_LAST_RE.matches(part)
+
     /**
      * #3368: the requests of "set a timer for 5 minutes, turn on the torch", joined by nothing but commas, or null. [split] does not cut at a
      * bare comma, since most commas stand inside one request. Here every part must open as a request of its own, and none before the last may
@@ -342,7 +350,7 @@ internal object RouterClauses {
         val parts = s.split(COMMA_RE).map { it.trim() }.filter { it.isNotEmpty() && !POLITE_PART_RE.matches(it) }
         if (parts.size < 2 || parts.dropLast(1).any { modeAt(it, 0) != Mode.FREE }) return null
         return parts.takeIf { all ->
-            all.all { (HEAD_RE.containsMatchIn(it) || TimerWording.isRequest(it)) && !hasNegation(it) && !ABOUT_THE_LAST_RE.matches(it) && headCount(it) <= 1 }
+            all.all { (HEAD_RE.containsMatchIn(it) || TimerWording.isRequest(it) || isQuestion(it)) && !hasNegation(it) && (isQuestion(it) || !ABOUT_THE_LAST_RE.matches(it)) && headCount(it) <= 1 }
         }
     }
 
