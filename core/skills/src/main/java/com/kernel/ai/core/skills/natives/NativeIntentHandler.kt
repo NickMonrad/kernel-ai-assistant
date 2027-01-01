@@ -56,6 +56,7 @@ import com.kernel.ai.core.memory.notification.ListNotificationScheduler
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
+import com.kernel.ai.core.skills.PlainAllCancel
 import com.kernel.ai.core.skills.DAY_CONFLICT_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.hasEveningCue
@@ -182,7 +183,7 @@ interface ClockAlertController {
  *   remove_from_list        — Remove an item from a list (params: item, list_name?, fallback_list_name?)
  *   add_reminder            — Creates a reminder notification (params: item, day, time)
  *   smart_home_on/off       — Stub pending HA/Google Home (#311/#312) (params: device)
- *   cancel_alarm            — App-owned alarm cancellation (params: label?)
+ *   cancel_alarm            — App-owned alarm cancellation (params: label?; all? and count? 2 for "all" and "both" alarms, see cancelAllAlarms)
  *   get_weather             — Opens Google search for weather (params: location?)
  *   get_system_info         — Returns storage and RAM info — returns DirectReply
  *   get_date_diff           — Native date arithmetic: days/weeks until or since a date (params: target_date, from_date?) — returns DirectReply
@@ -300,7 +301,7 @@ class NativeIntentHandler @Inject constructor(
                 "create_list" -> createList(params)
                 "get_list_items" -> getListItems(params)
                 "remove_from_list" -> removeFromList(params)
-                "add_reminder" -> addReminder(params)
+                "add_reminder" -> addReminder(withReminderAliases(intentName, params).mapValues { it.value.orEmpty() })
                 "smart_home_on", "smart_home_off" -> handleSmartHome()
                 "get_weather" -> getWeather(params)
                 "get_date_diff" -> getDateDiff(params)
@@ -397,6 +398,27 @@ class NativeIntentHandler @Inject constructor(
             }
             if (contact == null && body == null) return params
             return params + listOfNotNull(contact?.let { "contact" to it }, body?.let { "body" to it })
+        }
+
+        /** #3330: the keys a reminder's task, day and time may come under. Canonical keys win when non-blank. */
+        private val REMINDER_ALIAS_KEYS = mapOf(
+            "item" to listOf("reminder_content", "title"),
+            "day" to listOf("reminder_date", "date"),
+            "time" to listOf("reminder_time"),
+        )
+
+        /**
+         * #3330: the reminder's task, day and time, read from the keys a model may use. Uses the same plain-text check as
+         * [withSendAliases] so blank values and JSON lists/objects are ignored. Returns [params] with canonical keys filled
+         * only when blank; nothing is removed or changed otherwise.
+         */
+        internal fun withReminderAliases(intentName: String, params: Map<String, String?>): Map<String, String?> {
+            if (intentName != "add_reminder") return params
+            val additions = REMINDER_ALIAS_KEYS.mapNotNull { (canonical, aliases) ->
+                if (!params[canonical].isNullOrBlank()) null
+                else aliases.firstNotNullOfOrNull { plainAliasValue(params[it]) }?.let { canonical to it }
+            }
+            return if (additions.isEmpty()) params else params + additions
         }
 
         private fun plainAliasValue(value: String?): String? {
@@ -3968,6 +3990,8 @@ class NativeIntentHandler @Inject constructor(
     // ── Cancel Alarm ──────────────────────────────────────────────────────────
 
     private fun cancelAlarm(params: Map<String, String>): SkillResult {
+        val all = params["all"]?.equals("true", ignoreCase = true) == true
+        if (all || !params["count"].isNullOrBlank()) return cancelAllAlarms(params, all)
         val label = params["label"]?.takeIf { it.isNotBlank() }
         if (label != null) {
             val cancelled = runBlocking { clockRepository.cancelAlarmsByLabel(label) }
@@ -3983,6 +4007,50 @@ class NativeIntentHandler @Inject constructor(
             ?: return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
         return SkillResult.Success(
             "Cancelled next app alarm${nextAlarm.label?.let { value -> ": $value" } ?: ""}.",
+        )
+    }
+
+    /**
+     * #3157 — "all", "every" and "both" alarms. Only the alarms that are on count (a switched-off alarm stays). "all" must
+     * stand alone: any other value refuses it, and cancels nothing. "both" needs exactly two alarms. Any other count asks, and
+     * cancels nothing. The reply gives the number really cancelled.
+     */
+    private fun cancelAllAlarms(params: Map<String, String>, all: Boolean): SkillResult {
+        val limited = params.any { (key, value) -> key !in setOf("all", "count") && value.isNotBlank() }
+        if (limited) {
+            return SkillResult.DirectReply(
+                "I didn't cancel any alarms: \"all\" only works for every alarm, with no exception, day or name.",
+            )
+        }
+        val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }.filter { it.enabled }
+        val count = params["count"]?.ifBlank { null }
+        if (alarms.isEmpty()) {
+            return if (count == null) SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
+            else SkillResult.DirectReply("You have no alarms on, so I haven't cancelled anything.")
+        }
+        if (count != null && (count.trim() != "2" || alarms.size != 2)) return alarmCountClarification(alarms.size)
+        val cancelled = alarms.count { alarm ->
+            runCatching { runBlocking { clockRepository.cancelAlarm(alarm.id) } }.isSuccess
+        }
+        val noun = if (alarms.size == 1) "alarm" else "alarms"
+        return when {
+            cancelled == 0 -> SkillResult.Failure("cancel_alarm", "Couldn't cancel the app alarms")
+            cancelled == alarms.size -> SkillResult.Success("Cancelled $cancelled $noun.")
+            else -> SkillResult.Success("Cancelled $cancelled of ${alarms.size} $noun.")
+        }
+    }
+
+    /**
+     * #3157: "both" with other than two alarms on cancels nothing and says how many there are. A chat that can take an answer asks
+     * [SkillResult.DirectReply.CancelCountOffer.chatReply] and then cancels all of them on a yes.
+     */
+    private fun alarmCountClarification(found: Int): SkillResult.DirectReply {
+        val noun = if (found == 1) "alarm" else "alarms"
+        return SkillResult.DirectReply(
+            content = "You have $found $noun on, so I haven't cancelled any. To cancel every alarm, say \"cancel all my alarms\".",
+            cancelCountOffer = SkillResult.DirectReply.CancelCountOffer(
+                if (found == 1) "You have 1 alarm on. Do you want me to cancel it?" else "You have $found alarms on. Do you want me to cancel all of them?",
+            ),
         )
     }
 

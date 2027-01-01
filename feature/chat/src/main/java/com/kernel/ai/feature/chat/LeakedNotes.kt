@@ -15,9 +15,9 @@ private const val INSTRUCTIONS = "The user confirmed they want to run|The user m
     "|The user is asking about this conversation's history|The user did not ask for a calendar event|The user's command is dealt with|You cannot do anything on the phone in this reply" +
     "|Your previous response was blocked|You already loaded internal tool|You successfully loaded the required|This looks like a normal conversational|Do NOT start this reply with a greeting"
 
-/** "System" with or without its bracket and colon, then a tool or intent name with a dash or a call, or one of the [INSTRUCTIONS]. */
+/** "System" with or without its bracket and colon, then a tool or intent name with a dash or a call, or one of the [INSTRUCTIONS], or a bare "[System:]" tag. */
 private val NOTE = Regex(
-    "$MARKS(?:[\\[(] ?$MARKS[Ss]ystem|(?<![\\p{L}\\p{N}_])System)$MARKS ?:?$MARKS ?(?:($NOTE_NAMES)(?: failed)? ?(?:[\u2014\u2013(]|- )|(?:$INSTRUCTIONS))",
+    "$MARKS(?:\\[ ?$MARKS[Ss]ystem$MARKS: ?$MARKS\\]|(?:[\\[(] ?$MARKS[Ss]ystem|(?<![\\p{L}\\p{N}_])System)$MARKS ?:?$MARKS ?(?:($NOTE_NAMES)(?: failed)? ?(?:[\u2014\u2013(]|- )|(?:$INSTRUCTIONS)))",
 )
 
 /** An action or a save as a call in a sentence, with values: "runIntent(intentName = …". "save_memory(content)" is prose about one. */

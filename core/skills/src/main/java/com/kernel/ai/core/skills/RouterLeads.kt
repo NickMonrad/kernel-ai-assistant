@@ -30,7 +30,7 @@ object RouterLeads {
     )
 
     private val GREETING_RE = Regex(
-        """^(?:kia\s+ora|m[oō]+rena|t[eē]n[aā]\s+koe|hello|hi|g['’]?day|gidday)(?:,\s*|\s+)""",
+        """^(?:kia\s+ora|m[oō]+rena|t[eē]n[aā]\s+koe|good\s+(?:morning|afternoon|evening)|hello|hi|g['’]?day|gidday)(?:,\s*|\s+)""",
         RegexOption.IGNORE_CASE,
     )
 
