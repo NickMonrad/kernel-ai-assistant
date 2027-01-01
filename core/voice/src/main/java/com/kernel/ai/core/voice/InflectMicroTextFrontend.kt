@@ -84,8 +84,10 @@ object InflectMicroTextFrontend {
     private val codeIdentifierWords = setOf("locker", "extension", "order")
 
     fun normalize(text: String, twentyFourHour: Boolean): String {
+        // Owner-picked respellings first (#2685), as Piper does, so the shared normaliser sees the respelled word.
+        val lexiconText = PronunciationLexicon.apply(text, PronunciationLexicon.Engine.INFLECT)
         // "(09) 123 4567" → "09 123 4567" before brackets become commas, so the shared normaliser reads grouped digits.
-        var value = text.replace(Regex("""\((0\d{1,2})\)\s*""")) { match -> "${match.groupValues[1]} " }
+        var value = lexiconText.replace(Regex("""\((0\d{1,2})\)\s*""")) { match -> "${match.groupValues[1]} " }
             .replace('‘', '\'')
             .replace('’', '\'')
             .replace('“', '"')
