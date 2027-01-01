@@ -100,6 +100,13 @@ class AlarmMoverTest {
     }
 
     @Test
+    fun `issue3393 a name with a part of the day is found as it is stored, or as a name in that part`() {
+        have(alarm("a", 18, 0, "Night shift"), alarm("b", 7, 0, "Gym"), alarm("c", 19, 0, "Gym"))
+        assertEquals("Moved your 6:00 pm alarm to 5:00 pm.", text(move("label" to "night shift", "time" to "17:00")))
+        assertEquals("Moved your 7:00 am alarm to 8:00 am.", text(move("label" to "morning gym", "time" to "08:00")))
+    }
+
+    @Test
     fun `the alarm moves, and its name, day and sound stay`() {
         have(alarm("a", 10, 30, "Smoko"), alarm("b", 7))
         val result = move("old_time" to "10:30", "old_time_ambiguous" to "true", "new_bare_time" to "11:00")

@@ -89,10 +89,11 @@ internal class AlarmMover(
     }
 
     /** The alarms called [name]. "My wake up alarm" and "my weekday alarm" are also what people call an alarm that has no such name. */
-    private fun named(alarms: List<ClockAlarm>, name: String): List<ClockAlarm> {
+    fun named(alarms: List<ClockAlarm>, name: String): List<ClockAlarm> {
         val said = WhichAlarm.key(name)
         alarms.filter { it.label != null && WhichAlarm.key(it.label.orEmpty()) == said }.ifEmpty { null }?.let { return it }
         alarms.filter { alarm -> alarm.label?.let { " ${WhichAlarm.key(it)} ".contains(" $said ") } == true }.ifEmpty { null }?.let { return it }
+        PART_AND_NAME.find(said)?.destructured?.let { (part, rest) -> return named(alarms.filter { it.isIn(part) }, rest) }
         return when (said) {
             "wake up", "wakeup", "waking" -> alarms.filter { it.isIn("morning") }
             "weekday", "weekdays", "work day", "workday" -> alarms.filter { it.repeatRule == AlarmRepeatRule.SelectedWeekdays(WEEKDAYS) }
@@ -295,6 +296,8 @@ internal class AlarmMover(
         const val EVENING = 17
         const val SIX_HOURS = 6 * 60
         const val MAX_LISTED = 5
+        /** "Morning gym", for an alarm in the morning called "Gym". */
+        val PART_AND_NAME = Regex("^(morning|afternoon|evening|night) (.+)$")
         const val WEEKDAYS = 0b0011111
         const val WEEKEND = 0b1100000
         val NEW_ALARM_KEYS = setOf("time", "day", "date", DAY_CUE_PARAM)

@@ -4389,6 +4389,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `cancel_alarm with label cancels internal alarm only`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(emptyList())
         coEvery { clockRepository.cancelAlarmsByLabel("Wake") } returns 1
 
         val result = handleIntent("cancel_alarm", mapOf("label" to "Wake"))
@@ -4403,6 +4404,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `cancel_alarm with label reports missing internal alarm`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(emptyList())
         coEvery { clockRepository.cancelAlarmsByLabel("Wake") } returns 0
 
         val result = handleIntent("cancel_alarm", mapOf("label" to "Wake"))
@@ -4413,6 +4415,41 @@ class NativeIntentHandlerTest {
         )
         coVerify(exactly = 1) { clockRepository.cancelAlarmsByLabel("Wake") }
         verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    private fun cancelAmong(vararg alarms: ClockAlarm, params: Map<String, String>): SkillResult {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(alarms.toList())
+        coEvery { clockRepository.cancelAlarmsByLabel(any()) } answers { alarms.count { it.label.equals(firstArg<String>(), ignoreCase = true) } }
+        return handleIntent("cancel_alarm", params)
+    }
+
+    @Test
+    fun `issue3393 an alarm is cancelled by its name, and no other one`() {
+        val alarms = arrayOf(cancelTestAlarm("gym", "Gym class", 19, 30), cancelTestAlarm("next", null, 7, 0), cancelTestAlarm("work", "Work", 8, 0))
+
+        assertEquals(SkillResult.Success("Cancelled app alarm at 7:30 pm: Gym class."), cancelAmong(*alarms, params = mapOf("label" to "gym")))
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("gym") }
+        assertEquals(SkillResult.Success("Cancelled app alarm: work."), cancelAmong(*alarms, params = mapOf("label" to "work")))
+        assertEquals(SkillResult.Success("Cancelled app alarm at 8:00 am: Work."), cancelAmong(*alarms, params = mapOf("label" to "work", "time" to "08:00")))
+        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarm named pasta found"), cancelAmong(*alarms, params = mapOf("label" to "pasta")))
+        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarm named work at 7:00 am found"), cancelAmong(*alarms, params = mapOf("label" to "work", "time" to "07:00")))
+        coVerify(exactly = 0) { clockRepository.cancelAlarm("next") }
+        coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
+    fun `issue3393 two alarms with the name are asked about, and none is cancelled`() {
+        val reply = cancelAmong(cancelTestAlarm("a", "Gym", 7, 0), cancelTestAlarm("b", "gym", 19, 30), params = mapOf("label" to "gym"))
+
+        assertTrue((reply as SkillResult.DirectReply).content.startsWith("Which alarm should I cancel?"), reply.content)
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+        coVerify(exactly = 0) { clockRepository.cancelAlarmsByLabel(any()) }
+    }
+
+    @Test
+    fun `issue3393 an alarm at midnight is cancelled by its time`() {
+        assertEquals(SkillResult.Success("Cancelled app alarm at 12:00 am."), cancelAmong(cancelTestAlarm("m", null, 0, 0), cancelTestAlarm("n", null, 12, 0), params = mapOf("time" to "00:00")))
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("m") }
     }
 
     @Test

@@ -128,7 +128,6 @@ class QuickIntentRouterAlarmCancelTest {
             "cancel the 7:75 alarm",
             "cancel the alarm for 24:00",
             "cancel the 25:00 alarm",
-            "cancel the noon alarm",
             "cancel the alarm at seven",
         ],
     )

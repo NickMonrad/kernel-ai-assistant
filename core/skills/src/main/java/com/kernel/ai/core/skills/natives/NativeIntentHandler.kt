@@ -4000,21 +4000,31 @@ class NativeIntentHandler @Inject constructor(
         val all = params["all"]?.equals("true", ignoreCase = true) == true
         if (all || !params["count"].isNullOrBlank()) return cancelAllAlarms(params, all)
         val label = params["label"]?.takeIf { it.isNotBlank() }
-        if (label != null) {
-            val cancelled = runBlocking { clockRepository.cancelAlarmsByLabel(label) }
-            return when {
-                cancelled > 1 -> SkillResult.Success("Cancelled $cancelled app alarms matching $label.")
-                cancelled == 1 -> SkillResult.Success("Cancelled app alarm: $label.")
-                else -> SkillResult.Failure("cancel_alarm", "No app alarm named $label found")
-            }
-        }
         val time = params["time"]?.trim()?.takeIf { it.isNotBlank() }
-        if (time != null) return cancelAlarmAtTime(time, ambiguous = params["time_ambiguous"] == "true")
+        val isAmbiguous = params["time_ambiguous"] == "true"
+        if (label != null && time == null) return cancelAlarmNamed(label)
+        if (time != null) return cancelAlarmAtTime(time, isAmbiguous, label)
         val nextAlarm = runBlocking { clockRepository.cancelNextAlarm() }
             ?: return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
         return SkillResult.Success(
             "Cancelled next app alarm${nextAlarm.label?.let { value -> ": $value" } ?: ""}.",
         )
+    }
+
+    /** The one alarm called [label], found as a move finds it (#3393): "the gym alarm" is also "Gym class". Several are asked about, none is guessed. */
+    private fun cancelAlarmNamed(label: String): SkillResult {
+        val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }.filter { it.enabled }
+        val named = alarmMover.named(alarms, label)
+        if (named.size > 1) return whichToCancel(named)
+        val cancelled = runBlocking { clockRepository.cancelAlarmsByLabel(label) }
+        return when {
+            cancelled > 1 -> SkillResult.Success("Cancelled $cancelled app alarms matching $label.")
+            cancelled == 1 -> SkillResult.Success("Cancelled app alarm: $label.")
+            else -> {
+                val alarm = named.singleOrNull() ?: return SkillResult.Failure("cancel_alarm", "No app alarm named $label found")
+                cancelFound(alarm)
+            }
+        }
     }
 
     /**
@@ -4063,38 +4073,43 @@ class NativeIntentHandler @Inject constructor(
 
     /**
      * #2217 — cancels the app alarm set for [time] (HH:mm). An [ambiguous] bare hour also matches the am and the pm
-     * alarm. Several matches ask which one, rather than cancelling a guess.
+     * alarm. Several matches ask which one, rather than cancelling a guess. With a [label] the alarm has that name too (#3393).
      */
-    private fun cancelAlarmAtTime(time: String, ambiguous: Boolean): SkillResult {
+    private fun cancelAlarmAtTime(time: String, ambiguous: Boolean, label: String?): SkillResult {
         val target = runCatching { LocalTime.parse(time) }.getOrNull()
             ?: return SkillResult.modelHint("cancel_alarm", "Unrecognised alarm time $time")
         val hour12 = target.hour % 12
         val hours = if (ambiguous) setOf(hour12, hour12 + 12) else setOf(target.hour)
         val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }
-        val matches = alarms.filter { it.hour in hours && it.minute == target.minute }
+        val atTime = alarms.filter { it.hour in hours && it.minute == target.minute }
+        val matches = if (label == null) atTime else alarmMover.named(atTime, label)
         val style = DateTimeDisplaySettings.current()
         return when (matches.size) {
             0 -> {
                 val spokenTimes = hours.sorted().joinToString(" or ") { JandalDateTimeFormat.formatTime(LocalTime.of(it, target.minute), style) }
-                SkillResult.Failure("cancel_alarm", "No app alarm at $spokenTimes found")
+                SkillResult.Failure("cancel_alarm", "No app alarm ${if (label == null) "" else "named $label "}at $spokenTimes found")
             }
-            1 -> {
-                val alarm = matches.single()
-                runBlocking { clockRepository.cancelAlarm(alarm.id) }
-                val alarmTime = JandalDateTimeFormat.formatTime(LocalTime.of(alarm.hour, alarm.minute), style)
-                SkillResult.Success("Cancelled app alarm at $alarmTime${alarm.label?.let { ": $it" } ?: ""}.")
-            }
-            else -> {
-                val choices = matches.joinToString("; ") { alarm -> describeAlarm(alarm) }
-                val sameTime = matches.map { it.hour to it.minute }.distinct().size == 1
-                val hint = when {
-                    !sameTime -> "Say the complete time, such as \"cancel the ${JandalDateTimeFormat.formatTime(LocalTime.of(matches[0].hour, matches[0].minute), style)} alarm\"."
-                    matches.size == 2 -> "Both are set for the same time, so cancel the one you mean from the Alarms screen."
-                    else -> "They are all set for the same time, so cancel the one you mean from the Alarms screen."
-                }
-                SkillResult.DirectReply("Which alarm should I cancel? Matching alarms: $choices. $hint")
-            }
+            1 -> cancelFound(matches.single())
+            else -> whichToCancel(matches)
         }
+    }
+
+    private fun cancelFound(alarm: ClockAlarm): SkillResult {
+        runBlocking { clockRepository.cancelAlarm(alarm.id) }
+        val alarmTime = JandalDateTimeFormat.formatTime(LocalTime.of(alarm.hour, alarm.minute), DateTimeDisplaySettings.current())
+        return SkillResult.Success("Cancelled app alarm at $alarmTime${alarm.label?.let { ": $it" } ?: ""}.")
+    }
+
+    private fun whichToCancel(matches: List<ClockAlarm>): SkillResult {
+        val style = DateTimeDisplaySettings.current()
+        val choices = matches.joinToString("; ") { alarm -> describeAlarm(alarm) }
+        val sameTime = matches.map { it.hour to it.minute }.distinct().size == 1
+        val hint = when {
+            !sameTime -> "Say the complete time, such as \"cancel the ${JandalDateTimeFormat.formatTime(LocalTime.of(matches[0].hour, matches[0].minute), style)} alarm\"."
+            matches.size == 2 -> "Both are set for the same time, so cancel the one you mean from the Alarms screen."
+            else -> "They are all set for the same time, so cancel the one you mean from the Alarms screen."
+        }
+        return SkillResult.DirectReply("Which alarm should I cancel? Matching alarms: $choices. $hint")
     }
 
     /** "7 pm today", "7 am tomorrow", "7 am on Mon 1 Dec", with the alarm's label in brackets when it has one. */
