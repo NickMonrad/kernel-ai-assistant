@@ -9,7 +9,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.time.LocalDateTime
 
-/** #3360: a greeting ended by a full stop or an exclamation mark is a lead, the same as one ended by a comma. */
+/** #3359: a greeting ended by a full stop or an exclamation mark is a lead, the same as one ended by a comma. */
 class GreetingFullStopRouterTest {
 
     private val router = QuickIntentRouter(clock = { LocalDateTime.of(2027, 1, 1, 9, 0) })
@@ -40,6 +40,18 @@ class GreetingFullStopRouterTest {
     @ValueSource(strings = ["Good morning.", "Good night!", "Kia ora!", "Good night", "Good morning"])
     fun `a greeting alone is unchanged`(greeting: String) {
         assertEquals("model null", outcome(greeting))
+    }
+
+    /** #3359: "Good night" with only a space after it is a device name today, so it must route as on dev. */
+    @Test
+    fun `good night mode on is not a greeting`() {
+        assertEquals("Good night mode on", RouterLeads.strip("Good night mode on").text)
+    }
+
+    @Test
+    fun `good night with a comma or Jandal before a command is a greeting`() {
+        assertEquals(outcome("turn off the lights"), outcome("Good night, turn off the lights"))
+        assertEquals(outcome("turn off the lights"), outcome("Good night Jandal, turn off the lights"))
     }
 
     @Test
