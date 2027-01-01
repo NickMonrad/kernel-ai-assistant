@@ -81,6 +81,11 @@
             android:name="com.kernel.ai.debug.speech.StreamedSpeechDebugReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+        <!-- #3401 (spike): switches the trial changes to the follow-up prompt. DUMP restricts senders to adb shell. -->
+        <receiver
+            android:name="com.kernel.ai.debug.chat.FollowUpPromptTrialReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <!-- #2088: TTS synthesis baseline over a fixed corpus. Explicit component only; DUMP restricts
              senders to adb shell. No intent filter. -->
         <receiver

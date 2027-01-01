@@ -2149,11 +2149,11 @@ class ChatViewModel @Inject constructor(
                 val contextWindowSize = inferenceEngine.resolvedMaxTokens.value.takeIf { it > 0 } ?: activeContextWindowSize
                 val maxProfileChars = modelSettingsRepository.getMaxUserProfileChars(contextWindowSize)
                 if (structured != null && !structured.isEmpty()) {
-                    append("\n\n[User Profile]\n${structured.toYaml().take(maxProfileChars)}")
+                    append("\n\n${FollowUpPromptTrial.profileHeading()}\n${structured.toYaml().take(maxProfileChars)}")
                 } else if (profile.isNotBlank()) {
                     // Fallback to raw text if no structured data yet
                     val injectedProfile = profile.take(maxProfileChars)
-                    append("\n\n[User Profile]\n$injectedProfile")
+                    append("\n\n${FollowUpPromptTrial.profileHeading()}\n$injectedProfile")
                 }
             }
             // Recent turns are replayed on every tier, so a tool turn's reset keeps its context (#2410).
@@ -6323,7 +6323,7 @@ class ChatViewModel @Inject constructor(
                 // subsequent turns explicitly suppress greetings — without invalidating the KV cache.
                 // Suppressed entirely for tool queries to keep the prompt focused.
                 if (!isToolQuery) {
-                    append("[System: ${jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode, nameKnownForTurn)}]\n\n")
+                    append("[System: ${FollowUpPromptTrial.greeting(jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode, nameKnownForTurn), isFirstReply)}]\n\n")
                 }
                 if (includeToolRules && toolUsePrompt.isNotBlank()) append(USER_MESSAGE_LABEL)
                 append((turnGate?.handOffText ?: text))
@@ -6333,7 +6333,7 @@ class ChatViewModel @Inject constructor(
             // user+assistant pair as a lightweight context block — still no RAG or personality.
             val anaphoraContext: String = if (safeRunIntentTest) {
                 ""
-            } else if ((isToolQuery && (looksLikeAnaphora(text) || isToolFollowUp)) || preferImmediateContext) {
+            } else if ((isToolQuery && (looksLikeAnaphora(text) || isToolFollowUp)) || preferImmediateContext || (!isToolQuery && FollowUpPromptTrial.addsPreviousExchange(turnGate?.handOffText ?: text))) {
                 val lastPair = priorMessages.takeLast(2)
                 if (lastPair.isEmpty()) "" else buildString {
                     append("[Context: previous exchange]\n")

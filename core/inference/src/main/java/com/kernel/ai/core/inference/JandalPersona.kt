@@ -207,7 +207,7 @@ class JandalPersona @Inject constructor(
         }
 
         /** Asks for the name only when one is known; see [nameKnownForTurn]. */
-        internal const val NAME_USE_LINE = "Use the user's name occasionally for warmth, not as a prefix on every response."
+        const val NAME_USE_LINE = "Use the user's name occasionally for warmth, not as a prefix on every response."
         internal const val NO_NAME_LINE = "Do not address the user by name."
 
         /**
