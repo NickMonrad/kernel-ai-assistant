@@ -21,7 +21,8 @@ internal object AlarmName {
         "another new other extra more second third first next last single one early earlier late later quick short little small simple normal regular " +
             "usual same basic separate different additional spare good nice loud louder quiet soft gentle silent proper real urgent important final " +
             "repeating recurring repeated daily nightly weekly monthly weekday weekdays weekend weekends everyday every each once one-off one-time " +
-            "old current active existing ringing snooze snoozed bloody damn damned stupid annoying fucking freaking"
+            "old current active existing ringing snooze snoozed upcoming only scheduled pending latest recent most previous main entire whole remaining wrong beeping " +
+            "noisy silly dumb app actual manual custom fresh vibrating bloody damn damned stupid annoying fucking freaking"
         ).split(' ').toSet()
 
     private val DAY_PARTS = setOf("morning", "afternoon", "evening", "night", "arvo")
@@ -62,6 +63,8 @@ internal object AlarmName {
     fun isName(name: String): Boolean {
         val words = name.trim().split(SPACES).filter { it.isNotEmpty() }
         if (isWakeUp(name)) return true
+        // "One time alarm".
+        if (name.trim().equals("time", ignoreCase = true)) return false
         return words.size in 1..MAX_NAME_WORDS && !isFiller(words.last()) &&
             words.all { NAME_WORD.matches(it) && plain(it) !in SMALL_WORDS && plain(it) !in OTHER_THINGS && (!isFiller(it) || plain(it) in DAY_PARTS) }
     }
@@ -89,7 +92,7 @@ internal object AlarmName {
 
     /** What ends a name. An hour in words only after "for" or "at", or before "am": "called day one" has none. */
     private const val TIME_AHEAD = "(?:(?:(?:for|at|on|from) )?(?:\\d|(?:noon|midday|midnight|today|tonight|tomorrow|every|each|(?:this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|" +
-        "(?:the |this )?(?:morning|afternoon|evening))\\b)|(?:for|at) $HOUR|$HOUR [ap]\\.?m\\b)"
+        "(?:the |this )?(?:morning|afternoon|evening))\\b)|on (?:weekdays|weekends|(?:mon|tues|wednes|thurs|fri|satur|sun)days)\\b|(?:for|at) $HOUR|$HOUR [ap]\\.?m\\b)"
 
     /** "An alarm called Gym". Groups: what stays, the name. It ends before a time, a day or the next sentence. */
     private val CALLED = Regex(
@@ -102,6 +105,9 @@ internal object AlarmName {
 
     /** "For 20 minutes" is no clock time. */
     private val A_LENGTH = Regex("\\b(?:minutes?|mins?|hours?|seconds?|secs?)\\b", RegexOption.IGNORE_CASE)
+
+    /** "A 6am alarm for tomorrow" is "an alarm for 6am tomorrow", which the patterns read. */
+    private val TIME_BEFORE_ALARM = Regex("\\ban? (\\d{1,2}(?:[:.]\\d{2})?(?: ?[ap]\\.?m\\b\\.?)?) alarm\\b(?: for(?= (?:today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\\b))?", RegexOption.IGNORE_CASE)
 
     /** [rest] is the request without the name. [isPlain] when it asks for an alarm also where the router knew none. */
     private class Named(val name: String, val rest: String, val isPlain: Boolean)
@@ -132,9 +138,10 @@ internal object AlarmName {
         val text = input.trim().replace(SPACES, " ")
         val set = alarmOf(plain)
         named(text)?.takeIf { set != null || (it.isPlain && !A_LENGTH.containsMatchIn(it.rest)) }?.let { named ->
-            // The route knew this name already: only its capitals are kept.
-            if (named.name.equals(set?.params?.get("label"), ignoreCase = true) && named.name.split(' ').none(::isTime)) return withLabel(plain, named.name)
-            val routed = route(named.rest)
+            // The route knew this name already: only its capitals are kept. "Called gym on weekdays" hid the repeat from it.
+            val hidRepeat = set != null && RepeatWords.PARAM !in set.params && RepeatWords.isSaid(named.rest)
+            if (!hidRepeat && named.name.equals(set?.params?.get("label"), ignoreCase = true) && named.name.split(' ').none(::isTime)) return withLabel(plain, named.name)
+            val routed = route(named.rest.replace(TIME_BEFORE_ALARM, "an alarm for $1"))
             if (alarmOf(routed) != null) return withLabel(routed, named.name)
         }
         if (set == null) return plain
@@ -198,6 +205,28 @@ internal object AlarmName {
             alarm[AlarmChange.OLD_TIME]?.let { put("time", it.padStart("00:00".length, '0')) }
             alarm[AlarmChange.OLD_TIME_AMBIGUOUS]?.let { put("time_ambiguous", it) }
         }
+    }
+
+    /** Groups: the words before "alarm", what comes after it. */
+    private val CANCEL_IN_TEXT = Regex("\\b$CANCEL (?:(?:my|the|our|that) )?((?:[^ ,.;!?]+ ){1,5}?)alarms?\\b(.*)$", RegexOption.IGNORE_CASE)
+    private val OTHER_TO_CANCEL = Regex("\\b(?:alarms?|timers?|reminders?)\\b", RegexOption.IGNORE_CASE)
+
+    /**
+     * [routed], unless it cancels the next alarm although [input] names one: "I'm sick cancel my work alarm" cancels that one, and "cancel my
+     * gym alarm and my work alarm" goes to the model, because cancel_alarm takes one name.
+     */
+    fun notTheNextOne(input: String, routed: RouteResult, now: LocalDateTime): RouteResult {
+        val cancel = (routed as? RouteResult.RegexMatch)?.intent?.takeIf { it.intentName == "cancel_alarm" && it.params.isEmpty() } ?: return routed
+        if (input.length > MAX_CHARS) return routed
+        val match = CANCEL_IN_TEXT.find(input.trim().replace(SPACES, " ")) ?: return routed
+        val (before, after) = match.destructured
+        val words = before.trim().split(' ')
+        val isOne = nameIn(words) != null
+        val isSeveral = words.any { it.equals("and", ignoreCase = true) } && nameIn(words.takeLastWhile { !it.equals("and", ignoreCase = true) }) != null
+        if (!isOne && !isSeveral) return routed
+        if (isSeveral || OTHER_TO_CANCEL.containsMatchIn(after)) return RouteResult.FallThrough(input = input.trim())
+        val params = ofCancel("cancel my ${before}alarm", now) ?: return routed
+        return RouteResult.RegexMatch(cancel.copy(params = params))
     }
 
     private val CANCELLED_BY = setOf(AlarmChange.LABEL, AlarmChange.OLD_TIME, AlarmChange.OLD_TIME_AMBIGUOUS)

@@ -4021,7 +4021,7 @@ class NativeIntentHandler @Inject constructor(
             cancelled > 1 -> SkillResult.Success("Cancelled $cancelled app alarms matching $label.")
             cancelled == 1 -> SkillResult.Success("Cancelled app alarm: $label.")
             else -> {
-                val alarm = named.singleOrNull() ?: return SkillResult.Failure("cancel_alarm", "No app alarm named $label found")
+                val alarm = named.singleOrNull() ?: return noAlarmCalled(label, at = "", alarms)
                 cancelFound(alarm)
             }
         }
@@ -4082,17 +4082,24 @@ class NativeIntentHandler @Inject constructor(
         val hours = if (ambiguous) setOf(hour12, hour12 + 12) else setOf(target.hour)
         val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }
         val atTime = alarms.filter { it.hour in hours && it.minute == target.minute }
-        val matches = if (label == null) atTime else alarmMover.named(atTime, label)
+        // An alarm that was set before names were kept has none, so the time is enough for the one alarm without a name (#3393).
+        val matches = if (label == null) atTime else alarmMover.named(atTime, label).ifEmpty { listOfNotNull(atTime.filter { it.enabled && it.label.isNullOrBlank() }.singleOrNull()) }
         val style = DateTimeDisplaySettings.current()
         return when (matches.size) {
             0 -> {
                 val spokenTimes = hours.sorted().joinToString(" or ") { JandalDateTimeFormat.formatTime(LocalTime.of(it, target.minute), style) }
-                SkillResult.Failure("cancel_alarm", "No app alarm ${if (label == null) "" else "named $label "}at $spokenTimes found")
+                if (label == null) SkillResult.Failure("cancel_alarm", "No app alarm at $spokenTimes found")
+                else noAlarmCalled(label, " at $spokenTimes", alarms.filter { it.enabled })
             }
             1 -> cancelFound(matches.single())
             else -> whichToCancel(matches)
         }
     }
+
+    private fun noAlarmCalled(label: String, at: String, alarms: List<ClockAlarm>): SkillResult = SkillResult.DirectReply(
+        if (alarms.isEmpty()) "You have no alarms on, so I haven't cancelled anything."
+        else "You have no alarm called $label$at, so I haven't cancelled anything. ${alarmMover.whatIsOn(alarms)}",
+    )
 
     private fun cancelFound(alarm: ClockAlarm): SkillResult {
         runBlocking { clockRepository.cancelAlarm(alarm.id) }

@@ -21,12 +21,20 @@ internal object RequestReason {
 
     /** "I want to know if it rains" asks something, so it is no reason. */
     private val ASKS_IF = Regex("\\b(?:know|wonder|wondering|check|see|ask|tell|say|sure|find out|remember) (?:me )?if\\b", RegexOption.IGNORE_CASE)
+
+    /** "I only need it if I'm working", "it should ring if it rains": the reason speaks of the alarm itself, so its "if" is a condition. */
+    private val ABOUT_THE_REQUEST = Regex(
+        "\\b(?:only|unless|alarms?|timers?|reminders?)\\b|" +
+            "\\b(?:needs?|wants?|use|set|like|cancel|skip|ignore|stop|delete|bother|play|start) (?:[a-z'\u2019]+ ){0,2}?(?:it|one|that|this)\\b|" +
+            "\\bit\\b.{0,30}\\b(?:rings?|ringing|go|goes|going|sounds?|beeps?|plays?|runs?|starts?|needs?|needed|set|on)\\b",
+        RegexOption.IGNORE_CASE,
+    )
     private val SPACES = Regex("\\s+")
 
     /** The request in [text] without its reason, or null when the "if" can be a condition on the request. */
     fun requestIn(text: String): String? {
         if (text.length > MAX_CHARS || !text.contains(" if ", ignoreCase = true)) return null
         val (request, reason) = REQUEST_THEN_REASON.find(text.trim().replace(SPACES, " "))?.destructured ?: return null
-        return request.takeUnless { ASKS_IF.containsMatchIn(reason) || it.contains(" if ", ignoreCase = true) }
+        return request.takeUnless { ASKS_IF.containsMatchIn(reason) || ABOUT_THE_REQUEST.containsMatchIn(reason.substringBefore(" if ")) || it.contains(" if ", ignoreCase = true) }
     }
 }

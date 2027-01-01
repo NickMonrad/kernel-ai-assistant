@@ -103,6 +103,20 @@ internal class AlarmMover(
         }
     }
 
+    /** "You have one at 6:00 am (Gym)." after a request for an alarm that is not there (#3393). At most the next three, without names on a locked phone. */
+    fun whatIsOn(alarms: List<ClockAlarm>): String {
+        val hasNames = LockedActionGate.personalReadsAllowed()
+        val listed = alarms.sortedBy { it.triggerAtMillis }.take(MAX_NAMED).map { alarm ->
+            time(LocalTime.of(alarm.hour, alarm.minute)) + alarm.label?.takeIf { hasNames && it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        }
+        val list = if (listed.size > 1) listed.dropLast(1).joinToString(", ") + " and " + listed.last() else listed.singleOrNull() ?: return ""
+        return when {
+            alarms.size == 1 -> "You have one at $list."
+            alarms.size > MAX_NAMED -> "You have ${alarms.size} alarms on. The next $MAX_NAMED are at $list."
+            else -> "You have alarms at $list."
+        }
+    }
+
     private fun noneFits(alarms: List<ClockAlarm>, params: Map<String, String>): SkillResult {
         val hours = oldHours(params)
         val described = when {
@@ -296,6 +310,8 @@ internal class AlarmMover(
         const val EVENING = 17
         const val SIX_HOURS = 6 * 60
         const val MAX_LISTED = 5
+        const val MAX_NAMED = 3
+
         /** "Morning gym", for an alarm in the morning called "Gym". */
         val PART_AND_NAME = Regex("^(morning|afternoon|evening|night) (.+)$")
         const val WEEKDAYS = 0b0011111

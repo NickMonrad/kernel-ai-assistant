@@ -7108,7 +7108,7 @@ class QuickIntentRouter(
         TimerWording.plain(input)?.let(::routeOne)?.takeIf { intentOf(it)?.intentName == "set_timer" } ?:
         // #3393: the alarm that is cancelled or set by its name.
         AlarmName.ofCancel(input, clock())?.let { RouteResult.RegexMatch(MatchedIntent(intentName = "cancel_alarm", params = it, source = "regex")) } ?:
-        AlarmName.route(input, ::routeOne)
+        AlarmName.notTheNextOne(input, AlarmName.route(input, ::routeOne), clock())
 
     private fun routeOne(input: String): RouteResult =
         with(ClockWords.withPartBesideDay(RepeatWords.withOneDay(input))) {

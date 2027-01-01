@@ -38,6 +38,12 @@ class AlarmNameDeviceTest {
             "set an alarm for 6 am my boss will be annoyed if I\u2019m late" to "set_alarm null 6:00",
             "set an alarm for 6 am. My boss will be annoyed if I'm late" to "set_alarm null 6:00",
             "set an alarm for 6 am if it rains" to null,
+            "set an alarm for 6am, I only need it if I'm working" to null,
+            "set an alarm for 6am, it should only ring if it's raining" to null,
+            "set a 6am alarm named gym for tomorrow" to "set_alarm gym 6:00",
+            "I'm sick cancel my work alarm" to "cancel_alarm work null",
+            "cancel my gym alarm and my work alarm" to null,
+            "cancel my upcoming alarm" to "cancel_alarm null null",
         )
         assertEquals(expected, expected.keys.associateWith(::labelAndTime))
     }
@@ -54,6 +60,7 @@ class AlarmNameDeviceTest {
             AlarmName.route(message) { RouteResult.FallThrough(it) }
             AlarmName.ofCancel(message, now)
             RequestReason.requestIn(message)
+            AlarmName.notTheNextOne(message, RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("cancel_alarm", emptyMap())), now)
         }
         val millis = (System.nanoTime() - start) / 1_000_000
         assertTrue("$millis ms", millis < 1_000)

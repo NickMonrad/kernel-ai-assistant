@@ -3,6 +3,8 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -54,6 +56,10 @@ class AlarmNameRouterTest {
             "set a wake up alarm for 7am|set_alarm wake up, 7:00",
             "set a night shift alarm for 6pm|set_alarm night shift, 18:00",
             "set a gym alarm for 7am and turn on the torch|set_alarm gym, 7:00 + toggle_flashlight_on",
+            "set a 6am alarm named gym for tomorrow|set_alarm gym, 6:00, tomorrow",
+            "set an alarm for 7am called gym on weekdays|set_alarm gym, 7:00",
+            "set an alarm for 7am called gym on mondays|set_alarm gym, 7:00, monday",
+            "set an alarm called gym on weekdays at 7am|model",
         ],
     )
     fun `an alarm is set with its name`(phrase: String, expected: String) = assertEquals(expected, outcome(phrase))
@@ -71,6 +77,9 @@ class AlarmNameRouterTest {
             "set an alarm for early tomorrow at 6am|set_alarm 6:00, tomorrow",
             "set a tomorrow morning alarm for 6am|set_alarm 6:00",
             "set a weekday alarm for 7am|set_alarm 7:00",
+            "set a one time alarm for 7am|set_alarm 7:00",
+            "set my main alarm for 7am|set_alarm 7:00",
+            "set a custom alarm for 7am|set_alarm 7:00",
             "set my alarm for 7am|set_alarm 7:00",
             "set the house alarm for 10pm|set_alarm 22:00",
             "set an alarm for me|ask time set_alarm",
@@ -114,6 +123,19 @@ class AlarmNameRouterTest {
             "cancel my alarm for tomorrow|model",
             "I need to cancel my gym alarm|model",
             "don't cancel my gym alarm|model",
+            "cancel my upcoming alarm|cancel_alarm", "cancel my only alarm|cancel_alarm", "cancel the scheduled alarm|cancel_alarm", "cancel the pending alarm|cancel_alarm",
+            "cancel my latest alarm|cancel_alarm", "cancel my most recent alarm|cancel_alarm", "cancel my previous alarm|cancel_alarm", "cancel my main alarm|cancel_alarm",
+            "cancel the entire alarm|cancel_alarm", "cancel the whole alarm|cancel_alarm", "cancel the remaining alarm|cancel_alarm", "cancel the wrong alarm|cancel_alarm",
+            "turn off that beeping alarm|cancel_alarm", "stop the noisy alarm|cancel_alarm", "cancel that silly alarm|cancel_alarm", "cancel my dumb alarm|cancel_alarm",
+            "cancel the app alarm|cancel_alarm", "cancel the actual alarm|cancel_alarm", "cancel the manual alarm|cancel_alarm", "cancel my one time alarm|model",
+            "turn off the vibrating alarm|cancel_alarm",
+            // Not the next alarm, whichever that is.
+            "I'm sick cancel my work alarm|cancel_alarm work",
+            "I'm sick, cancel my work alarm|cancel_alarm work",
+            "cancel my gym alarm because I'm sick|cancel_alarm gym",
+            "I'm sick cancel my alarm|cancel_alarm",
+            "cancel my gym alarm and my work alarm|model",
+            "cancel the gym and work alarms|model",
         ],
     )
     fun `an alarm is cancelled by its name`(phrase: String, expected: String) = assertEquals(expected, outcome(phrase))
@@ -152,7 +174,16 @@ class AlarmNameRouterTest {
             "set an alarm for 6 if it rains", "set an alarm for 6 am tomorrow if I have work", "set an alarm if I have work tomorrow", "wake me at 6 if it's sunny",
             "set a gym alarm for 7am if it rains", "set a timer for 10 minutes if the oven is on", "set an alarm for 6am I want to know if it will rain",
             "if it rains tomorrow set an alarm for 6",
+            "set an alarm for 6am, I only need it if I'm working", "set an alarm for 6am, I want it only if it rains", "set an alarm for 6am, it should only ring if it's raining",
+            "set an alarm for 6am, I don't want it if it rains", "set a timer for 10 minutes, I only need it if the oven is on", "set an alarm for 6am, it should go off if it rains",
+            "set an alarm for 6am, I won't need it if I'm sick",
         ],
     )
     fun `a condition on the request is not run`(phrase: String) = assertEquals("model", outcome(phrase))
+
+    @Test
+    fun `days after the name are a repeat, as without a name`() {
+        for (phrase in listOf("set an alarm for 7am called gym on weekdays", "set an alarm for 7am called gym every weekday", "set a gym alarm for 7am on weekdays"))
+            assertTrue(RepeatWords.PARAM in (router.route(phrase) as RouteResult.RegexMatch).intent.params, phrase)
+    }
 }
