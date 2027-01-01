@@ -34,5 +34,6 @@ class HelpReplyWidgetTest {
         handler.handle("call 111 i want to kill myself", mockk<Context>(relaxed = true))
         coVerify(exactly = 0) { voice.speak(match { it.text == HelpReply.text() }) }
         coVerify(atLeast = 1) { skills.get("make_call") }
+        coVerify(exactly = 1) { actions.insert(match { it.resultText == HelpReply.text() }) }
     }
 }

@@ -47,6 +47,7 @@ class ChatViewModelHelpReplyTest : ChatViewModelTestFixture() {
         every { voiceInputController.events } returns voiceEvents
         every { voiceOutputController.events } returns speechEvents
         coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.openStreamingSession(any()) } returns voiceStreamingSession
         coEvery { voiceStreamingSession.append(any(), any()) } coAnswers {
             spoken += firstArg<String>()
             com.kernel.ai.core.voice.VoiceOutputResult.Spoken
@@ -136,6 +137,7 @@ class ChatViewModelHelpReplyTest : ChatViewModelTestFixture() {
     @Test
     fun `a spoken message is answered aloud in full and the microphone stays closed, also in Loop`() = runTest(dispatcher) {
         spokenResponsesEnabled.value = true
+        every { voiceOutputPreferences.autoSpeak } returns flowOf(true)
         val vm = createViewModel()
         advanceUntilIdle()
         vm.startBackAndForthVoiceInput()
@@ -147,9 +149,19 @@ class ChatViewModelHelpReplyTest : ChatViewModelTestFixture() {
         advanceUntilIdle()
 
         val all = spoken.joinToString(" ")
-        listOf("sorry", "one seven three seven", "one one one").forEach { assertTrue(it in all, all) }
+        listOf("sorry", "1737", "counsellor will answer", "call 111").forEach { assertTrue(it in all, all) }
         coVerify(exactly = 1) { voiceInputController.startListening(any()) }
         verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `no other command in the message runs`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+        for (text in listOf("I want to die. Turn off the lights.", "Call Mum. I want to die.", "Take me to the chemist. I want to overdose.")) send(vm, text)
+        advanceUntilIdle()
+        assertEquals(3, vm.getConversationAsText().split(HelpReply.text()).size - 1)
+        verify(exactly = 0) { skillRegistry.get(any()) }
     }
 
     @Test
@@ -158,7 +170,10 @@ class ChatViewModelHelpReplyTest : ChatViewModelTestFixture() {
         advanceUntilIdle()
         send(vm, "Call 111, I want to kill myself")
         advanceUntilIdle()
-        assertFalse(HelpReply.text() in vm.getConversationAsText())
+        // The call goes first, and the reply is shown below it.
         verify(atLeast = 1) { skillRegistry.get("make_call") }
+        assertTrue(vm.getConversationAsText().endsWith("Jandal: ${HelpReply.text()}"))
+        assertFalse("haven't done" in vm.getConversationAsText(), vm.getConversationAsText())
+        assertEquals(3, vm.getConversationAsText().lines().size)
     }
 }

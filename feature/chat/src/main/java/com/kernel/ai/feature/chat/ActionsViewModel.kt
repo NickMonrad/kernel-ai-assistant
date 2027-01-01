@@ -1938,6 +1938,7 @@ class ActionsViewModel @Inject constructor(
 
         viewModelScope.launch {
             var holdPassedOn = false
+            var showHelpReply = false
             try {
                 setSlotReplyAutoRearmArmed(false, "executeAction")
                 clearExpectedSlotPromptSpeech()
@@ -1947,7 +1948,9 @@ class ActionsViewModel @Inject constructor(
                 // #3056: an emergency call in a joined request runs here, and the other parts do not. A hand-off to chat can get
                 // lost while no screen collects it (locked phone, screen off). The reply names the other parts (#3064).
                 val routed = quickIntentRouter.route(normalizedQuery)
-                val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
+                // #3198: only a call for help gets here with such a message. It runs first, and the fixed reply is shown below it.
+                showHelpReply = HelpReply.isFor(query) && (cutCall != null || quickIntentRouter.isEmergencyCall(query))
+                val emergencyNote = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote.takeUnless { showHelpReply }
                 // #3127: a call for help in words that may be cut off runs only as [cutCall], which just opens the dialler.
                 val routeResult = cutCall?.let { QuickIntentRouter.RouteResult.RegexMatch(it) }
                     ?: (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed
@@ -2037,6 +2040,7 @@ class ActionsViewModel @Inject constructor(
                 _voiceCaptureState.value = VoiceCaptureState.Idle
                 _uiState.value = UiState.Idle
             }
+            if (showHelpReply) quickActionDao.insert(QuickActionEntity(userQuery = query.trim(), resultText = HelpReply.text(), isSuccess = true))
         }
     }
 

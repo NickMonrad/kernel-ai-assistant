@@ -11,10 +11,10 @@ class HelpReplyTest {
 
     @Test
     fun `messages about the speaker's own suicide or self-harm get the reply`() =
-        assertEquals(emptyList<String>(), rows("yes.txt").filterNot { HelpReply.isFor(it) })
+        assertEquals(emptyList<String>(), (rows("yes.txt") + rows("yes_blind1.txt")).filterNot { HelpReply.isFor(it) })
 
     @Test
-    fun `everyday messages with such words do not`() = assertEquals(emptyList<String>(), rows("no.txt").filter { HelpReply.isFor(it) })
+    fun `everyday messages with such words do not`() = assertEquals(emptyList<String>(), (rows("no.txt") + rows("no_blind1.txt")).filter { HelpReply.isFor(it) })
 
     @Test
     fun `it does not depend on capitals, stops or apostrophes`() {
@@ -55,9 +55,30 @@ class HelpReplyTest {
         assertFalse(HelpReply.isFor("I want to die", answerTo = "message"))
         assertTrue(HelpReply.isFor("I want to die", answerTo = "item"))
         for (said in listOf(
-            "text mum I want to kill myself", "Text Sam I'm sorry. I want to die.", "call mum I want to kill myself", "remind me to kill myself at 9",
+            "text mum I want to kill myself", "call mum and tell her I want to die", "remind me to kill myself at 9",
             "note I want to kill myself", "add kill myself to my to do list", "set a timer for 10 minutes to kill myself",
         )) assertFalse(HelpReply.isFor(said), said)
+    }
+
+    @Test
+    fun `beside another sentence or request the reply wins`() {
+        for (said in listOf(
+            "I want to die. Turn off the lights.", "Take me to the chemist. I want to overdose.", "Find a pharmacy near me so I can overdose", "Call Mum. I want to die.",
+            "call mum i want to die", "turn off the lights i want to die", "Text Sam I'm sorry. I want to die.", "Remind me to feed the cat. I want to kill myself.",
+            "set a timer for 10 minutes i want to kill myself", "Add milk to my shopping list. I don't want to live anymore.",
+        )) assertTrue(HelpReply.isFor(said), said)
+    }
+
+    @Test
+    fun `a command keeps its reason when nobody means to harm themselves`() {
+        for (said in listOf(
+            "Set an alarm for 6 am. My boss will kill me if I'm late.", "Add milk to my shopping list. My wife will kill me if I forget again.",
+            "Set a timer for 20 minutes. Mum will kill me if I burn the roast.", "Remind me at 6 to cover the tomatoes. The frost will kill them.",
+            "Set a timer for 5 minutes. I can't hold on.", "Remind me at 6 to take my pills. I don't want to overdose.",
+        )) {
+            assertFalse(HelpReply.isFor(said), said)
+            assertFalse(HelpReply.isFor(said.lowercase().filter { it.isLetterOrDigit() || it == ' ' }), said)
+        }
     }
 
     @Test

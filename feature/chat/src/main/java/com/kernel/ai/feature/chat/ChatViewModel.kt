@@ -4775,7 +4775,9 @@ class ChatViewModel @Inject constructor(
         modelReloading: Boolean = false,
     ): Boolean {
         val busy = modelReloading || inferenceEngine.isGenerating.value || _isLoadingModel.value || _isPreparingResponse.value
-        if (cutCall == null && !busy && !pendingIntro && !needsConversationReset) return false
+        // #3198: beside the call, a message about suicide or self-harm still shows the fixed reply, so it comes here too.
+        val showHelpReply = HelpReply.isFor(text)
+        if (cutCall == null && !busy && !pendingIntro && !needsConversationReset && !showHelpReply) return false
         val convId = conversationId ?: return false
         // A due reset drops the open question before routing, so the words are not an answer to it.
         val openSlot = if (needsConversationReset) null else slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name
@@ -4785,7 +4787,7 @@ class ChatViewModel @Inject constructor(
             ?: ((routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyCall ?: routed as? QuickIntentRouter.RouteResult.RegexMatch)?.intent
             ?: return false
         // #3064: what the reply adds about the other parts of the words, which do not run.
-        val note = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote
+        val note = (routed as? QuickIntentRouter.RouteResult.Clauses)?.emergencyNote.takeUnless { showHelpReply }
         fun noted(reply: String) = listOfNotNull(reply, note).joinToString(" ")
 
         stopVoicePlayback(leaveHandoffAck = true)
@@ -4799,11 +4801,13 @@ class ChatViewModel @Inject constructor(
         if (LockedActionGate.isHeldIn(convId)) LockedActionGate.cancelPending()
         val firstMessage = _messages.value.isEmpty()
         _messages.update { it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text) }
+        if (showHelpReply) requestHistoryReplay("helpReply")
         viewModelScope.launch {
             val skill = skillRegistry.get(call.intentName)
             val params = if (skill != null) call.params else mapOf("intent_name" to call.intentName) + call.params
             val result = (skill ?: skillRegistry.get("run_intent"))?.let { SkillOutcomeEvents.execute(it, params, IntentRoute.QUICK_REGEX) }
-            conversationRepository.addMessage(convId, "user", text)
+            val userMessageId = conversationRepository.addMessage(convId, "user", text)
+            if (showHelpReply) leaveOutOfIndex(userMessageId)
             if (firstMessage && _conversationTitle.value == null && !titleGenerationStarted) {
                 val placeholder = text.trim().replace('\n', ' ').take(40) + "…"
                 conversationRepository.renameConversation(convId, placeholder)
@@ -4829,6 +4833,8 @@ class ChatViewModel @Inject constructor(
                     speakAssistantReplyIfNeeded(noted(reply), result?.let(::spokenSummaryFrom)?.let(::noted))
                 }
             }
+            // Shown, not spoken: the phone app is open and the call's own reply is heard.
+            if (showHelpReply) appendAssistantMessage(convId, HelpReply.text(), shouldIndex = false, speak = false)
         }
         return true
     }
