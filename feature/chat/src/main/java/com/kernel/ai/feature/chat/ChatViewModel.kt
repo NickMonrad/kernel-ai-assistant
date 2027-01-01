@@ -6590,6 +6590,11 @@ class ChatViewModel @Inject constructor(
                         conversationId = convId,
                         maxTokens = ContextWindowManager.episodicBudget(activeContextWindowSize),
                         excludeMessageIds = liveWindowMessageIds(),
+                        keepFact = followUpFactFilter(
+                            question = turnGate?.handOffText ?: text,
+                            lastExchange = priorMessages.takeLast(2).map { it.content },
+                            userName = runCatching { userProfileRepository.getName() }.getOrNull(),
+                        ),
                     )
                     if (jandalPersona.currentPersonaMode != PersonaMode.BORING) {
                         val nzMentions = buildNzTermMentionBlock((turnGate?.handOffText ?: text), jandalPersona.nzTruths, effectiveRagContext)

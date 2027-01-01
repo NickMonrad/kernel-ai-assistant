@@ -2229,7 +2229,7 @@ private val WORD_TOKEN = Regex("""\p{L}+""")
 private const val MAX_NZ_TERM_TOKENS = 4
 private const val MIN_NZ_MENTION_KEY_LENGTH = 3
 
-private fun stripMacrons(text: String): String =
+internal fun stripMacrons(text: String): String =
     COMBINING_MARKS.replace(Normalizer.normalize(text, Normalizer.Form.NFD), "")
 
 /** Case, macron, space and punctuation insensitive key: "Tēnā koe" and "tena koe" both give "tenakoe". */

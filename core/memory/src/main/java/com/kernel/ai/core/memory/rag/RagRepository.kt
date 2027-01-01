@@ -158,6 +158,8 @@ class RagRepository @Inject constructor(
      * @param maxTokens Maximum token budget for the returned context block (estimated at chars/3).
      *   Results are truncated to fit within the budget. Scaled to the active context window via
      *   [ContextWindowManager.episodicBudget] — callers should pass that value explicitly.
+     * @param keepFact When set, only the found user facts and NZ entries it accepts go into the block, and no summaries of
+     *   past chats (#3401). This chat's own message history is not affected. Nothing is removed from storage.
      */
     suspend fun getRelevantContext(
         query: String,
@@ -165,6 +167,7 @@ class RagRepository @Inject constructor(
         topK: Int = DEFAULT_TOP_K,
         excludeMessageIds: Set<String> = emptySet(),
         maxTokens: Int = ContextWindowManager.episodicBudget(4096),
+        keepFact: ((MemorySearchResult) -> Boolean)? = null,
     ): String = withContext(Dispatchers.IO) {
         if (!ensureIndexCurrent()) {
             Log.d(TAG, RagTrace(status = "index_not_ready").line())
