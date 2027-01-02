@@ -50,7 +50,7 @@ here.
 | `pattern:slang_noun` | intent (vocabulary) | #2639 |
 | `pattern:colloquial_verb` | intent (vocabulary) | #2639 |
 | `pattern:slot_boundary` | slot | #2639 |
-| `pattern:list_alarms` | intent (a new intent is needed) | #2639 |
+| `pattern:list_alarms` | intent (`ClockQuestion`) | #2658 |
 | `pattern:self_correction` | clause + slot | #2639 |
 | `pattern:me_for_my` | slot | #2639 |
 | `pattern:weather_idiom` | intent | #2639 |
@@ -319,24 +319,27 @@ alarms*, *what's set*.
 
 ### Expected router behaviour
 
-The router should return the list of alarms currently set. **The router has no alarm-listing intent today** (there is
-no `list_alarms` intent in `QuickIntentRouter`; `list_timers` exists for timers). So these rows are `decision` rows:
-reported, not scored, and they do not appear in the pass-rate summary. A new alarm-listing intent is needed. The name
-is `list_alarms`, to match `list_timers` (owner ruling, 16 Dec 2026).
+`list_alarms` (#2658), read by `ClockQuestion` when the question is the whole clause. Its slots say which alarm is meant:
+`old_time`, `old_day`, `old_day_part`, `label`, `next`. `ask: yes_no` makes the answer open with a yes or a no. Words
+about an alarm that are no such question and do not ask for one ("I don't need an alarm for 6am", "my alarm for 6am
+didn't go off") set nothing: they go to the model (`AskedForClock`, #3416). Older rows with this tag are `decision`
+rows from before the intent existed: reported, not scored.
 
 ### Owner rulings
 
 - The owner's note on the alarm-listing phrasings: the expected behaviour is to **tell the user which alarms are
-  set**. Until the intent exists, the row is a `decision` row.
+  set**.
 - **16 Dec 2026:** the alarm-listing intent is named `list_alarms` (matches `list_timers`).
 
 ### Pipeline step and issue
 
-Owned by the **intent** step (a new intent is needed). Issue **#2639**.
+Owned by the **intent** step. Issue **#2658**.
 
 ### Examples (fresh, not hold-out)
 
-- `which alarms do I have` → alarm listing (no intent today; `decision` row).
+- `which alarms do I have` → `list_alarms`.
+- `did I set an alarm for 6am` → `list_alarms{ask: yes_no, old_time: 6:00}`.
+- `I don't need an alarm for 6am` → the model, and nothing is set.
 
 ---
 

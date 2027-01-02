@@ -53,7 +53,7 @@ class BareRequestPunctuationRouterTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "Did you set an alarm", "How do I set an alarm", "Don't set an alarm", "Do not set an alarm", "Should I set an alarm", "Who set an alarm",
+            "Did you delete an alarm", "How do I set an alarm", "Don't set an alarm", "Do not set an alarm", "Should I set an alarm", "Who set an alarm",
             "I set an alarm", "Did you send a text", "How do I make a list", "Don't make a list", "Don't make a call", "Don't skip", "How do I mute",
             "Do you remember something",
         ],

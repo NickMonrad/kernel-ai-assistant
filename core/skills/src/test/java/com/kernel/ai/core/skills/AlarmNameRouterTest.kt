@@ -101,7 +101,7 @@ class AlarmNameRouterTest {
             "set a 20 minute alarm|model",
             "set an alarm called gym for 20 minutes|model",
             "don't set a gym alarm for 7am|model",
-            "did I set a gym alarm for 7am|model",
+            "did I set a gym alarm for 7am|list_alarms gym",
             "I set a gym alarm for 7am|model",
         ],
     )

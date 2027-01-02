@@ -69,6 +69,7 @@ import com.kernel.ai.core.skills.RequestedDay
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.StoreListCatalog
+import com.kernel.ai.core.skills.ClockQuestion
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotSpec
@@ -257,9 +258,10 @@ class NativeIntentHandler @Inject constructor(
                 AlarmChange.INTENT -> alarmMover.move(params)
                 "set_timer" -> setTimer(params)
                 "cancel_timer" -> cancelTimer(params)
-                "list_timers" -> listTimers()
+                "list_timers" -> runBlocking { clockAnswers.timers(params) }?.takeIf { ClockQuestion.ASK in params } ?: listTimers()
+                "list_alarms" -> runBlocking { clockAnswers.alarms(params) }
                 "cancel_timer_named" -> cancelTimerNamed(params)
-                "get_timer_remaining" -> getTimerRemaining(params)
+                "get_timer_remaining" -> runBlocking { clockAnswers.timers(params) } ?: getTimerRemaining(params)
                 "start_stopwatch" -> startStopwatch()
                 "pause_stopwatch" -> pauseStopwatch()
                 "resume_stopwatch" -> resumeStopwatch()
@@ -469,7 +471,7 @@ class NativeIntentHandler @Inject constructor(
         /** Every name the dispatch `when` handles. Logging gate for #1870; keep in sync with `execute`. */
         internal val HANDLED_INTENT_NAMES = setOf(
             "toggle_flashlight_on", "toggle_flashlight_off", "send_email", "send_sms", "set_alarm", "change_alarm", "set_timer",
-            "cancel_timer", "list_timers", "cancel_timer_named", "get_timer_remaining", "start_stopwatch",
+            "cancel_timer", "list_timers", "list_alarms", "cancel_timer_named", "get_timer_remaining", "start_stopwatch",
             "pause_stopwatch", "resume_stopwatch", "lap_stopwatch", "reset_stopwatch", "get_stopwatch_status",
             "cancel_alarm", "create_calendar_event", "get_battery", "get_time", "get_date", "toggle_dnd_on",
             "toggle_dnd_off", "set_volume", "toggle_wifi", "toggle_bluetooth", "toggle_airplane_mode",
@@ -498,7 +500,7 @@ class NativeIntentHandler @Inject constructor(
             "toggle_flashlight_on", "toggle_flashlight_off",
             "send_email", "send_sms", "make_call",
             "set_alarm", "change_alarm", "cancel_alarm",
-            "set_timer", "cancel_timer", "cancel_timer_named", "list_timers", "get_timer_remaining",
+            "set_timer", "cancel_timer", "cancel_timer_named", "list_timers", "list_alarms", "get_timer_remaining",
             "start_stopwatch", "pause_stopwatch", "resume_stopwatch", "lap_stopwatch", "reset_stopwatch", "get_stopwatch_status",
             "create_calendar_event", "read_calendar_events",
             "get_battery", "get_time", "get_date",
@@ -1119,6 +1121,7 @@ class NativeIntentHandler @Inject constructor(
     // ── Alarm ─────────────────────────────────────────────────────────────────
 
     private val alarmMover = AlarmMover(clockRepository, clock, ::setAlarm)
+    private val clockAnswers = ClockAnswers(clockRepository, clock, alarmMover)
 
     private fun setAlarm(params: Map<String, String>): SkillResult {
         // #3322: a weekday that contradicts the date is asked, as for a reminder.

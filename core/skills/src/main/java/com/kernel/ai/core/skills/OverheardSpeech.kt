@@ -217,7 +217,7 @@ internal class OverheardSpeech(private val routeTurn: (String) -> RouteResult) {
             ),
         ).flatMap { (family, names) -> names.map { it to family } }.toMap()
         private val CHOSEN = setOf(Family.PLAY, Family.LIGHT)
-        val LOOK_UPS = FAMILIES.filterValues { it == Family.LOOKUP }.keys + setOf("list_timers", "get_weather", "get_system_info", "read_calendar_events", "get_list_items", "list_notes", "list_important_dates")
+        val LOOK_UPS = FAMILIES.filterValues { it == Family.LOOKUP }.keys + setOf("list_timers", "list_alarms", "get_weather", "get_system_info", "read_calendar_events", "get_list_items", "list_notes", "list_important_dates")
 
         /** One of these words is enough: the sentence may point at the command, refuse it, correct it, or change its amount or time. */
         val REFERRING: Set<String> = listOf(

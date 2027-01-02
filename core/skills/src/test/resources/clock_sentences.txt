@@ -1,0 +1,848 @@
+# intent or - (no alarm and no timer is set) | sentence (#3416)
+set_alarm|alarm for 6am
+set_alarm|6am alarm
+set_alarm|6am alarm please
+set_alarm|alarm 6am
+set_alarm|alarm 6am thanks
+set_alarm|alarm at 6am
+set_alarm|an alarm for 6am
+set_alarm|an alarm for 6am please
+set_alarm|I need an alarm for 6am
+set_alarm|i need an alarm at 6
+set_alarm|I need a 6am alarm
+set_alarm|I need my alarm for 6am
+set_alarm|I need the alarm at 6am
+set_alarm|I need alarms for 6am and 7am
+set_alarm|I need you to set an alarm for 6am
+set_alarm|I want an alarm for 6am
+set_alarm|I want my alarm at 6am
+set_alarm|I want the alarm for 6am
+set_alarm|I'd like an alarm for 6am
+set_alarm|I would like my alarm for 6am
+set_alarm|I would love an alarm for 6am
+set_alarm|can I get an alarm for 6am
+set_alarm|can I have an alarm for 6am
+set_alarm|could I get an alarm for 6am please
+set_alarm|could I please have an alarm for 6am
+set_alarm|may I have an alarm for 6am
+set_alarm|can we have an alarm for 6am
+set_alarm|can you set an alarm for 6am
+set_alarm|could you set an alarm for 6am
+set_alarm|would you set an alarm for 6am
+set_alarm|will you set an alarm for 6am please
+set_alarm|can you do an alarm for 6am
+set_alarm|can you put on an alarm for 6am
+set_alarm|chuck on an alarm for 6am
+set_alarm|can you schedule an alarm for 6am
+set_alarm|can you turn on an alarm for 6am
+set_alarm|can you organise an alarm for 6am
+set_alarm|can you sort an alarm for 6am
+set_alarm|can you wake me at 6am
+set_alarm|can you wake me up at 6am tomorrow
+set_alarm|can you get me up at 6am
+set_alarm|get me up at 6am
+set_alarm|wake me at 6am
+set_alarm|wake me up at 6am
+set_alarm|wake me up at 6am tomorrow
+set_alarm|please wake me at 6am
+set_alarm|make sure you wake me at 6am
+set_alarm|don't forget to wake me at 6am
+set_alarm|don't forget to set an alarm for 6am
+set_alarm|remember to set my alarm for 6am
+set_alarm|set an alarm for 6am
+set_alarm|set alarm for 6am
+set_alarm|set the alarm for 6am
+set_alarm|set my alarm for 6am
+set_alarm|set a 6am alarm
+set_alarm|set me an alarm for 6am
+set_alarm|set us an alarm for 6am
+set_alarm|set up an alarm for 6am
+set_alarm|set an alarm for 6am please
+set_alarm|please set an alarm for 6am
+set_alarm|hey jandal set an alarm for 6am
+set_alarm|jandal, alarm for 6am
+set_alarm|hey jandal alarm for 6am please
+set_alarm|ok set an alarm for 6am
+set_alarm|um set an alarm for 6am
+set_alarm|um alarm for 6am
+set_alarm|so I need an alarm for 6am
+set_alarm|ok so can I get an alarm for 6am
+set_alarm|hi can I get an alarm for 6am
+set_alarm|morning can you set an alarm for 6am
+set_alarm|create an alarm for 6am
+set_alarm|make an alarm for 6am
+set_alarm|make me an alarm for 6am
+set_alarm|add an alarm for 6am
+set_alarm|start an alarm for 6am
+set_alarm|new alarm for 6am
+set_alarm|another alarm for 6am
+set_alarm|another alarm at 6am please
+set_alarm|one more alarm for 6am
+set_alarm|second alarm for 6am
+set_alarm|give me an alarm for 6am
+set_alarm|get me an alarm for 6am
+set_alarm|let's set an alarm for 6am
+set_alarm|let's have an alarm for 6am
+set_alarm|let's do an alarm for 6am
+set_alarm|I'll need an alarm for 6am
+set_alarm|I'll have an alarm for 6am
+set_alarm|I'll take an alarm for 6am
+set_alarm|I'm going to need an alarm for 6am
+set_alarm|we need an alarm for 6am
+set_alarm|we'll need an alarm for 6am
+set_alarm|I better set an alarm for 6am
+set_alarm|I'd better set an alarm for 6am
+set_alarm|I should set an alarm for 6am
+set_alarm|we should set an alarm for 6am
+set_alarm|time to set an alarm for 6am
+set_alarm|I was hoping you could set an alarm for 6am
+set_alarm|I was wondering if you could set an alarm for 6am
+set_alarm|would you mind setting an alarm for 6am
+set_alarm|do you mind setting an alarm for 6am
+set_alarm|is it possible to set an alarm for 6am
+set_alarm|is it possible to get an alarm for 6am
+set_alarm|any chance of an alarm for 6am
+set_alarm|any chance you could set an alarm for 6am
+set_alarm|any chance I could get an alarm for 6am
+set_alarm|how about an alarm for 6am
+set_alarm|what about an alarm for 6am
+set_alarm|tomorrow alarm for 6am
+set_alarm|tomorrow morning alarm for 6am
+set_alarm|tomorrow I need an alarm for 6am
+set_alarm|tomorrow set an alarm for 6am
+set_alarm|tomorrow morning I need an alarm for 6am
+set_alarm|for tomorrow an alarm for 6am please
+set_alarm|on Monday I need an alarm for 6am
+set_alarm|alarm for tomorrow 6am
+set_alarm|alarm for tomorrow at 6am please
+set_alarm|alarm for Monday 6am
+set_alarm|alarm for 6am every day
+set_alarm|alarm for 6am on weekdays
+set_alarm|weekday alarm for 6am
+set_alarm|daily alarm for 6am
+set_alarm|gym alarm for 6am
+set_alarm|work alarm for 6am please
+set_alarm|morning alarm for 6am
+set_alarm|early alarm for 6am
+set_alarm|6am alarm tomorrow
+set_alarm|6am alarm for gym
+set_alarm|6am alarm for work tomorrow
+set_alarm|6am alarm every weekday
+set_alarm|6:30am alarm
+set_alarm|6:30 alarm
+set_alarm|alarm for 6:30
+set_alarm|alarm for half six
+set_alarm|alarm for 6
+set_alarm|alarm at 6
+set_alarm|alarm for noon
+set_alarm|alarm for midday tomorrow
+set_alarm|alarm for 18:30
+set_alarm|alarm for 7pm tonight
+set_alarm|alarm for 6am it's for work
+set_alarm|alarm for 6am so I don't miss my flight
+set_alarm|alarm for 6am because I have a flight
+set_alarm|alarm for 6am I have work
+set_alarm|alarm for 6am, I have a flight
+set_alarm|alarm called gym for 6am
+set_alarm|alarm named gym at 6am
+set_alarm|set an alarm for 6am called did you eat
+set_alarm|set an alarm for 6am called don't be late
+set_alarm|set an alarm for 6am my flight is at 9
+set_alarm|my alarm for 6am please
+set_alarm|my usual alarm for 6am please
+set_alarm|the usual alarm for 6am please
+set_alarm|the alarm for 6am please
+set_alarm|turn on an alarm for 6am
+set_alarm|turn on my alarm for 6am
+set_alarm|switch on the alarm for 6am
+set_alarm|enable my alarm for 6am
+set_alarm|have an alarm for 6am
+set_alarm|ring an alarm at 6am
+set_alarm|sound an alarm at 6am
+set_alarm|yes set an alarm for 6am
+set_alarm|yeah an alarm for 6am
+set_alarm|yes please an alarm for 6am
+set_alarm|no set an alarm for 6am
+set_alarm|actually set an alarm for 6am
+set_alarm|actually an alarm for 6am
+set_alarm|instead an alarm for 6am
+set_alarm|just an alarm for 6am
+set_alarm|just set an alarm for 6am
+set_alarm|just the alarm for 6am
+set_alarm|just my alarm for 6am
+set_alarm|maybe an alarm for 6am
+set_alarm|I think I need an alarm for 6am
+set_alarm|I reckon I need an alarm for 6am
+set_alarm|I guess I need an alarm for 6am
+set_alarm|hey I need an alarm for 6am
+set_alarm|sorry I need an alarm for 6am
+set_alarm|oh and an alarm for 6am
+set_alarm|oh I need an alarm for 6am
+set_alarm|also I need an alarm for 6am
+set_alarm|and an alarm for 6am
+set_alarm|plus an alarm for 6am
+set_alarm|cheers can I get an alarm for 6am
+set_alarm|thanks an alarm for 6am
+set_alarm|alarm for 6am cheers
+set_alarm|alarm for 6am mate
+set_alarm|alarm for 6am if you can
+set_alarm|if you can an alarm for 6am
+set_alarm|if you could set an alarm for 6am
+set_alarm|if possible an alarm for 6am
+set_alarm|I have work tomorrow I need an alarm for 6am
+set_alarm|I have a flight tomorrow so I need an alarm for 6am
+set_alarm|got work tomorrow alarm for 6am
+set_alarm|please an alarm for 6am
+set_alarm|quick alarm for 6am
+set_alarm|loud alarm for 6am
+set_alarm|need an alarm for 6am
+set_alarm|need a 6am alarm
+set_alarm|want an alarm for 6am
+set_alarm|gonna need an alarm for 6am
+set_alarm|going to need an alarm for 6am
+set_alarm|really need an alarm for 6am
+set_alarm|I really need an alarm for 6am
+set_alarm|I desperately need an alarm for 6am
+set_alarm|I definitely need an alarm for 6am
+set_alarm|I still need an alarm for 6am
+set_alarm|I'm after an alarm for 6am
+set_alarm|I'm wanting an alarm for 6am
+set_alarm|I'm keen for an alarm at 6am
+set_alarm|I require an alarm for 6am
+set_alarm|I'm going to bed, alarm for 6am
+set_alarm|going to bed alarm for 6am
+set_alarm|goodnight alarm for 6am
+set_alarm|good night, alarm for 6am please
+set_alarm|night jandal alarm for 6am
+set_alarm|Mum needs an alarm for 6am
+set_alarm|set an alarm for 6am for Mum
+set_alarm|the kids need an alarm for 7am
+set_alarm|set an alarm for 6am not 7am
+set_alarm|set an alarm for 6am, don't set one for 7
+set_alarm|an alarm for 6am is what I need
+set_timer|timer for 10 minutes
+set_timer|10 minute timer
+set_timer|10 minute timer please
+set_timer|timer 10 minutes
+set_timer|timer 10 minutes thanks
+set_timer|a timer for 10 minutes please
+set_timer|I need a timer for 10 minutes
+set_timer|I need a 10 minute timer
+set_timer|I want a 10 minute timer
+set_timer|I'd like a 10 minute timer
+set_timer|I'd like the timer for 10 minutes
+set_timer|I need the timer for 10 minutes
+set_timer|can I get a 10 minute timer
+set_timer|can I have a 10 minute timer
+set_timer|can I have a timer for 10 minutes please
+set_timer|could I get a timer for 10 minutes
+set_timer|can you start a 10 minute timer
+set_timer|can you run a 10 minute timer
+set_timer|time me for 10 minutes
+set_timer|put 10 minutes on the timer
+set_timer|set a timer for 10 minutes
+set_timer|set a 10 minute timer
+set_timer|set timer 10 minutes
+set_timer|set the timer for 10 minutes
+set_timer|set my timer for 10 minutes
+set_timer|start a timer for 10 minutes
+set_timer|start a 10 minute timer
+set_timer|start the timer for 10 minutes
+set_timer|start my 10 minute timer
+set_timer|run a 10 minute timer
+set_timer|begin a 10 minute timer
+set_timer|another 10 minute timer
+set_timer|another timer for 10 minutes
+set_timer|new timer 10 minutes
+set_timer|one more timer for 10 minutes
+set_timer|second timer for 10 minutes
+set_timer|egg timer for 5 minutes
+set_timer|egg timer 5 minutes
+set_timer|pasta timer for 10 minutes
+set_timer|pasta timer 10 minutes
+set_timer|pizza timer 12 minutes please
+set_timer|rice timer for 15 minutes please
+set_timer|5 minute egg timer
+set_timer|10 minute pasta timer
+set_timer|10 minute timer for the pasta
+set_timer|10 minute timer for the eggs please
+set_timer|10 minute timer called pasta
+set_timer|timer for 10 minutes called pasta
+set_timer|timer for 10 minutes for the rice
+set_timer|timer for an hour
+set_timer|timer for half an hour
+set_timer|timer for an hour and a half
+set_timer|half hour timer
+set_timer|one hour timer
+set_timer|20 min timer
+set_timer|30 second timer
+set_timer|90 second timer please
+set_timer|let's do a 10 minute timer
+set_timer|let's set a timer for 10 minutes
+set_timer|let's have a 10 minute timer
+set_timer|give me a 10 minute timer
+set_timer|give us a 10 minute timer
+set_timer|get me a timer for 10 minutes
+set_timer|how about a 10 minute timer
+set_timer|I'll have a 10 minute timer
+set_timer|I'll need a 10 minute timer
+set_timer|need a 10 minute timer
+set_timer|just a 10 minute timer
+set_timer|just 10 minutes on the timer
+set_timer|make the timer 10 minutes
+set_timer|make a 10 minute timer
+set_timer|do a 10 minute timer
+set_timer|do me a 10 minute timer
+set_timer|countdown 10 minutes
+set_timer|countdown for 10 minutes
+set_timer|I want to set a timer for 10 minutes
+set_timer|I need to set a timer for 10 minutes
+set_timer|I have to set a timer for 10 minutes
+set_timer|I should set a timer for 10 minutes
+set_timer|I'm cooking pasta I need a 10 minute timer
+set_timer|pasta's on 10 minute timer
+set_timer|eggs are on, 5 minute timer
+set_timer|the pasta is on timer for 10 minutes
+set_timer|the eggs need a 5 minute timer
+set_timer|the pasta needs a 10 minute timer
+set_timer|my pasta needs a 10 minute timer
+set_timer|this needs a 10 minute timer
+set_timer|it needs a 10 minute timer
+set_timer|we need a 10 minute timer
+set_timer|is it possible to set a timer for 10 minutes
+set_timer|any chance of a 10 minute timer
+set_timer|timer for 10 minutes don't let me forget
+set_timer|please start my timer for 10 minutes
+set_timer|the timer for 10 minutes please
+set_timer|my 10 minute timer please
+set_timer|ok timer 10 minutes
+set_timer|hey jandal 10 minute timer
+set_timer|um 10 minute timer
+set_timer|yeah 10 minute timer
+set_timer|yes a 10 minute timer please
+set_timer|time out 5 minutes timer
+set_timer|nap timer for 20 minutes
+set_alarm|nap alarm for 3pm
+set_alarm|I'm having a nap alarm for 3pm
+set_alarm|i'm having a nap set an alarm for 3pm
+set_alarm|school run alarm for 2:45pm
+set_alarm|pill alarm for 8pm
+set_alarm|alarm for my pills at 8pm
+set_alarm|alarm for the gym at 6am
+set_alarm|an alarm to wake me at 6am
+set_alarm|alarm for when I wake up at 6am
+-|I don't need an alarm for 6am
+-|I don't need an alarm for 6am.
+-|i dont need an alarm for 6am
+-|I don't need an alarm
+-|I don't need a 6am alarm
+-|I don't need my alarm for 6am
+-|I don't need my 6am alarm
+-|I don't need the alarm for 6am tomorrow
+-|I don't want an alarm for 6am
+-|I don't want my alarm for 6am
+-|I don't think I need an alarm for 6am
+-|I do not need an alarm for 6am
+-|I won't need an alarm for 6am
+-|I won't need my alarm for 6am
+-|I no longer need an alarm for 6am
+-|I didn't need an alarm for 6am
+-|I never need an alarm for 6am
+-|I didn't set an alarm for 6am
+-|I didn't set my alarm for 6am
+-|I haven't set an alarm for 6am
+-|I can't set an alarm for 6am
+-|I couldn't set my alarm for 6am
+-|we don't need an alarm for 6am
+-|You don't need to set an alarm
+-|You don't need to set an alarm for 6am
+-|you dont need to set an alarm for 6am
+-|you don't have to set an alarm for 6am
+-|you didn't set an alarm for 6am
+-|no need for an alarm for 6am
+-|no need to set an alarm for 6am
+-|no alarm for 6am
+-|no alarm for 6am please
+-|no alarm tomorrow
+-|not an alarm for 6am
+-|don't set an alarm for 6am
+-|do not set an alarm for 6am
+-|never mind the alarm for 6am
+-|forget the alarm for 6am
+-|forget about the alarm for 6am
+-|skip the alarm for 6am
+-|How do I set an alarm for 6am?
+-|how do I set an alarm for 6am
+-|how do I set an alarm
+-|how can I set an alarm for 6am
+-|how do you set an alarm for 6am
+-|how would I set an alarm for 6am
+-|how does the alarm work
+-|should I set an alarm for 6am
+-|should I have an alarm for 6am
+-|should we set an alarm for 6am
+-|do I need an alarm for 6am
+-|do I need to set an alarm for 6am
+-|do you think I need an alarm for 6am
+-|do you think I should set an alarm for 6am
+-|why is my alarm for 6am
+-|why did my alarm for 6am not go off
+-|why didn't my alarm for 6am go off
+-|why did you set an alarm for 6am
+-|why is there an alarm for 6am
+-|who set an alarm for 6am
+-|what happens if I set an alarm for 6am
+-|what if I set an alarm for 6am
+-|can I set an alarm from the lock screen
+-|can you set alarms
+-|can you set timers
+-|does my alarm for 6am repeat
+-|does the alarm for 6am repeat
+-|will my alarm for 6am go off
+-|will my alarm for 6am go off on silent
+-|will the alarm for 6am still ring
+-|will my alarm go off tomorrow
+-|was my alarm for 6am on
+-|was there an alarm for 6am
+-|did my alarm for 6am go off
+-|did my alarm go off
+-|did the alarm go off
+-|is 6am too early for an alarm
+-|I turned off my alarm for 6am
+-|I turned my alarm off for 6am
+-|I switched off my alarm for 6am
+-|I cancelled my alarm for 6am
+-|I deleted my alarm for 6am
+-|I slept through my alarm for 6am
+-|I missed my alarm for 6am
+-|I snoozed my alarm for 6am
+-|I hate my alarm for 6am
+-|I ignored my alarm for 6am
+-|I have an alarm for 6am
+-|I have an alarm set for 6am
+-|I have a 6am alarm
+-|I already have an alarm for 6am
+-|I've got an alarm for 6am
+-|I've got an alarm set for 6am
+-|I've already got an alarm for 6am
+-|I had an alarm for 6am
+-|I set an alarm for 6am
+-|I've set an alarm for 6am
+-|I've set my alarm for 6am
+-|I have set my alarm for 6am
+-|I already set an alarm for 6am
+-|I just set an alarm for 6am
+-|I usually set an alarm for 6am
+-|I always set my alarm for 6am
+-|I usually have an alarm for 6am
+-|I think I set an alarm for 6am
+-|I thought I set an alarm for 6am
+-|I forgot to set an alarm for 6am
+-|I forgot to set my alarm for 6am
+-|I forgot my alarm for 6am
+-|I was going to set an alarm for 6am
+-|I heard an alarm at 6am
+-|I put an alarm on for 6am
+-|my alarm is set for 6am
+-|my alarm is for 6am
+-|my alarm is at 6am
+-|my alarm for 6am is on
+-|my alarm for 6am is too early
+-|my alarm for 6am didn't go off
+-|my alarm for 6am went off
+-|my alarm for 6am woke the baby
+-|my alarm went off at 6am
+-|my alarm goes off at 6am
+-|my 6am alarm didn't go off
+-|my 6am alarm is too loud
+-|the alarm for 6am went off
+-|the alarm went off at 6am
+-|the alarm for 6am is on
+-|the fire alarm went off at 6am
+-|the smoke alarm went off at 6am
+-|there was an alarm at 6am
+-|there's an alarm for 6am
+-|Mum set an alarm for 6am
+-|Mum has an alarm for 6am
+-|my wife sets her alarm for 6am
+-|my partner has an alarm for 6am
+-|he set his alarm for 6am
+-|she has an alarm for 6am
+-|Dave said set an alarm for 6am
+-|you set an alarm for 6am
+-|you set my alarm for 6am
+-|you already set an alarm for 6am
+-|you've set an alarm for 6am
+-|thanks for setting an alarm for 6am
+-|thanks for setting my alarm for 6am
+-|thank you for the alarm for 6am
+-|I love my alarm for 6am
+-|alarm for 6am went off
+-|alarm for 6am didn't go off
+-|alarm for 6am is too early
+-|I don't need a 10 minute timer
+-|I don't need a timer for 10 minutes
+-|I don't need a timer
+-|I don't want a timer for 10 minutes
+-|I don't want a 10 minute timer
+-|i dont need a 10 minute timer
+-|I won't need a 10 minute timer
+-|I didn't set a timer for 10 minutes
+-|I haven't set a timer for 10 minutes
+-|you don't need to set a timer
+-|you don't need to set a timer for 10 minutes
+-|you didn't set a timer for 10 minutes
+-|no need for a 10 minute timer
+-|no timer for 10 minutes
+-|don't set a timer for 10 minutes
+-|how do I set a timer for 10 minutes
+-|how do I set a 10 minute timer
+-|how do I set a timer
+-|should I set a timer for 10 minutes
+-|do I need a 10 minute timer
+-|do I need a timer for 10 minutes
+-|why is there a timer for 10 minutes
+-|I set a timer for 10 minutes
+-|I set a 10 minute timer
+-|I've set a timer for 10 minutes
+-|I already set a timer for 10 minutes
+-|I have a timer for 10 minutes
+-|I have a 10 minute timer
+-|I have a 10 minute timer on
+-|I've got a 10 minute timer going
+-|I had a 10 minute timer
+-|I started a timer for 10 minutes
+-|I started a 10 minute timer
+-|I turned off my 10 minute timer
+-|I stopped my 10 minute timer
+-|I cancelled my 10 minute timer
+-|I missed my 10 minute timer
+-|I forgot to set a timer for 10 minutes
+-|my 10 minute timer didn't go off
+-|my 10 minute timer went off
+-|my timer for 10 minutes went off
+-|my timer for 10 minutes didn't go off
+-|the 10 minute timer went off
+-|the timer for 10 minutes went off
+-|the timer went off 10 minutes ago
+-|you set a timer for 10 minutes
+-|thanks for setting a timer for 10 minutes
+-|Mum set a timer for 10 minutes
+-|did my timer go off
+-|did the 10 minute timer go off
+-|will my 10 minute timer go off
+-|what does a 10 minute timer do
+-|a 10 minute timer is enough
+-|is a 10 minute timer enough
+-|how long is a 10 minute timer
+set_alarm|I need an alarm for 6am it's important
+set_alarm|I need an alarm for 6am or I'll be late
+set_alarm|alarm for 6am or I'll be late
+set_alarm|alarm for 6am don't forget
+set_alarm|alarm for 6am wake up
+set_alarm|alarm for 6am my flight is at 9
+set_alarm|alarm for 6am it's Monday tomorrow
+set_alarm|alarm for 6am for my flight which is at 9
+set_alarm|alarm for 6am, it's the kids' first day
+set_alarm|set my morning alarm for 6am
+set_alarm|early start tomorrow alarm for 5am
+set_alarm|early start tomorrow, alarm for 5am please
+set_alarm|big day tomorrow alarm for 6am
+set_alarm|I have an early start, alarm for 5am
+set_alarm|I've got an early start tomorrow so alarm for 5am
+set_alarm|I've got a meeting at 9 so I need an alarm for 7am
+set_alarm|I have a meeting at 9 can you set an alarm for 7am
+set_timer|the chicken's in the oven timer for 40 minutes
+set_timer|chicken's in the oven, 40 minute timer
+set_timer|cake's in, timer for 25 minutes
+set_timer|cake is in the oven set a timer for 25 minutes
+set_timer|I've put the rice on, 12 minute timer please
+set_timer|I've put the rice on 12 minute timer please
+set_timer|I just put a pizza in, can I get a 12 minute timer
+set_timer|okay I need a timer for 10 minutes for the eggs
+set_timer|Jandal I'd love a 10 minute timer
+set_timer|could do with a 10 minute timer
+set_alarm|could do with an alarm for 6am
+set_alarm|would like an alarm for 6am
+set_alarm|like an alarm for 6am please
+set_alarm|one alarm for 6am
+set_alarm|two alarms for 6am and 7am
+set_alarm|alarms for 6am and 7am
+set_alarm|alarms at 6am, 6:30am and 7am
+set_timer|timers for 5 and 10 minutes
+set_alarm|my morning alarm for 6am please
+set_alarm|same alarm for 6am
+set_alarm|make sure there's an alarm for 6am
+set_alarm|please make sure there is an alarm for 6am
+set_alarm|see if you can set an alarm for 6am
+set_alarm|you can set an alarm for 6am
+set_alarm|you should set an alarm for 6am
+set_alarm|you need to set an alarm for 6am
+set_alarm|go ahead and set an alarm for 6am
+set_alarm|go and set an alarm for 6am
+set_alarm|try setting an alarm for 6am
+set_alarm|I said set an alarm for 6am
+set_alarm|I said an alarm for 6am
+set_alarm|I asked for an alarm for 6am
+set_alarm|I meant an alarm for 6am
+set_alarm|no I meant an alarm for 6am
+set_alarm|not 7, an alarm for 6am
+set_alarm|not a timer, an alarm for 6am
+set_alarm|no not a timer an alarm for 6am
+set_alarm|why don't you set an alarm for 6am
+set_alarm|why don't we set an alarm for 6am
+set_alarm|shall we set an alarm for 6am
+set_alarm|are you able to set an alarm for 6am
+set_alarm|do me a favour and set an alarm for 6am
+set_alarm|do me a favour set an alarm for 6am
+set_alarm|what if you set an alarm for 6am
+set_alarm|I want you to set an alarm for 6am
+set_alarm|I'd appreciate an alarm for 6am
+set_alarm|I'd appreciate it if you set an alarm for 6am
+set_alarm|it would be great if you could set an alarm for 6am
+set_alarm|looking for an alarm for 6am
+set_alarm|requesting an alarm for 6am
+set_alarm|activate an alarm for 6am
+set_alarm|book an alarm for 6am
+set_alarm|schedule my alarm for 6am
+set_alarm|whack on an alarm for 6am
+set_timer|fire up a 10 minute timer
+set_timer|kick off a 10 minute timer
+set_timer|trigger a 10 minute timer
+set_timer|launch a 10 minute timer
+set_timer|use a 10 minute timer
+set_timer|throw on a 10 minute timer
+set_timer|whack a 10 minute timer on
+set_timer|stick on a 10 minute timer
+set_timer|stick a 10 minute timer on
+set_timer|put on a 10 minute timer
+set_timer|pop on a 10 minute timer
+set_timer|set going a 10 minute timer
+set_timer|hit me with a 10 minute timer
+set_timer|gimme a 10 minute timer
+set_alarm|gimme an alarm for 6am
+set_alarm|lemme get an alarm for 6am
+set_alarm|let me have an alarm for 6am
+set_timer|let me get a 10 minute timer
+set_alarm|don't let me sleep in, alarm for 6am
+set_alarm|I can't be late, alarm for 6am
+set_alarm|I can't be late tomorrow so set an alarm for 6am
+set_alarm|don't be annoying, set an alarm for 6am
+set_alarm|I don't want to be late, set an alarm for 6am
+set_alarm|I don't want to sleep in so set an alarm for 6am
+set_alarm|I don't want to be late alarm for 6am
+set_alarm|if I don't get up I'll be late, alarm for 6am
+set_alarm|before I forget set an alarm for 6am
+set_alarm|before I forget, alarm for 6am
+set_alarm|before I go to bed, an alarm for 6am
+set_alarm|while I remember, alarm for 6am
+set_alarm|when you get a chance set an alarm for 6am
+set_alarm|tonight I need an alarm for 11pm
+set_alarm|for the morning an alarm for 6am
+set_alarm|for work I need an alarm for 6am
+set_timer|for the eggs I need a 5 minute timer
+set_timer|for the pasta, a 10 minute timer
+set_timer|for dinner set a timer for 40 minutes
+set_alarm|as usual, alarm for 6am
+set_alarm|alarm for 6am as usual
+set_alarm|alarm for 6am as I have a flight
+set_alarm|alarm for 6am that's all
+set_alarm|that's all, alarm for 6am
+set_alarm|alarm for 6am and that's it
+set_alarm|alarm for 6am will do
+set_alarm|an alarm for 6am will do
+set_alarm|an alarm for 6am would be great
+set_timer|a 10 minute timer would be great
+set_timer|a 10 minute timer will do
+set_timer|10 minute timer starting now
+set_timer|10 minute timer that's been requested
+set_timer|10 minute timer has to start now
+set_alarm|alarm for 6am has to be loud
+set_alarm|alarm for 6am needs to be loud
+set_alarm|get me up at 6am
+set_alarm|can you get me up at 6am
+set_alarm|make sure you wake me at 6am
+set_alarm|don't forget to wake me at 6am
+set_alarm|I need you to wake me up at 6am
+set_alarm|I want you to wake me at 6am
+set_alarm|you need to wake me at 6am
+set_alarm|I'm having a nap wake me at 3pm
+set_alarm|I'm knackered wake me at 9am
+set_alarm|big day tomorrow wake me at 5am
+set_alarm|early flight, wake me at 4am
+set_timer|time me for 10 minutes
+set_timer|could you time me for 10 minutes
+set_timer|I need 10 minutes on the timer
+set_timer|10 min timer
+set_timer|10-minute timer
+set_timer|ten minute timer
+set_timer|timer ten minutes
+set_timer|timer 10 mins
+set_timer|eggs timer 5 minutes
+set_timer|egg timer 5 minutes
+set_timer|pasta timer for 10 minutes
+set_timer|nap timer 20 minutes
+set_timer|parking timer for 2 hours
+set_timer|another 10 minute timer
+set_timer|another timer for 10 minutes
+set_timer|a second timer for 10 minutes
+set_timer|second timer 5 minutes
+set_timer|new timer 10 minutes
+set_alarm|new alarm for 6am
+set_alarm|extra alarm at 6:30
+set_alarm|backup alarm at 6:30
+set_alarm|and an alarm for 6am
+set_alarm|also an alarm for 7am
+set_alarm|plus an alarm for 7am
+set_timer|then a 5 minute timer
+set_alarm|ok alarm for 6am
+set_alarm|righto alarm for 6am
+set_alarm|sweet as, alarm for 6am
+set_alarm|bro set an alarm for 6am
+set_alarm|mate can you set an alarm for 6am
+set_alarm|oi jandal set an alarm for 6am
+set_alarm|jandal alarm 6am
+set_alarm|hey jandal alarm at 6am please
+set_alarm|good night jandal alarm for 6am
+set_alarm|good night, set an alarm for 6am
+set_alarm|night jandal, wake me at 6am
+set_alarm|turn on an alarm for 6am
+set_alarm|turn on the alarm for 6am
+set_alarm|turn on my alarm for 6am
+set_alarm|switch on my alarm for 6am
+set_alarm|enable my alarm for 6am
+set_alarm|organise an alarm for 6am
+set_alarm|arrange an alarm for 6am
+set_alarm|program an alarm for 6am
+set_alarm|alarm at 6am tomorrow
+set_alarm|tomorrow's alarm for 6am
+set_alarm|tomorrow morning alarm for 6am
+set_alarm|6am alarm
+set_alarm|6am alarm tomorrow
+set_alarm|Monday alarm for 6am
+set_alarm|weekday alarm for 6am
+set_alarm|gym alarm at 6am tomorrow
+set_alarm|school alarm for 7am
+set_alarm|for tomorrow alarm at 6am
+set_alarm|daily alarm for 6am
+set_alarm|alarm for 6am and 7am
+set_alarm|alarm for 6am and another for 7am
+set_alarm|alarm for 6 and a timer for 10 minutes
+set_alarm|alarm for 6am called gym
+set_alarm|alarm for 6am with the label gym
+set_alarm|alarm for 6am to go to the gym
+set_alarm|alarm for 6am so I don't miss my flight
+set_alarm|alarm for 6am so I'm not late
+set_alarm|alarm for 6am before my shift starts
+set_alarm|alarm for 6am when I have work
+set_alarm|alarm for 6am my shift starts at 7
+set_alarm|alarm for 6am it has to be loud
+set_alarm|alarm to wake me at 6am
+set_alarm|alarm, 6am
+set_alarm|alarm. 6am.
+set_timer|timer, 10 minutes
+set_timer|timer. 10 minutes.
+set_timer|for 10 minutes a timer
+set_alarm|um alarm for 6am
+set_alarm|uh can I have an alarm for 6am
+set_timer|like a 10 minute timer
+set_timer|maybe a 10 minute timer
+set_alarm|probably need an alarm for 6am
+set_alarm|might need an alarm for 6am
+set_alarm|I'll need an alarm for 6am
+set_timer|I'll need a 10 minute timer
+set_alarm|I'm going to need an alarm for 6am
+set_alarm|we'll need an alarm for 6am
+set_alarm|gonna need an alarm for 6am
+set_alarm|need an alarm for 6am
+set_timer|need a timer 10 minutes
+set_alarm|want an alarm for 6am
+set_alarm|wanna set an alarm for 6am
+set_alarm|I wanna set an alarm for 6am
+set_alarm|I want to set an alarm for 6am
+set_alarm|I'd like to set an alarm for 6am
+set_alarm|I'm trying to set an alarm for 6am
+set_alarm|I'm wanting to set an alarm for 6am
+set_alarm|trying to set an alarm for 6am
+set_alarm|just set an alarm for 6am
+set_alarm|can we do an alarm for 6am
+set_timer|can we have a 10 minute timer
+set_alarm|may I have an alarm for 6am
+set_alarm|can there be an alarm for 6am
+set_alarm|can you have an alarm for 6am
+set_alarm|the kids have school so alarm for 7am
+set_alarm|the kids have school, alarm for 7am
+set_alarm|we have a flight at 9 alarm for 5am
+set_alarm|flight at 9am, alarm for 5am
+set_alarm|flight tomorrow alarm for 5am
+set_alarm|work tomorrow alarm for 6am
+set_alarm|no work tomorrow alarm for 9am
+set_alarm|no school tomorrow so alarm for 9am
+set_alarm|sleep in tomorrow, alarm for 9am
+set_alarm|I'm tired alarm for 9am
+set_alarm|I'm tired, alarm for 9am please
+set_alarm|I'm so tired I need an alarm for 9am
+set_alarm|I'm off to bed alarm for 6am
+set_alarm|off to bed, alarm for 6am
+set_alarm|bedtime, alarm for 6am
+set_timer|dinner's on timer for 20 minutes
+set_timer|dinner's in, 20 minute timer
+set_timer|pizza's in timer 12 minutes
+set_timer|pizza in the oven timer 12 minutes
+set_timer|pizza in the oven, 12 minute timer
+set_timer|washing's on, timer for 40 minutes
+set_timer|I'm boiling eggs, 6 minute timer
+set_timer|I'm boiling eggs 6 minute timer
+set_timer|boiling eggs, 6 minute timer
+set_timer|making eggs timer for 6 minutes
+set_timer|cooking rice 12 minute timer
+set_timer|kid's in time out 5 minute timer
+set_timer|I'm parking here, 2 hour timer
+-|Mum's already set an alarm for 6am
+-|Mum's set an alarm for 6am
+-|my wife's got an alarm for 6am
+-|I was late, my alarm for 6am didn't go off
+-|I'm tired, the alarm for 6am went off
+-|I'm tired my alarm for 6am went off
+-|sorry, I have an alarm for 6am
+-|it's fine, I've got an alarm for 6am
+-|it's fine, I already set an alarm for 6am
+-|no thanks, I've already got an alarm for 6am
+-|no thanks, I don't need an alarm for 6am
+-|no, I don't need an alarm for 6am
+-|don't worry, I have an alarm for 6am
+-|nah I don't need an alarm for 6am
+-|all good, Mum has an alarm for 6am
+-|I'm not sure if I set an alarm for 6am
+-|I can't remember if I set an alarm for 6am
+-|I can't remember setting an alarm for 6am
+-|I wonder if I set an alarm for 6am
+-|I wish I had set an alarm for 6am
+-|I should have set an alarm for 6am
+-|I meant to set an alarm for 6am
+-|I was trying to set an alarm for 6am
+-|you didn't set an alarm for 6am
+-|you never set my alarm for 6am
+-|you forgot to set an alarm for 6am
+-|why wasn't my alarm for 6am on
+-|what happened to my alarm for 6am
+-|what happened to my 10 minute timer
+-|tell me about my alarm for 6am
+-|it was good, I had an alarm for 6am and I got up
+-|my flight is at 9 and I have an alarm for 6am
+-|I work tomorrow and I have an alarm for 6am
+-|I get up early so I have an alarm for 6am
+-|there's no alarm for 6am
+-|there isn't an alarm for 6am
+-|an alarm for 6am is too early
+-|is 6am too early for an alarm
+-|is an alarm for 6am too early
+-|are you going to set an alarm for 6am
+-|are you setting an alarm for 6am
+-|can I have two alarms for 6am
+-|what does an alarm for 6am sound like
+-|is it too late to set an alarm for 6am
+-|don't I have an alarm for 6am
+-|I've got an alarm for 6am, right
+-|I have an alarm for 6am right
+-|I've set an alarm for 6am haven't I

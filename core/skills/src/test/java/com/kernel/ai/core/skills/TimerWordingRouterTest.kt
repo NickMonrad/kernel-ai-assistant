@@ -71,8 +71,8 @@ class TimerWordingRouterTest {
 
     @ParameterizedTest
     @CsvSource(
-        "how long is left on my 17 minute timer,get_timer_remaining",
-        "is my 20 minute timer finished,get_timer_remaining",
+        "how long is left on my 17 minute timer,get_timer_remaining 1020",
+        "is my 20 minute timer finished,get_timer_remaining 1200",
         "how long is left,model",
         "set a timer for 3 eggs,model",
         "that timer is mine,model",

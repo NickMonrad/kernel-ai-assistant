@@ -72,6 +72,8 @@ class LockedActionPolicyTest {
             LockedActionPolicy.PERSONAL_READS,
         )
         assertFalse("list_timers" in LockedActionPolicy.PERSONAL_READS)
+        // #2658: as the timers. The names of the alarms are left out (ClockAnswersTest).
+        assertFalse("list_alarms" in LockedActionPolicy.PERSONAL_READS)
     }
 
     @Test

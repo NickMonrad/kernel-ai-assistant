@@ -78,7 +78,7 @@ class AlarmAtItsTimeRouterTest {
             "set an alarm for noon or 1pm|ask time set_alarm",
             "set an alarm for tomorrow|ask time set_alarm",
             "my 6am alarm|model",
-            "is my 6am alarm set for tomorrow|model",
+            "is my 6am alarm set for tomorrow|list_alarms",
             "don't set a 6am alarm|model",
             "set a 6am alarm if it rains|model",
             "set a 20 minute alarm|model",

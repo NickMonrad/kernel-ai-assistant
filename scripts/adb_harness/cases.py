@@ -92,6 +92,12 @@ PHASES: list[tuple[str, list[TestCase]]] = [
         TestCase("how long left on my timer", "get_timer_remaining"),
         TestCase("how much time is left on the pasta timer", "get_timer_remaining"),
         TestCase("how long until the timer goes off", "get_timer_remaining"),
+        # #3195
+        TestCase("is my timer still running", "get_timer_remaining"),
+        # list_alarms (#2658)
+        TestCase("what alarms do I have", "list_alarms", expect_reply_contains=r"You have"),
+        TestCase("when's my next alarm", "list_alarms", expect_reply_contains=r"alarm"),
+        TestCase("do I have an alarm for 6am", "list_alarms", expect_reply_contains=r"^(Yes|No),"),
     ]),
     ("weather", [
         # #1318 — bare/local weather and forecast

@@ -60,7 +60,7 @@ class QuickIntentRouterTimerQuestionTest {
     }
 
     @ParameterizedTest(name = "[{index}] \"{0}\" stays a plain fall-through with no frame")
-    @ValueSource(strings = ["is 20 minutes enough for rice", "is my timer still running"])
+    @ValueSource(strings = ["is 20 minutes enough for rice", "is my timer broken"])
     fun `timer statements and reads that were never routed still fall through without a frame`(input: String) {
         val result = router().route(input)
 
