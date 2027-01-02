@@ -1,0 +1,905 @@
+# kind	phrase	route before #2938	route now. A route is its intent, or model. See PlayAndWeatherRouteTest.
+play_request	dinner's ready play something chill	play_media	play_media
+play_request	I want to play some jazz	play_media	play_media
+play_request	can we play Crowded House	play_media	play_media
+play_request	I play this every morning, play Dave Dobbyn	play_media	play_media
+play_request	play the piano playlist	play_media_playlist	play_media_playlist
+play_request	play guitar music	play_media	play_media
+play_request	play a game of trivia	play_media	play_media
+play_request	my kids want to hear Moana	model	model
+play_request	I'm tired play some jazz	play_media	play_media
+play_request	I love this band play their new album	play_media	play_media
+play_request	I miss my kids play some Adele	play_media	play_media
+play_request	did the rain stop play some jazz	play_media	play_media
+play_request	any chance you could play some Six60	play_media	play_media
+play_request	play the song we used to play at school	play_media	play_media
+play_request	can I play some music	play_media	play_media
+play_request	what if we play some blues	play_media	play_media
+play_request	I wish you would play some Adele	play_media	play_media
+play_request	time to play some music	play_media	play_media
+play_request	can you play piano for me	play_media	play_media
+play_request	can you play the cricket on the radio	play_media	play_media
+play_request	play some guitar music	play_media	play_media
+play_request	play the new Lorde album	play_media	play_media
+play_request	can you play some jazz please	play_media	play_media
+play_request	I want to play some music	play_media	play_media
+play_request	I'd like you to play some reggae	play_media	play_media
+play_request	forget play some music	play_media	play_media
+play_request	my kids play loud music	play_media	play_media
+play_request	can you play the guitar	play_media	play_media
+play_request	play piano	play_media	play_media
+play_request	play the piano	play_media	play_media
+play_request	play some piano	play_media	play_media
+play_request	play guitar	play_media	play_media
+play_request	play drum and bass	play_media	play_media
+play_request	play some drum and bass	play_media	play_media
+play_request	play the drums	play_media	play_media
+play_request	play golf	play_media	play_media
+play_request	play football songs	play_media	play_media
+play_request	play the cricket	play_media	play_media
+play_request	play the netball	play_media	play_media
+play_request	play the rugby on the radio	play_media	play_media
+play_request	play the rugby commentary	play_media	play_media
+play_request	play chess music	play_media	play_media
+play_request	play bass boosted songs	play_media	play_media
+play_request	play the guitar solo from Hotel California	play_media	play_media
+play_request	play piano music for studying	play_media	play_media
+play_request	play some classical guitar	play_media	play_media
+play_request	play some Spanish guitar	play_media	play_media
+play_request	play acoustic guitar covers	play_media	play_media
+play_request	play relaxing piano	play_media	play_media
+play_request	play the piano man	play_media	play_media
+play_request	play Piano Man by Billy Joel	play_media	play_media
+play_request	play While My Guitar Gently Weeps	play_media	play_media
+play_request	play Guitar Hero soundtrack	play_media	play_media
+play_request	play Football by Youngboy	play_media	play_media
+play_request	play games by the drums	play_media	play_media
+play_request	play Wicked Game by Chris Isaak	play_media	play_media
+play_request	play The Winner Takes It All	play_media	play_media
+play_request	play Head Games by Foreigner	play_media	play_media
+play_request	play Poker Face	play_media	play_media
+play_request	play Poker Face by Lady Gaga	play_media	play_media
+play_request	play One Night in Bangkok	play_media	play_media
+play_request	play the Chess soundtrack	play_media	play_media
+play_request	play Drummer Boy	play_media	play_media
+play_request	play Little Drummer Boy	play_media	play_media
+play_request	play Harp music please	play_media	play_media
+play_request	play organ music	play_media	play_media
+play_request	play bagpipes	play_media	play_media
+play_request	could you play the bagpipes for us	play_media	play_media
+play_request	please play piano	play_media	play_media
+play_request	please play the guitar	play_media	play_media
+play_request	hey Jandal play guitar	play_media	play_media
+play_request	Jandal play the piano	play_media	play_media
+play_request	can you please play guitar	play_media	play_media
+play_request	could you play some guitar	play_media	play_media
+play_request	would you play the piano	play_media	play_media
+play_request	will you play the piano for me	play_media	play_media
+play_request	can you play piano while I cook	play_media	play_media
+play_request	can you play piano in the background	play_media	play_media
+play_request	I want you to play piano	play_media	play_media
+play_request	I want to play guitar	play_media	play_media
+play_request	I want to play piano	play_media	play_media
+play_request	I want to play the piano playlist	play_media_playlist	play_media_playlist
+play_request	I'd like to play some piano	play_media	play_media
+play_request	I'd like to play guitar	play_media	play_media
+play_request	I need you to play guitar	play_media	play_media
+play_request	let's play some guitar	play_media	play_media
+play_request	let's play some music	play_media	play_media
+play_request	let's play piano	play_media	play_media
+play_request	can we play piano	play_media	play_media
+play_request	can we play some piano	play_media	play_media
+play_request	can I play guitar	play_media	play_media
+play_request	could we play guitar	play_media	play_media
+play_request	shall we play some guitar	play_media	play_media
+play_request	can we play a game	play_media	play_media
+play_request	can we play chess	play_media	play_media
+play_request	let's play a game	play_media	play_media
+play_request	let's play chess	play_media	play_media
+play_request	let's play trivia	play_media	play_media
+play_request	let's play 20 questions	play_media	play_media
+play_request	I want to play a game	play_media	play_media
+play_request	I want to play chess	play_media	play_media
+play_request	I want to play Minecraft	play_media	play_media
+play_request	can we play trivia	play_media	play_media
+play_request	I play the guitar, play some Hendrix	play_media	play_media
+play_request	I play the guitar play some Hendrix	play_media	play_media
+play_request	I play guitar so play some Hendrix	play_media	play_media
+play_request	I play netball on Tuesdays play my netball playlist	play_media_playlist	play_media_playlist
+play_request	I play netball on Tuesdays, play something to warm up to	play_media	play_media
+play_request	my daughter plays the piano, play some Chopin	play_media	play_media
+play_request	my daughter plays the piano play some Chopin	play_media	play_media
+play_request	my son plays the drums so play some Led Zeppelin	play_media	play_media
+play_request	we used to play chess, play the Chess soundtrack	play_media	play_media
+play_request	if you already play the guitar well play something harder	model	model
+play_request	I play golf tomorrow, play some golf podcasts	play_media	play_media
+play_request	we play cards on Fridays, can you play some background music	play_media	play_media
+play_request	I play the guitar, put on some Hendrix	play_media	play_media
+play_request	I play the guitar so put some Hendrix on	play_media	play_media
+play_request	I play netball, can I listen to some music	play_media	play_media
+play_request	I play the piano, can you find some piano music on Spotify	play_spotify	play_spotify
+play_request	I play guitar on Spotify every morning	play_spotify	play_spotify
+play_request	I play guitar music every morning	play_media	play_media
+play_request	I play piano music when I study	play_media	play_media
+play_request	we play rugby highlights on YouTube	play_youtube	play_youtube
+play_request	they play the cricket on the radio	play_media	play_media
+play_request	I'm cooking play some Fat Freddy's Drop	play_media	play_media
+play_request	I'm home play some music	play_media	play_media
+play_request	I'm in the car play Benee	play_media	play_media
+play_request	it's Friday play something upbeat	play_media	play_media
+play_request	it's raining play some jazz	play_media	play_media
+play_request	it was a long day play something relaxing	play_media	play_media
+play_request	the kids are asleep play something quiet	play_media	play_media
+play_request	the kids are bored play Moana	play_media	play_media
+play_request	the kids love this play it again Sam	play_media	play_media
+play_request	my son loves Six60 play their latest album	play_media	play_media
+play_request	my daughter loves Moana play the soundtrack	play_media	play_media
+play_request	my wife likes Adele play some Adele	play_media	play_media
+play_request	I had a great day play Here Comes the Sun	play_media	play_media
+play_request	I'm going for a run play my running playlist	play_media_playlist	play_media_playlist
+play_request	we're having a party play some dance music	play_media	play_media
+play_request	guests are here play some dinner music	play_media	play_media
+play_request	I can't sleep play rain sounds	play_media	play_media
+play_request	I'm stressed play calming music	play_media	play_media
+play_request	I'm studying play lo-fi	play_media	play_media
+play_request	I'm working out play something loud	play_media	play_media
+play_request	the baby is crying play white noise	play_media	play_media
+play_request	it's Christmas play some carols	play_media	play_media
+play_request	it's my birthday play Happy Birthday	play_media	play_media
+play_request	I finished work play some Lorde	play_media	play_media
+play_request	I just got home play Dave Dobbyn	play_media	play_media
+play_request	we're going to the beach play some summer hits	play_media	play_media
+play_request	I love Lorde play Royals	play_media	play_media
+play_request	play Royals by Lorde	play_media	play_media
+play_request	play Crowded House	play_media	play_media
+play_request	play Don't Dream It's Over	play_media	play_media
+play_request	play Loyal by Dave Dobbyn	play_media	play_media
+play_request	play some Split Enz	play_media	play_media
+play_request	play Six60	play_media	play_media
+play_request	play The Beths	play_media	play_media
+play_request	play Bic Runga	play_media	play_media
+play_request	play Slice of Heaven	play_media	play_media
+play_request	play How Bizarre	play_media	play_media
+play_request	play some Māori music	play_media	play_media
+play_request	play Poi E	play_media	play_media
+play_request	play something by Stan Walker	play_media	play_media
+play_request	play my liked songs	play_media	play_media
+play_request	play my workout playlist	play_media_playlist	play_media_playlist
+play_request	play the chill playlist	play_media_playlist	play_media_playlist
+play_request	play album Pure Heroine	play_media_album	play_media_album
+play_request	play the album Woodface	play_media_album	play_media_album
+play_request	play the latest episode of The Detail	play_podcast	play_podcast
+play_request	play The Rest Is History podcast	play_podcast	play_podcast
+play_request	play the news podcast	play_podcast	play_podcast
+play_request	play the Joe Rogan podcast	play_podcast	play_podcast
+play_request	play some music on Spotify	play_spotify	play_spotify
+play_request	play Lorde on Spotify	play_spotify	play_spotify
+play_request	play Moana on Netflix	play_netflix	play_netflix
+play_request	play Bluey on YouTube	play_youtube	play_youtube
+play_request	play Dune on Plex	play_plex	play_plex
+play_request	play Six60 on YouTube Music	play_youtube_music	play_youtube_music
+play_request	play RNZ	play_media	play_media
+play_request	play RNZ National	play_media	play_media
+play_request	play the radio	play_media	play_media
+play_request	play Radio Hauraki	play_media	play_media
+play_request	play the breeze radio station	play_media	play_media
+play_request	play ZM	play_media	play_media
+play_request	play some news	play_media	play_media
+play_request	play the news	play_media	play_media
+play_request	play rain sounds	play_media	play_media
+play_request	play white noise	play_media	play_media
+play_request	play thunderstorm sounds	play_media	play_media
+play_request	play ocean waves	play_media	play_media
+play_request	play something	play_media	play_media
+play_request	play anything	play_media	play_media
+play_request	play music	play_media	play_media
+play_request	play some music	play_media	play_media
+play_request	play some music please	play_media	play_media
+play_request	play me some music	play_media	play_media
+play_request	play us some tunes	play_media	play_media
+play_request	play me a song	play_media	play_media
+play_request	play it again	play_media	play_media
+play_request	play that again	play_media	play_media
+play_request	play the next song	next_track	next_track
+play_request	play the previous song	previous_track	previous_track
+play_request	play next	next_track	next_track
+play_request	play my music	play_media	play_media
+play_request	play a song for the kids	play_media	play_media
+play_request	play a lullaby	play_media	play_media
+play_request	play The Wheels on the Bus	play_media	play_media
+play_request	play Baby Shark	play_media	play_media
+play_request	play the Frozen soundtrack	play_media	play_media
+play_request	play a podcast	play_podcast	play_podcast
+play_request	play an audiobook	play_media	play_media
+play_request	play Harry Potter audiobook	play_media	play_media
+play_request	could you play some Lorde	play_media	play_media
+play_request	would you mind playing some Lorde	model	model
+play_request	can you play something happy	play_media	play_media
+play_request	can you play the new Taylor Swift album	play_media	play_media
+play_request	can you play Taylor Swift	play_media	play_media
+play_request	please play Taylor Swift	play_media	play_media
+play_request	I'd love you to play some Queen	play_media	play_media
+play_request	I'd like to play some Queen	play_media	play_media
+play_request	I'd like to hear some Queen	model	model
+play_request	I want to listen to Queen	model	model
+play_request	can I hear some Queen	model	model
+play_request	put on some Queen	model	model
+play_request	put on my workout playlist	play_media_playlist	play_media_playlist
+play_request	chuck on some Six60	model	model
+play_request	we should play some Queen	play_media	play_media
+play_request	maybe play some Queen	play_media	play_media
+play_request	ok play some Queen	play_media	play_media
+play_request	yeah play Bohemian Rhapsody	play_media	play_media
+play_request	no play the other one	play_media	play_media
+play_request	actually play some jazz	play_media	play_media
+play_request	now play some jazz	play_media	play_media
+play_request	then play some jazz	play_media	play_media
+play_request	and play some jazz	play_media	play_media
+play_request	just play some jazz	play_media	play_media
+play_request	quickly play some jazz	play_media	play_media
+play_request	can we play the Moana soundtrack for the kids	play_media	play_media
+play_request	my kids want to play Moana	play_media	play_media
+play_request	my daughter wants you to play Moana	play_media	play_media
+play_request	my daughter wants to hear Let It Go	model	model
+play_request	the kids want you to play Bluey	play_media	play_media
+play_request	my mate told me about a band called Beths play them	play_media	play_media
+play_request	Sarah said to play Fleetwood Mac	play_media	play_media
+play_request	Tom told me to play some Pink Floyd	play_media	play_media
+play_request	if you can play some jazz	play_media	play_media
+play_request	if you can, play the piano	play_media	play_media
+play_request	when you're ready play some jazz	play_media	play_media
+play_request	when I get home play some jazz	model	model
+play_request	I wonder if you could play some jazz	play_media	play_media
+play_request	do you have any jazz to play	model	model
+play_request	what should I play	model	model
+play_request	what music do you play	model	model
+play_request	do you play music	play_media	play_media
+play_request	play trivia	play_media	play_media
+play_request	play a trivia game	play_media	play_media
+play_request	play I Spy	play_media	play_media
+play_request	play 20 questions	play_media	play_media
+play_request	play tic tac toe	play_media	play_media
+play_request	play hangman with me	play_media	play_media
+play_request	play a quiz	play_media	play_media
+play_request	play snake	play_media	play_media
+play_request	play chess	play_media	play_media
+play_request	play chess with me	play_media	play_media
+play_request	play cards	play_media	play_media
+play_request	play a game	play_media	play_media
+play_request	play a game with me	play_media	play_media
+play_request	play hide and seek by Howling Bells	play_media	play_media
+play_request	my kids love the piano play something with piano	play_media	play_media
+play_request	my daughter is learning the piano play some Mozart	save_memory	save_memory
+play_request	my son is learning guitar play some Hendrix	save_memory	save_memory
+play_request	the boys are home play some rugby songs	play_media	play_media
+play_request	the kids are in the car play the Wiggles	play_media	play_media
+play_request	my kids want you to play the piano song	play_media	play_media
+play_request	who sings this play it again	play_media	play_media
+play_request	I love golf play a golf podcast	play_podcast	play_podcast
+play_request	we love netball play the netball anthem	play_media	play_media
+play_request	I like when they play the guitar solo	play_media	play_media
+play_request	can we please play piano	play_media	play_media
+play_request	can I please play some guitar	play_media	play_media
+play_request	could I play some piano music	play_media	play_media
+play_request	may I play some jazz	play_media	play_media
+play_request	I'd love to play some jazz	play_media	play_media
+play_request	I'd like to play the guitar playlist	play_media_playlist	play_media_playlist
+play_request	we want to play some party music	play_media	play_media
+play_request	we want to play piano	play_media	play_media
+play_request	they want to play some dance music	play_media	play_media
+play_request	I need to play something for the baby	play_media	play_media
+play_request	I have to play white noise for the baby	play_media	play_media
+play_request	I need you to play the drums track	play_media	play_media
+play_request	I want to play drums	play_media	play_media
+play_request	we're going to play some music	play_media	play_media
+play_request	we're trying to play music on the speaker	play_media	play_media
+play_request	I'm trying to play guitar music	play_media	play_media
+play_request	I'm trying to play Spotify	play_media	play_media
+play_request	I used to play this song all the time play it again	play_media	play_media
+play_request	I learned to play this on the piano, play it for me	play_media	play_media
+play_request	I played netball today play something relaxing	play_media	play_media
+play_request	I played golf all day play some Enya	play_media	play_media
+play_request	I was playing golf play some jazz	play_media	play_media
+play_request	I've been playing guitar for ten years play some Clapton	play_media	play_media
+play_request	my mum plays the piano play Für Elise	play_media	play_media
+play_request	she plays the violin play Vivaldi	play_media	play_media
+play_request	Dave plays guitar play Dave Dobbyn	play_media	play_media
+play_request	if the kids play up play the Wiggles	model	model
+play_request	when the kids play put on some music	model	model
+play_request	while the kids play play some music	play_media	play_media
+play_request	while we play cards play some jazz	play_media	play_media
+play_request	while we play cards, play some jazz	play_media	play_media
+play_request	while we play cards put some jazz on	play_media	play_media
+play_request	while I play golf on the TV play some music	play_media	play_media
+play_request	before I play netball play my warm up playlist	play_media_playlist	play_media_playlist
+play_request	before we play cards can you play some background music	play_media	play_media
+play_request	I play the piano on Spotify when I study	play_spotify	play_spotify
+play_request	I play the guitar for you to play back	play_media	play_media
+play_request	I play netball tonight, queue some pump up songs	play_media	play_media
+play_request	we play tennis tomorrow, play Eye of the Tiger	play_media	play_media
+play_request	I play guitar please play some guitar	play_media	play_media
+play_request	Mum and Dad are here play some Elvis	play_media	play_media
+play_request	Mum and Dad want to hear Elvis	model	model
+play_request	sit down and relax play piano	play_media	play_media
+play_request	sit and relax play piano	play_media	play_media
+play_request	relax and play piano	play_media	play_media
+play_request	come on play the piano	play_media	play_media
+play_request	hurry up and play piano	play_media	play_media
+play_request	go on play the drums	play_media	play_media
+play_request	Siri play guitar	play_media	play_media
+play_request	music play guitar	play_media	play_media
+play_request	next play the piano	play_media	play_media
+play_request	just play the piano	play_media	play_media
+play_request	you can play the piano now	play_media	play_media
+play_request	you could play some guitar	play_media	play_media
+play_request	you should play some piano	play_media	play_media
+play_request	you may play the piano	play_media	play_media
+play_request	would you play guitar for the kids	play_media	play_media
+play_request	will you play the piano please	play_media	play_media
+play_request	I want you to play the piano	play_media	play_media
+play_request	I asked you to play the piano	play_media	play_media
+play_request	I told you to play guitar	play_media	play_media
+play_request	I said play the piano	play_media	play_media
+play_request	I said play guitar	play_media	play_media
+play_request	make it play piano	model	model
+play_request	make the speaker play piano	play_media	play_media
+play_request	get Spotify to play guitar	play_media	play_media
+play_request	have the speaker play piano	play_media	play_media
+play_request	tell the speaker to play piano	model	model
+play_request	let me play some guitar	play_media	play_media
+play_request	let us play some guitar	play_media	play_media
+play_request	let it play	model	model
+play_request	how about you play some guitar	play_media	play_media
+play_request	how about we play some guitar	play_media	play_media
+play_request	why don't you play some piano	play_media	play_media
+play_request	why don't we play some piano	play_media	play_media
+play_request	what about playing some piano	model	model
+play_request	start playing guitar	open_app	open_app
+play_request	start playing piano music	open_app	open_app
+play_request	start playing jazz	open_app	open_app
+play_request	keep playing piano	model	model
+play_request	keep playing	model	model
+play_request	resume playing	model	model
+play_request	can you start playing piano	open_app	open_app
+play_request	please start playing jazz	open_app	open_app
+play_request	play chess by Benny and Björn	play_media	play_media
+play_request	play Bass by Meghan Trainor	play_media	play_media
+play_request	play All About That Bass	play_media	play_media
+play_request	play The Game by Queen	play_media	play_media
+play_request	play Catch by The Cure	play_media	play_media
+play_request	play Tag by the kids	play_media	play_media
+play_request	play Bridge Over Troubled Water	play_media	play_media
+play_request	play Snap by Rosa Linn	play_media	play_media
+play_request	play Golf by Trippie Redd	play_media	play_media
+play_request	play Cards on the Table	play_media	play_media
+play_request	play Pool Party mix	play_media	play_media
+play_request	play cricket noises	play_media	play_media
+play_request	play the crickets sound	play_media	play_media
+play_request	play hockey night theme	play_media	play_media
+play_request	play the Super Rugby show	play_media	play_media
+play_request	play the All Blacks haka	play_media	play_media
+play_request	play rugby	play_media	play_media
+play_request	play football	play_media	play_media
+play_request	play the football	play_media	play_media
+play_request	play darts	play_media	play_media
+play_request	play the game	play_media	play_media
+play_request	play the snooker	play_media	play_media
+play_request	play the tennis on TV	play_media	play_media
+play_request	play the FIFA song	play_media	play_media
+play_request	play the World Cup song	play_media	play_media
+play_request	play two guitars	play_media	play_media
+play_request	play guitar and piano	play_media	play_media
+play_request	play drums and bass	play_media	play_media
+play_request	play drums for me	play_media	play_media
+play_request	play harp for the baby	play_media	play_media
+play_request	play the harp for an hour	play_media	play_media
+play_request	play piano until I fall asleep	play_media	play_media
+play_request	play piano at low volume	play_media	play_media
+play_request	play piano in the lounge	play_media	play_media
+play_request	play the violin on the lounge speaker	play_media	play_media
+play_request	play guitar tonight	play_media	play_media
+play_request	play the recorder	play_media	play_media
+play_request	play my recording	play_media	play_media
+play_request	play the last recording	play_media	play_media
+play_request	play the voice memo	play_media	play_media
+play_request	play the message	play_media	play_media
+play_request	play my voicemail	play_media	play_media
+play_request	play back what I said	play_media	play_media
+play_request	someone play piano	play_media	play_media
+play_request	somebody play some music	play_media	play_media
+play_request	everybody wants you to play jazz	play_media	play_media
+play_request	everyone is here play some music	play_media	play_media
+play_request	nobody is home play it loud	play_media	play_media
+play_request	people are coming play some jazz	play_media	play_media
+play_request	who can play some jazz	play_media	play_media
+play_request	can anyone play some jazz	play_media	play_media
+play_request	the people next door are loud play some rock	play_media	play_media
+play_request	we have friends over play some funk	play_media	play_media
+play_request	my friends are here play the guitar	play_media	play_media
+play_request	my friends are coming play piano	play_media	play_media
+play_request	I miss my dad play the piano	play_media	play_media
+play_request	I miss my kids play the piano	play_media	play_media
+play_request	my son is asleep play piano	save_memory	save_memory
+play_request	my wife is home play guitar	save_memory	save_memory
+play_request	my kids are sick play the piano	play_media	play_media
+play_request	it's just the kids play piano	play_media	play_media
+play_request	this is for the kids play piano	play_media	play_media
+play_request	I love my mum play piano	play_media	play_media
+play_request	we can play some guitar	play_media	play_media
+play_request	we could play some piano	play_media	play_media
+play_request	we could play piano	play_media	play_media
+play_request	we should play the piano	play_media	play_media
+play_request	we should play guitar	play_media	play_media
+play_request	maybe we could play some guitar	play_media	play_media
+play_request	maybe we can play piano	play_media	play_media
+play_request	maybe we play piano	play_media	play_media
+play_request	maybe play piano	play_media	play_media
+play_request	we'll play piano	play_media	play_media
+play_request	what if we play piano	play_media	play_media
+play_request	what if we play some guitar	play_media	play_media
+play_request	how about we play the piano	play_media	play_media
+play_request	how about playing guitar	model	model
+play_request	why not play piano	play_media	play_media
+play_request	could we maybe play piano	play_media	play_media
+play_request	everyone play guitar	play_media	play_media
+play_request	everybody play piano	play_media	play_media
+play_request	I need some guitar	model	model
+play_request	I want some piano	model	model
+play_request	I feel like some piano	model	model
+play_request	I'm in the mood for some guitar play something	play_media	play_media
+play_request	we need to play piano	play_media	play_media
+play_request	we have to play guitar at the party	play_media	play_media
+play_request	I think we should play piano	play_media	play_media
+play_request	I think you should play guitar	play_media	play_media
+play_request	can you get them to play piano	play_media	play_media
+play_request	it would be nice if you play guitar	play_media	play_media
+play_request	it would be great if you could play piano	play_media	play_media
+play_request	I'd love it if you played guitar	model	model
+play_request	I'd appreciate it if you play piano please	play_media	play_media
+play_request	would love to play piano	play_media	play_media
+play_request	love to play piano	play_media	play_media
+play_request	want to play piano	play_media	play_media
+play_request	wanna play piano	play_media	play_media
+play_request	I wanna play guitar	play_media	play_media
+play_request	I wanna play some guitar	play_media	play_media
+play_request	gonna play piano	play_media	play_media
+play_request	I'm gonna play some guitar	play_media	play_media
+play_request	I'd like you to play guitar	play_media	play_media
+play_request	I'd like to hear you play guitar	play_media	play_media
+play_request	I want to hear you play piano	play_media	play_media
+play_request	can I hear you play piano	play_media	play_media
+play_request	can I hear someone play the piano	play_media	play_media
+play_request	can I hear him play piano	play_media	play_media
+play_request	I want to hear her play the piano	play_media	play_media
+play_request	let me hear you play the drums	play_media	play_media
+play_request	let me hear them play the drums	play_media	play_media
+play_request	make them play the drums	model	model
+play_request	the band I want plays guitar play them	play_media	play_media
+play_request	find a song where she plays the piano	find_nearby	find_nearby
+play_request	find the song where he plays guitar	model	model
+play_request	I want the song where he plays guitar	model	model
+play_request	I want the one where they play the piano	play_media	play_media
+play_request	play the one where they play the piano	play_media	play_media
+play_request	play the song where he plays the guitar	play_media	play_media
+play_request	play the video where we play netball	play_media	play_media
+play_request	play the video of my kids playing netball	play_media	play_media
+play_request	watch the video where we play netball	play_media	play_media
+play_request	Alexa play piano	play_media	play_media
+play_request	Google play guitar	play_media	play_media
+play_request	computer play piano	play_media	play_media
+play_request	ok google play the piano	play_media	play_media
+play_request	yo play guitar	play_media	play_media
+play_request	mate play the guitar	play_media	play_media
+play_request	bro play piano	play_media	play_media
+play_chat	I play netball on Tuesdays	play_media	model
+play_chat	I play netball on Tuesdays.	play_media	model
+play_chat	i play netball on tuesdays	play_media	model
+play_chat	my daughter plays the piano	model	model
+play_chat	if you already play the guitar well	model	model
+play_chat	we used to play chess	play_media	model
+play_chat	Is it worth learning a second instrument if you already play the guitar well, or would it be better to go deeper with the first one.	play_media	model
+play_chat	my son plays footy on Saturdays	model	model
+play_chat	my son will play footy on Saturday if his knee's alright	play_media	model
+play_chat	I used to play the piano when I was a kid	play_media	model
+play_chat	I play the guitar	play_media	model
+play_chat	I play guitar	play_media	model
+play_chat	I play the drums on weekends	play_media	model
+play_chat	we play cards every Thursday	play_media	model
+play_chat	I'm learning to play the ukulele	play_media	model
+play_chat	my sister plays the guitar	model	model
+play_chat	I want to play golf tomorrow	play_media	model
+play_chat	I play golf with my dad	play_media	model
+play_chat	I also play the violin	play_media	model
+play_chat	I still play tennis twice a week	play_media	model
+play_chat	I don't play netball anymore	model	model
+play_chat	I never play golf in the rain	model	model
+play_chat	I play hockey and my brother plays cricket	play_media	model
+play_chat	I play a bit of guitar	play_media	model
+play_chat	I play touch on Wednesdays	play_media	model
+play_chat	we play tennis at the club	play_media	model
+play_chat	we play rugby league in winter	play_media	model
+play_chat	they play netball together	play_media	model
+play_chat	they always play basketball after school	play_media	model
+play_chat	my kids play hockey	play_media	model
+play_chat	my kids play the drums	play_media	model
+play_chat	the kids play tag at lunch	play_media	model
+play_chat	my boys play rugby for the local club	play_media	model
+play_chat	my mates play poker on Fridays	play_media	model
+play_chat	me and my mates play poker on Fridays	play_media	model
+play_chat	my wife and I play tennis	play_media	model
+play_chat	mum and I play scrabble	play_media	model
+play_chat	my brother and sister play the piano	play_media	model
+play_chat	Tom and Ella play netball	play_media	model
+play_chat	my son can play the drums	play_media	model
+play_chat	my daughter will play netball this year	play_media	model
+play_chat	my daughter doesn't play netball anymore	play_media	model
+play_chat	Sarah will play netball on Saturday	play_media	model
+play_chat	he can play the trumpet	play_media	model
+play_chat	she used to play hockey	play_media	model
+play_chat	she wants to play the piano	play_media	model
+play_chat	she loves to play chess	play_media	model
+play_chat	who wants to play netball	play_media	model
+play_chat	how often do you play golf	play_media	model
+play_chat	do you play chess	play_media	model
+play_chat	do you play the piano	play_media	model
+play_chat	do I play netball this week	play_media	model
+play_chat	does my daughter play netball on Tuesdays	play_media	model
+play_chat	does Sarah still play the piano	play_media	model
+play_chat	did he play cricket for the school	play_media	model
+play_chat	when I play golf my back hurts	play_media	model
+play_chat	when we play monopoly someone always cries	play_media	model
+play_chat	because I play the guitar my fingers are sore	play_media	model
+play_chat	my back hurts because I play golf	play_media	model
+play_chat	my fingers hurt when I play the guitar	play_media	model
+play_chat	what should I eat before I play netball	play_media	model
+play_chat	what shoes do I need if I play netball	play_media	model
+play_chat	should I play netball or hockey this year	model	model
+play_chat	can I play netball with a sprained ankle	play_media	model
+play_chat	can my son play rugby with a sore knee	play_media	model
+play_chat	how can I play the piano without annoying the neighbours	model	model
+play_chat	I think my kids play too many video games	play_media	model
+play_chat	I play video games to relax	play_media	model
+play_chat	my son plays Minecraft after school	model	model
+play_chat	I played netball on Saturday	model	model
+play_chat	I've been playing guitar for ten years	model	model
+play_chat	I was playing golf yesterday	model	model
+play_chat	I love playing netball	model	model
+play_chat	I started playing the piano last year	model	model
+play_chat	I wish I could play the piano	play_media	model
+play_chat	I can't play the piano very well	model	model
+play_chat	I could play the piano when I was five	play_media	model
+play_chat	I'd play golf every day if I could	play_media	model
+play_chat	I'll play netball tomorrow if it's dry	play_media	model
+play_chat	I might play golf on Sunday	play_media	model
+play_chat	we might play tennis later	play_media	model
+play_chat	I have to play netball tonight	play_media	model
+play_chat	we're going to play tennis tomorrow	play_media	model
+play_chat	my daughter is learning to play the cello	save_memory	save_memory
+play_chat	I learnt to play the recorder at school	play_media	model
+play_chat	I taught myself to play the guitar	play_media	model
+play_chat	teach me to play chess	play_media	model
+play_chat	my nan taught me to play bridge	play_media	model
+play_chat	I already play the piano so which instrument is next	play_media	model
+play_chat	I play netball on Tuesdays and hockey on Thursdays	play_media	model
+play_chat	I play netball tuesdays and thursdays	play_media	model
+play_chat	I play golf most weekends but I'm not very good	play_media	model
+play_chat	I play piano and sing	play_media	model
+play_chat	hi I play netball	play_media	model
+play_chat	by the way I play netball on Tuesdays	play_media	model
+play_chat	I play lawn bowls on Sundays	play_media	model
+play_chat	Remember that I play netball on Tuesdays	save_memory	save_memory
+play_chat	remember I play the guitar	save_memory	save_memory
+play_chat	I play netball on Tuesdays and turn on the torch	toggle_flashlight_on	toggle_flashlight_on
+play_chat	I play netball on Tuesdays. Turn on the torch.	toggle_flashlight_on+play_media	toggle_flashlight_on+model
+play_chat	I play golf tomorrow so set an alarm for 6am	set_alarm	set_alarm
+play_chat	I play netball on Tuesdays, remind me at 5pm to pack my bag	add_reminder	add_reminder
+play_chat	I play in a band	play_media	play_media
+play_chat	they always play the same songs on the radio	play_media	play_media
+play_chat	did the All Blacks play last night	play_media	play_media
+play_chat	we used to play music together	play_media	play_media
+play_chat	how do I learn to play the guitar	play_media	model
+play_chat	how to play chess	play_media	play_media
+play_chat	my team plays netball in Nelson	model	model
+play_chat	I play netball in Nelson what's the weather there tomorrow	play_media	model
+play_chat	everyone in my family plays an instrument	model	model
+play_chat	my nephew plays the trumpet in the school band	model	model
+play_chat	my eldest son plays the drums	model	model
+play_chat	my kids used to play the recorder	play_media	model
+play_chat	his kids play soccer	play_media	model
+play_chat	Sarah's kids play hockey	play_media	model
+play_chat	the boys next door play the drums at night	play_media	model
+play_chat	my wife and my daughter play netball	play_media	model
+play_chat	I play netball with my sister and it's great fun	play_media	model
+play_chat	I'm Sam and I play the guitar	play_media	model
+play_chat	I live in Nelson and I play golf	play_media	model
+play_chat	I work at a school and I play the violin	play_media	model
+play_chat	yeah I play the guitar	play_media	model
+play_chat	no I don't play golf	model	model
+play_chat	I reckon I play too much golf	play_media	model
+play_chat	we mostly play board games	play_media	model
+play_chat	we play cards after dinner	play_media	model
+play_chat	we sometimes play chess online	play_media	model
+play_chat	I only play tennis in summer	play_media	model
+play_chat	I play a lot of tennis	play_media	model
+play_chat	I play heaps of sport	play_media	model
+play_chat	I play three instruments	play_media	model
+play_chat	I play the electric guitar	play_media	model
+play_chat	I play bass	play_media	model
+play_chat	I play bass guitar	play_media	model
+play_chat	I play the keyboard	play_media	model
+play_chat	I play pool on Thursdays	play_media	model
+play_chat	I play darts at the pub	play_media	model
+play_chat	I play indoor netball on Mondays	play_media	model
+play_chat	I play social netball	play_media	model
+play_chat	I play touch rugby on Wednesdays	play_media	model
+play_chat	I play football every Saturday morning	play_media	model
+play_chat	what do you think, I play netball and hockey	play_media	model
+play_chat	what position should I play in netball	model	model
+play_chat	what's a good stretch before I play golf	play_media	model
+play_chat	is it ok if I play netball while pregnant	play_media	model
+play_chat	is it bad if I play golf with a sore back	play_media	model
+play_chat	why do people play golf	play_media	model
+play_chat	how many people play netball in New Zealand	play_media	model
+play_chat	how do you play chess	play_media	model
+play_chat	how do you play euchre	play_media	model
+play_chat	did you know I play the piano	play_media	model
+play_chat	do you know anyone who plays the piano	model	model
+play_chat	if I play golf three times a week will I get better	play_media	model
+play_chat	when my daughter plays the piano the dog howls	model	model
+play_chat	my neighbour plays the drums all night	model	model
+play_chat	I hurt my knee when I was playing netball	model	model
+play_chat	I feel great after playing tennis	model	model
+play_chat	I miss playing hockey	model	model
+play_chat	I gave up the piano but I still play the guitar	play_media	model
+play_chat	I always wanted to play the piano	play_media	model
+play_chat	my mum taught me to play the piano	play_media	model
+play_chat	I'd love to play golf in Queenstown	play_media	model
+play_chat	I have to play cricket on Saturday	play_media	model
+play_chat	I don't want to play golf today	model	model
+play_chat	my son doesn't want to play rugby anymore	play_media	model
+play_chat	my son wants to play rugby but I'm worried	play_media	model
+play_chat	my daughter loves to play netball	play_media	model
+play_chat	find someone who plays the piano	model	model
+beside	I like netball. Turn on the torch.	model	model
+beside	I am tired. Turn on the torch.	toggle_flashlight_on	toggle_flashlight_on
+beside	I play the guitar. Turn on the torch.	toggle_flashlight_on+play_media	toggle_flashlight_on+model
+beside	Turn on the torch. I play netball on Tuesdays.	toggle_flashlight_on+play_media	toggle_flashlight_on+model
+beside	I like netball. Set a timer for 5 minutes.	model	model
+beside	I play netball on Tuesdays. Set a timer for 5 minutes.	set_timer+play_media	set_timer+model
+beside	I play netball on Tuesdays. Set an alarm for 7am.	set_alarm+play_media	set_alarm+model
+beside	I play netball on Tuesdays. Add socks to my shopping list.	add_to_list+play_media	add_to_list+model
+beside	I like netball. Add socks to my shopping list.	model	model
+beside	I play netball on Tuesdays. Play some jazz.	play_media+play_media	play_media+model
+beside	I play netball on Tuesdays. What's the weather in Nelson?	get_weather+play_media	get_weather+model
+beside	I like netball. What's the weather in Nelson?	model	model
+beside	we had great weather in Nelson. Turn on the torch.	toggle_flashlight_on+get_weather	toggle_flashlight_on+model
+beside	we had great weather in Nelson. Set a timer for 5 minutes.	set_timer+get_weather	set_timer+model
+beside	I like Nelson. Set a timer for 5 minutes.	model	model
+beside	I play netball on Tuesdays, turn on the torch	toggle_flashlight_on	toggle_flashlight_on
+beside	I play netball on Tuesdays and set a timer for 5 minutes	set_timer	set_timer
+beside	I play netball on Tuesdays and add socks to my shopping list	model	model
+beside	I play netball on Tuesdays then turn off the lights	smart_home_off	smart_home_off
+beside	I play netball on Tuesdays. Remember that my bag is red.	save_memory+play_media	save_memory+model
+beside	I play netball on Tuesdays. Call mum.	play_media+make_call	make_call+model
+beside	I like netball. Call mum.	model	model
+beside	I play netball on Tuesdays. Remind me at 5pm to pack my bag.	add_reminder+play_media	add_reminder+model
+beside	turn on the torch and I play netball on Tuesdays	model	model
+beside	Set a timer for 5 minutes. I play netball on Tuesdays.	set_timer+play_media	set_timer+model
+beside	Set a timer for 5 minutes, I play netball	set_timer	set_timer
+beside	set a timer for 20 minutes while I play the piano	set_timer	set_timer
+beside	set a timer for 20 minutes so I can play the piano	set_timer	set_timer
+beside	remind me to play netball at 5pm	add_reminder	add_reminder
+beside	remind me at 5pm that I play netball	add_reminder	add_reminder
+beside	add play the guitar to my to do list	add_to_list	add_to_list
+beside	text Sarah I play netball tonight	send_sms	send_sms
+beside	text Sarah that I play netball tonight	send_sms	send_sms
+beside	tell mum we had great weather in Nelson	send_sms	send_sms
+beside	text mum the weather was great in Nelson	model	model
+beside	note that we had great weather in Nelson	save_memory	save_memory
+beside	remember we had great weather in Nelson	save_memory	save_memory
+beside	save that I play the piano	save_memory	save_memory
+beside	put netball on my calendar because I play netball on Tuesday	create_calendar_event	create_calendar_event
+beside	add netball to my calendar on Tuesday at 6pm, I play netball every week	create_calendar_event	create_calendar_event
+weather_remark	The hills were green after the rain	model	model
+weather_remark	It was windy at the beach yesterday	model	model
+weather_remark	The hills behind the town were green after the rain, and the streams were running fast enough that the footbridge felt a little shaky underfoot.	model	model
+weather_remark	it rained yesterday	model	model
+weather_remark	it rained all weekend and the kids went mad	model	model
+weather_remark	we had great weather in Nelson	get_weather	model
+weather_remark	we got lovely weather in Taupo last weekend	get_weather	model
+weather_remark	the weather in Dunedin was freezing last week	get_weather	model
+weather_remark	it was so windy last night the fence blew down	model	model
+weather_remark	the wind blew the trampoline over last night	model	model
+weather_remark	it was a sunny day when we got married	model	model
+weather_remark	it rained and the wind blew all night	model	model
+weather_remark	we walked home in the rain	model	model
+weather_remark	the storm knocked out our power	model	model
+weather_remark	it was freezing this morning	model	model
+weather_remark	it's so windy today	model	model
+weather_remark	it's raining here	model	model
+weather_remark	it's been raining all day	model	model
+weather_remark	it's cold and wet	model	model
+weather_remark	it's a lovely sunny day	model	model
+weather_remark	the weather is lovely here	model	model
+weather_remark	the weather was awful on our holiday	model	model
+weather_remark	I love the rain	model	model
+weather_remark	I hate the wind	model	model
+weather_remark	I got caught in the rain	model	model
+weather_remark	lovely weather today	get_weather	model
+weather_remark	what a storm last night	model	model
+weather_remark	we're having terrible weather	get_weather	model
+weather_remark	the garden needed the rain	model	model
+weather_remark	the rain stopped just as we got there	model	model
+weather_remark	it snowed on the Desert Road	model	model
+weather_remark	my washing got wet in the rain	model	model
+weather_remark	it was 30 degrees yesterday	model	model
+weather_remark	the sun came out after the rain	model	model
+weather_remark	the weather in Queenstown was beautiful when we got married	get_weather	model
+weather_remark	my knee hurts when it rains	model	model
+weather_remark	the dog is scared of the wind	model	model
+weather_remark	It was windy. We went home early.	model	model
+weather_request	what's the weather	get_weather	get_weather
+weather_request	what's the weather today	get_weather	get_weather
+weather_request	what's the weather like in Nelson	get_weather	get_weather
+weather_request	how's the weather	get_weather	get_weather
+weather_request	how was the weather in Napier yesterday	get_weather	get_weather
+weather_request	what was the weather like yesterday	model	model
+weather_request	was it windy yesterday	model	model
+weather_request	was it raining in Taupo?	get_weather	get_weather
+weather_request	did it rain yesterday	model	model
+weather_request	did it rain in Nelson last night	model	model
+weather_request	how much did it rain yesterday	model	model
+weather_request	was the weather good in Napier yesterday	model	model
+weather_request	what was the temperature yesterday	model	model
+weather_request	weather in Dunedin	get_weather	get_weather
+weather_request	weather in Dunedin please	get_weather	get_weather
+weather_request	weather Taupo	model	model
+weather_request	weather	get_weather	get_weather
+weather_request	forecast for Auckland	get_weather	get_weather
+weather_request	weather forecast for the weekend	get_weather	get_weather
+weather_request	is it going to rain tomorrow	get_weather	get_weather
+weather_request	will it rain today	get_weather	get_weather
+weather_request	is it raining	get_weather	get_weather
+weather_request	is it windy outside	model	model
+weather_request	is it cold outside	model	model
+weather_request	do I need an umbrella	get_weather	get_weather
+weather_request	do I need an umbrella in this rain	get_weather	get_weather
+weather_request	should I take a coat, it was cold yesterday	model	model
+weather_request	it was wet last night so is it going to rain tomorrow	get_weather	get_weather
+weather_request	it was freezing last night, will it snow tomorrow	model	model
+weather_request	it rained yesterday weather for Sunday	get_weather	get_weather
+weather_request	it was cold last night weather in Napier	get_weather	get_weather
+weather_request	the weather was awful yesterday weather for Taupo	get_weather	get_weather
+weather_request	we had a great day weather for tomorrow	get_weather	get_weather
+weather_request	that was good weather in Nelson	get_weather	get_weather
+weather_request	my washing got wet weather for the weekend	get_weather	get_weather
+weather_request	we had rain last night temperature in Hamilton	get_weather	get_weather
+weather_request	it was windy yesterday rain on Sunday	model	model
+weather_request	we got home weather in Rotorua	get_weather	get_weather
+weather_request	they got wet weather in Napier	get_weather	get_weather
+weather_request	the rain was heavy this morning, what's it like in Dunedin	model	model
+weather_request	I was wondering about the weather	get_weather	get_weather
+weather_request	I wonder if it will rain	model	model
+weather_request	it was windy yesterday and it's still windy	model	model
+weather_request	check the weather in Nelson, it rained there	get_weather	get_weather
+weather_request	it was windy yesterday, how about today	model	model
+weather_request	it rained yesterday and tomorrow?	model	model
+weather_request	it was wet yesterday, what about the weekend	model	model
+weather_request	it's raining, when will it stop	model	model
+weather_request	it's raining do I need a jacket	model	model
+weather_request	it's windy today, is it safe to sail	model	model
+weather_request	tell me the weather	get_weather	get_weather
+weather_request	tell me if it rains tomorrow	model	model
+weather_request	I need the weather for Napier	get_weather	get_weather
+weather_request	I'd like the weather in Napier	get_weather	get_weather
+weather_request	I'd love the forecast for Napier	get_weather	get_weather
+weather_request	I want to know the weather in Napier	get_weather	get_weather
+weather_request	give me the weather for Saturday	get_weather	get_weather
+weather_request	can you check the weather	get_weather	get_weather
+weather_request	it's hot, what's the temperature	get_weather	get_weather
+weather_request	it was hot yesterday, temperature in Napier now	get_weather	get_weather
+weather_request	what's it like outside	get_weather	get_weather
+weather_request	how hot is it	get_weather	get_weather
+weather_request	how cold will it be tomorrow	get_weather	get_weather
+weather_request	hope it doesn't rain tomorrow	model	model
+weather_request	it's going to rain tomorrow	model	model
+weather_request	the weather in Nelson tomorrow	get_weather	get_weather
+weather_request	the weather in Nelson	get_weather	get_weather
+weather_request	the weather for the weekend	get_weather	get_weather
+weather_request	the forecast for Saturday	get_weather	get_weather
+weather_request	the weather yesterday in Napier	model	model
+weather_request	show me the rain radar	model	model
+weather_request	any rain coming	model	model
+weather_request	chance of rain	get_weather	get_weather
+weather_request	rain tomorrow?	model	model
+weather_request	we're going camping what's the forecast for Taupo	get_weather	get_weather
+weather_request	we're going to the beach will it be sunny	model	model
+weather_request	I'm going for a walk is it raining	get_weather	get_weather
+weather_request	it was windy on the boat yesterday, can we go out tomorrow	model	model
+weather_request	it rained at the cricket, will it clear up	model	model
+weather_request	after the rain yesterday is it still wet in Nelson	model	model
+weather_request	the weather in Nelson is what	get_weather	get_weather
+weather_request	it's windy here, weather in Nelson	get_weather	get_weather
+weather_request	it's windy here weather in Nelson	get_weather	get_weather
+weather_request	it was sunny earlier, forecast for the weekend	get_weather	get_weather
+weather_request	it's raining, forecast	model	model
+weather_request	it's raining weather forecast	get_weather	get_weather
+weather_request	we had rain all week, what's coming	model	model
+weather_request	we had rain all week weather tomorrow	model	model
+weather_request	we had a storm last night is there another one coming	model	model
+weather_request	after the storm last night is it safe to drive	model	model
+weather_request	the wind was wild last night is it dropping	model	model
+weather_request	the rain is bad when will it stop	model	model
+weather_request	it's raining should I drive	model	model
+weather_request	it's raining how long for	model	model
+weather_request	it's hot how hot is it	get_weather	get_weather
+weather_request	it's cold, temperature please	model	model
+weather_request	it's cold temperature outside	get_weather	get_weather
+weather_request	is the rain stopping	model	model
+weather_request	has the rain stopped	model	model
+weather_request	has it stopped raining	model	model
+weather_request	did the rain stop	model	model
+weather_request	did the storm pass	model	model
+weather_request	will the rain stop	model	model
+weather_request	will the wind drop	model	model
+weather_request	does it rain in Dunedin	model	model
+weather_request	how windy was it yesterday	model	model
+weather_request	how hot was it yesterday	model	model
+weather_request	how much rain did we have	model	model
+weather_request	what was the rain like last night	model	model
+weather_request	what weather did Nelson have yesterday	model	model
+weather_request	what weather are we having	model	model
+weather_request	what rain is coming	model	model
+weather_request	what temperature was it yesterday	model	model
+weather_request	what a day, weather tomorrow	model	model
+weather_request	tell me about the weather	get_weather	get_weather
+weather_request	tell me how the weather was in Nelson	model	model
+weather_request	check if it rained in Nelson	model	model
+weather_request	look up the weather in Nelson	get_weather	get_weather
+weather_request	find out if it rained last night	model	model
+weather_request	I want the weather	get_weather	get_weather
+weather_request	I need the forecast	model	model
+weather_request	I want the forecast for Nelson	get_weather	get_weather
+weather_request	I love the sun, when will it be sunny	model	model
+weather_request	I love the rain is it going to rain	get_weather	get_weather
+weather_request	I hate the wind, is it windy in Wellington	model	model
+weather_request	I'd love to know the weather in Nelson	get_weather	get_weather
+weather_request	let me know if it rains	model	model
+weather_request	warn me about the wind	model	model
+weather_request	any chance of rain	get_weather	get_weather
+weather_request	umbrella today?	model	model
+weather_request	yesterday's weather	get_weather	get_weather
+weather_request	yesterday's weather in Nelson	get_weather	get_weather
+weather_request	weather yesterday	model	model
+weather_request	last week's weather in Nelson	get_weather	get_weather
+weather_request	the weather please	get_weather	get_weather
+weather_request	the weather	get_weather	get_weather
+weather_request	nice weather in Nelson?	get_weather	get_weather
+weather_request	good weather for Sunday?	get_weather	get_weather
+weather_request	is the weather good in Nelson	model	model
+weather_request	is the weather nice	model	model
+weather_request	are we having rain	model	model
+weather_request	rain	model	model
+weather_request	sunrise time	get_weather	get_weather
+weather_request	what time was sunset yesterday	get_weather	get_weather
+weather_request	today's weather	get_weather	get_weather
+weather_request	today's weather in Nelson	get_weather	get_weather
+weather_request	tomorrow's weather	get_weather	get_weather
+weather_request	today's forecast	model	model
+weather_request	today's rain	model	model
+weather_remark	the picnic was ruined by the rain	model	model
+weather_remark	we got soaked in the rain on the way home	model	model
+weather_remark	it was a stormy night and the power went out	model	model
+weather_remark	the wind was so strong it broke the fence	model	model
+weather_remark	the sky was grey and it was drizzling	model	model
+weather_remark	it was cold and windy at the game on Saturday	model	model
+weather_remark	it's been so humid lately	model	model
+weather_remark	the lawn is soggy after all that rain	model	model
+weather_remark	I love a good storm	model	model
+weather_remark	we had snow in Dunedin last week	model	model
+weather_remark	the kids played in the snow	model	model
+weather_remark	it's a windy day here in Wellington	model	model
+weather_remark	the weather has been great lately	model	model
+weather_remark	it was raining when I left home	model	model
+weather_remark	my flight was late because of the fog	model	model
+weather_remark	the cat hates the rain	model	model

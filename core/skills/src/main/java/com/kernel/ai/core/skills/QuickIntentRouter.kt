@@ -6978,7 +6978,7 @@ class QuickIntentRouter(
         // #2819: a play request joined to a command ("play music and turn on the lights") falls through whole. The media part
         // is not split off, so no part of the request runs alone.
         if (playJoinedToCommand(input)) return RouteResult.FallThrough(input = input.trim())
-        return besideForget(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input))
+        return ChatNotRequest.leaveToModel(input, besideForget(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input)))
     }
 
     /**
