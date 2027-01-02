@@ -6237,7 +6237,14 @@ class QuickIntentRouter(
      * ADR 0023 step 2 (#2638, owner decision D1): a joined request routes clause by clause ([routeClauses]); anything
      * else routes as one request ([routeSingle]).
      */
-    fun route(rawInput: String): RouteResult = routeAsWritten(joinSplitMeridiem(rawInput))
+    fun route(rawInput: String): RouteResult {
+        val text = joinSplitMeridiem(rawInput)
+        return when (val named = if (frameBypass()) null else CallItName.joined(text) { intentOf(routeSingle(it))?.intentName }) {
+            null -> routeAsWritten(text)
+            is CallItName.Reading.Named -> routeAsWritten(named.text)
+            CallItName.Reading.NoName -> RouteResult.FallThrough(input = text.trim())
+        }
+    }
 
     /** [route] of a text whose "9 p m" is written "9 pm" (#3369): done once here, so no pattern needs its own rule. */
     private fun routeAsWritten(rawInput: String): RouteResult {
@@ -7137,7 +7144,15 @@ class QuickIntentRouter(
         TimerWording.plain(input)?.let(::routeOne)?.takeIf { intentOf(it)?.intentName == "set_timer" }
             // #3393: the alarm that is cancelled or set by its name.
             ?: AlarmName.ofCancel(input, clock())?.let { RouteResult.RegexMatch(MatchedIntent(intentName = "cancel_alarm", params = it, source = "regex")) }
-            ?: AlarmName.notTheNextOne(input, AlarmName.route(input, ::routeAlarm), clock()).takeUnless { intentOf(it)?.let(AddressedEmail::hasWordsBehindAddress) == true } ?: RouteResult.FallThrough(input = input.trim())
+            ?: AlarmName.notTheNextOne(input, AlarmName.route(input, ::routeAlarm), clock()).takeUnless { intentOf(it)?.let(AddressedEmail::hasWordsBehindAddress) == true }?.let { namedTimer(input, it) } ?: RouteResult.FallThrough(input = input.trim())
+
+    /** #3408: "set a timer called rice" asks how long and keeps the name, as an alarm does. */
+    private fun namedTimer(input: String, route: RouteResult): RouteResult {
+        if (route !is RouteResult.FallThrough || route.frame != null) return route
+        val (request, name) = CallItName.timerWithoutLength(input) ?: return route
+        val asked = (routeOne(request) as? RouteResult.NeedsSlot)?.takeIf { it.intent.intentName == "set_timer" && it.missingSlot.name == "duration_seconds" } ?: return route
+        return asked.copy(intent = asked.intent.copy(params = asked.intent.params + ("label" to name)))
+    }
 
     /** #3329: an email to a typed address, or one with a subject and a text. Its words stay as they are, so no later step reads them. */
     private fun emailRoute(input: String, email: AddressedEmail.Reading): RouteResult {
@@ -7379,7 +7394,11 @@ class QuickIntentRouter(
         val tooMany = if (asked.size > RouteResult.Clauses.MAX_CLAUSES) emptyList() else all.drop(RouteResult.Clauses.MAX_CLAUSES)
         val parts = withSwaps(text, each)
         if (parts.size == 1 && AlarmChange.isSwap(parts[0], clock())) return routeSingle(parts[0])
-        if (parts.size <= 1) return routeCommaRequests(text)
+        if (parts.size <= 1) {
+            if (StatementBesideClock.refusesInOneSentence(text)) return RouteResult.FallThrough(input = text, frame = FallThroughFrame.Negation)
+            return dayOfOneSentence(text) ?: routeCommaRequests(text)
+        }
+        besideStatement(text, parts, input)?.let { return it }
         // More than three clauses, or more than three command heads (a bare comma is not a separator, so
         // "turn on the torch, set a timer, stop the music and open the camera" would otherwise lose two commands): the
         // model handles it.
@@ -7465,6 +7484,12 @@ class QuickIntentRouter(
             val onlyNewTimers = parts.indices.none { intentOf(results[it]) != null && !isNewTimer(parts[it]) }
             return if (onlyNewTimers) null else RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
+        // "I have work tomorrow. Don't set an alarm for 6am.": as one request it would set the alarm.
+        if (!commandKept && parts.any(StatementBesideClock::refuses)) {
+            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.Negation)
+        }
+        // "Don't set an alarm for 6am, set one for 9am instead.": as one request it would set the one for 6.
+        if (!commandKept && parts.any(StatementBesideClock::asksInstead)) return RouteResult.FallThrough(input = text)
         // A clause with no head that falls through is a fragment, a sign-off or a statement ("thanks", "can't sleep"):
         // the whole request routes as one request, as on main.
         if (parts.indices.any { it !in answers && !RouterClauses.hasHead(parts[it]) && results[it] is RouteResult.FallThrough }) return null
@@ -7491,6 +7516,72 @@ class QuickIntentRouter(
         // handOff stays null here: the chat hands the fall-through clauses to the model itself (ClauseTurnRunner). Only
         // answerBesideRemember sets it, for words that are in no fall-through clause (#2956).
         return RouteResult.Clauses(input = text, clauses = clauses, handOff = null, skipped = skipped)
+    }
+
+    /**
+     * #3298: alarms, timers and reminders with nothing but plain statements beside them are done as if they were said alone, on the day that
+     * the statement gives ([StatementBesideClock]). Null when the message is not that, so the older rules read it, and also when they ran it
+     * already and no day is lost.
+     */
+    private fun besideStatement(text: String, parts: List<String>, input: String): RouteResult? {
+        if (!StatementBesideClock.mayRead(text) || StatementBesideClock.asksOtherwise(input)) return null
+        val results = parts.map { if (RouterClauses.hasNegation(it)) return null else routeSingle(it) }
+        val requests = parts.indices.filter { intentOf(results[it])?.intentName in StatementBesideClock.INTENTS }
+        val others = parts.indices - requests.toSet()
+        if (requests.isEmpty() || others.isEmpty() || requests.size > RouteResult.Clauses.MAX_CLAUSES || parts.size > MAX_WITH_STATEMENTS) return null
+        // "I had an alarm for 6am" reads as an alarm.
+        if (requests.any { !StatementBesideClock.isRequest(parts[it]) || RouterClauses.isStatement(parts[it]) || RouterClauses.headCount(parts[it]) > 1 }) return null
+        if (others.any { at ->
+                // "I need to be up early" has the statement frame.
+                val isUnread = (results[at] as? RouteResult.FallThrough)?.let { (it.frame == null || it.frame == FallThroughFrame.Statement) && it.handOff == null } == true
+                val isAfter = at > requests.first()
+                // "Remind me to ring the bank at 5pm. The number is 0800 …": the reminder may need it.
+                val isDetail = isAfter && StatementBesideClock.hasNumber(parts[at]) && intentOf(results[requests.last { it < at }])?.intentName == "add_reminder"
+                !isUnread || isDetail || !StatementBesideClock.isBeside(text, parts[at], isAfter)
+            }
+        ) return null
+        val toModel = RouteResult.FallThrough(input = text)
+        // "Set an alarm. I need to be up at 6.": the statement has what the app would ask for.
+        val asksForMore = requests.any { (results[it] as? RouteResult.NeedsSlot)?.missingSlot?.name.let { slot -> slot != null && slot != TIME_OF_DAY_SLOT } }
+        if (asksForMore && others.any { StatementBesideClock.tellsWhen(parts[it], calendarClock()) }) return toModel
+        val beside = others.joinToString(". ") { parts[it] }
+        val said = StatementBesideClock.dayIn(others.map { parts[it] }.filterNot(StatementBesideClock::isOver).joinToString(". "), calendarClock())
+        val days = requests.map { StatementBesideClock.dayFor(said, parts[it], intentOf(results[it])!!, calendarClock()) }
+        if (others.all { STATEMENT_CLAUSE_RE.containsMatchIn(parts[it]) }) {
+            val before = intentOf(routeSingle(text))
+            // "Set an alarm for 5am. I've got a flight tomorrow." took its day from the statement already.
+            val hasDay = before?.params?.get("day")?.let { resolveCalendarDate(it, calendarClock()) }?.let { said == RequestedDay.One(it) } == true
+            if (before != null && requests.size == 1 && (hasDay || days.single() == StatementBesideClock.Day.FITS || StatementBesideClock.keepsOlderDay(beside, before, said, calendarClock()))) return null
+        }
+        if (StatementBesideClock.Day.UNCLEAR in days) return toModel
+        val clauses = requests.mapIndexed { i, at ->
+            RouteResult.Clauses.Clause(parts[at], if (days[i] == StatementBesideClock.Day.TOMORROW) forTomorrow(results[at]) else results[at])
+        }
+        return clauses.singleOrNull()?.result ?: RouteResult.Clauses(input = text, clauses = clauses, handOff = null, skipped = emptyList())
+    }
+
+    private val MAX_WITH_STATEMENTS = RouteResult.Clauses.MAX_CLAUSES + 2
+
+    /** #3298: "I've got a flight tomorrow so set an alarm for 5am" set the next 5 am, whatever day that was. Null when no day is lost. */
+    private fun dayOfOneSentence(text: String): RouteResult? {
+        if (!StatementBesideClock.mayRead(text)) return null
+        val (statement, request) = StatementBesideClock.inOneSentence(text) ?: return null
+        val whole = routeSingle(text)
+        val intent = intentOf(whole)?.takeIf { it.intentName in StatementBesideClock.INTENTS && "day" !in it.params } ?: return null
+        if (intentOf(routeSingle(request))?.intentName != intent.intentName) return null
+        val said = StatementBesideClock.dayIn(statement, calendarClock())
+        if (StatementBesideClock.keepsOlderDay(statement, intent, said, calendarClock())) return null
+        return when (StatementBesideClock.dayFor(said, request, intent, calendarClock())) {
+            StatementBesideClock.Day.FITS -> null
+            StatementBesideClock.Day.TOMORROW -> forTomorrow(whole)
+            StatementBesideClock.Day.UNCLEAR -> RouteResult.FallThrough(input = text)
+        }
+    }
+
+    private fun forTomorrow(result: RouteResult): RouteResult = when (result) {
+        is RouteResult.RegexMatch -> result.copy(intent = result.intent.copy(params = result.intent.params + ("day" to "tomorrow")))
+        is RouteResult.NeedsSlot -> result.copy(intent = result.intent.copy(params = result.intent.params + ("day" to "tomorrow")))
+        else -> result
     }
 
     /** #3199: "cancel my 6am alarm and set one for 8" is one request, so that the old alarm is never given up without the new one. */

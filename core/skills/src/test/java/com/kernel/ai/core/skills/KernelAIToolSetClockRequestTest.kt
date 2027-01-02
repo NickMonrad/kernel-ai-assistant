@@ -48,6 +48,22 @@ class KernelAIToolSetClockRequestTest {
         unmockkStatic(Log::class)
     }
 
+    // #3298
+    @Test
+    fun `a call without the day of the statement is held, and one for that day runs`() = runTest {
+        // Three days from now, so that no clock makes it the next 6 am.
+        val later = LocalDate.now().plusDays(3).dayOfWeek
+        val message = "We leave on ${later.name.lowercase().replaceFirstChar(Char::uppercase)}. Set an alarm for 6am."
+        toolSet.resetTurnState(userMessage = message)
+        toolSet.runIntent("set_alarm", """{"time":"06:00"}""")
+        assertEquals(emptyList<SkillCall>(), calls)
+        assertEquals(later, LocalDate.parse(toolSet.heldClockCall()!!.params["day"]).dayOfWeek)
+
+        toolSet.resetTurnState(userMessage = message)
+        toolSet.runIntent("set_alarm", """{"time":"06:00","day":"${later.name.lowercase()}"}""")
+        assertEquals("06:00", calls.single().arguments["time"])
+    }
+
     @Test
     fun `the message and call of the issue are held with a question`() = runTest {
         for ((intent, parameters) in listOf(

@@ -1752,6 +1752,14 @@ internal fun onlyAcknowledges(reply: String): Boolean = ONLY_ACKNOWLEDGES.matche
 /** [reply] is only a greeting: "Kia ora." */
 internal fun onlyGreets(reply: String): Boolean = ONLY_HELLO.matches(reply.trim().lowercase())
 
+private val GREETING_START = Regex("^(?i:hi|hey|hello|kia ora|morena|good (?:morning|afternoon|evening))\\b(?: there\\b)?(?:,? \\p{Lu}[\\p{L}'\u2019-]*)?[\\s,.!]*")
+
+/** [partial], the start of a reply that was cut off, is only a greeting ("Morena, Sam.") or the first word of a sentence. "Yes." is an answer. */
+internal fun saysNothingYet(partial: String): Boolean {
+    val rest = partial.trim().replace(GREETING_START, "").trim()
+    return rest.isEmpty() || (rest.none(Char::isWhitespace) && rest.last() !in ".!?")
+}
+
 /** The user asks for a timer or an alarm somewhere in [message]. */
 internal fun asksForClock(message: String): Boolean =
     message.split(SENTENCE_BOUNDARY).map(::plainClause).any { CLOCK_REQUEST.containsMatchIn(it) && !CLOCK_QUESTION.containsMatchIn(it) }
