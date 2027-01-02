@@ -11,7 +11,7 @@ class LeakedNotesTest {
     private val good = "A small patch is a good start."
     private val notes = listOf(
         "[System: saveMemory — User likes bread that is a bit burnt.]", "[System: toggle_flashlight_on — Flashlight turned on.]", "[System: set_alarm failed — No time given.]",
-        "**System:** saveMemory — User likes [burnt] bread.", "**[System: save_memory — User paints.]**", "(System: saveMemory — User paints.)", "\"System: saveMemory — User paints.\"", "System: saveMemory — User paints.", "System saveMemory — User paints.", "[System — set_alarm(\"7:00\")]",
+        "**System:** saveMemory — User likes [burnt] bread.", "**[System: save_memory — User paints.]**", "(System: saveMemory — User paints.)", "\"System: saveMemory — User paints.\"", "System: saveMemory — User paints.", "System saveMemory — User paints.", "[System: I need to load the skill first.]", "[System: I'll call set_alarm now.]", "[System — set_alarm(\"7:00\")]",
         "[System: Your previous response was blocked. It contained tool-call syntax.]", "[System: This looks like a normal conversational or reasoning reply.]",
         "[System:]", "[System: ]",
     )

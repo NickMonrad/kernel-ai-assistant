@@ -67,7 +67,8 @@ object CalendarEventRequest {
         val (callDate, callTime) = resolveCalendarSchedule(callText, args["time"]?.ifBlank { null }, clock) ?: (null to null)
         // The advice between the two sentences of [FALLBACK_REPLY] ("a reminder the day before") names no day for the event.
         val offer = previousReply?.takeUnless { NOT_ADDED in it }
-        val named = ClockRequest.namedDay(ClockRequest.normalize(userText.orEmpty().take(ClockRequest.MAX_READ)), offer, callDate, clock)
+        val text = ClockRequest.normalize(userText.orEmpty().take(ClockRequest.MAX_READ))
+        val named = ClockRequest.namedDay(text, offer, callDate, clock)
         val time = calendarModelTime(callTime ?: args["time"], userText)?.let { resolveTime(it) }
         val today = LocalDate.now(clock)
         val other = (named as? RequestedDay.One)?.date?.takeIf {
@@ -80,6 +81,7 @@ object CalendarEventRequest {
             question = "Did you mean ${ClockRequest.dayText(date)}${timeText?.let { ", $it" }.orEmpty()}?",
             held = held,
             what = "a calendar event for ${timeText?.let { "$it on " }.orEmpty()}${ClockRequest.dayText(date)}",
+            isWholeReply = ClockRequest.asksOnlyForIt(text, clock),
         )
     }
 
