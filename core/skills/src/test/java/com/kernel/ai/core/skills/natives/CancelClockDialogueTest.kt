@@ -243,6 +243,9 @@ class CancelClockDialogueTest {
             "KEEPS | yes leave it on",
             "KEEPS | no I'll keep it",
             "KEEPS | sorry no",
+            "KEEPS | skip it",
+            "KEEPS | ok skip it",
+            "ASKS_AGAIN | yes skip it",
             "KEEPS | I'll keep it thanks",
             "CANCELS six | alright go on",
             "CANCELS six | alright yes",
@@ -457,7 +460,11 @@ class CancelClockDialogueTest {
     @TestFactory
     fun `only tomorrow is refused, so a yes skips tomorrow`() = table(
         "I don't need my alarm tomorrow",
-        oneDay + listOf("SKIPS work | yes", "SKIPS work | yes please", "SKIPS work | yes cancel it", "CANCELS work | no cancel it for all days", "CANCELS work | no, all days", "CANCELS work | for all days"),
+        oneDay + listOf("SKIPS work | yes", "SKIPS work | yes please", "SKIPS work | yes cancel it", "CANCELS work | no cancel it for all days", "CANCELS work | no, all days", "CANCELS work | for all days") +
+            listOf(
+                "SKIPS work | skip it", "SKIPS work | ok skip it", "SKIPS work | please skip it", "SKIPS work | yes skip it", "SKIPS work | yes please skip it", "SKIPS work | Yes, skip it.", "SKIPS work | just skip it", "SKIPS work | skip that", "SKIPS work | yeah skip that one", "SKIPS work | skip it please", "SKIPS work | can you skip it", "SKIPS work | yes skip the alarm", "SKIPS work | just skip it for tomorrow", "SKIPS work | yes skip tomorrow",
+                "KEEPS | don't skip it", "KEEPS | no don't skip it", "KEEPS | no", "ASKS_AGAIN | no delete it", "ASKS_AGAIN | no, delete it", "ASKS_AGAIN | no cancel it", "ASKS_AGAIN | not just tomorrow", "ASKS_AGAIN | no not just tomorrow", "ASKS_AGAIN | not only tomorrow", "ASKS_AGAIN | skip", "ASKS_AGAIN | no skip it",
+            ),
     ) { have(alarm("work", 6, rule = weekdays)); run() }
 
     @TestFactory
@@ -478,7 +485,7 @@ class CancelClockDialogueTest {
     @TestFactory
     fun `tomorrow is refused and two alarms ring then`() = table(
         "I don't need my alarms tomorrow",
-        listOf("SKIPS work | the 6am one", "SKIPS work | the first one", "CANCELS gym | the 7am one", "KEEPS | neither", "ASKS_AGAIN | yes"), weekday,
+        listOf("SKIPS work | the 6am one", "SKIPS work | the first one", "CANCELS gym | the 7am one", "CANCELS gym | skip the gym one", "SKIPS work | skip the 6am one", "SKIPS work | skip the first one", "ASKS_AGAIN | don't skip the gym one", "KEEPS | neither", "ASKS_AGAIN | yes"), weekday,
     )
 
     @Test
@@ -503,6 +510,33 @@ class CancelClockDialogueTest {
         val both = say("both")!!
         assertEquals(setOf("work"), ids())
         assertTrue("still on for the other days" in both, both)
+    }
+
+    @Test
+    fun `not just tomorrow asks about all days first`() {
+        for (reply in listOf("no, delete it", "not just tomorrow", "no cancel it")) {
+            for ((answer, left) in mapOf("yes" to emptySet(), "no" to setOf("work"), "hang on" to setOf("work"), "just tomorrow" to setOf("work"))) {
+                have(alarm("work", 6, rule = weekdays))
+                skipped.clear()
+                say("I don't need my alarm tomorrow")
+                val asked = say(reply)!!
+                assertTrue(asked.startsWith("Your ") && asked.endsWith(" alarm rings every weekday. Shall I cancel it for all days?"), asked)
+                assertEquals(setOf("work"), ids())
+                say(answer)
+                assertEquals(left, ids(), "$reply / $answer")
+                assertEquals(if (answer == "just tomorrow") listOf("work") else emptyList<String>(), skipped)
+                manager.dropPendingFor("c")
+            }
+        }
+    }
+
+    @Test
+    fun `the list of alarms tells of a ring that is skipped`() {
+        have(alarm("work", 6, rule = weekdays))
+        assertFalse("skipping" in say("what alarms do I have")!!)
+        say("I don't need my alarm tomorrow")
+        say("yes skip it")
+        assertTrue("every weekday, skipping tomorrow" in say("what alarms do I have")!!, say("what alarms do I have"))
     }
 
     @Test

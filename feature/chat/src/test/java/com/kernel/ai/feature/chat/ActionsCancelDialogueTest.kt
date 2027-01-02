@@ -278,6 +278,20 @@ class ActionsCancelDialogueTest {
     }
 
     @Test
+    fun `a spoken skip it skips tomorrow`() = runTest(dispatcher) {
+        for (yes in listOf("skip it", "yes, skip it", "skip that")) {
+            open()
+            table.alarms.clear()
+            table.alarm("daily", 6, isDaily = true)
+            say("I don't need my alarm tomorrow", InputMode.Voice)
+            spokenThenMic()
+            hear(yes)
+            assertEquals(listOf("daily"), table.skipped, yes)
+            assertEquals(setOf("daily"), table.ids(), yes)
+        }
+    }
+
+    @Test
     fun `an echo and thanks that nobody said cancel nothing`() = runTest(dispatcher) {
         for (noise in listOf("shall I cancel it", "Okay. Thank you.", "ok thanks", "thank you")) {
             askByVoice()

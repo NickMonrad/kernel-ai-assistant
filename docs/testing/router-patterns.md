@@ -361,7 +361,8 @@ it asks; it never cancels. When the dropped reply could seem to answer it ("yes 
 the alarm is still on. A lone "yes" that the model takes for a cancel without a name opens this same question.
 
 A day never cancels an alarm that repeats. "I don't need my alarm tomorrow" asks "Shall I skip it just for tomorrow?", and "just cancel
-tomorrow's alarm" skips that ring and leaves the alarm on. The app can skip only the next ring, and not a snoozed one. For another day
+tomorrow's alarm" skips that ring and leaves the alarm on. "Skip it" is a yes to that question and a no to "Shall I cancel it?".
+"Not just tomorrow" and "no, delete it" ask whether to cancel it for all days. The app can skip only the next ring, and not a snoozed one. For another day
 it says "I can't skip just that day" and asks whether to cancel it for all days, or leaves it on when the day was in the reply.
 
 - **2 January 2027 (owner):** ask before it is cancelled, since a misheard sentence could make someone oversleep.

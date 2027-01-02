@@ -244,6 +244,18 @@ class ChatCancelDialogueTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `skip it skips tomorrow, and no delete it asks about all days`() = runTest(dispatcher) {
+        for ((replies, left) in mapOf(listOf("skip it") to 1, listOf("yes, skip it") to 1, listOf("no, delete it") to 1, listOf("no, delete it", "no") to 1, listOf("no, delete it", "yes") to 0)) {
+            fresh()
+            table.alarms.clear()
+            table.alarm("daily", 6, isDaily = true)
+            chat("I don't need my alarm tomorrow", *replies.toTypedArray())
+            assertEquals(left, table.ids().size, replies.toString())
+            assertEquals("skip it" in replies.first(), table.skipped.isNotEmpty(), replies.toString())
+        }
+    }
+
+    @Test
     fun `a dropped question first says that the alarm is still on`() = runTest(dispatcher) {
         for (reply in listOf("yes and set one for 7", "yes cancel the 7am alarm", "make it 7", "turn it off tomorrow")) {
             fresh()

@@ -105,6 +105,9 @@ class ClockQuestionDeviceTest {
             two to mapOf("the gym one" to "gym", "seven" to "gym", "the 7am one tomorrow" to "gym", "half past six" to "again", "the 7.00 one" to "gym", "just the first one" to "six", "keep the gym one" to "again", "both" to "all"),
             timers to mapOf("the five minute timer" to "five", "the 10 minute pasta timer" to "pasta", "not the 5 minute one" to "again", "add 5 minutes" to "new"),
         )
+        val asksToSkip = weekday.map { it.copy(isSkip = true) }
+        val skips = mapOf("Yes, skip it." to "skip work", "skip it" to "skip work", "skip that" to "skip work", "don\u2019t skip it" to "keeps", "not just tomorrow" to "again", "no, delete it" to "again")
+        assertEquals(skips, skips.keys.associateWith { read(asksToSkip, it) })
         for ((items, replies) in expected) assertEquals(replies, replies.keys.associateWith { read(items, it) })
     }
 

@@ -121,11 +121,19 @@ internal class ClockAnswers(
         val day = when {
             on != null -> if (saysDay) " " + oneOfTwoDays(on, now(at.zone)) else ""
             isNext || isSnoozed || alarm.repeatRule is AlarmRepeatRule.OneOff -> " " + dayName(at.toLocalDate(), now(at.zone))
-            else -> " " + mover.repeats(alarm.repeatRule)
+            else -> " " + mover.repeats(alarm.repeatRule) + skipped(alarm, at)
         }
         val time = if (on == null || on == at.toLocalDate()) at.toLocalTime() else LocalTime.of(alarm.hour, alarm.minute)
         val name = alarm.label?.takeIf { it.isNotBlank() && LockedActionGate.personalReadsAllowed() }?.let { " ($it)" }.orEmpty()
         return time(time) + day + name
+    }
+
+    /** ", skipping tomorrow" (#3421): the ring before the next one is still to come, and it was skipped. */
+    private fun skipped(alarm: ClockAlarm, next: ZonedDateTime): String {
+        val now = now(next.zone)
+        val days = generateSequence(now.toLocalDate()) { it.plusDays(1) }.takeWhile { it < next.toLocalDate() }
+            .filter { alarm.repeatRule.let { rule -> rule !is AlarmRepeatRule.SelectedWeekdays || rule.includes(it.dayOfWeek) } && it.atTime(alarm.hour, alarm.minute).atZone(next.zone) > now }.toList()
+        return if (days.isEmpty()) "" else ", skipping " + list(days.map { dayName(it, now).removePrefix("on ") })
     }
 
     /** When it rings next. After a snooze that is not the time it was set for. */

@@ -159,13 +159,15 @@ object CancelClockQuestion {
     fun step(pending: PendingSlotRequest, reply: String, now: LocalDateTime = LocalDateTime.now(), isCommand: (String) -> Boolean = { true }): CancelClockStep {
         val items = items(pending.existingParams[ITEMS])
         if (items.isEmpty() || reply.length > MAX_CHARS) return CancelClockStep.NotAnAnswer
-        val said = ClockChoice.plain(reply)
-        return (if (items.size == 1) one(pending, items.single(), reply, said, now) else which(pending, items, reply, said, now))
+        // "Skip it" says no to "Shall I cancel it?", and yes when skipping is what was asked.
+        val said = ClockChoice.plain(reply).let { if (items.any(Item::isSkip)) it.replace(SKIP_THAT, "cancel it").replace(SKIP_VERB, "cancel") else it }
+        if (items.singleOrNull()?.isSkip == true && !isLate(pending, now) && wantsMore(said, reply)) return askForAllDays(pending, items.single(), now)
+        return (if (items.size == 1) one(pending, items.single(), said, now) else which(pending, items, said, now))
             ?: if (!isLate(pending, now) && asksAgain(said, reply, items.size, isCommand)) reask(pending, items, now) else CancelClockStep.NotAnAnswer
     }
 
     /** "Just for tomorrow" is also the end of the question, so Jandal's own voice can say it. */
-    private val JUST_A_DAY = Regex("^(?:just|only)(?! (?:cancel|delete|remove|stop|turn|switch|skip)\\b)")
+    private val JUST_A_DAY = Regex("^(?:shall i )?(?:skip it )?(?:just|only)(?! (?:cancel|delete|remove|stop|turn|switch|skip)\\b)")
 
     private val ONLY = Regex("\\b(?:but )?(?:just|only)(?: for)?(?= )")
     private val NOT_BUT = Regex("^(?:(?:no|nah|nope) )+(?=(?:just|cancel|skip) )")
@@ -184,6 +186,17 @@ object CancelClockQuestion {
     }
 
     private val SKIP_VERB = Regex("\\bskip\\b")
+    private val SKIP_THAT = Regex("\\bskip that(?! one\\b)")
+    private val MORE = Regex("^(?:$SOUND )*(?:(?:(?:no|nah|nope) )?not (?:just|only) .+|(?:(?:no|nah|nope) )+(?:just )?$END_IT(?: $POLITE)*)$")
+
+    /** "Not just tomorrow" and "no, delete it" to the question about one day. "No, skip it" is not that. */
+    private fun wantsMore(said: String, reply: String): Boolean = MORE.matches(said) && !SKIP_VERB.containsMatchIn(reply.lowercase())
+
+    /** It can mean every day, so that is asked before anything goes. */
+    private fun askForAllDays(pending: PendingSlotRequest, item: Item, now: LocalDateTime): CancelClockStep {
+        val question = "Your ${clockTime(item)} alarm rings ${item.repeats}. Shall I cancel it for all days?"
+        return CancelClockStep.Reask(ask(pending.intentName, listOf(item.copy(isSkip = false)), question, quiet = question, now = now))
+    }
 
     private fun skipOrStay(pending: PendingSlotRequest, item: Item, words: String, now: LocalDateTime): CancelClockStep = when {
         ClockChoice.isNextRing(item, words, now) -> chosen(listOf(item.copy(isSkip = true)), pending, now)
@@ -216,9 +229,9 @@ object CancelClockQuestion {
         }
     }
 
-    private fun one(pending: PendingSlotRequest, item: Item, reply: String, said: String, now: LocalDateTime): CancelClockStep? {
+    private fun one(pending: PendingSlotRequest, item: Item, said: String, now: LocalDateTime): CancelClockStep? {
         fun isIt(words: String) = item in ClockChoice.fitting(words, listOf(item), now) && !FIRST.containsMatchIn(words)
-        val choice = ClockChoice.said(reply)
+        val choice = ClockChoice.said(said)
         oneDay(pending, item, said, now)?.let { return it }
         return when {
             isForAllDays(item, said) -> chosen(listOf(item.copy(isSkip = false)), pending, now)
@@ -230,9 +243,9 @@ object CancelClockQuestion {
         }
     }
 
-    private fun which(pending: PendingSlotRequest, items: List<Item>, reply: String, said: String, now: LocalDateTime): CancelClockStep? {
+    private fun which(pending: PendingSlotRequest, items: List<Item>, said: String, now: LocalDateTime): CancelClockStep? {
         if (isNo(said) || NONE_OF_THEM.matches(said)) return CancelClockStep.End(NOTHING)
-        val words = ClockChoice.said(reply).words
+        val words = ClockChoice.said(said).words
         if (ClockChoice.isAll(words, items.size)) return chosen(items, pending, now)
         val item = ClockChoice.fitting(words, items, now).singleOrNull() ?: return null
         return if (ClockChoice.isOneDay(item, words)) skipOrStay(pending, item, words, now) else chosen(listOf(item), pending, now)
