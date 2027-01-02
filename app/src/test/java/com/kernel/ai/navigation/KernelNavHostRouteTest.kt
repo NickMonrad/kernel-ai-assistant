@@ -35,6 +35,14 @@ class KernelNavHostRouteTest {
     }
 
     @Test
+    fun `buildExistingChatRoute marks a follow-up that goes on in the chat (#3389)`() {
+        assertEquals(
+            "chat/3f1c-a9?initialQuery=make%20it%20vegan&speakResponse=true&queryHoldSeq=4&carryOn=true",
+            buildExistingChatRoute("3f1c-a9", "make it vegan", speakResponse = true, queryHoldSeq = 4, carryOn = true),
+        )
+    }
+
+    @Test
     fun `buildNewMealPlanChatRoute starts fresh planner handoff`() {
         assertEquals(
             "chat?initialQuery=plan%20meals&minimalContext=true",

@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var clockRepository: com.kernel.ai.core.memory.clock.ClockRepository
     @Inject lateinit var chatPreferences: ChatPreferences
+    @Inject lateinit var lastExchangeStore: com.kernel.ai.core.memory.prefs.LastExchangeStore
 
     @Inject lateinit var favouriteShortcutRepository: com.kernel.ai.core.memory.shortcut.FavouriteShortcutRepository
     @Inject lateinit var recentShortcutTracker: com.kernel.ai.core.memory.shortcut.RecentShortcutTracker
@@ -206,6 +207,8 @@ class MainActivity : ComponentActivity() {
         delivery.chatQuery?.let { adbChatInput.value = adbChatInput.value.next(it) }
         val holdSeq = startVoiceHandoffIfNeeded(delivery)
         delivery.quickActionQuery?.let {
+            // #3389: this command closes the chat on the screen, in which spoken words go on.
+            lastExchangeStore.noteChatAtRequest(spoken = delivery.quickActionIsVoice)
             adbQuickActionInput.value = QuickActionRequest(it, delivery.quickActionIsVoice, ++quickActionSerial, holdSeq)
             adbQuickActionIsVoice.value = delivery.quickActionIsVoice
         }

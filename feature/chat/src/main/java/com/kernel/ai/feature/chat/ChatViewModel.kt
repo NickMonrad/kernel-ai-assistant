@@ -231,6 +231,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.stateIn
@@ -282,6 +283,10 @@ private val STOP_PHRASES = setOf("stop", "cancel", "done", "that's all", "thats 
 private const val HANDOFF_ACK_WAIT_MS = 6_000L
 /** #2682 round 7 (H1): the initial query this nav entry last submitted. A replay of the same text is skipped. */
 private const val STATE_INITIAL_QUERY_USED = "initialQueryUsed"
+/** #3389: nav argument: the initial query goes on in an existing chat, with its history. */
+private const val STATE_CARRY_ON = "carryOn"
+/** #3389: the chat's last message when it opened to go on. The same words after it are this query, already saved. */
+private const val STATE_CARRY_ON_AFTER = "carryOnAfter"
 
 /** The error a silent re-ask capture reports when the reopened mic heard only Jandal's own prompt (#2508). */
 private const val ECHO_CAPTURE_MESSAGE = "No speech heard. Try again."
@@ -402,6 +407,8 @@ class ChatViewModel @Inject constructor(
     private val heardCallForHelpGate: com.kernel.ai.core.voice.HeardCallForHelpGate = com.kernel.ai.core.voice.HeardCallForHelpGate(),
     private val thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
     private val clockRepository: com.kernel.ai.core.memory.clock.ClockRepository? = null,
+    /** #3389: notes each exchange, so that spoken words soon after it go on in its chat. Null only in tests. */
+    private val carryOnChat: CarryOnChat? = null,
 ) : ViewModel() {
     /** The repository's forget-mark version when this screen last copied the marks (#2939). */
     private var seenForgetMarkVersion: Long = conversationRepository.forgetMarkVersion()
@@ -510,6 +517,13 @@ class ChatViewModel @Inject constructor(
 
     /** Passed via nav arg; null means "start a new conversation". */
     private val navConversationId: String? = savedStateHandle["conversationId"]
+    /** #3389: this chat was opened for spoken words that go on in it. False when it may not be opened after all. */
+    private var carryOn: Boolean = savedStateHandle[STATE_CARRY_ON] ?: false
+    /** The turn number that [exchanges] gave the newest turn here. */
+    private var exchangeTurn = 0L
+    /** #3389: the last reply asked for a yes before an action, and what would run closed with its screen. Read by one turn. */
+    private var carriedYesNo = false
+    private val exchanges get() = carryOnChat?.exchanges
     /**
      * #2530 intro chat: the next reply is saved to the profile, never sent to Gemma. Written to the saved state when the
      * opening is appended, so it survives process death.
@@ -1044,7 +1058,8 @@ class ChatViewModel @Inject constructor(
      * native conversation rebuilds before it (#1920). Cleared once the turn installs the prompt.
      */
     private var deferPromptInstallToFirstTurn: Boolean =
-        navConversationId == null && !savedStateHandle.get<String>("initialQuery").isNullOrBlank()
+        (navConversationId == null || (carryOn && savedStateHandle.get<String>(STATE_INITIAL_QUERY_USED) == null)) &&
+            !savedStateHandle.get<String>("initialQuery").isNullOrBlank()
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     /** The chat's messages as shown, for tests of the forget marks (#2939). */
@@ -1463,6 +1478,25 @@ class ChatViewModel @Inject constructor(
     */
     private var chatCommandVoiceRetryCount = 0
     private var awaitingVoicePlaybackCompletion = false
+        set(value) {
+            val speechEnded = field && !value
+            field = value
+            if (speechEnded) noteExchangeEnd()
+        }
+
+    /** #3389: the newest turn here is over, or its speech is. The time for a follow-up starts now, unless the reply still speaks. */
+    private fun noteExchangeEnd() {
+        val openYesNo = pendingConfirmationIntent != null || pendingPlaceDidYouMean != null ||
+            forgetMemoryPending?.isAwaitingConfirmation() == true
+        conversationId?.let { exchanges?.turnEnded(it, exchangeTurn, openYesNo, stillSpeaking = awaitingVoicePlaybackCompletion) }
+    }
+
+    /**
+     * #3389: whether earlier messages of this chat may reach the model. On a locked phone with the setting off, only when all of
+     * the chat was said on a locked phone.
+     */
+    private fun historyAllowed(convId: String, personalAllowed: Boolean): Boolean =
+        personalAllowed || exchanges?.isAllLocked(convId) == true
 
     /** Full text of the reply once confirmed. A streamed reply's SpeakingStarted reports only its first sentence (#2265). */
     private var confirmedSpeechText: String? = null
@@ -1512,6 +1546,9 @@ class ChatViewModel @Inject constructor(
     /** #3264: false from the chat screen's ON_STOP until its next ON_RESUME. */
     private val chatOnScreen = MutableStateFlow(true)
 
+    /** True from the chat screen's first ON_RESUME: [chatOnScreen] starts as true before there is a screen. */
+    private var screenResumed = false
+
     /** #2673: the reply now speaking is a held locked action's question; its end opens the lock-screen answer mic. */
     private var answerMicAfterSpeech = false
 
@@ -1548,7 +1585,10 @@ class ChatViewModel @Inject constructor(
      */
     val isConversationReady: StateFlow<Boolean> = _conversationInitialized.asStateFlow()
 
-    val isArchived: StateFlow<Boolean> = conversationRepository.observeConversationById(navConversationId ?: "")
+    /** The chat of the route, or the new one that took its place (#3389). */
+    private val observedChatId = MutableStateFlow(navConversationId.orEmpty())
+
+    val isArchived: StateFlow<Boolean> = observedChatId.flatMapLatest { conversationRepository.observeConversationById(it) }
         .map { it?.archivedAt != null }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
@@ -2932,6 +2972,7 @@ class ChatViewModel @Inject constructor(
         val outside = outsideRunsStored.get() != runs
         val storedCall = toolCallJson ?: messageCallOf(convId)
         val started = StartedContacts.notStored()
+        exchanges?.replySaved(convId, LockedActionGate.personalReadsAllowed())
         val savedId = conversationRepository.addMessage(
             convId, "assistant", content, thinking,
             toolCallJson = StartedContacts.marked(if (outside) OutsideContent.marked(storedCall) else storedCall, started),
@@ -3261,11 +3302,38 @@ class ChatViewModel @Inject constructor(
         return gate
     }
 
+    /**
+     * #3389: false when the chat chosen for spoken words may not take them any more: it was deleted or archived, or the phone
+     * was locked since. Asked once, before the words are sent, so a screen that is restored later stays in its chat.
+     */
+    private suspend fun mayStayIn(chatId: String): Boolean {
+        if (!carryOn || savedStateHandle.get<String>(STATE_INITIAL_QUERY_USED) != null) return true
+        if (carryOnChat?.mayOpen(chatId) == true) return true
+        Log.i(TAG, "ChatViewModel: the chat to carry on in may not be opened; starting a new one")
+        carryOn = false
+        savedStateHandle[STATE_CARRY_ON] = false
+        return false
+    }
+
+    /** The user messages that can be [STATE_INITIAL_QUERY_USED]'s query, already saved: in a chat that goes on, only those after it opened. */
+    private fun userMessagesSinceOpened(): List<ChatMessage> {
+        val all = _messages.value
+        val before = if (carryOn) all.indexOfFirst { it.id == savedStateHandle.get<String>(STATE_CARRY_ON_AFTER) } + 1 else 0
+        return all.drop(before).filter { it.role == ChatMessage.Role.USER }
+    }
+
+    private fun noteShown() {
+        conversationId?.let { exchanges?.chatShown(it, shown = chatOnScreen.value && screenResumed) }
+    }
+
     private suspend fun initializeConversation() {
         try {
-            val isFreshConversation = navConversationId == null
-            val id = navConversationId ?: conversationRepository.createConversation()
+            val existingId = navConversationId?.takeIf { mayStayIn(it) }
+            val isFreshConversation = existingId == null
+            val id = existingId ?: conversationRepository.createConversation()
             conversationId = id
+            if (isFreshConversation && navConversationId != null) observedChatId.value = id
+            noteShown()
             clearPendingCalendarPermission()
             // Persist resolved ID so process-death recreation restores the right conversation
             // instead of creating a fresh one on every cold start.
@@ -3307,6 +3375,13 @@ class ChatViewModel @Inject constructor(
                 }
                 // History is in Room but not in LiteRT's KV cache — replay on next send.
                 requestHistoryReplay("restoredChat")
+            }
+            if (carryOn) {
+                // The prompt install waits for the first turn, so that turn must rebuild, also in a chat with no messages yet.
+                requestHistoryReplay("restoredChat")
+                if (savedStateHandle.get<String>(STATE_CARRY_ON_AFTER) == null) {
+                    savedStateHandle[STATE_CARRY_ON_AFTER] = persisted.lastOrNull()?.id.orEmpty()
+                }
             }
 
             // Determine whether smart-title generation should still fire on this restored session.
@@ -4695,9 +4770,7 @@ class ChatViewModel @Inject constructor(
             return
         }
         savedStateHandle[STATE_INITIAL_QUERY_USED] = normalized
-        val alreadyPresent = _messages.value.any {
-            it.role == ChatMessage.Role.USER && it.content.trim() == normalized
-        }
+        val alreadyPresent = userMessagesSinceOpened().any { it.content.trim() == normalized }
         // #2673 (M1): a spoken answer to a live hold runs even when the chat already has the same words (an earlier "yes").
         if (alreadyPresent && !LockedActionGate.isHeldIn(conversationId)) {
             forceMinimalContextForNextMessage = false
@@ -4714,7 +4787,14 @@ class ChatViewModel @Inject constructor(
         }
         // Signal sendMessage to reset the LiteRT conversation before processing,
         // preventing stale KV-cache state from contaminating the new independent command (#1190)
-        needsConversationReset = true
+        // #3389: words that go on in the chat are not independent: its history stays. What waited for a yes closed with its screen.
+        needsConversationReset = !carryOn
+        if (carryOn) {
+            carriedYesNo = conversationId?.let { exchanges?.hasOpenYesNo(it) } == true
+            forgetMemoryPending?.clear()
+            // An old chat that is still on the screen: new words are not the answer to its question for a detail.
+            conversationId?.let { if (exchanges?.isRecent(it) != true) slotFillerManager.dropPending(it) }
+        }
         replaceInputText(normalized)
         pendingQuickActionHoldSeq = quickActionHoldSeq
         val voiceHandoff = speakResponse && !stoppedByHome
@@ -6288,7 +6368,7 @@ class ChatViewModel @Inject constructor(
             // or the query matches known tool-trigger keywords, strip the Jandal personality
             // and RAG context to free ~1000 tokens for tool-call reasoning. Actions-tab
             // fallthroughs also force this path because the transcript may already be garbled.
-            val priorMessages = if (safeRunIntentTest || isPersonalMemoryRecall) {
+            val priorMessages = if (safeRunIntentTest || isPersonalMemoryRecall || !historyAllowed(convId, personalAllowed)) {
                 emptyList()
             } else {
                 priorHistory(_messages.value, userMsgId) // the conversation before this turn: its cards and placeholder are not history
@@ -6442,7 +6522,7 @@ class ChatViewModel @Inject constructor(
                 // commands' history — the injected tool calls bias the model toward the
                 // previously used tool (#1190).
                 val allMessages = when {
-                    wasConversationReset || isPersonalMemoryRecall || !personalAllowed -> {
+                    wasConversationReset || isPersonalMemoryRecall || !historyAllowed(convId, personalAllowed) -> {
                         if (isPersonalMemoryRecall) {
                             Log.d("KernelAI", "ADB_INTENT_TRACE commandId=$commandId personal_memory_history_skipped=true")
                         } else {
@@ -7882,7 +7962,10 @@ class ChatViewModel @Inject constructor(
                 finishLoadSkillAbortProbe(loadSkillResultAborted)
             }
         }.invokeOnCompletion { cause ->
-            if (activeTurnHandoffSeq == handoffSeq) spokenTurn = false
+            if (activeTurnHandoffSeq == handoffSeq) {
+                spokenTurn = false
+                noteExchangeEnd()
+            }
             if (turnInFlightUserMsgId.isNotEmpty()) {
                 val endedTurn = liveTurns.remove(turnInFlightUserMsgId)
                 // A stopped or failed turn made no choice about the user's message, so only a finished turn stores one (#2988).
@@ -7995,6 +8078,7 @@ class ChatViewModel @Inject constructor(
     fun onScreenStopped(screenOff: Boolean) {
         backgroundPaused = true
         chatOnScreen.value = false
+        noteShown()
         if (screenOff) {
             // Screen off: a reply still generating is spoken when it completes, and speech keeps playing.
             // Only the mic closes; pendingVoiceReply and awaitingVoicePlaybackCompletion stay set (#1927).
@@ -8017,6 +8101,8 @@ class ChatViewModel @Inject constructor(
     fun onScreenResumed() {
         backgroundPaused = false
         chatOnScreen.value = true
+        screenResumed = true
+        noteShown()
         stoppedByHome = false
     }
 
@@ -8444,6 +8530,7 @@ class ChatViewModel @Inject constructor(
         super.onCleared()
         Log.d(TAG, "ChatViewModel: onCleared speaking=${_isSpeakingResponse.value}")
         EpisodicSweepActivity.chatClosed(this)
+        conversationId?.let { exchanges?.chatShown(it, shown = false) }
         greetingMatchGate.unregister(this)
         heardCallForHelpGate.unregister(this)
         voicePresynthesis.discard()
@@ -8899,12 +8986,17 @@ class ChatViewModel @Inject constructor(
      */
     private suspend fun lockedHoldEndsTurn(convId: String, text: String, submitMode: SubmitMode, handoffSeq: Int): Boolean {
         lockHoldDelivered = null
+        // #3389: each turn is noted before anything of it is saved or read. It is done here because the turn body is at its size limit.
+        exchanges?.let { exchangeTurn = it.turnStarted(convId, isNewChat = _messages.value.isEmpty(), LockedActionGate.personalReadsAllowed()) }
         val question = LockedActionGate.adoptHandoff(convId, text)
         val held = question == null && LockedActionGate.isHeldIn(convId)
         val answer = LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
         // #2837: a yes or no after the hold was cancelled or lapsed (in any way) is answered here, never by the model.
         // Any other message ends that window, so a later yes reaches the model as an ordinary message.
-        val closed = question == null && !held && answer && LockedActionGate.closedHoldIdIn(convId) != 0
+        // #3389: the same for the question of an action that closed with its screen, before the words that go on in the chat.
+        val lapsedAnswer = if (carriedYesNo) bareYesNo(text) else null
+        carriedYesNo = false
+        val closed = question == null && !held && ((answer && LockedActionGate.closedHoldIdIn(convId) != 0) || lapsedAnswer != null)
         if (question == null && !held && !closed) {
             LockedActionGate.clearClosedHold(convId)
             return false
@@ -8934,7 +9026,7 @@ class ChatViewModel @Inject constructor(
             held -> answerHeldLockedAction(convId, text)
             else -> appendAssistantMessage(
                 convId,
-                if (LockedActionPolicy.isNo(text)) LockedActionReplies.CANCELLED else LockedActionReplies.LAPSED,
+                if (LockedActionPolicy.isNo(text) || lapsedAnswer == false) LockedActionReplies.CANCELLED else LockedActionReplies.LAPSED,
                 shouldIndex = false,
             )
         }
