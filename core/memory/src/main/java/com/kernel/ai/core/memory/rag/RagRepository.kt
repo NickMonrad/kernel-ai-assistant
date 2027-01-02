@@ -250,7 +250,7 @@ class RagRepository @Inject constructor(
                 coreTopK = LONG_TERM_MEMORY_TOP_K,
                 episodicTopK = 3,
                 kiwiTopK = kiwiTopK,
-            )
+            ).let { found -> if (keepFact == null) found else found.filter { it.source != "episodic" && keepFact(it) } }
             val coreResults = allMemoryResults
                 .filter { result ->
                     result.source == "core" || (personaMode != PersonaMode.BORING && result.source == "kiwi")

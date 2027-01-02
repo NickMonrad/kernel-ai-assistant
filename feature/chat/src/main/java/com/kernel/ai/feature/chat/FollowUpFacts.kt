@@ -9,8 +9,6 @@ import com.kernel.ai.core.memory.repository.MemorySearchResult
  */
 internal fun followUpFactFilter(question: String, lastExchange: List<String>, userName: String?): ((MemorySearchResult) -> Boolean)? {
     if (lastExchange.isEmpty() || !pointsBack(question)) return null
-    return { true }
-    @Suppress("UNREACHABLE_CODE")
     val chatWords = contentWords((lastExchange + question).joinToString("\n"), userName)
     return { fact -> fitsFollowUp(fact, chatWords, userName) }
 }
