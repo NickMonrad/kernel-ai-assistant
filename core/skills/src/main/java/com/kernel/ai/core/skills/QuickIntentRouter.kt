@@ -7398,7 +7398,7 @@ class QuickIntentRouter(
             if (StatementBesideClock.refusesInOneSentence(text)) return RouteResult.FallThrough(input = text, frame = FallThroughFrame.Negation)
             return dayOfOneSentence(text) ?: routeCommaRequests(text)
         }
-        besideStatement(text, parts)?.let { return it }
+        besideStatement(text, parts, input)?.let { return it }
         // More than three clauses, or more than three command heads (a bare comma is not a separator, so
         // "turn on the torch, set a timer, stop the music and open the camera" would otherwise lose two commands): the
         // model handles it.
@@ -7485,9 +7485,11 @@ class QuickIntentRouter(
             return if (onlyNewTimers) null else RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
         // "I have work tomorrow. Don't set an alarm for 6am.": as one request it would set the alarm.
-        if (!commandKept && parts.any { part -> RouterClauses.negatedRest(part)?.let(RouterClauses::hasHead) == true }) {
+        if (!commandKept && parts.any(StatementBesideClock::refuses)) {
             return RouteResult.FallThrough(input = text, frame = FallThroughFrame.Negation)
         }
+        // "Don't set an alarm for 6am, set one for 9am instead.": as one request it would set the one for 6.
+        if (!commandKept && parts.any(StatementBesideClock::asksInstead)) return RouteResult.FallThrough(input = text)
         // A clause with no head that falls through is a fragment, a sign-off or a statement ("thanks", "can't sleep"):
         // the whole request routes as one request, as on main.
         if (parts.indices.any { it !in answers && !RouterClauses.hasHead(parts[it]) && results[it] is RouteResult.FallThrough }) return null
@@ -7521,8 +7523,8 @@ class QuickIntentRouter(
      * the statement gives ([StatementBesideClock]). Null when the message is not that, so the older rules read it, and also when they ran it
      * already and no day is lost.
      */
-    private fun besideStatement(text: String, parts: List<String>): RouteResult? {
-        if (!StatementBesideClock.mayRead(text) || StatementBesideClock.asksOtherwise(text)) return null
+    private fun besideStatement(text: String, parts: List<String>, input: String): RouteResult? {
+        if (!StatementBesideClock.mayRead(text) || StatementBesideClock.asksOtherwise(input)) return null
         val results = parts.map { if (RouterClauses.hasNegation(it)) return null else routeSingle(it) }
         val requests = parts.indices.filter { intentOf(results[it])?.intentName in StatementBesideClock.INTENTS }
         val others = parts.indices - requests.toSet()

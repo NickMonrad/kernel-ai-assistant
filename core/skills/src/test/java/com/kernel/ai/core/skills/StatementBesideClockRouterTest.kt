@@ -64,6 +64,14 @@ class StatementBesideClockRouterTest {
             "i've got a flight tomorrow so set an alarm for 5am|set_alarm 5:00|set_alarm tomorrow 5:00|set_alarm 5:00",
             "I have work tomorrow, could you set an alarm for 6am|set_alarm 6:00|set_alarm tomorrow 6:00|set_alarm 6:00",
             "We're going to Taupō tomorrow. I'm so tired. Set an alarm for 6am.|set_alarm 6:00|set_alarm tomorrow 6:00|set_alarm 6:00",
+            "Can you set an alarm for 6am? I have work tomorrow.|set_alarm 6:00|set_alarm tomorrow 6:00|set_alarm 6:00",
+            "Can you set me an alarm for 10am? We're moving house tomorrow.|set_alarm tomorrow 10:00|set_alarm tomorrow 10:00|set_alarm 10:00",
+            "Could you wake me at 6? Big day tomorrow.|set_alarm 6:00|set_alarm tomorrow 6:00|set_alarm 6:00",
+            "My flight was moved to Sunday. Set an alarm for 4am.|model|model|model",
+            "My shift was changed to Saturday. Wake me at 5am.|model|model|model",
+            "We had to move the game to Saturday. Set an alarm for 6am.|model|model|model",
+            "I've been rostered on for Saturday. Set an alarm for 6am.|model|model|model",
+            "We were invited to lunch on Sunday. Set an alarm for 6am.|model|model|model",
             "I have work tomorrow. Set an alarm for 6am and 7am.|set_alarm 6:00 + set_alarm 7:00|set_alarm tomorrow 6:00 + set_alarm tomorrow 7:00|set_alarm 6:00 + set_alarm 7:00",
             "I have work tomorrow. Set an alarm for 6.|ask time_of_day set_alarm tomorrow|ask time_of_day set_alarm tomorrow|ask time_of_day set_alarm tomorrow",
             // The evening before or that evening: the model asks or names the day.
@@ -123,6 +131,8 @@ class StatementBesideClockRouterTest {
             "I have work tomorrow. There's an alarm for 6am.",
             "I have work tomorrow. I already have an alarm for 6am.",
             "I have work tomorrow. Aroha needs an alarm for 6am.",
+            "I have work tomorrow. Nobody set an alarm for 6am.",
+            "I have work tomorrow. Hemi turned off the alarm for 6am.",
             "I have work tomorrow. I want Mum to wake me up at 6am.",
             "The pasta is done. A 10 minute timer is running.",
             "My alarm for 6am didn't go off. We were late.",
@@ -139,6 +149,15 @@ class StatementBesideClockRouterTest {
         delimiter = '|',
         value = [
             "We're having pasta. Timer for 10 minutes.|set_timer 600",
+            "Can you set an alarm for 6am? We have to leave early.|set_alarm 6:00",
+            "Could you set a timer for 10 minutes? We're having pasta.|set_timer 600",
+            "Hey Jandal, can you set a timer for 10 minutes? We're having pasta.|set_timer 600",
+            "I need to be up early. I'll need an alarm for 5am.|set_alarm 5:00",
+            "I need to be up early. I'm going to need an alarm for 5am.|set_alarm 5:00",
+            "We're having pasta. Could you possibly set a timer for 10 minutes?|set_timer 600",
+            "We're having pasta. Do you mind setting a timer for 10 minutes?|set_timer 600",
+            "We're having pasta. I'd better set a timer for 10 minutes.|set_timer 600",
+            "I need to be up early. My alarm for 6am please.|set_alarm 6:00",
             "We're having pasta. 10 minute timer please.|set_timer 600",
             "We're having pasta. Can I get a timer for 10 minutes?|set_timer 600",
             "We're having pasta. Would you mind setting a timer for 10 minutes?|set_timer 600",
@@ -189,6 +208,19 @@ class StatementBesideClockRouterTest {
     fun `a command that is refused beside a statement does not run`(phrase: String) = clocks.forEach {
         assertEquals(QuickIntentRouter.FallThroughFrame.Negation, (route(phrase, it) as? RouteResult.FallThrough)?.frame, "$phrase at $it")
     }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "I'm off tomorrow. Don't wake me until 9am.|model",
+            "I'm off tomorrow, don't wake me until 9am|model",
+            "I'm off tomorrow. Don't set an alarm for 6am, set one for 9am instead.|model",
+            "the baby is asleep don't play music set a timer for 10 minutes|set_timer 600",
+            "I'm in a meeting so don't ring, turn on do not disturb|toggle_dnd_on",
+        ],
+    )
+    fun `what is asked for instead still runs`(phrase: String, expected: String) = clocks.forEach { check(phrase, expected, it) }
 
     @Test
     fun `words of harm and ordinary words`() {

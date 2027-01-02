@@ -35,10 +35,12 @@ internal object StatementBesideClock {
             "(?:i|we)(?: (?:just|really|also|only))* (?:need|want|could (?:use|do with)) (?:an?|another|one|some|two|three|\\d+|to|you to|$CLOCK_THING)\\b" +
             "|(?:i|we)(?:['\u2019]d| would)(?: (?:just|really|also))* (?:like|love) (?:an?|another|one|some|two|three|\\d+|to|you to)\\b" +
             "|(?:can|could|may) (?:i|we) (?:please |just )*(?:get|have|set|make|add|start|put|do)\\b" +
-            "|(?:can|could|will|would) you (?:please |just |also )*(?:get|give|set|make|add|start|put|do|wake|remind|time|create|chuck)\\b" +
-            "|would you mind \\p{L}+ing\\b" +
+            "|(?:can|could|will|would) you (?:please |just |also |possibly )*(?:get|give|set|make|add|start|put|do|wake|remind|time|create|chuck)\\b" +
+            "|(?:would|do) you mind \\p{L}+ing\\b" +
+            "|(?:i|we)(?:['\u2019]ll| will|['\u2019](?:m|re) going to) need (?:an?|another|to)\\b|(?:i|we)['\u2019]d better set\\b" +
+            "|(?:my|the) $CLOCK_THING for (?!.*$ALREADY).*\\bplease[.!]*$" +
             "|(?:get|give|wake|time|remind) (?:me|us)\\b" +
-            "|(?!(?:my|the|this|that|your|his|her|our|their|no|any|mum|dad|i|we|he|she|they|it|you|there)\\b)(?:(?!(?:is|was|are|were|has|have|had|will|did|does|said|says|wants|needs|used|went|got|not|never)\\b)[\\p{L}\\d:.'\u2019-]+ ){0,4}?$CLOCK_THING(?![\\p{L}'\u2019])(?!.*$ALREADY))",
+            "|(?!(?:my|the|this|that|your|his|her|our|their|no|any|mum|dad|i|we|he|she|they|it|you|there)\\b)(?:(?!(?:is|was|are|were|has|have|had|will|did|does|said|says|wants|needs|used|went|got|not|never|set|sets|turned|the|my)\\b)[\\p{L}\\d:.'\u2019-]+ ){0,4}?$CLOCK_THING(?![\\p{L}'\u2019])(?!.*$ALREADY))",
         RegexOption.IGNORE_CASE,
     )
 
@@ -49,9 +51,9 @@ internal object StatementBesideClock {
     fun isRequest(part: String): Boolean = part.trim().let { RouterClauses.hasHead(it) || REQUEST_RE.containsMatchIn(it) }
 
     private val SENTENCE_START = Regex("[?!]\\s+|\\.\\s+(?=\\p{Lu})|(?:[^m]|[^ap.\\s\\d]m)\\.\\s+")
-    private val ASKS_JANDAL = Regex("(?:^|[,;]\\s*|\\b(?:so|and|then|please|jandal|now|also)[ ,]+)(?:(?:can|could|will|would|may) (?:you|i|we))\\b", RegexOption.IGNORE_CASE)
+    private val ASKS_JANDAL = Regex("(?:^|[,;]\\s*|\\b(?:so|and|then|please|jandal|now|also)[ ,]+)(?:(?:can|could|will|would|may) (?:you|i|we)|do you mind)\\b", RegexOption.IGNORE_CASE)
 
-    /** True when [text] has a question that is no polite request: "Is there an alarm for 6am?", "An alarm for 6am?" */
+    /** True when [text], with its "can you", has a question that is no polite request: "Is there an alarm for 6am?", "An alarm for 6am?" */
     fun asksOtherwise(text: String): Boolean = text.indices.filter { text[it] == '?' }.any { end ->
         val before = text.substring(0, end)
         !ASKS_JANDAL.containsMatchIn(before.substring(SENTENCE_START.findAll(before).lastOrNull()?.range?.last?.plus(1) ?: 0))
@@ -60,18 +62,25 @@ internal object StatementBesideClock {
     private val TOMORROW_WORD = Regex("\\b(?:tomorrow|tomorow|tommorow|tmrw|tomoz)\\b", RegexOption.IGNORE_CASE)
     private val PAST = Regex("\\b(?:was|were|wasn['\u2019]?t|weren['\u2019]?t|had|since|yesterday|ago|last (?:night|week|weekend|month|year|time|\\p{L}+day))\\b", RegexOption.IGNORE_CASE)
 
-    /** "We booked a table for Saturday" is about a day to come. */
-    private val PAST_VERB = Regex("\\b(?!(?:booked|invited|planned|scheduled|moved|need|tired|excited|supposed|expected)\\b)\\p{L}{2,}ed\\b", RegexOption.IGNORE_CASE)
+    private val PAST_VERB = Regex("\\b(?!(?:need|tired|excited)\\b)\\p{L}{2,}ed\\b", RegexOption.IGNORE_CASE)
 
-    /** "I was late on Monday" names a day that is over, so the request does not get it. "It was moved to tomorrow" does not. */
-    fun isOver(statement: String): Boolean = PAST.containsMatchIn(statement) && !TOMORROW_WORD.containsMatchIn(statement)
+    /** "It was moved to Sunday", "we booked a table on Saturday": the day is still to come. */
+    private val AHEAD = Regex(
+        "\\b(?:to|for|until|till?) (?:(?:this|next|the) )?(?:mon|tues|wednes|thurs|fri|satur|sun)day\\b|\\b(?:booked|invited|planned|scheduled|rostered|moved|changed|postponed|supposed|expected)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun namesDayAhead(statement: String): Boolean = TOMORROW_WORD.containsMatchIn(statement) || AHEAD.containsMatchIn(statement)
+
+    /** "I was late on Monday" names a day that is over, so the request does not get it. */
+    fun isOver(statement: String): Boolean = PAST.containsMatchIn(statement) && !namesDayAhead(statement)
 
     /**
      * True when the older rules ran the request and their day stays: "It's bin day tomorrow. Remind me at 8pm to put the bins out." is for
      * tonight, and a statement about the past gives no day.
      */
     fun keepsOlderDay(statement: String, intent: MatchedIntent, said: RequestedDay, clock: Clock): Boolean {
-        if (isOver(statement) || (PAST_VERB.containsMatchIn(statement) && !TOMORROW_WORD.containsMatchIn(statement))) return true
+        if (isOver(statement) || (PAST_VERB.containsMatchIn(statement) && !namesDayAhead(statement))) return true
         val time = intent.params["time"]?.let(::resolveTime) ?: return false
         return time.hour >= 12 && said == RequestedDay.One(LocalDateTime.now(clock).toLocalDate().plusDays(1))
     }
@@ -148,8 +157,25 @@ internal object StatementBesideClock {
 
     private val NEGATION_IN_SENTENCE = Regex("(?:,\\s*|\\s+)(?:(?:so|and|but|please)[ ,]+)*(?=(?:don['\u2019]?t|do not|never) )", RegexOption.IGNORE_CASE)
 
-    /** True for "I have work tomorrow so don't set an alarm for 6am". */
+    /** "Don't wake me until 9am" and "don't set it for 6 but 7" ask for something. */
+    private val ASKS_INSTEAD = Regex("\\b(?:until|till?|before|but|instead)\\b", RegexOption.IGNORE_CASE)
+
+    fun asksInstead(part: String): Boolean = RouterClauses.negatedRest(part)?.let { RouterClauses.hasHead(it) && ASKS_INSTEAD.containsMatchIn(it) } == true
+
+    /** True when [part] refuses a command and asks for nothing: "Don't set an alarm for 6am". */
+    fun refuses(part: String): Boolean = RouterClauses.negatedRest(part)?.let { RouterClauses.hasHead(it) && !ASKS_INSTEAD.containsMatchIn(it) } == true
+
+    /** True for "I have work tomorrow so don't set an alarm for 6am". Not when another command follows: "… don't play music set a timer". */
     fun refusesInOneSentence(text: String): Boolean = text.takeIf { it.length <= RouterClauses.PASTE_CHARS }?.let(NEGATION_IN_SENTENCE::find)?.let {
-        RouterClauses.negatedRest(text.substring(it.range.last + 1))?.let(RouterClauses::hasHead) == true && RouterClauses.isPlainStatement(text.substring(0, it.range.first))
+        val refusal = text.substring(it.range.last + 1)
+        refuses(refusal) && !commandFollows(RouterClauses.negatedRest(refusal).orEmpty()) && RouterClauses.isPlainStatement(text.substring(0, it.range.first))
     } == true
+
+    /** A command after the first one in [words]. "The text" and "to call Mum" are none. */
+    private fun commandFollows(words: String): Boolean {
+        val said = words.split(' ')
+        return (1 until said.size).any { at -> said[at - 1].lowercase() !in BEFORE_NOUN && RouterClauses.hasHead(said.drop(at).joinToString(" ")) }
+    }
+
+    private val BEFORE_NOUN = setOf("to", "the", "a", "an", "my", "that", "any")
 }
