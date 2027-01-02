@@ -35,6 +35,17 @@ internal object AskedForClock {
         return clause.length <= RouterClauses.PASTE_CHARS && about(clause)?.let { things.containsMatchIn(it.thing) } == true
     }
 
+    /**
+     * The frame for a whole [message] that the router gives the model because it names no time: "my alarm didn't go off". Without one the model
+     * set an alarm for it. Null unless the message is nothing but the question, the refusal or the report: "… call mum" still calls.
+     */
+    fun frameWithoutTime(message: String): FallThroughFrame? {
+        if (message.length > RouterClauses.PASTE_CHARS || MAY_WANT_IT_OFF.containsMatchIn(message)) return null
+        val about = about(message) ?: return null
+        val isAlone = BEFORE_IT.matches(about.lead.replace(OPENERS, "")) && AFTER_IT.matches(about.rest.replace(TAG, "").let { if (about.kind == Kind.QUESTION) it.replace(WAKE_ME, "") else it })
+        return if (isAlone) frameOf(message) else null
+    }
+
     private fun regex(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
 
     /** "I don't need an alarm I need a timer for 10 minutes" is about the alarm, and the timer is asked for. */
@@ -104,7 +115,7 @@ internal object AskedForClock {
 
     private const val STATE = "(?:on|off|set|early|late|loud|quiet|annoying|running|going|broken|wrong|done|finished|working|over|gone|enough|silent)"
     private val HAPPENED = regex(
-        "$THING$WHEN$ADVERB (?:went|goes off|rang|rings|woke|wakes|beeped|buzzed|sounded|failed|stopped|finished|ended|expired|(?:didn|doesn|won|hasn|hadn|couldn|wouldn)['\u2019]?t(?! (?:i|you|we)\\b)|did not|keeps|kept" +
+        "$THING$WHEN$ADVERB (?:went|goes off|rang|rings|woke|wakes|beeped|buzzed|sounded|failed|stopped|finished|ended|expired|(?:didn|doesn|won|hasn|hadn|couldn|wouldn)['\u2019]?t(?! (?:i|you|we)\\b)(?: wake (?:me|us)(?: up)?)?|did not|keeps|kept" +
             "|(?:is|was|isn['\u2019]?t|wasn['\u2019]?t|are|were|['\u2019]s)(?: (?:already|still|too|so|really|not|always|just|way|very))* $STATE(?! you\\b)|has (?:already |just )?(?:gone|finished|ended|stopped|been))\\b",
     )
 
@@ -140,7 +151,8 @@ internal object AskedForClock {
 
     private val THING_RE = regex("\\b$THING")
 
-    private class About(val kind: Kind, val thing: String, val rest: String)
+    /** [lead] is what stands before the words about [thing], and [rest] what follows them. */
+    private class About(val kind: Kind, val thing: String, val lead: String, val rest: String)
 
     /** Where a sentence or a part of it starts. */
     private val STARTS = regex("^|[,.!;?]+ ?| (?:and|so|but|because|cause|cos) ")
@@ -179,13 +191,22 @@ internal object AskedForClock {
                 val match = shape.find(part) ?: continue
                 // Only the first one is looked at: in "alarm for 6am, my alarm didn't go off today" it is asked for.
                 val end = said.length - part.length + match.range.last + 1
-                if (THING_RE.findAll(said.substring(0, end)).count() <= 1) return About(kind, first.value, said.substring(maxOf(end, first.range.last + 1)))
+                if (THING_RE.findAll(said.substring(0, end)).count() <= 1) return About(kind, first.value, said.substring(0, start), said.substring(maxOf(end, first.range.last + 1)))
             }
         }
         val happened = HAPPENED.find(said)?.takeIf { !isPolite && it.range.first == first.range.first } ?: return null
         val before = said.substring(starts.last(), first.range.first).replace(OPENERS, "")
-        return if (ASKS_BEFORE.containsMatchIn(before)) null else About(Kind.REPORT, first.value, said.substring(happened.range.last + 1))
+        return if (ASKS_BEFORE.containsMatchIn(before)) null else About(Kind.REPORT, first.value, said.substring(0, first.range.first), said.substring(happened.range.last + 1))
     }
+
+    /** One that still rings may have to stop, "no more alarms" can mean those that are set, and "I forgot my alarm" can be a wish for one. */
+    private val MAY_WANT_IT_OFF = regex("\\b(?:keeps?|kept|still|forgot|no more|won['\u2019]?t (?:stop|turn off|shut up))\\b")
+    private val BEFORE_IT = regex("(?:(?:oh|no|ugh|argh|damn|hey|hi|jandal|so|and|but)[, ]+)*(?:(?:the|my|our|your|his|her|their|that|this|(?:my )?[\\p{L}]+['\u2019]?s) (?:(?:$TIME_WORD|$KIND)[ -]){0,5})?")
+    private val WAKE_ME = regex("^ (?:not )?wake (?:me|us)\\b")
+    private val AFTER_IT = regex(
+        "(?:,? (?:$TIME_WORD|me|us|him|her|them|up|off|again|too|either|anymore|any more|at|on|in|for|yet|once|twice|properly|loud|loudly|quiet|silent|annoying|broken|enough|early|late|so|much|all|now|then|lately|recently" +
+            "|yesterday|last|week|weekend|every|day|time|work|school|phone|my|the|(?:not )?go off|to wake(?: me)? up|to get up|going off|sound|noise|at the moment|right))*",
+    )
 
     private val SHAPES = listOf(Kind.UNSURE to UNSURE, Kind.REFUSAL to REFUSALS, Kind.QUESTION to QUESTIONS, Kind.REPORT to REPORTS)
     private val SPACES = Regex("\\s+")

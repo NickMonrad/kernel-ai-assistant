@@ -807,7 +807,7 @@ For each skill, these are phrases a real person would plausibly say to a voice/c
 | 8 | "do I have an alarm for the weekend" | yes/no question, Saturday and Sunday |
 | 9 | "check I have an alarm for 6am" | imperative, answered as a yes/no question |
 
-**Boundary:** "alarm for 6am", "can I get an alarm for 6am" and "shall I set an alarm for 6am" → `set_alarm`. "I don't need an alarm for 6am" and "my alarm for 6am didn't go off" → the model, and no alarm is set (#3416). "Do I have a smoke alarm" → the model.
+**Boundary:** "alarm for 6am", "can I get an alarm for 6am" and "shall I set an alarm for 6am" → `set_alarm`. "I don't need an alarm for 6am" and "my alarm for 6am didn't go off" → the model, and no alarm is set (#3416). The same without a time: "I didn't hear my alarm this morning". "My alarm didn't go off, set one for 7" → the model, which may set it. "Do I have a smoke alarm" → the model.
 
 ---
 

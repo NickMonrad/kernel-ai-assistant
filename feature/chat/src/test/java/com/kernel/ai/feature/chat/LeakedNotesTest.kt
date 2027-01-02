@@ -13,6 +13,7 @@ class LeakedNotesTest {
         "[System: saveMemory — User likes bread that is a bit burnt.]", "[System: toggle_flashlight_on — Flashlight turned on.]", "[System: set_alarm failed — No time given.]",
         "**System:** saveMemory — User likes [burnt] bread.", "**[System: save_memory — User paints.]**", "(System: saveMemory — User paints.)", "\"System: saveMemory — User paints.\"", "System: saveMemory — User paints.", "System saveMemory — User paints.", "[System: I need to load the skill first.]", "[System: I'll call set_alarm now.]", "[System — set_alarm(\"7:00\")]",
         "[System: Your previous response was blocked. It contained tool-call syntax.]", "[System: This looks like a normal conversational or reasoning reply.]",
+        "[System: Alarms have been set.]", "[System: Your alarm for 7:00 am has been set.]", "[System: Alarm set for 7:00 am.]", "**[System: Timer cancelled.]**",
         "[System:]", "[System: ]",
     )
     private val calls = listOf("""run_intent(run_intent: 'set_alarm', parameters: '{"time": "14:30"}')""", """Run intent(run_intent, {intent_name: "create_calendar_event", parameters: "{}"})""", "saveMemory(content=\"User paints (a lot)\")")
@@ -35,7 +36,7 @@ class LeakedNotesTest {
     fun `code, configs, links, names and prompts that are no note stay whole`() {
         for (reply in listOf(
             "`[System: saveMemory — x]` is a note.", "```\n[System: set_alarm — x]\nrunIntent(a = 1)\n```", "[System.String]::Join(',', \$a)", "[System::Attribute]", "[system]\nport: 80", "[System: Docs](https://example.org)",
-            "(system: the parts of a whole)", "[System: You are a helpful pirate. Answer in rhyme.]", "System: Linux 6.1", "The solar system — eight planets.", "The System: a history", "Our immune system saves you (often).", "Athletes run intent (and focused).",
+            "(system: the parts of a whole)", "[System: You are a helpful pirate. Answer in rhyme.]", "[System: You have been set a riddle.]", "[System: Files added](https://example.org)", "System: Linux 6.1", "The solar system — eight planets.", "The System: a history", "Our immune system saves you (often).", "Athletes run intent (and focused).",
             "Call save_memory(content) in your code.", "The Kiwirail system: Auckland — Hamilton.",
         )) {
             assertSame(reply, withoutLeakedNotes(reply), reply)
@@ -45,7 +46,7 @@ class LeakedNotesTest {
 
     @Test
     fun `a streamed text never shows a part of a leak and ends as the finished one`() {
-        for (leak in notes.dropLast(5).filterNot { it.startsWith("**S") } + listOf("[System:]") + calls) for (reply in listOf("Sure. $leak $good", "$good $leak")) {
+        for (leak in notes.dropLast(9).filterNot { it.startsWith("**S") } + listOf("[System:]", "[System: Alarms have been set.]", "[System: Your alarm for 7:00 am has been set.]") + calls) for (reply in listOf("Sure. $leak $good", "$good $leak")) {
             for (length in 1..reply.length) {
                 val shown = withoutStreamedLeaks(reply.take(length))
                 assertTrue("yst" !in shown && '[' !in shown && '(' !in shown && "aveM" !in shown, shown)
