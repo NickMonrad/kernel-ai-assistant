@@ -903,3 +903,206 @@ weather_remark	the weather has been great lately	model	model
 weather_remark	it was raining when I left home	model	model
 weather_remark	my flight was late because of the fog	model	model
 weather_remark	the cat hates the rain	model	model
+weather_request	it's been raining all week, any chance of sun on Saturday	model	model
+weather_request	it's been raining all week any chance of sun on Saturday	model	model
+weather_request	it's raining here and I'm off to Napier this afternoon, will I need a coat	model	model
+weather_request	it's raining here and I'm off to Napier this afternoon will I need a coat	model	model
+weather_request	it's so windy today is Saturday any better	model	model
+weather_request	it's so windy today, is Saturday better	model	model
+weather_request	I heard it's snowing in Queenstown, is that true	model	model
+weather_request	I heard it's snowing in Queenstown is that right	model	model
+weather_request	it's raining, any idea when it stops	model	model
+weather_request	it's raining any idea when it stops	model	model
+weather_request	the weather was wrong I said Napier	model	model
+weather_request	the weather was wrong, I meant Napier	model	model
+weather_request	the weather is wrong get it again	model	model
+weather_request	the weather is wrong	model	model
+weather_request	it's raining so I want the best day for a barbecue	model	model
+weather_request	it's raining, I want the best day for a barbecue	model	model
+weather_request	it was windy yesterday is today the same	model	model
+weather_request	it was wet yesterday is a coat needed	model	model
+weather_request	it's freezing here, Saturday in Queenstown	model	model
+weather_request	it's freezing here and the weekend in Queenstown	model	model
+weather_request	it was windy yesterday, this weekend in Nelson	model	model
+weather_request	it's raining, we're going to Taupo on Friday	model	model
+weather_request	it's pouring here, heading to Napier	model	model
+weather_request	it rained all day, same on Sunday	model	model
+weather_request	it's cold, the best day for a walk	model	model
+weather_request	it's raining, and Nelson	model	model
+weather_request	it's raining in Nelson, and Napier	model	model
+weather_request	it rained all night, do the washing or not	model	model
+weather_request	it's so hot, when's the cool change	get_date_diff	get_date_diff
+weather_request	it was sunny in Nelson, Auckland though	model	model
+weather_request	it's windy in Wellington, compare Auckland	model	model
+weather_request	we had rain all week, I need a dry day	model	model
+weather_request	it's been raining for days will we get sun	model	model
+weather_request	it's foggy, are flights likely to go	model	model
+weather_request	it's snowing, can the kids play outside on Saturday	play_media	play_media
+weather_request	the weather was good last time, try Nelson	model	model
+weather_request	it's stormy, should be fine by Sunday	model	model
+weather_request	it was windy this morning, this afternoon	model	model
+weather_remark	It was windy. We went home early and had soup.	model	model
+weather_remark	the weather was awful and we stayed inside	model	model
+weather_remark	it rained at the wedding but everyone had fun	model	model
+weather_remark	it was cold on Saturday	model	model
+weather_remark	it was raining on Friday when I got home	model	model
+weather_remark	we had a storm last night and lost power	model	model
+play_request	can we play Touch	play_media	play_media
+play_request	can we play touch	play_media	play_media
+play_request	I want to play Touch	play_media	play_media
+play_request	can we play Touch in the Night by Silent Circle	play_media	play_media
+play_request	I want to play Touch by Daft Punk	play_media	play_media
+play_request	my dad wants to play Games Without Frontiers by Peter Gabriel	play_media	play_media
+play_request	my dad wants to play Games Without Frontiers	play_media	play_media
+play_request	can my dad play Games Without Frontiers	play_media	play_media
+play_request	my wife wants to play Piano in the Dark	play_media	play_media
+play_request	my wife wants to play Piano in the Dark by Brenda Russell	play_media	play_media
+play_request	my kids want to play Piano in the Dark	play_media	play_media
+play_request	my wife would play Piano in the Dark	play_media	play_media
+play_request	can my wife play Piano in the Dark	play_media	play_media
+play_request	can we play Football by Youngboy	play_media	play_media
+play_request	I want to play Golf by Trippie Redd	play_media	play_media
+play_request	I want to play Sport by Bonzo Dog Band	play_media	play_media
+play_request	my daughter loves to play Poker Face by Lady Gaga	play_media	play_media
+play_request	my son wants to play Tag by The Kids	play_media	play_media
+play_request	my daughter wants to play Hide and Seek by Imogen Heap	play_media	play_media
+play_request	jazz while we play cards	play_media	play_media
+play_request	some jazz while we play cards	play_media	play_media
+play_request	music while we play cards	play_media	play_media
+play_request	a song while I play golf	play_media	play_media
+play_request	blues while we play pool	play_media	play_media
+play_request	quiet songs while the kids play cards	play_media	play_media
+play_request	we play cards tonight, jazz would be nice	play_media	play_media
+play_request	I play netball, got a good song for warming up	play_media	play_media
+play_chat	my sister plays touch on Mondays	model	model
+play_chat	I want to play touch on Wednesday	play_media	model
+play_chat	my daughter wants to play hide and seek	play_media	model
+play_chat	my son wants to play the piano in the school band	play_media	model
+play_chat	can my son play the piano with a sore finger	play_media	model
+play_chat	by the way I play the guitar	play_media	model
+play_chat	can we play squash	play_media	model
+play_chat	can we play league	play_media	model
+play_chat	can we play sport	play_media	model
+play_chat	can I play tennis	play_media	model
+play_chat	can I play tennis tomorrow	play_media	model
+weather_request	it's raining again, Saturday better or worse	model	model
+weather_request	it's raining in Nelson is Blenheim dry	model	model
+weather_request	it was windy last night is Wellington ok today	model	model
+weather_request	it's windy, umbrella or raincoat	model	model
+weather_request	it's raining here and in Napier	model	model
+weather_request	it's hot today and Saturday	model	model
+weather_request	it's cold today and the rest of the week	model	model
+weather_request	it rained yesterday and the rest of the week	model	model
+weather_request	it's snowing do the schools close	model	model
+weather_request	the rain was heavy last night is the river high	model	model
+weather_request	it's windy today I'm sailing on Sunday	model	model
+weather_request	we had rain all week I'm painting the house on Saturday	model	model
+weather_request	it's raining I'm after a dry day	model	model
+weather_request	it's raining I'd like a dry day	model	model
+weather_request	it's raining when does it end	model	model
+weather_request	it's raining where is it dry	model	model
+weather_request	it's raining is there a dry spell coming	model	model
+weather_request	it was raining in Nelson not Napier	model	model
+weather_request	it's been windy all day give me an update	model	model
+weather_request	the weather was for Nelson not Napier	model	model
+weather_request	the weather was for the wrong place	model	model
+weather_request	it's raining outside but the app said sunny	model	model
+weather_request	the forecast was wrong	model	model
+weather_request	it was sunny yesterday and today	model	model
+weather_request	the wind was strong this morning has it dropped	model	model
+weather_request	it's freezing will the pipes freeze	model	model
+weather_request	it's raining, Nelson	model	model
+weather_request	it's raining Nelson forecast	model	model
+weather_request	it's raining more coming	model	model
+weather_request	it's raining until when	model	model
+weather_request	it's raining for how long	model	model
+weather_request	it's raining good day for a run tomorrow	model	model
+weather_remark	it was a sunny day and we had a barbecue	model	model
+weather_remark	it was hot so we went for a swim	model	model
+weather_remark	it's been cold lately	model	model
+weather_remark	it was pouring so I got soaked	model	model
+weather_remark	the weather was awful, we had a great time though	model	model
+weather_remark	it's a beautiful sunny day	model	model
+play_request	can my son play Chess on my speaker	play_media	play_media
+play_request	my dad wants to play Solitaire by The Carpenters	play_media	play_media
+play_request	my wife wants to play Cards on the Table	play_media	play_media
+play_request	my wife likes to play Bass in the morning	play_media	play_media
+play_request	can the kids play Games in the Sun	play_media	play_media
+play_request	my son will play Piano in the Dark	play_media	play_media
+play_request	can we play Touch Me	play_media	play_media
+play_request	can we play touch on the speaker	play_media	play_media
+play_request	my dad used to play Piano Man by Billy Joel	play_media	play_media
+play_request	he wants to play Harp of Gold	play_media	play_media
+play_request	she wants to play Pool Party	play_media	play_media
+play_request	while the kids play tag some music	play_media	play_media
+play_request	I play golf so a good song	play_media	play_media
+play_chat	my daughter wants to play the violin in the orchestra	play_media	model
+play_chat	my kids play the piano in the evenings	play_media	model
+play_chat	I play guitar in a band	play_media	model
+play_chat	we play cards on Fridays	play_media	model
+weather_request	it's raining cats and dogs is it the same in Nelson	model	model
+weather_request	it's pouring, maybe the ferry is cancelled	model	model
+weather_request	it's raining here, Christchurch	model	model
+weather_request	it's windy and I'm flying out this evening	model	model
+weather_request	it was sunny yesterday and I'm off to the beach this weekend	model	model
+weather_request	it rained last night and the forecast said dry	model	model
+weather_request	it was hot last summer and this summer	model	model
+weather_request	it's raining, check Nelson	model	model
+weather_request	it's cold, is a jacket enough	model	model
+weather_request	it was supposed to rain today	model	model
+weather_request	it was meant to be sunny today	model	model
+weather_request	the weather said sunny but it's raining	model	model
+weather_request	you said it was sunny but it's raining	model	model
+weather_request	the weather was old, refresh it	model	model
+weather_request	that weather was for yesterday	model	model
+weather_request	the weather was for Saturday I said Sunday	model	model
+weather_request	the weather was in fahrenheit	model	model
+weather_request	it's raining at the moment, ends soon	model	model
+weather_request	it's raining and the cricket starts at two	model	model
+weather_request	it was raining this morning, the rest of the day	model	model
+weather_request	it's been raining all week and the wedding is on Saturday	model	model
+weather_request	it's raining and Mum is driving to Taupo	model	model
+weather_request	it was raining when I left Nelson, Picton now	model	model
+weather_request	it's snowing in Queenstown, and the road to Wanaka	model	model
+weather_request	it was windy on Friday and Saturday	model	model
+weather_request	it's raining today and it's Jack's birthday party on Sunday	model	model
+weather_request	it's raining the weekend	model	model
+weather_request	it's hot in Nelson in the morning	model	model
+weather_request	we had rain and the lawn needs mowing	model	model
+weather_request	it was cold last night, minimum temperature	model	model
+weather_request	it's cold, temperature in Nelson	get_weather	get_weather
+weather_request	it's raining in Auckland weather in Nelson	get_weather	get_weather
+weather_remark	it's raining again	model	model
+weather_remark	the sunset was beautiful after the rain	get_weather	model
+weather_remark	the storm took out our fence	model	model
+weather_remark	it was so hot yesterday	model	model
+weather_remark	it's freezing in here	model	model
+play_request	can my daughter play Hide and Seek by Imogen Heap	play_media	play_media
+play_request	can we play Bridge Over Troubled Water	play_media	play_media
+play_request	can we play Pool Party	play_media	play_media
+play_request	can we play Golf Girl	play_media	play_media
+play_request	I want to play Chess by the musical cast	play_media	play_media
+play_request	my wife wants to play Drum Workout	play_media	play_media
+play_request	my wife wants to play Violin Concerto in D	play_media	play_media
+play_request	my son wants to play Cricket by 10cc	play_media	play_media
+play_request	my kids want to play Rugby World Cup anthem	play_media	play_media
+play_request	my dad wants to play Guitar Man	play_media	play_media
+play_chat	my dad wants to play Guitar	play_media	model
+play_request	can he play Chess the musical	play_media	play_media
+play_request	my wife wants to play Piano for sleep	play_media	play_media
+play_request	my wife wants to play Guitar from the eighties	play_media	play_media
+play_request	they want to play Snap by Rosa Linn	play_media	play_media
+play_request	she wants to play Cards Against Humanity podcast	play_podcast	play_podcast
+play_request	he wants to play Flute in the kitchen	play_media	play_media
+play_request	can we play league of legends soundtrack	play_media	play_media
+play_request	can we play Touch tonight	play_media	play_media
+play_request	my brother wants to play Touch on the speaker	play_media	play_media
+play_request	can we play touch on the kitchen speaker	play_media	play_media
+play_request	can we play Touch on repeat	play_media	play_media
+play_request	can we play Touch on Spotify	play_spotify	play_spotify
+weather_request	the weather in Nelson was for yesterday	get_weather	get_weather
+weather_request	it's raining in the morning	model	model
+weather_request	it's raining so Napier	model	model
+weather_remark	the weather in Nelson was lovely	get_weather	model
+weather_remark	it's been raining in the mornings	model	model
+play_request	can we play touch on the TV	play_media	play_media

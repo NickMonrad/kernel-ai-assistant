@@ -19,12 +19,14 @@ class PlayAndWeatherDeviceTest {
     )
     private val remarks = listOf(
         "The hills were green after the rain", "It was windy at the beach yesterday", "we had great weather in Nelson", "it was 30\u00b0 yesterday", "it\u2019s so windy today",
-        "the weather in \u014ctaki was freezing last week", "lovely weather today", "my knee hurts when it rains",
+        "the weather in \u014ctaki was freezing last week", "lovely weather today", "my knee hurts when it rains", "It was windy. We went home early and had soup.",
+        "the storm knocked out our power",
     )
     private val requests = mapOf(
         "dinner's ready play something chill" to "play_media", "I want to play some jazz" to "play_media", "can we play Crowded House" to "play_media",
         "I play this every morning, play Dave Dobbyn" to "play_media", "play the piano playlist" to "play_media_playlist", "play guitar music" to "play_media",
         "play a game of trivia" to "play_media", "I miss my kids play the piano" to "play_media", "can you play piano for me" to "play_media",
+        "can we play Touch" to "play_media", "my wife wants to play Piano in the Dark" to "play_media", "my dad wants to play Games Without Frontiers by Peter Gabriel" to "play_media",
         "what's the weather" to "get_weather", "it rained yesterday weather for Sunday" to "get_weather", "weather in Nelson" to "get_weather",
     )
 
@@ -42,6 +44,14 @@ class PlayAndWeatherDeviceTest {
         for (text in chat) assertTrue(text, PlayAsChat.isChat(text))
         for (text in remarks) assertTrue(text, WeatherRemark.isRemark(text))
         for (text in chat + remarks) assertTrue(text, router.route(text) is QuickIntentRouter.RouteResult.FallThrough)
+    }
+
+    @Test
+    fun aRemarkWithMoreInItIsNoRemark() {
+        for (text in listOf(
+            "it's been raining all week any chance of sun on Saturday", "it's so windy today is Saturday any better", "it's raining in Nelson is Blenheim dry", "it's freezing here, Saturday in Queenstown",
+            "the weather was wrong I said Napier", "it's raining, and Nelson", "it\u2019s raining, we\u2019re going to Taup\u014d on Friday",
+        )) assertFalse(text, WeatherRemark.isRemark(text))
     }
 
     @Test

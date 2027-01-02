@@ -20,16 +20,16 @@ object PlayAsChat {
 
     private const val AMOUNT = """(?:(?:(?:a\s+(?:bit|lot|little\s+bit|game|round)|lots|heaps|games|rounds)\s+of|some|more|(?:too|so)\s+(?:many|much)|a\s+little|two|three|four|five|social|competitive|professional|indoor|beach|mixed)\s+)?"""
 
-    /** No "the": "play the cricket" is the broadcast. */
+    /** No "the", and "touch" only before a day ("on Wednesdays"), as Touch is a song: "play the cricket" is the broadcast. */
     private const val SPORT =
         """(?:(?:mini\s+)?golf|(?:table\s+)?tennis|ping\s+pong|squash|padel|pickleball|badminton|cricket|netball|volleyball|basketball|baseball|softball|futsal|""" +
-            """(?:touch|ripper|club)\s+(?:rugby|footy|football)|touch|rugby(?:\s+(?:league|union|sevens))?|league|footy|football|soccer|(?:ice\s+|underwater\s+)?hockey|""" +
+            """(?:touch|ripper|club)\s+(?:rugby|footy|football)|touch(?=\s+on\s+(?:(?:a|the)\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)days?|weekends?)\b)|rugby(?:\s+(?:league|union|sevens))?|league|footy|football|soccer|(?:ice\s+|underwater\s+)?hockey|""" +
             """(?:lawn\s+|indoor\s+)?bowls|water\s+polo|lacrosse|ultimate\s+frisbee|frisbee|sports?)"""
     private const val GAME =
         """(?:(?:(?:board|card|video|computer|online)\s+)?games|cards|chess|draughts|checkers|scrabble|monopoly|poker|bridge|euchre|uno|snap|yahtzee|sudoku|solitaire|cluedo|catan|""" +
             """backgammon|dominoes|mah-?jong|bingo|housie|charades|darts|snooker|pool|tag|catch|hide\s+and\s+seek|minecraft|fortnite|roblox|mario\s+kart|dungeons\s+and\s+dragons)"""
     private const val INSTRUMENT =
-        """(?:(?:the|an?|any|my|our|his|her|their)\s+)?(?:(?:second|first|musical|electric|acoustic|classical|jazz|bass|lead|rhythm|double|french|tenor|alto)\s+)?""" +
+        """(?:(?:the|an?|any|my|our|his|her|their)\s+)?(?:(?:second|first|musical|electric|acoustic|classical|bass|lead|rhythm|double|french|tenor|alto)\s+)?""" +
             """(?:guitar|piano|drums|drum\s+kit|violin|fiddle|viola|cello|bass|ukulele|uke|flute|recorder|clarinet|oboe|bassoon|saxophone|sax|trumpet|trombone|tuba|cornet|horn|""" +
             """keyboards?|harmonica|accordion|banjo|mandolin|bagpipes|harp|organ|xylophone|marimba|instruments?)"""
 
@@ -42,6 +42,10 @@ object PlayAsChat {
 
     /** Group 1 is a sport, group 2 a game, group 3 an instrument. */
     private val WHAT = re("""^\s+$AMOUNT(?:($SPORT)|($GAME)|($INSTRUMENT))$END""")
+
+    /** A game or an instrument without "the" can start a title: "Piano in the Dark", "Games Without Frontiers". See [mayBeTitle]. */
+    private val TITLE_GOES_ON = re("""^\s+(?:in|on|at|for|with|without|to|from|like|as|against|after|before|during|until|of|all|every|now|here|there|still|the|my|we|i)\b""")
+    private val WISHED = re("""\b(?:can|could|will|would|may|might|shall|should|want|wants|wanted|likes?|loves?)\b""")
 
     // ---- Who plays -------------------------------------------------------------------------------------------------
 
@@ -112,7 +116,9 @@ object PlayAsChat {
             """|\b(?:nice|great|good|lovely|cool|it)\s+if\s+(?:you|we)\b|\b(?:the|that)\s+(?:one|song|track|video|version|clip|film|movie|show|episode|bit|part)\s+(?:where|when|with|that)\b""" +
             """|\bsome\s+(?:\p{L}+\s+)?$INSTRUMENT\b""" +
             """|\b(?:put|chuck|stick|whack|throw|pop)\s+(?:\S+\s+){0,5}on\b""" +
-            """|\b(?:some|any|more|need|want|got|get|give|find|start|choose|pick)\s+(?:\S+\s+){0,3}(?:music|songs?|tunes?|tracks?)\b""",
+            // "jazz while we play cards", and an artist: "Games Without Frontiers by Peter Gabriel"
+            """|\b(?:music|jazz|blues|songs?|tunes?)\b|\bplay\s.*\bby\s(?!(?:myself|ourselves|accident|the\s+way)\b)""" +
+            """|\b(?:some|any|more|need|want|got|get|give|find|start|choose|pick)\s+(?:\S+\s+){0,3}tracks?\b""",
     )
 
     /** True when [text] has the word "play" and only says what somebody plays. */
@@ -130,6 +136,7 @@ object PlayAsChat {
         val what = WHAT.find(said.substring(play.last + 1)) ?: return false
         val isSport = what.groups[1] != null
         val before = said.substring(0, play.first)
+        if (!isSport && mayBeTitle(what.value, said.substring(play.last + 1 + what.value.length), before)) return false
         return when (said.substring(play).lowercase()) {
             "plays", "played" -> before.isNotBlank()
             "playing" -> PLAYING.containsMatchIn(before)
@@ -143,6 +150,12 @@ object PlayAsChat {
     /** "We could play piano" suggests it, as "can we play piano" asks it. */
     private val WE_MAY = re("""^[^\p{L}]?we(?:'ll|'d|\s+(?:$OFTEN\s+)?(?:can|could|might|may|will|would|should|must))\s""")
 
+    /** "My wife wants to play Piano in the Dark": [what] has no "the", more words follow, and [before] is a wish and no habit. */
+    private fun mayBeTitle(what: String, after: String, before: String): Boolean {
+        if (what.trim().substringBefore(' ').lowercase() in setOf("the", "a", "an", "any", "my", "our", "his", "her", "their")) return false
+        return after.trimStart().startsWith("without ", ignoreCase = true) || (TITLE_GOES_ON.containsMatchIn(after) && WISHED.containsMatchIn(before))
+    }
+
     /** "Can we play", "what if we could play": [before] ends with a word that makes "I play" or "we play" a question. "How can I play" is about playing. */
     private fun mayAskJandal(before: String): Boolean {
         val words = before.lowercase().trimEnd().split(' ')
@@ -151,5 +164,5 @@ object PlayAsChat {
 
     private fun re(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
 
-    internal val PATTERNS: List<Regex> = listOf(PLAY, WHAT, PRONOUN, YOU, PEOPLE_PLAY, NAME, TWO_NAMES, WE_MAY, LEARNS, WANTS, PLAYING, MAY_ASK)
+    internal val PATTERNS: List<Regex> = listOf(PLAY, WHAT, TITLE_GOES_ON, WISHED, PRONOUN, YOU, PEOPLE_PLAY, NAME, TWO_NAMES, WE_MAY, LEARNS, WANTS, PLAYING, MAY_ASK)
 }

@@ -55,7 +55,13 @@ class KernelAIToolSetChatNotRequestTest {
 
     @Test
     fun `questions and requests about the weather are looked up, past weather too`() {
-        for (message in listOf("how was the weather in Napier yesterday", "was it windy yesterday", "what's the weather", "do I need a coat", "and in Nelson?", "it rained yesterday weather for Sunday")) {
+        for (message in listOf(
+            "how was the weather in Napier yesterday", "was it windy yesterday", "what's the weather", "do I need a coat", "and in Nelson?", "it rained yesterday weather for Sunday",
+            // A remark and then a request, said without a question mark.
+            "it's been raining all week any chance of sun on Saturday", "it's raining here and I'm off to Napier this afternoon, will I need a coat",
+            "it's so windy today is Saturday any better", "I heard it's snowing in Queenstown, is that true", "it's raining, any idea when it stops",
+            "the weather was wrong I said Napier", "the weather is wrong get it again", "it's raining so I want the best day for a barbecue", "it's raining in Nelson is Blenheim dry",
+        )) {
             calls.clear()
             tools.resetTurnState(userMessage = message)
             assertNotNull(tools.lookupArgumentsFromText("get_weather", emptyMap()), message)
@@ -83,7 +89,7 @@ class KernelAIToolSetChatNotRequestTest {
 
     @Test
     fun `a request to play runs`() {
-        for (message in listOf("put on some Queen", "I play guitar, put on some Hendrix", "I want to play guitar", "yes please")) {
+        for (message in listOf("put on some Queen", "I play guitar, put on some Hendrix", "I want to play guitar", "yes please", "can we play Touch", "my wife wants to play Piano in the Dark", "jazz while we play cards")) {
             calls.clear()
             tools.resetTurnState(userMessage = message)
             tools.runIntent("play_media", """{"query":"Queen"}""")
