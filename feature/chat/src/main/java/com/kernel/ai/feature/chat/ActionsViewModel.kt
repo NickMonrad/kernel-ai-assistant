@@ -650,7 +650,7 @@ class ActionsViewModel @Inject constructor(
                         }
                         val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
-                        if (echoedPrompt != null && isRetryPromptEcho(event.text, echoedPrompt)) {
+                        if (echoedPrompt != null && isEchoOf(echoedPrompt, event.text)) {
                             // #2508: the reopened mic heard the re-ask just spoken. It is silence, never a reply to send.
                             Log.d(TAG, "ActionsViewModel: re-ask echo discarded as silence")
                             _voiceCaptureState.value = VoiceCaptureState.Idle
@@ -688,7 +688,7 @@ class ActionsViewModel @Inject constructor(
                         cancelCaptureDeadline()
                         val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
-                        val heard = event.heardText?.takeUnless { echoedPrompt != null && isRetryPromptEcho(it, echoedPrompt) }
+                        val heard = event.heardText?.takeUnless { echoedPrompt != null && isEchoOf(echoedPrompt, it) }
                         if (heard != null && handleHeardText(screenMode, heard)) return@collect
                         // #790: Auto-retry with reprompt on voice errors during slot-fill or idle command.
                         // #1853: a capture that already handed off to asr4all is not retried; a retry
@@ -2162,11 +2162,15 @@ class ActionsViewModel @Inject constructor(
         executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
     }
 
+    /** #2508, #3421: an answer that repeats words of "Shall I cancel it?" is no echo. The mic opens after the question has been spoken. */
+    private fun isEchoOf(prompt: String, heard: String): Boolean =
+        isRetryPromptEcho(heard, prompt) && _pendingSlot.value?.request?.let { CancelClockQuestion.isAnswer(it, heard) } != true
+
     /** #3421: "Shall I cancel it?", read by the same step as chat. */
     private fun answerCancelClock(text: String, replyMode: InputMode, pending: PendingSlotState) {
         setSlotReplyAutoRearmArmed(false, "onSlotReply")
         clearExpectedSlotPromptSpeech()
-        when (val step = CancelClockQuestion.step(pending.request, text)) {
+        when (val step = CancelClockQuestion.step(pending.request, text) { CancelClockQuestion.isCommand(quickIntentRouter.route(it)) }) {
             is CancelClockStep.Chosen -> completeSlotFill(pending, step.params)
             is CancelClockStep.Reask -> primePendingSlot(
                 intentName = step.request.intentName,
@@ -3313,7 +3317,7 @@ class ActionsViewModel @Inject constructor(
                 if (pending != null && retryable) {
                     // #2413: a silent miss counts against the slot's cap, shared with its typed misses,
                     // whichever input opened the sheet.
-                    val reask = pending.request.withMiss()
+                    val reask = pending.request.withMiss()?.let(CancelClockQuestion::quietIfLocked)
                     if (reask == null) {
                         Log.d(TAG, "ActionsViewModel: slot-reply silence past the cap, question left")
                         endOpenQuestion(pending.originalQuery, SLOT_LEFT_REPLY, InputMode.Voice)
@@ -3456,7 +3460,12 @@ class ActionsViewModel @Inject constructor(
         )
         cancelPendingVoiceSlotReplyRestart()
         cancelPendingVoiceSpeech()
-        if (userInitiated) reaskEchoPrompt = null
+        if (userInitiated) {
+            reaskEchoPrompt = null
+        } else if (mode == VoiceCaptureMode.SlotReply && reaskEchoPrompt == null) {
+            // #3421: "Shall I cancel it?" ends in a yes, so its echo is guarded in the first capture too, not only after a re-ask.
+            reaskEchoPrompt = _pendingSlot.value?.request?.takeIf { it.missingSlot.name == CANCEL_CLOCK_SLOT }?.promptMessage
+        }
         _error.value = null
         if (interruptPlayback) {
             stopAllVoiceOutput(SpeechStopReason.USER)

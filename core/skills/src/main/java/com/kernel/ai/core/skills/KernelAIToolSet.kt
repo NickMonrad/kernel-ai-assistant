@@ -587,6 +587,9 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var turnSkillQuestion: Pair<String, PendingSlotRequest>? = null
     /** #3157: the intent of the first cancel of this turn that was refused, because the user did not plainly ask for all. */
     @Volatile private var turnRefusedCancel: String? = null
+
+    /** #3421: the refused cancel was the model's answer to a lone yes. */
+    @Volatile private var turnRefusedYes = false
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
     // #2424/#2463 — the terminal result executed nothing: a hint for the model (#3178), or a refused open_app Settings.
@@ -708,6 +711,7 @@ class KernelAIToolSet @Inject constructor(
         turnQuestionIsWholeReply = false
         turnSkillQuestion = null
         turnRefusedCancel = null
+        turnRefusedYes = false
         gateRefusals.clear()
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
@@ -1561,7 +1565,10 @@ class KernelAIToolSet @Inject constructor(
      */
     fun clockCallStopped(intentName: String, args: Map<String, String>): Boolean {
         if (cancelRefused(intentName, args)) {
-            if (turnRefusedCancel == null) turnRefusedCancel = intentName
+            if (turnRefusedCancel == null) {
+                turnRefusedCancel = intentName
+                turnRefusedYes = PlainAllCancel.refusesYes(intentName, args, turnUserMessage)
+            }
             return stopClockCall(CANCEL_REFUSED)
         }
         if (intentName == AlarmChange.INTENT && !AlarmChange.mayModelChange(turnUserMessage, turnPreviousAssistantReply)) return stopClockCall(CLOCK_STOPPED)
@@ -1597,6 +1604,7 @@ class KernelAIToolSet @Inject constructor(
     private fun cancelRefused(intentName: String, args: Map<String, String>): Boolean =
         PlainAllCancel.refusesCall(intentName, args, turnUserMessage, turnPreviousAssistantReply) ||
             PlainAllCancel.refusesOne(intentName, args, turnUserMessage) ||
+            PlainAllCancel.refusesYes(intentName, args, turnUserMessage) ||
             (turnRefusedCancel != null && intentName in RouterFrames.CANCEL_INTENTS && listOf("label", "time", "name").all { args[it].isNullOrBlank() })
 
     /** After a refused cancel (#3157): [reply] without the sentences that say something was cancelled, and without [otherDenial], which [clockQuestion] repeats. */
@@ -1608,7 +1616,7 @@ class KernelAIToolSet @Inject constructor(
 
     /** What the app says about the stopped calls: that nothing was cancelled (#3157), and the question for [heldClockCall]. Empty after a no. */
     fun clockQuestion(): String =
-        listOfNotNull(turnRefusedCancel?.let { PlainAllCancel.refusal(it, isPartDone = actionToolSucceededThisTurn) }, turnClockQuestion.ifEmpty { null }).joinToString("\n\n")
+        listOfNotNull(turnRefusedCancel?.let { if (turnRefusedYes) PlainAllCancel.WHICH_ALARM else PlainAllCancel.refusal(it, isPartDone = actionToolSucceededThisTurn) }, turnClockQuestion.ifEmpty { null }).joinToString("\n\n")
 
     /** The exact call that a yes to [clockQuestion] runs. */
     fun heldClockCall(): QuickIntentRouter.MatchedIntent? = turnHeldClock

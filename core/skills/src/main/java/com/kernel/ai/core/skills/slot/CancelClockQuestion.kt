@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills.slot
 
-import com.kernel.ai.core.skills.ClockRequest
+import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import com.kernel.ai.core.skills.RouterClauses
 import com.kernel.ai.core.skills.intent.LockedActionGate
 import org.json.JSONArray
 import org.json.JSONObject
@@ -12,7 +13,7 @@ const val CANCEL_CLOCK_SLOT = "cancel_clock"
 
 /** What a reply to the question does. Shared by chat and the Actions screen. */
 sealed interface CancelClockStep {
-    /** That one is cancelled: the request runs with [params], which hold its id and how it was when the question was asked. */
+    /** Those are cancelled: the request runs with [params], which hold their ids and how they were when the question was asked. */
     data class Chosen(val params: Map<String, String>) : CancelClockStep
 
     data class Reask(val request: PendingSlotRequest) : CancelClockStep
@@ -45,17 +46,28 @@ object CancelClockQuestion {
 
     private const val LATE = "I asked that a while ago, so I haven't cancelled anything."
     private const val NOTHING = "OK, I haven't cancelled anything."
+    private const val ALARM_STAYS = "OK, I haven't cancelled it. Your alarm is still on."
+    private const val TIMER_STAYS = "OK, I haven't cancelled it. Your timer is still running."
     private val EXPIRY: Duration = CONTACT_CHOICE_EXPIRY
 
-    /** [state] is what must still be the same when the answer comes. [seconds] is the length of a timer. */
-    internal data class Item(val id: String, val atMillis: Long, val label: String?, val state: String, val seconds: Long? = null)
+    /**
+     * [state] is what must still be the same when the answer comes. [seconds] is the length of a timer. [clock] ("06:00") and [repeats]
+     * ("every weekday") are an alarm as the question says it.
+     */
+    internal data class Item(
+        val id: String,
+        val atMillis: Long,
+        val label: String?,
+        val state: String,
+        val seconds: Long? = null,
+        val clock: String? = null,
+        val repeats: String? = null,
+    )
 
     internal fun ask(intentName: String, items: List<Item>, question: String, quiet: String, now: LocalDateTime) = PendingSlotRequest(
         intentName = intentName,
         existingParams = mapOf(
-            ITEMS to JSONArray().apply {
-                items.forEach { put(JSONObject().put("id", it.id).put("time", it.atMillis).put("label", it.label).put("state", it.state).put("seconds", it.seconds)) }
-            }.toString(),
+            ITEMS to toJson(items),
             QUESTION to question,
             QUIET to quiet,
             ASKED_AT to now.toString(),
@@ -64,99 +76,145 @@ object CancelClockQuestion {
         missingSlot = SlotSpec(CANCEL_CLOCK_SLOT, question),
     )
 
-    private fun items(json: String?): List<Item> = runCatching {
+    private fun toJson(items: List<Item>): String = JSONArray().apply {
+        items.forEach {
+            put(
+                JSONObject().put("id", it.id).put("time", it.atMillis).put("label", it.label).put("state", it.state).put("seconds", it.seconds)
+                    .put("clock", it.clock).put("repeats", it.repeats),
+            )
+        }
+    }.toString()
+
+    internal fun items(json: String?): List<Item> = runCatching {
         val array = JSONArray(json.orEmpty())
         (0 until array.length()).map { i ->
-            array.getJSONObject(i).let {
-                Item(it.getString("id"), it.getLong("time"), if (it.isNull("label")) null else it.optString("label").ifBlank { null }, it.getString("state"), if (it.has("seconds") && !it.isNull("seconds")) it.getLong("seconds") else null)
+            with(array.getJSONObject(i)) {
+                fun text(key: String): String? = if (isNull(key)) null else optString(key).ifBlank { null }
+                Item(getString("id"), getLong("time"), text("label"), getString("state"), if (isNull("seconds")) null else getLong("seconds"), text("clock"), text("repeats"))
             }
         }
     }.getOrDefault(emptyList())
 
-    private fun regex(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
-
-    private const val THE_ONE = "(?:it|(?:the|that|my) (?:alarm|timer))"
-    private const val END_IT = "(?:(?:cancel|delete|remove|stop) $THE_ONE|(?:turn|switch) (?:it off|off $THE_ONE|(?:the|that|my) (?:alarm|timer) off)|get rid of $THE_ONE)"
-    private const val POLITE = "(?:please|thanks|thank you|cheers|ta|mate|jandal)"
-    private const val YES_WORD = "(?:yes|yeah|yep|yup|ya|aye|ae|sure|sure thing|ok|okay|please do|do it|do that|go ahead|go for it|absolutely|definitely|of course|correct|that's right|sounds good|good idea|that'd be (?:good|great))"
+    private const val SOUND = "(?:um+|uh+|er+|hm+|oh|ah|well|actually)"
+    private const val THE_ONE = "(?:it|that|that one|this one|(?:the|that|my|this) (?:alarm|timer))"
+    private const val END_IT = "(?:(?:(?:can|could) you|you can|let's|go ahead and|please|just) )*" +
+        "(?:(?:cancel|delete|remove|stop) $THE_ONE|(?:turn|switch) (?:$THE_ONE off|off $THE_ONE)|get rid of $THE_ONE)(?: for me)?"
+    private const val POLITE = "(?:please|thanks|thank you|cheers|ta|mate|jandal|then)"
+    private const val YES_WORD = "(?:yes|yeah|yep|yup|ya|aye|ae|sure|sure thing|ok|okay|please do|do it|do that|go ahead|go for it|go on|absolutely|definitely|of course|correct|that's right|" +
+        "sounds good|good idea|that'd be (?:good|great))"
     private const val NOT_NEEDED = "(?:i|we) (?:don't|won't) need $THE_ONE(?: any ?more| now)?"
-    private val YES = regex("^(?:(?:$YES_WORD)(?: $YES_WORD| $POLITE)*(?: $END_IT| $NOT_NEEDED)?|(?:$POLITE )?$END_IT)(?: $POLITE)*$")
-    private val NO = regex(
-        "^(?:(?:no|nah|nope|ok|okay|oh|actually|please) )*(?:no|nah|nope|no $POLITE|don't|do not|(?:don't|do not) (?:cancel|delete|remove|stop) $THE_ONE|(?:don't|do not) turn (?:it|$THE_ONE) off|don't (?:worry|bother)(?: about (?:it|that))?" +
-            "|never ?mind|forget it|skip it|not now|not yet|leave $THE_ONE(?: (?:on|running|alone|there|be))?|leave that|keep $THE_ONE(?: (?:on|running|going))?|(?:i|we) (?:still |do )*(?:need|want) $THE_ONE)(?: $POLITE)*$",
+    private val YES = Regex("^(?:$SOUND )*(?:(?:$YES_WORD)(?: $YES_WORD| $POLITE| alright| all right)*(?: $END_IT| $NOT_NEEDED)?|(?:$POLITE )?$END_IT)(?: $POLITE)*$")
+
+    /** A microphone that opens by itself writes this with nobody speaking (#2508), and typed it can also mean "leave it". */
+    private val THANKS = Regex("^(?:(?:$SOUND|ok|okay|alright|all right|cool|great) )*(?:thanks|thank you|cheers|ta)(?: $POLITE)*$")
+
+    private const val END_VERB = "(?:cancel|delete|remove|stop|touch|turn off|switch off)"
+    private const val STAYS = "(?: (?:on|running|going|alone|there|be))?"
+    private val NO = Regex(
+        "^(?:(?:$SOUND|no|nah|nope|yeah|ok|okay|please|wait|no wait) )*(?:no|nah|nope|no $POLITE|no way|not really|(?:i|we) don't think so|don't|do not|(?:don't|do not) $END_VERB $THE_ONE" +
+            "|(?:don't|do not) turn $THE_ONE off|don't (?:worry|bother)(?: about $THE_ONE)?|never ?mind|forget it|skip it|not now|not yet|(?:leave|keep) $THE_ONE$STAYS|(?:i|we) (?:still |do )*(?:need|want) $THE_ONE" +
+            "|(?:no|nah|nope) (?:it's|that's|i'm) (?:fine|ok|okay|good|all good))(?: $POLITE)*$",
+    )
+
+    /** "Keep the gym one": to one alarm it is a no, and between several it does not say which one goes. */
+    private val KEEP = Regex("^(?:(?:$SOUND|yes|yeah|no|nah|nope|ok|okay|please|just) )*(?:keep|leave|not|(?:don't|do not) $END_VERB)(?: (.+?))??$STAYS(?: $POLITE)*$")
+    private val NONE_OF_THEM = Regex(
+        "^(?:(?:$SOUND|no|nah|nope|ok|okay|please|just) )*(?:none|neither|none of them|neither of them|(?:keep|leave) (?:them|both|all|them all|them both|all of them|both of them)$STAYS" +
+            "|(?:don't|do not) $END_VERB (?:any|either|them|any of them|either of them))(?: $POLITE)*$",
     )
 
     /** "Cancel" can be meant for the question, "I don't need it" for either answer, and "cool" for nothing. They ask again. */
-    private val UNCLEAR = regex("^(?:(?:ok|okay|no|nah|oh|just|please) )*(?:cancel|stop|cancel that|stop that|$NOT_NEEDED|cool|great|nice|awesome|perfect|lovely|sweet|sweet as|alright|all right|all good|maybe|um+|uh+|hm+|not sure|i don't know|what)(?: $POLITE)*$")
-    private val NONE_OF_THEM = regex("^(?:no )?(?:none|neither|none of them|neither of them|keep (?:them|both|them all|all of them))(?: $POLITE)*$")
-    private val PUNCTUATION = Regex("[\\s,.!?]+")
+    private val UNCLEAR = Regex(
+        "^(?:(?:$SOUND|ok|okay|no|nah|nope|just|please) )*(?:cancel|stop|cancel that|stop that|$END_IT|$NOT_NEEDED|cool|great|nice|awesome|perfect|lovely|sweet|sweet as|alright|all right|all good|maybe" +
+            "|$SOUND|wait|hang on|hold on|not sure|i'm not sure|i don't know|what)(?: $POLITE)*$",
+    )
 
-    private fun plain(reply: String): String = reply.replace('\u2019', '\'').replace(PUNCTUATION, " ").trim()
+    /** "Cancel that" can be meant for the question itself. */
+    private val CANCEL_THAT = Regex("^(?:(?:$SOUND|ok|okay|please|just) )*(?:cancel|stop) that(?: $POLITE)*$")
 
-    private fun isYes(said: String) = YES.matches(said)
+    private fun isYes(said: String) = YES.matches(said) && !THANKS.matches(said) && !CANCEL_THAT.matches(said)
     private fun isNo(said: String) = NO.matches(said)
 
     /** What the recogniser heard before it failed counts only when it is a clear yes or no. */
-    fun isClear(reply: String): Boolean = plain(reply).let { isYes(it) || isNo(it) }
+    fun isClear(reply: String): Boolean = reply.length <= MAX_CHARS && ClockChoice.plain(reply).let { isYes(it) || isNo(it) }
 
-    fun step(pending: PendingSlotRequest, reply: String, now: LocalDateTime = LocalDateTime.now()): CancelClockStep {
+    /**
+     * True when [reply] answers [request], so it is taken although the same words stand in the question ("cancel it", "the pasta timer"). Text can't
+     * tell such an answer from Jandal's own voice. Time does: the microphone opens only after the question has been spoken.
+     */
+    fun isAnswer(request: PendingSlotRequest, reply: String): Boolean =
+        request.missingSlot.name == CANCEL_CLOCK_SLOT && (isClear(reply) || step(request, reply) is CancelClockStep.Chosen)
+
+    /** True when the router knows a request in the reply. A guess of the classifier is not enough to drop the question. */
+    fun isCommand(route: RouteResult): Boolean = route is RouteResult.RegexMatch || route is RouteResult.NeedsSlot || route is RouteResult.Clauses
+
+    /** [isCommand]: whether the router knows [reply] as a request. Any other short reply asks again. */
+    fun step(pending: PendingSlotRequest, reply: String, now: LocalDateTime = LocalDateTime.now(), isCommand: (String) -> Boolean = { true }): CancelClockStep {
         val items = items(pending.existingParams[ITEMS])
-        val said = plain(reply)
-        val one = items.singleOrNull() ?: return if (items.isEmpty()) CancelClockStep.NotAnAnswer else which(pending, items, reply, said, now)
+        if (items.isEmpty() || reply.length > MAX_CHARS) return CancelClockStep.NotAnAnswer
+        val said = ClockChoice.plain(reply)
+        return (if (items.size == 1) one(pending, items.single(), reply, said, now) else which(pending, items, reply, said, now))
+            ?: if (!isLate(pending, now) && asksAgain(said, reply, items.size, isCommand)) reask(pending, items, now) else CancelClockStep.NotAnAnswer
+    }
+
+    private fun one(pending: PendingSlotRequest, item: Item, reply: String, said: String, now: LocalDateTime): CancelClockStep? {
+        fun isIt(words: String) = item in ClockChoice.fitting(words, listOf(item), now) && !FIRST.containsMatchIn(words)
+        val choice = ClockChoice.said(reply)
         return when {
-            isYes(said) -> chosen(one, pending, now)
-            isNo(said) -> CancelClockStep.End(if (one.seconds != null) "OK, I'll leave it running." else "OK, I'll leave it on.")
-            UNCLEAR.matches(said) && !isLate(pending, now) -> reask(pending, now)
-            else -> CancelClockStep.NotAnAnswer
+            isYes(said) || (choice.isToCancel && NAMED.containsMatchIn(choice.words) && isIt(choice.words)) -> chosen(listOf(item), pending, now)
+            isNo(said) || (!YES_LED.containsMatchIn(said) && KEEP.find(said)?.groupValues?.get(1)?.let(::isIt) == true) -> CancelClockStep.End(if (item.seconds != null) "OK, I'll leave it running." else "OK, I'll leave it on.")
+            // "Yes, cancel the 7am alarm" is about another one.
+            !UNCLEAR.matches(said) && CANCELS.find(said)?.groupValues?.get(1)?.let { THING.containsMatchIn(it) && !isIt(it) } == true -> CancelClockStep.NotAnAnswer
+            else -> null
         }
     }
 
-    private fun chosen(item: Item, pending: PendingSlotRequest, now: LocalDateTime): CancelClockStep =
-        if (isLate(pending, now)) CancelClockStep.End(LATE) else CancelClockStep.Chosen(mapOf(ID to item.id, STATE to item.state))
-
-    private fun which(pending: PendingSlotRequest, items: List<Item>, reply: String, said: String, now: LocalDateTime): CancelClockStep {
+    private fun which(pending: PendingSlotRequest, items: List<Item>, reply: String, said: String, now: LocalDateTime): CancelClockStep? {
         if (isNo(said) || NONE_OF_THEM.matches(said)) return CancelClockStep.End(NOTHING)
-        if (isYes(said) || UNCLEAR.matches(said)) return if (isLate(pending, now)) CancelClockStep.End(LATE) else reask(pending, now)
-        if (items.all { it.seconds != null }) return timer(items, reply)?.let { chosen(it, pending, now) } ?: byPlace(pending, items, reply, now)
-        val asAlarms = PendingSlotRequest(pending.intentName, mapOf(WhichAlarm.CANDIDATES to pending.existingParams[ITEMS].orEmpty()), pending.missingSlot)
-        return when (val step = WhichAlarm.step(asAlarms, reply, now)) {
-            is WhichAlarmStep.Chosen -> chosen(items.first { it.id == step.params[com.kernel.ai.core.skills.AlarmChange.ALARM_ID] }, pending, now)
-            is WhichAlarmStep.Reask -> if (isLate(pending, now)) CancelClockStep.End(LATE) else reask(pending, now)
-            WhichAlarmStep.GiveUp -> CancelClockStep.End(NOTHING)
-            WhichAlarmStep.NotAnAnswer -> CancelClockStep.NotAnAnswer
-        }
+        val words = ClockChoice.said(reply).words
+        if (ClockChoice.isAll(words, items.size)) return chosen(items, pending, now)
+        return ClockChoice.fitting(words, items, now).singleOrNull()?.let { chosen(listOf(it), pending, now) }
     }
 
-    private val AROUND_TIMER = setOf("the", "my", "one", "timer", "please", "called", "named", "for", "um")
-
-    /** "The pasta one", "the 10 minute timer". Null when it is none of them, or more than one. */
-    private fun timer(items: List<Item>, reply: String): Item? {
-        fun name(words: String) = WhichAlarm.key(words).split(' ').filter { it !in AROUND_TIMER }.joinToString(" ")
-        val said = name(reply).ifEmpty { return null }
-        items.filter { it.label != null && name(it.label) == said }.let { if (it.isNotEmpty()) return it.singleOrNull() }
-        if (said.split(' ').size > 4) return null
-        val seconds = ClockRequest.timerLengthInMessage("$said timer") ?: return null
-        return items.filter { it.seconds == seconds }.singleOrNull()
+    private fun chosen(items: List<Item>, pending: PendingSlotRequest, now: LocalDateTime): CancelClockStep = when {
+        isLate(pending, now) -> CancelClockStep.End(LATE)
+        items.size == 1 -> CancelClockStep.Chosen(mapOf(ID to items.single().id, STATE to items.single().state))
+        else -> CancelClockStep.Chosen(mapOf(ITEMS to toJson(items)))
     }
 
-    private fun byPlace(pending: PendingSlotRequest, items: List<Item>, reply: String, now: LocalDateTime): CancelClockStep =
-        when (val place = WhichReminderResolver.resolve(reply.trim().trimEnd('.', '!', '?').replace(TIMER_WORD, "one"), items.indices.map { WhichReminderCandidate(it.toLong(), null) })) {
-            is WhichReminderResolution.Selected -> place.ids.singleOrNull()?.let { chosen(items[it.toInt()], pending, now) } ?: reask(pending, now)
-            WhichReminderResolution.Reask -> if (isLate(pending, now)) CancelClockStep.End(LATE) else reask(pending, now)
-            WhichReminderResolution.Decline -> CancelClockStep.End(NOTHING)
-            WhichReminderResolution.NotAnAnswer -> CancelClockStep.NotAnAnswer
-        }
+    /** "Ok, tomorrow" is no yes to an alarm of tomorrow. */
+    private val NAMED = Regex("\\b(?:one|alarm|timer)\\b")
+    private val FIRST = Regex("^(?:the )?(?:first|last|second|1st|2nd|number)\\b")
+    private val YES_LED = Regex("^(?:$SOUND )*(?:yes|yeah) ")
+    private val CANCELS = Regex("^(?:(?:$SOUND|ok|okay|yes|yeah|yep|no|nah|nope|please|just) )*(?:cancel|delete|remove|stop|turn off|switch off) (.+)$")
+    private val THE_LED = Regex("^(?:the|that|this) .*\\b(?:one|alarm|timer)$")
+    private val THING = Regex("\\b(?:alarms?|timers?)$")
+    private val ASKS = Regex("^(?:(?:$SOUND|ok|okay|yes|yeah|no) )*(?:what|what's|who|who's|when|where|why|how|how's|which|is|are|do|does|did|can|could|will|would|should|tell|show) ")
+    private val CANCEL_LED = Regex("^(?:(?:$SOUND|ok|okay|yes|yeah|yep|no|nah|nope|please|just) )*(?:cancel|stop|don't|do not)\\b")
 
-    private val TIMER_WORD = regex("\\btimer\\b")
+    /** An answer that can't be read, and not a request or a question of its own. */
+    private fun asksAgain(said: String, reply: String, size: Int, isCommand: (String) -> Boolean): Boolean {
+        val length = said.split(' ').size
+        if (isYes(said) || UNCLEAR.matches(said) || THANKS.matches(said)) return true
+        if (length <= MAX_KEEP_WORDS && (KEEP.matches(said) || THE_LED.matches(said))) return true
+        if (length > (if (size == 1) MAX_WORDS else MAX_WHICH_WORDS) || ASKS.containsMatchIn(said) || isCommand(reply)) return false
+        return CANCEL_LED.containsMatchIn(said) || !RouterClauses.hasHead(said)
+    }
 
-    private fun reask(pending: PendingSlotRequest, now: LocalDateTime): CancelClockStep {
-        val again = pending.withMiss(pending.missingSlot.copy(promptTemplate = withRetryApology(pending.missingSlot.promptTemplate))) ?: return CancelClockStep.End(NOTHING)
+    private const val MAX_CHARS = 160
+    private const val MAX_WORDS = 5
+    private const val MAX_WHICH_WORDS = 8
+    private const val MAX_KEEP_WORDS = 9
+
+    private fun reask(pending: PendingSlotRequest, items: List<Item>, now: LocalDateTime): CancelClockStep {
+        val again = pending.withMiss(pending.missingSlot.copy(promptTemplate = withRetryApology(pending.missingSlot.promptTemplate)))
+            ?: return CancelClockStep.End(if (items.size > 1) NOTHING else if (items.single().seconds != null) TIMER_STAYS else ALARM_STAYS)
         val stamps = mapOf(ASKED_AT to now.toString(), ASKED_NANOS to ContactChoiceResolver.monotonicNanos().toString())
         return CancelClockStep.Reask(quietIfLocked(again.copy(existingParams = again.existingParams + stamps)))
     }
 
     /** The question as it is said again: on a locked phone without the names. */
-    internal fun quietIfLocked(request: PendingSlotRequest): PendingSlotRequest {
+    fun quietIfLocked(request: PendingSlotRequest): PendingSlotRequest {
         val quiet = request.existingParams[QUIET]
         if (request.missingSlot.name != CANCEL_CLOCK_SLOT || quiet == null || LockedActionGate.personalReadsAllowed()) return request
         return request.copy(missingSlot = request.missingSlot.copy(promptTemplate = withRetryApology(quiet)))

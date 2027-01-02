@@ -108,6 +108,8 @@ class SlotFillerManager @Inject constructor(
      *
      * Steps: normalise → validate → merge → check for next missing slot.
      *
+     * [isCommand] says whether the router knows a reply as a request; only "Shall I cancel it?" asks it (#3421).
+     *
      * @return [SlotFillResult.Completed] with all params merged when the slot contract is
      *         satisfied, [SlotFillResult.NeedsMore] when another required slot remains,
      *         [SlotFillResult.InvalidSlot] when the value is present but invalid,
@@ -119,10 +121,11 @@ class SlotFillerManager @Inject constructor(
         message: String,
         validationRegistry: SlotValidationRegistry = this.slotValidationRegistry,
         now: LocalDateTime = LocalDateTime.now(),
+        isCommand: (String) -> Boolean = { true },
     ): SlotFillResult {
         val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
         // #3421: before the cancel words, whose "OK, cancelled." would read as if the alarm was cancelled.
-        if (pending.missingSlot.name == CANCEL_CLOCK_SLOT) return resolveCancelClock(conversationId, pending, message, now)
+        if (pending.missingSlot.name == CANCEL_CLOCK_SLOT) return resolveCancelClock(conversationId, pending, message, now, isCommand)
         withWrittenClock(message, pending.intentName, pending.missingSlot.name).takeIf { it != message }
             ?.let { return onUserReply(conversationId, it, validationRegistry, now) }
         // #3240: "8am the day after tomorrow" is not tomorrow. The answer to another question, such as a message, keeps its words.
@@ -366,8 +369,8 @@ class SlotFillerManager @Inject constructor(
     }
 
     /** #3421: reads the reply to "Shall I cancel it?". */
-    private fun resolveCancelClock(conversationId: String, pending: PendingSlotRequest, message: String, now: LocalDateTime): SlotFillResult =
-        when (val step = CancelClockQuestion.step(pending, message, now)) {
+    private fun resolveCancelClock(conversationId: String, pending: PendingSlotRequest, message: String, now: LocalDateTime, isCommand: (String) -> Boolean): SlotFillResult =
+        when (val step = CancelClockQuestion.step(pending, message, now, isCommand)) {
             is CancelClockStep.Chosen -> {
                 pendingRequests.remove(conversationId)
                 SlotFillResult.Completed(pending.intentName, step.params)

@@ -822,6 +822,7 @@ For each skill, these are phrases a real person would plausibly say to a voice/c
 | 4 | "don't bother with the pasta timer" | refusal, named timer |
 | 5 | "I don't need an alarm" | bare: asks which one when several are on |
 | 6 | "I'm on holiday so I don't need my 6am alarm" | with the reason |
+| 7 | "i dont need the alarm for 6am" | typed without an apostrophe |
 
 **Boundary:** "I don't need an alarm to wake up", "I don't need another alarm" and "don't worry about it" → the model. "I don't need an alarm for 6am, set one for 7" → the whole message goes to the model. "Cancel my 6am alarm" → `cancel_alarm`, at once.
 

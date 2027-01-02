@@ -16,6 +16,7 @@ import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
 /**
  * #3421: asks whether to cancel the alarm or timer that a refusal ([ClockRefusal]) is about, and cancels it by its id after a yes, when it is
@@ -55,7 +56,10 @@ internal class ClockCancelOffer(
         }
     }
 
-    private fun item(alarm: ClockAlarm) = Item(alarm.id, alarm.triggerAtMillis, alarm.label?.takeIf { LockedActionGate.personalReadsAllowed() }, state(alarm))
+    private fun item(alarm: ClockAlarm) = Item(
+        alarm.id, alarm.triggerAtMillis, alarm.label?.takeIf { LockedActionGate.personalReadsAllowed() }, state(alarm),
+        clock = clockTime(alarm).toString(), repeats = if (alarm.repeatRule is AlarmRepeatRule.OneOff) null else mover.repeats(alarm.repeatRule),
+    )
 
     /** "6:00 am tomorrow (Gym)", "6:00 am every weekday". One that repeats is always named as one, also while it is snoozed. */
     private fun describe(alarm: ClockAlarm, hasNames: Boolean): String {
@@ -65,8 +69,10 @@ internal class ClockCancelOffer(
     }
 
     /** A snoozed alarm for one day is known by the time it rings now. */
-    private fun time(alarm: ClockAlarm): String =
-        answers.time(if (alarm.repeatRule is AlarmRepeatRule.OneOff) answers.ring(alarm).toLocalTime() else LocalTime.of(alarm.hour, alarm.minute))
+    private fun time(alarm: ClockAlarm): String = answers.time(clockTime(alarm))
+
+    private fun clockTime(alarm: ClockAlarm): LocalTime =
+        if (alarm.repeatRule is AlarmRepeatRule.OneOff) answers.ring(alarm).toLocalTime().truncatedTo(ChronoUnit.MINUTES) else LocalTime.of(alarm.hour, alarm.minute)
 
     private fun ringsOnSeveralDays(alarm: ClockAlarm): Boolean = when (val rule = alarm.repeatRule) {
         is AlarmRepeatRule.OneOff -> false
@@ -79,6 +85,9 @@ internal class ClockCancelOffer(
 
     suspend fun cancelAlarm(params: Map<String, String>): SkillResult {
         val all = alarmsOn()
+        params[CancelClockQuestion.ITEMS]?.let { asked ->
+            return cancelEach(asked, all, { it.id }, ::state, { "${describe(it, LockedActionGate.personalReadsAllowed())} alarm" }, clockRepository::cancelAlarm, "alarms on")
+        }
         val alarm = all.firstOrNull { it.id == params[CancelClockQuestion.ID] } ?: return SkillResult.DirectReply("That alarm isn't on any more, so I haven't cancelled anything.")
         if (state(alarm) != params[CancelClockQuestion.STATE]) return SkillResult.DirectReply("That alarm has changed since I asked, so I haven't cancelled it.")
         clockRepository.cancelAlarm(alarm.id)
@@ -108,10 +117,41 @@ internal class ClockCancelOffer(
 
     suspend fun cancelTimer(params: Map<String, String>): SkillResult {
         val running = answers.running()
+        params[CancelClockQuestion.ITEMS]?.let { asked ->
+            return cancelEach(asked, running, { it.id }, ::state, { answers.kind(if (LockedActionGate.personalReadsAllowed()) it else it.copy(label = null), running) }, clockRepository::cancelTimer, "timers running")
+        }
         val timer = running.firstOrNull { it.id == params[CancelClockQuestion.ID] } ?: return SkillResult.DirectReply("That timer isn't running any more, so I haven't cancelled anything.")
         if (state(timer) != params[CancelClockQuestion.STATE]) return SkillResult.DirectReply("That timer has changed since I asked, so I haven't cancelled it.")
         clockRepository.cancelTimer(timer.id)
         return SkillResult.Success("Cancelled your ${answers.kind(if (LockedActionGate.personalReadsAllowed()) timer else timer.copy(label = null), running)}.")
+    }
+
+    /** "All of them": each one that the question named, when it is still there and the same. The reply names them, and says what is left. */
+    private suspend fun <T> cancelEach(
+        asked: String,
+        all: List<T>,
+        id: (T) -> String,
+        state: (T) -> String,
+        name: (T) -> String,
+        cancel: suspend (String) -> Unit,
+        kind: String,
+    ): SkillResult {
+        val items = CancelClockQuestion.items(asked)
+        val same = all.filter { one -> items.any { it.id == id(one) && it.state == state(one) } }
+        if (same.isEmpty()) return SkillResult.DirectReply("None of them is ${kind.substringAfter(' ')} as it was when I asked, so I haven't cancelled anything.")
+        same.forEach { cancel(id(it)) }
+        val missed = items.size - same.size
+        val left = all.size - same.size
+        val names = same.map { "your ${name(it)}" }
+        return SkillResult.Success(
+            "Cancelled ${if (names.size == 1) names.single() else names.dropLast(1).joinToString(", ") + " and " + names.last()}." +
+                when (missed) {
+                    0 -> ""
+                    1 -> " One of them has changed or isn't ${kind.substringAfter(' ')} any more, so I haven't cancelled that one."
+                    else -> " $missed of them have changed or aren't ${kind.substringAfter(' ')} any more, so I haven't cancelled those."
+                } +
+                if (left == 0 || missed > 0) "" else " You still have $left other ${if (left == 1) kind.replaceFirst("s ", " ") else kind}.",
+        )
     }
 
     // ---- The question -----------------------------------------------------------------------------------------------------
@@ -129,6 +169,6 @@ internal class ClockCancelOffer(
         private val AN = Regex("^(?:[aeiou]|8|11\\b|18\\b)", RegexOption.IGNORE_CASE)
 
         /** True when [params] of cancel_alarm or cancel_timer are the answer to the question. They never cancel another one. */
-        fun isAnswer(params: Map<String, String>): Boolean = CancelClockQuestion.ID in params || CancelClockQuestion.STATE in params
+        fun isAnswer(params: Map<String, String>): Boolean = CancelClockQuestion.ITEMS in params || CancelClockQuestion.ID in params || CancelClockQuestion.STATE in params
     }
 }

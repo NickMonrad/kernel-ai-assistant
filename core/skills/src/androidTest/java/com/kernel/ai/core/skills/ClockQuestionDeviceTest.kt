@@ -3,11 +3,14 @@ package com.kernel.ai.core.skills
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.slot.CancelClockQuestion
+import com.kernel.ai.core.skills.slot.CancelClockStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.Locale
 
 /** #3416, #2658, #3195, #3421: the patterns of [ClockQuestion], [ClockRefusal] and [AskedForClock] on Android ICU (#1968), and that a long message does not slow them down. */
 @RunWith(AndroidJUnit4::class)
@@ -50,6 +53,8 @@ class ClockQuestionDeviceTest {
             "I don\u2019t need a timer for the pasta" to "ask_to_cancel timer pasta",
             "I don\u2019t need the alarm I set for 6am, I\u2019m on holiday" to "ask_to_cancel alarm 6:00",
             "I don\u2019t need an alarm to wake up" to null,
+            "i dont need the alarm for 6am" to "ask_to_cancel alarm 6:00",
+            "I don\u2019t need either alarm" to "ask_to_cancel alarm",
             "I don\u2019t need an alarm for 6am, set one for 7" to null,
             "how come my alarm for 6am didn\u2019t go off" to null,
             "I wonder if I set an alarm for 6am" to null,
@@ -67,6 +72,34 @@ class ClockQuestionDeviceTest {
             "chicken\u2019s in the oven, 10 minute timer" to "set_timer 600",
         )
         assertEquals(expected, expected.keys.associateWith(::show))
+    }
+
+    /** #3421: the replies to "Shall I cancel it?" and "Which one should I cancel?". The step is the id that goes, or what else happens. */
+    @Test
+    fun repliesToTheQuestion() {
+        val now = LocalDateTime.of(2027, 1, 7, 9, 0)
+        fun item(id: String, hour: Int, label: String?) =
+            CancelClockQuestion.Item(id, now.plusDays(1).withHour(hour).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), label, "s", clock = "%02d:00".format(Locale.ROOT, hour))
+        fun timer(id: String, label: String?, seconds: Long) = CancelClockQuestion.Item(id, 0L, label, "s", seconds)
+        val one = listOf(item("six", 6, null))
+        val two = listOf(item("six", 6, null), item("gym", 7, "Gym"))
+        val timers = listOf(timer("five", null, 300), timer("pasta", "pasta", 600))
+        fun read(items: List<CancelClockQuestion.Item>, reply: String): String =
+            when (val step = CancelClockQuestion.step(CancelClockQuestion.ask("cancel_alarm", items, "Q", "Q", now), reply, now) { false }) {
+                is CancelClockStep.Chosen -> step.params[CancelClockQuestion.ID] ?: "all"
+                is CancelClockStep.Reask -> "again"
+                is CancelClockStep.End -> "keeps"
+                CancelClockStep.NotAnAnswer -> "new"
+            }
+        val expected = mapOf(
+            one to mapOf(
+                "Yes, cancel the 6 a.m. alarm." to "six", "yes i dont need it" to "six", "go on then" to "six", "yes cancel the 7am alarm" to "new",
+                "no cancel it" to "again", "Okay. Thank you." to "again", "no I don\u2019t think so" to "keeps",
+            ),
+            two to mapOf("the gym one" to "gym", "half past six" to "again", "the 7.00 one" to "gym", "just the first one" to "six", "keep the gym one" to "again", "both" to "all"),
+            timers to mapOf("the five minute timer" to "five", "the 10 minute pasta timer" to "pasta", "not the 5 minute one" to "again", "add 5 minutes" to "new"),
+        )
+        for ((items, replies) in expected) assertEquals(replies, replies.keys.associateWith { read(items, it) })
     }
 
     @Test

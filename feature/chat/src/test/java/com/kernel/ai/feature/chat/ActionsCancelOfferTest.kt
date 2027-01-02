@@ -168,7 +168,7 @@ class ActionsCancelOfferTest {
         say("cancel")
         assertNull(viewModel.pendingSlot.value)
         assertEquals(listOf("ask_to_cancel"), names())
-        assertEquals("OK, I haven't cancelled anything.", insertedActions.last().resultText)
+        assertEquals("OK, I haven't cancelled it. Your alarm is still on.", insertedActions.last().resultText)
     }
 
     @Test

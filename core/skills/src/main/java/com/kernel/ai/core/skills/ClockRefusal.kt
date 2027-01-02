@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.skills.QuickIntentRouter.MatchedIntent
+import com.kernel.ai.core.skills.slot.ClockChoice
 import java.time.LocalDateTime
 
 /**
@@ -42,7 +43,7 @@ internal object ClockRefusal {
     private val THING = regex("\\b(?:alarms?(?! (?:clock|app|system)s?\\b)|timers?)\\b")
 
     /** One more, or one that is not the one they have. */
-    private val OTHER = regex("^(?:an?|any|my|the|that)? ?(?:another|other|new|extra|second|different|better|loud|louder|early|earlier|late|later|long|longer|short|shorter)\\b")
+    private val OTHER = regex("^(?:an?|any|my|the|that)? ?(?:another|other|new|more|extra|second|different|better|loud|louder|early|earlier|late|later|long|longer|short|shorter)\\b")
     private val FOR_THING = regex("^(?:an?|the|my|that) timer for (?:the |my )?(?!this\\b|that\\b|it\\b|now\\b|today\\b)(\\p{L}+)$")
     private val PARTS = regex("[,;.!]+ +| (?=(?:because|cause|cos|since|so|as) (?:i|i'm|i've|i'll|we|we're|we've|my|the|it's|there's|don't)\\b)" +
         // Speech has no commas.
@@ -51,7 +52,7 @@ internal object ClockRefusal {
 
     fun read(message: String, now: LocalDateTime): MatchedIntent? {
         if (message.length > MAX_CHARS || !THING.containsMatchIn(message)) return null
-        val text = message.trim().replace('\u2019', '\'').replace(SPACES, " ").trimEnd('.', '!', ',', ' ')
+        val text = ClockChoice.withApostrophes(message.trim()).replace(SPACES, " ").trimEnd('.', '!', ',', ' ')
         ofWhole(text, now)?.let { return it }
         val parts = text.split(PARTS).map { it.replace(JOINER, "").trim() }.filter { it.isNotEmpty() && !ONLY_LEAD.matches(it) }
         val refusals = parts.mapNotNull { ofWhole(it, now) }
@@ -80,5 +81,9 @@ internal object ClockRefusal {
         }?.let { asking(TIMER, it.params) }
     }
 
-    private fun asking(kind: String, params: Map<String, String>) = MatchedIntent(INTENT, params - ClockQuestion.ASK + (KIND to kind), "regex")
+    private fun asking(kind: String, params: Map<String, String>) = MatchedIntent(INTENT, params - ClockQuestion.ASK - NAMES.filter { params[it]?.lowercase() in NO_NAME }.toSet() + (KIND to kind), "regex")
+
+    /** "This alarm", "either timer", "the last one": no names. Which one is meant is then asked. */
+    private val NAMES = listOf(AlarmChange.LABEL, ClockQuestion.TIMER_NAME)
+    private val NO_NAME = setOf("this", "that", "these", "those", "either", "any", "one", "single", "first", "second", "third", "last", "latest", "current", "same")
 }

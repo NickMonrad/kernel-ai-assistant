@@ -79,12 +79,12 @@ class CancelClockQuestionTest {
         val again = assertInstanceOf(SlotFillResult.NeedsMore::class.java, reply(text))
         assertEquals("Sorry, I didn't catch that. You have an alarm for 6:00 am tomorrow (Gym). Shall I cancel it?", again.request.promptMessage)
         assertInstanceOf(SlotFillResult.NeedsMore::class.java, reply(text))
-        ends(reply(text), "OK, I haven't cancelled anything.")
+        ends(reply(text), "OK, I haven't cancelled it. Your alarm is still on.")
     }
 
     @ParameterizedTest
     @ValueSource(
-        strings = ["what's the weather", "yes, and set one for 7am", "set an alarm for 7am", "turn on the torch", "yes but not today", "is it going to rain", "cancel my 7am alarm", "yes it was a great day", "turn off the lights", "ok what time is it",
+        strings = ["what's the weather", "yes, and set one for 7am", "set an alarm for 7am", "turn on the torch", "is it going to rain", "cancel my 7am alarm", "yes it was a great day", "turn off the lights", "ok what time is it",
             "no set it for 7"],
     )
     fun `another request drops the question`(text: String) {
@@ -125,7 +125,7 @@ class CancelClockQuestionTest {
 
     @Test
     fun `a yes to which one picks none`() {
-        for (text in listOf("yes", "both", "cancel it", "cancel")) {
+        for (text in listOf("yes", "cancel it", "cancel")) {
             ask(two)
             assertInstanceOf(SlotFillResult.NeedsMore::class.java, reply(text), text)
         }

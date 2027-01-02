@@ -353,6 +353,12 @@ question is Jandal's last message, cancels that one by its id, when it is still 
 ("… set one for 7") the message goes where it went before. Not about one of their alarms: "I don't need an alarm to wake up",
 "another alarm", "a smoke alarm", "an alarm clock", "don't worry about it".
 
+The reply is read by `CancelClockQuestion` and `ClockChoice`, before the router. A name, a time, a length or a place counts only when
+it is the whole reply ("just the first one", "yes cancel the 6am alarm"), and "both" or "all of them" means the ones in the question.
+"Keep the gym one", "no cancel it", "ok thanks" and other short replies that the router does not know ask again, twice at most, and then
+Jandal says that the alarm is still on. A request that the router knows, or a cancel of another one, drops the question. When in doubt
+it asks; it never cancels. A lone "yes" with no question open can't make the model cancel an alarm that it doesn't name.
+
 - **2 January 2027 (owner):** ask before it is cancelled, since a misheard sentence could make someone oversleep.
 
 ---
