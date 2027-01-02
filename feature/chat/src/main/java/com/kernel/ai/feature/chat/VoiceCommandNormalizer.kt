@@ -468,6 +468,16 @@ internal object VoiceCommandNormalizer {
         Regex("""\bcancel\s+the\s+time\s+of\b""", RegexOption.IGNORE_CASE) to "cancel the timer",
         Regex("""\bminute\s+time\b""", RegexOption.IGNORE_CASE) to "minute timer",
         Regex("""\bstart\s+time\s+for\b""", RegexOption.IGNORE_CASE) to "start timer for",
+        // #3346: voice STT sometimes drops the final "r" of "timer" ("time"/"tim"). Only match whole-utterance
+        // commands (with optional leading "please"/"can you"), and require a duration after "for".
+        Regex(
+            """^((?:(?:please|can\s+you)[,\s]+)?(?:start|set)\s+a)\s+time?\s+(for\s+(?:(?:\d+(?:\.\d+)?\s*[hms]|(?:half\s+an?|quarter\s+of\s+an?|an?|\d+(?:\.\d+)?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty)(?:[\s-](?:one|two|three|four|five|six|seven|eight|nine))?)(?:\s+and\s+a\s+half)?\s+(?:seconds?|secs?|minutes?|mins?|hours?|hrs?))(?:\s+(?:and\s+)?\d+\s+(?:seconds?|secs?|minutes?|mins?))?)(?:\s*,?\s*(?:please|now))?\s*[.,!?]?)$""",
+            RegexOption.IGNORE_CASE,
+        ) to "$1 timer $2",
+        Regex(
+            """^((?:(?:please|can\s+you)[,\s]+)?(?:cancel|stop|pause|resume)\s+(?:the|my|this|that))\s+time?(?=(?:\s*,?\s*(?:please|now))?\s*[.,!?]?$)""",
+            RegexOption.IGNORE_CASE,
+        ) to "$1 timer",
         Regex("""\bwhy\s+fine\b""", RegexOption.IGNORE_CASE) to "wifi",
         Regex("""\bwhy\s+fi\b""", RegexOption.IGNORE_CASE) to "wifi",
         Regex("""\bday\s+in\s+day\b""", RegexOption.IGNORE_CASE) to "dnd",
