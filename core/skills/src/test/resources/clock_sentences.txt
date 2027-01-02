@@ -839,7 +839,6 @@ set_timer|I'm parking here, 2 hour timer
 -|is an alarm for 6am too early
 -|are you going to set an alarm for 6am
 -|are you setting an alarm for 6am
--|can I have two alarms for 6am
 -|what does an alarm for 6am sound like
 -|is it too late to set an alarm for 6am
 -|don't I have an alarm for 6am

@@ -85,16 +85,16 @@ class ClockQuestionRouterTest {
             "I don't need a 10 minute timer|model Negation",
             "I don't think I need an alarm for 6am|model Negation",
             "never mind the alarm for 6am|model",
-            "I have an alarm for 6am|model",
-            "I missed my alarm for 6am|model",
-            "my alarm for 6am didn't go off|model",
-            "alarm for 6am went off|model",
-            "Mum has an alarm for 6am|model",
-            "you set an alarm for 6am|model",
+            "I have an alarm for 6am|model Statement",
+            "I missed my alarm for 6am|model Statement",
+            "my alarm for 6am didn't go off|model Statement",
+            "alarm for 6am went off|model Statement",
+            "Mum has an alarm for 6am|model Statement",
+            "you set an alarm for 6am|model Statement",
             "thanks for setting an alarm for 6am|model",
             "I forgot to set an alarm for 6am|model",
-            "my 10 minute timer went off|model",
-            "I have a 10 minute timer on|model",
+            "my 10 minute timer went off|model Statement",
+            "I have a 10 minute timer on|model Statement",
             // More is asked than the answer or the refusal, so the model may act.
             "do I have an alarm for 6am if not set one|model",
             "I don't need an alarm for 6am, set one for 7am|model",
@@ -169,6 +169,22 @@ class ClockQuestionRouterTest {
         assertEquals(emptyList<String>(), wrong)
     }
 
+    /** Without a frame the model may act, so the check of its own call (#3141) has to hold an alarm that nobody asked for. */
+    @Test
+    fun `the model does not set one for these words either`() {
+        val zone = java.time.ZoneId.systemDefault()
+        val clock = java.time.Clock.fixed(clocks.first().atZone(zone).toInstant(), zone)
+        val router = QuickIntentRouter(intentContractRegistry = IntentContractRegistry(), clock = { clocks.first() })
+        val set = checkNotNull(javaClass.classLoader?.getResource("clock_sentences.txt")).readText().lines().filter { it.startsWith("-|") }.map { it.drop(2) }.filter { it !in BEFORE }.filter { phrase ->
+            val route = router.route(phrase)
+            route is RouteResult.FallThrough && route.frame == null && when {
+                phrase.contains("timer") -> ClockRequest.decide("set_timer", mapOf("duration_seconds" to "600"), phrase, null, clock)
+                else -> ClockRequest.decide("set_alarm", mapOf("time" to "06:00"), phrase, null, clock)
+            } is ClockRequest.Decision.Run
+        }
+        assertEquals(emptyList<String>(), set)
+    }
+
     @Test
     fun `a long message is no question and is read quickly`() {
         val long = "do I have an alarm " + "for the gym and ".repeat(400)
@@ -179,6 +195,8 @@ class ClockQuestionRouterTest {
     }
 
     private companion object {
+        /** The patterns never set one for these, so they went to the model before #3416 too. */
+        val BEFORE = setOf("can you set alarms", "can you set timers", "I turned my alarm off for 6am", "I've got an alarm set for 6am", "I put an alarm on for 6am", "my alarm goes off at 6am")
         val UNSHOWN = setOf("raw_query", "hours", "minutes")
     }
 }

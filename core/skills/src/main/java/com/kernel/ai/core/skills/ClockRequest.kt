@@ -26,6 +26,8 @@ object ClockRequest {
     private val INTENTS = setOf("set_alarm", "set_timer", "add_reminder")
     internal const val MAX_READ = 1_000
 
+    private val SET_INTENTS = setOf("set_alarm", "set_timer")
+
     fun isClockIntent(intentName: String?): Boolean = intentName in INTENTS
 
     internal sealed interface Decision {
@@ -53,7 +55,8 @@ object ClockRequest {
         val text = normalize(if (userText.length > MAX_READ) userText.take(MAX_READ / 2) + "\n" + userText.takeLast(MAX_READ / 2) else userText)
         val isAnswer = isAnswer(text, previousReply)
         if (isNo(text, isAnswer)) return Decision.No
-        val isWanted = isAnswer || wants(text)
+        // "Skip the alarm for 6am" (#3416) has the words of a request and wants none.
+        val isWanted = isAnswer || (wants(text) && !(intentName in SET_INTENTS && AskedForClock.wantsNone(text)))
         if (intentName == "set_timer") {
             val seconds = args["duration_seconds"]?.trim()?.toLongOrNull()?.takeIf { it > 0 }
             return if (isWanted || seconds == null) Decision.Run else ask("a timer for ${durationText(seconds)}", args)

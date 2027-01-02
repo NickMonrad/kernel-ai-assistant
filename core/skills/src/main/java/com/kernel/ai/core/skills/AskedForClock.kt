@@ -147,14 +147,31 @@ internal object AskedForClock {
     /** More is asked than the question or the refusal: "I don't need an alarm for 6am, set one for 7". */
     private val MORE = regex("[,;?.!] *\\S|\\b(?:and|but|instead|only|if|one|$THING .*(?:$I|you|cancel|set|make|change|turn))\\b")
 
-    /** For the model such a turn is a question or a refusal, in which nothing may be set. Another report has no frame, and the older checks of a model's call apply. */
+    /** "It's fine, I've got one" and "I've got one, right?" say one thing. So does "I'm not sure if I set one". */
+    private val ASIDE = regex("^(?:(?:it['\u2019]?s (?:ok|okay|fine|all good)|all good|no thanks|no(?=,)|nah|sorry|yeah|yes|ok|okay)[, ]+)+|,? (?:right|eh|(?:haven|don|didn|isn|hasn)['\u2019]?t (?:i|we|you|it|there))$|\\b(?:sure|wonder|remember|know) if\\b")
+
+    /** "I forgot to set an alarm for 6am" can be a wish for one, so the model may offer it, and a call for it is asked about. */
+    private val FORGOT = regex("\\b(?:forgot|meant|going|trying) to (?:set|put|make|start)\\b")
+
+    private fun plain(text: String): String = RouterLeads.strip(text).text.trim().trimEnd('.', '!', '?').replace(ASIDE, "").trim()
+
+    /** True when [text] plainly wants none and asks for nothing else: the model's own call is then asked about ([ClockRequest]). */
+    fun wantsNone(text: String): Boolean = plain(text).let { said ->
+        !MORE.containsMatchIn(said) && (WANTS_NONE.containsMatchIn(said) || NO_NEED.containsMatchIn(said) || FORGOT.containsMatchIn(said))
+    }
+
+    /**
+     * For the model such a turn is a question, a refusal or a report, in which nothing may be set. No frame when more is asked, and for
+     * "forget the alarm for 6am", which can mean that it is to be cancelled.
+     */
     private fun frameOf(clause: String): FallThroughFrame? {
-        val said = RouterLeads.strip(clause).text.trim().trimEnd('.', '!', '?')
+        val said = plain(clause)
         return when {
             MORE.containsMatchIn(said) -> null
             QUESTION.containsMatchIn(said) -> FallThroughFrame.Question
             NO_NEED.containsMatchIn(said) -> FallThroughFrame.Negation
-            else -> null
+            WANTS_NONE.containsMatchIn(said) || FORGOT.containsMatchIn(said) -> null
+            else -> FallThroughFrame.Statement
         }
     }
 }
