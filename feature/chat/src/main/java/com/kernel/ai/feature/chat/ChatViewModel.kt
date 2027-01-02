@@ -6474,10 +6474,10 @@ class ChatViewModel @Inject constructor(
                 )
                 Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode tier=$effectiveIdentityTier budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size} expected_tokens=${selected.sumOf { it.expectedTokens }} counted=${selected.count { it.nativeTokens != null }}")
                 // Real turns, on every tier (#2410): in the system prompt, with the tool descriptions after them, E-2B often
-                // answered a follow-up as if it had not seen them (#3389).
+                // answered a follow-up as if it had not seen them (#3419).
                 val history = selected.map { HistoryTurn(user = it.user, reply = it.assistant) }
                 // Only for the token estimates: everything the rebuilt conversation starts with.
-                val promptAndHistory = baseSystemPrompt + history.joinToString("") { "\n${it.user}\n${it.reply}" }
+                val promptAndHistory = baseSystemPrompt + historyPromptText(history)
                 systemPromptForPrefill = promptAndHistory
                 shouldMeasureToolDeclarations = true
                 logTurnStage("prompt_reset_start")

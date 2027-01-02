@@ -56,6 +56,7 @@ class LiteRtInferenceEngineRebuildTest {
     )
     private val engineFake = mockk<Engine>(relaxed = true)
     private val createdPrompts = mutableListOf<String?>()
+    private val createdHistories = mutableListOf<List<String>>()
     private val warmConversation = mockk<Conversation>(relaxed = true)
 
     @BeforeEach
@@ -132,7 +133,7 @@ class LiteRtInferenceEngineRebuildTest {
     }
 
     @Test
-    fun `history starts the conversation as real turns, not as system prompt text (#3389)`() = runBlocking {
+    fun `history starts the conversation as real turns, not as system prompt text (#3419)`() = runBlocking {
         val created = slot<ConversationConfig>()
         every { engineFake.createConversation(capture(created)) } returns mockk(relaxed = true)
 
@@ -145,7 +146,7 @@ class LiteRtInferenceEngineRebuildTest {
     }
 
     @Test
-    fun `the same prompt without the history rebuilds, so a new chat does not keep old turns (#3389)`() = runBlocking {
+    fun `the same prompt without the history rebuilds, so a new chat does not keep old turns (#3419)`() = runBlocking {
         withTimeout(3_000) { inferenceEngine.updateSystemPrompt(SYSTEM_PROMPT_A, listOf(HistoryTurn("Hi", "Hello."))) }
         withTimeout(3_000) { inferenceEngine.updateSystemPrompt(SYSTEM_PROMPT_A) }
 
@@ -153,10 +154,41 @@ class LiteRtInferenceEngineRebuildTest {
     }
 
     @Test
-    fun `a one-shot never carries the chat's history (#3389)`() {
+    fun `a one-shot never carries the chat's history (#3419)`() {
         val chat = config.copy(history = listOf(HistoryTurn("Hi", "Hello.")))
 
         assertEquals(emptyList<HistoryTurn>(), oneShotConfigFor(chat, systemPrompt = null, thinkingEnabled = false).history)
+    }
+
+    @Test
+    fun `a title and a JSON call run without the chat's history, and the chat gets it back once (#3419)`() = runBlocking {
+        stubCreateConversation()
+        withTimeout(3_000) { inferenceEngine.updateSystemPrompt(SYSTEM_PROMPT_A, listOf(HistoryTurn("Hi", "Hello."))) }
+
+        val title = async { inferenceEngine.generateOnce("generate a title") }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { title.await() }
+        val spec = StructuredOutputSpec("note_title", "Generate a note title", "{}")
+        val json = async { inferenceEngine.generateStructuredOnce("generate a note title", spec) }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { json.await() }
+
+        val chat = listOf("Hi", "Hello.")
+        assertEquals(listOf(chat, emptyList(), chat, emptyList(), chat), createdHistories)
+    }
+
+    @Test
+    fun `a reset starts without the history, so an independent command or a new chat never sees it (#3419)`() = runBlocking {
+        stubCreateConversation()
+        withTimeout(3_000) { inferenceEngine.updateSystemPrompt(SYSTEM_PROMPT_A, listOf(HistoryTurn("Hi", "Hello."))) }
+
+        withTimeout(3_000) { inferenceEngine.resetConversation() }
+        val next = async { inferenceEngine.generate("what time is it").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { next.await() }
+
+        assertEquals(listOf(listOf("Hi", "Hello."), emptyList()), createdHistories)
+        assertEquals(listOf<String?>(SYSTEM_PROMPT_A, SYSTEM_PROMPT_A), createdPrompts)
     }
 
     @Test
@@ -495,6 +527,7 @@ class LiteRtInferenceEngineRebuildTest {
         every { engineFake.createConversation(any()) } answers {
             calls++
             createdPrompts += systemPromptOf(firstArg())
+            createdHistories += firstArg<ConversationConfig>().initialMessages.map { it.toString() }
             if (calls == failOnCall) throw IllegalStateException("GPU OOM on restore")
             fakeConversation()
         }

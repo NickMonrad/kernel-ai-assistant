@@ -18,6 +18,7 @@ import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.Gemma4InitLock
 import com.kernel.ai.core.inference.InferenceException
 import com.kernel.ai.core.inference.InferenceGenerationService
+import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.HistoryTurn
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
@@ -1485,7 +1486,7 @@ class ChatViewModelInitTest {
         advanceUntilIdle()
         // #2879: the measured tool cost now sits in the fixed prompt, so the replayed history needs less filler to fit;
         // the native count (6000) still drives the reset.
-        reply = "word ".repeat(400)
+        reply = "word ".repeat(390)
         for (city in listOf("Lyon", "Paris", "Nice")) {
             viewModel.onInputChanged("Tell me a short fact about $city.")
             viewModel.sendMessage()
@@ -1592,7 +1593,7 @@ class ChatViewModelInitTest {
     }
 
     @Test
-    fun `a replay gives the engine the earlier exchanges as turns, outside the system prompt (#3389)`() = runTest(dispatcher) {
+    fun `a replay gives the engine the earlier exchanges as turns, outside the system prompt (#3419)`() = runTest(dispatcher) {
         val epoch = MutableStateFlow(0L)
         stubEpochChat(mutableListOf(), MutableStateFlow(true), epoch, MutableSharedFlow(extraBufferCapacity = 1))
         val installs = mutableListOf<Pair<String, List<HistoryTurn>>>()
@@ -1613,6 +1614,85 @@ class ChatViewModelInitTest {
         val (prompt, history) = installs.last()
         assertEquals(listOf("What's the capital of France?", "How many people live there?"), history.map { it.user })
         assertFalse(prompt.contains("capital of France"), prompt)
+    }
+
+    @Test
+    fun `after a stop, a retry and an engine reload each earlier exchange is replayed exactly once (#3419)`() = runTest(dispatcher) {
+        val ready = MutableStateFlow(true)
+        val epoch = MutableStateFlow(0L)
+        val evictions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        stubEpochChat(mutableListOf(), ready, epoch, evictions)
+        coEvery { inferenceEngine.initialize(any()) } answers {
+            ready.value = true
+            epoch.value += 1
+        }
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } answers { arg<String>(5) }
+        every { inferenceEngine.cancelGeneration() } just runs
+        val installs = mutableListOf<List<HistoryTurn>>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { installs += secondArg<List<HistoryTurn>>() }
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        fun ask(text: String) {
+            viewModel.onInputChanged(text)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+
+        ask("What's the capital of France?")
+        // Stopped before the first word.
+        every { inferenceEngine.generate(any()) } returns flow { awaitCancellation() }
+        ask("Tell me a short fact about Lyon.")
+        viewModel.cancelGeneration()
+        advanceUntilIdle()
+        // A blank answer, which the app asks for again on a rebuilt conversation.
+        var calls = 0
+        every { inferenceEngine.generate(any()) } answers {
+            val text = if (calls++ == 0) "" else "Noted."
+            flowOf(GenerationResult.Token(text), GenerationResult.Complete(durationMs = 1L))
+        }
+        ask("Tell me a short fact about Nice.")
+        ready.value = false
+        evictions.emit(Unit)
+        advanceUntilIdle()
+        ask("Tell me a short fact about Rome.")
+
+        val asked = listOf("What's the capital of France?", "Tell me a short fact about Lyon.", "Tell me a short fact about Nice.")
+        assertEquals(asked, installs.last().map { it.user })
+        assertTrue(installs.all { history -> history.map { it.user } == asked.take(history.size) }, installs.toString())
+        assertTrue(installs.flatten().all { it.reply.isNotBlank() }, installs.toString())
+        assertEquals(ChatViewModel.UNANSWERED_TURN_PLACEHOLDER, installs.last()[1].reply)
+    }
+
+    @Test
+    fun `a long chat at 75 percent of the window replays its newest turns, markers included, within the trigger (#3419)`() = runTest(dispatcher) {
+        val window = 7000
+        stubEpochChat(mutableListOf(), MutableStateFlow(true), MutableStateFlow(0L), MutableSharedFlow(extraBufferCapacity = 1), window)
+        var nativeTokens = 3000
+        every { inferenceEngine.generate(any()) } answers {
+            flowOf(GenerationResult.Token("word ".repeat(40)), GenerationResult.Complete(durationMs = 1L, contextTokenCount = nativeTokens))
+        }
+        val installs = mutableListOf<Pair<String, List<HistoryTurn>>>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { installs += firstArg<String>() to secondArg() }
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        val asked = List(40) { "Tell me fact number $it about Paris." }
+        for ((turn, text) in asked.withIndex()) {
+            if (turn == asked.lastIndex) nativeTokens = ContextWindowManager.resetTriggerTokens(window)
+            viewModel.onInputChanged(text)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        val before = installs.size
+        nativeTokens = 3000
+        viewModel.onInputChanged("And one more?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val (prompt, history) = installs.drop(before).single()
+        assertTrue(history.size in 2 until asked.size, "kept ${history.size}")
+        assertEquals(asked.takeLast(history.size), history.map { it.user })
+        val tokens = ContextWindowManager().estimateTokens(prompt + historyPromptText(history))
+        assertTrue(tokens + ContextWindowManager.RESPONSE_RESERVE <= ContextWindowManager.resetTriggerTokens(window), "starts at $tokens")
     }
 
     @Test

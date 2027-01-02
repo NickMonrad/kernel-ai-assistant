@@ -169,5 +169,5 @@ data class ModelConfig(
     val history: List<HistoryTurn> = emptyList(),
 )
 
-/** One earlier exchange of a chat, put back into a rebuilt conversation (#3389). */
+/** One earlier exchange of a chat, put back into a rebuilt conversation (#3419). */
 data class HistoryTurn(val user: String, val reply: String)

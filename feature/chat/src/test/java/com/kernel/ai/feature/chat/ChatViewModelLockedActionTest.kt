@@ -6,6 +6,7 @@ import com.google.ai.edge.litertlm.ToolProvider
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.inference.HistoryTurn
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
@@ -525,6 +526,29 @@ class ChatViewModelLockedActionTest {
         assertTrue(prompts.isNotEmpty(), "the model should still run for an ordinary question")
         assertFalse(prompts.any { it.contains("SECRET_PROFILE_TEXT") })
         assertFalse(installed.any { it.contains("SECRET_PROFILE_TEXT") }, "the installed prompt must drop the profile")
+    }
+
+    @Test
+    fun `a chat that is locked with the setting OFF is rebuilt without its earlier turns (#2673, #3419)`() = runTest(dispatcher) {
+        lockedNow = false
+        scriptModel("Hi.")
+        val installed = mutableListOf<List<HistoryTurn>>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { installed += secondArg<List<HistoryTurn>>() }
+        val vm = createViewModel()
+        advanceUntilIdle()
+        for (text in listOf("tell me a short fact about Rome", "tell me a short fact about Lyon", "tell me a short fact about Nice")) {
+            send(vm, text)
+            advanceUntilIdle()
+        }
+        assertTrue(installed.any { it.isNotEmpty() }, "the unlocked chat replays its turns (control)")
+        installed.clear()
+
+        lockedNow = true
+        send(vm, "tell me a short fact about Oslo")
+        advanceUntilIdle()
+
+        assertTrue(installed.isNotEmpty(), "the prompt with the turns is replaced")
+        assertTrue(installed.all { it.isEmpty() }, installed.toString())
     }
 
     @Test

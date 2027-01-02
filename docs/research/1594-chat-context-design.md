@@ -124,9 +124,14 @@ Findings:
   (`Conversation.getTokenCount()`, #2417) plus the larger of the last turn's growth and this turn's estimate.
 - **Proactive reset.** A plain turn resets when the projection passes 75% of the window (5,250) or would not fit with
   the 1,024 reply reserve. A tool turn resets when `promptFitHeadroom` is negative (#2410).
-- **Replay.** A reset rebuilds the conversation and puts selected history into the **system prompt** as
-  `[Previous conversation context]`. The budget is `turnReplayBudget`: TRIGGER mode is 5,250 − 1,024 − fixed estimate −
-  current prompt, floored at 512. RARE mode uses the full window. OVERFLOW_RECOVERY halves TRIGGER.
+- **Replay.** A reset rebuilds the conversation and gives the selected history to LiteRT-LM as **real user and model
+  turns** (`ConversationConfig.initialMessages`), after the system prompt and the tool declarations, as in a chat that
+  was never rebuilt (#3419). Up to 0.1.32 the history was text at the end of the system prompt, with the tool
+  declarations after it. E-2B had that text but often did not use it: 1 of 7 follow-ups in a carried-on chat kept
+  their subject, against 6 of 6 with real turns [measured: #3419, S21]. An exchange is one user turn and one model turn.
+  A message with no answer gets `(no answer was given)`, and only the first reply with text is replayed. Each exchange
+  is charged 10 tokens for its turn markers. One-shot calls and `resetConversation()` carry no history.
+  The budget is `turnReplayBudget`: TRIGGER mode is 5,250 − 1,024 − fixed estimate − current prompt, floored at 512. RARE mode uses the full window. OVERFLOW_RECOVERY halves TRIGGER.
 - **History costing.** `selectHistory(..., conservative = true)` costs each turn at chars × 4/7. That is 2.4–2.6 times
   the real count for English prose and 0.57 times for digits. [estimate] At a 7,000 window the TRIGGER budget is about
   1,000–1,600 units, which holds about 400–650 real tokens of prose: two or three turn pairs.

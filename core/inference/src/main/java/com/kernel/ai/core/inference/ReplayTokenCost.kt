@@ -13,6 +13,12 @@ const val TOKEN_UNITS = 28
  */
 fun tokenUnits(text: String): Int = sumUnits(text, ::conservativeUnits)
 
+/**
+ * Tokens of the markers around the two turns of one replayed exchange (#3419): `<|turn>`, the role, a line break, `<turn|>`
+ * and a line break, for the user and for the model. The native growth of a turn already holds them.
+ */
+const val TURN_MARKER_TOKENS = 10
+
 /** Token cost of [text], rounded up, so a budget check never under-counts (#2555). */
 fun tokenCost(text: String): Int = roundUpToTokens(tokenUnits(text))
 
@@ -50,8 +56,8 @@ fun exchangeReplayTokens(nativeGrowth: Int?, user: String, assistant: String, no
 /** One (user, assistant) exchange offered to a history replay. [nativeTokens] is its stored [exchangeReplayTokens], if any. */
 data class ReplayTurn(val user: String, val assistant: String, val nativeTokens: Int? = null) {
 
-    /** The cost with no stored count: [tokenCost] of both texts. */
-    val conservativeCost: Int = tokenCost(user) + tokenCost(assistant)
+    /** The cost with no stored count: [tokenCost] of both texts, and the turn markers. */
+    val conservativeCost: Int = tokenCost(user) + tokenCost(assistant) + TURN_MARKER_TOKENS
 
     private val expectedCost = expectedTokenCount(user) + expectedTokenCount(assistant)
 
@@ -61,9 +67,9 @@ data class ReplayTurn(val user: String, val assistant: String, val nativeTokens:
     val cost: Int = storedCost ?: conservativeCost
 
     /** Tokens the turn is likely to take. The same as [cost] when a count is stored. */
-    val expectedTokens: Int = storedCost ?: expectedCost
+    val expectedTokens: Int = storedCost ?: (expectedCost + TURN_MARKER_TOKENS)
 
-    /** The start of both texts, each cut to half of [budget] at the conservative rate, or at the stored count's rate if that is higher. */
+    /** The start of both texts, without room for the markers, each cut to half of [budget] at the conservative rate, or at the stored count's rate if that is higher. */
     internal fun truncatedTo(budget: Int): ReplayTurn {
         val room = budget.toLong() * TOKEN_UNITS / 2 * conservativeCost / maxOf(cost, conservativeCost)
         return ReplayTurn(user = conservativePrefix(user, room), assistant = conservativePrefix(assistant, room))

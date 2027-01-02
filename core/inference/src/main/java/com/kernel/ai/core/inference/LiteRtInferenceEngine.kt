@@ -1675,7 +1675,9 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun resetConversation() {
         withContext(LlmDispatcher) {
             val eng = engine ?: return@withContext
-            val config = chatConfig ?: return@withContext
+            // A reset starts an empty conversation: the chat's turns come back only with a replay (#3419).
+            val config = chatConfig?.copy(history = emptyList()) ?: return@withContext
+            chatConfig = config
             val backend = _activeBackend.value ?: BackendType.CPU
 
             // Periodic full restarts are disabled by default; the debug-only global setting
