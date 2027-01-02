@@ -76,8 +76,17 @@ class ChatViewModelFollowUpFactsTest : ChatViewModelTestFixture() {
 
     @Test
     fun `a follow-up about what the user can eat gets every found fact`() {
-        val second = prompts("A Spanish rice dish with seafood.", "What is paella?", "Can I eat it?")[1]
-        assertTrue("sister Moe" in second && "COVID-19" in second, second)
+        for (question in listOf("Can I eat it?", "What happens if I eat it?", "When can I take it?")) {
+            val second = prompts("A Spanish rice dish with seafood.", "What is paella?", question)[1]
+            assertTrue("sister Moe" in second && "COVID-19" in second, second)
+        }
+    }
+
+    @Test
+    fun `how do I spell it still gets the last exchange and no found facts`() {
+        val second = prompts("A Spanish rice dish with seafood.", "What is paella?", "How do I spell it?")[1]
+        assertTrue("[Context: previous exchange]" in second && "seafood" in second, second)
+        assertFalse("FOUND" in second, second)
     }
 
     @Test

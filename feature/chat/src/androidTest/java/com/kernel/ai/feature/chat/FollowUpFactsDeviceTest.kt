@@ -31,6 +31,14 @@ class FollowUpFactsDeviceTest {
     }
 
     @Test
+    fun foodMedicineAndSafetyQuestionsDoNotSkipTheSearch() {
+        listOf("What happens if I eat it?", "When can I take it?", "How much of it can she have?", "How do I know it's safe?")
+            .forEach { assertFalse(it, prefersImmediateConversationContext(it)) }
+        listOf("How do I spell it?", "What do I do with it?", "Why did I get that?")
+            .forEach { assertTrue(it, prefersImmediateConversationContext(it)) }
+    }
+
+    @Test
     fun otherQuestionsThatPointBackAreFiltered() {
         val fact = MemorySearchResult(id = "1", content = "Barnaby's sister Moe lives in Napier", source = "core", score = 0.3f)
         listOf(
