@@ -664,7 +664,7 @@ beside	I like netball. Turn on the torch.	model	model
 beside	I am tired. Turn on the torch.	toggle_flashlight_on	toggle_flashlight_on
 beside	I play the guitar. Turn on the torch.	toggle_flashlight_on+play_media	toggle_flashlight_on+model
 beside	Turn on the torch. I play netball on Tuesdays.	toggle_flashlight_on+play_media	toggle_flashlight_on+model
-beside	I like netball. Set a timer for 5 minutes.	model	model
+beside	I like netball. Set a timer for 5 minutes.	set_timer	set_timer
 beside	I play netball on Tuesdays. Set a timer for 5 minutes.	set_timer+play_media	set_timer+model
 beside	I play netball on Tuesdays. Set an alarm for 7am.	set_alarm+play_media	set_alarm+model
 beside	I play netball on Tuesdays. Add socks to my shopping list.	add_to_list+play_media	add_to_list+model
@@ -674,7 +674,7 @@ beside	I play netball on Tuesdays. What's the weather in Nelson?	get_weather+pla
 beside	I like netball. What's the weather in Nelson?	model	model
 beside	we had great weather in Nelson. Turn on the torch.	toggle_flashlight_on+get_weather	toggle_flashlight_on+model
 beside	we had great weather in Nelson. Set a timer for 5 minutes.	set_timer+get_weather	set_timer+model
-beside	I like Nelson. Set a timer for 5 minutes.	model	model
+beside	I like Nelson. Set a timer for 5 minutes.	set_timer	set_timer
 beside	I play netball on Tuesdays, turn on the torch	toggle_flashlight_on	toggle_flashlight_on
 beside	I play netball on Tuesdays and set a timer for 5 minutes	set_timer	set_timer
 beside	I play netball on Tuesdays and add socks to my shopping list	model	model
