@@ -57,6 +57,8 @@ internal object CallItName {
         if ((it == "IT" && text.any(Char::isLowerCase)) || NOT_NAMED.containsMatchIn(name) || EmergencyCall.target(name) != null) return null
         val sentences = text.substring(0, match.range.first).split(SENTENCE_END)
         val intent = sets(sentences.last())
+        // "Remind me to check the rice at 5pm. Call it dinner.": a reminder has no name, and nobody is rung.
+        if (intent == "add_reminder" && match.value.first() in ".!;") return Reading.NoName
         // In a note or a text the words stay as they were said.
         if (intent !in INTENTS || sentences.dropLast(1).any(RouterClauses::hasHead)) return null
         if (it.startsWith("the", ignoreCase = true) && !it.endsWith(intent!!.substringAfter('_'), ignoreCase = true)) return null

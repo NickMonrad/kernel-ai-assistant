@@ -55,6 +55,7 @@ class CallItNameRouterTest {
             "set a 20 minute timer and call it off|model",
             "set a 20 minute timer and call it a day|model",
             "set an alarm for 7am and call it off|model",
+            "Remind me to check the rice at 5pm. Call it dinner.|model",
         ],
     )
     fun `what is no name is no call either`(phrase: String, expected: String) = check(phrase, expected)
