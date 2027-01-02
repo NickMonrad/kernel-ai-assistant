@@ -786,6 +786,8 @@ internal fun prefersImmediateConversationContext(text: String): Boolean {
     if (Regex("""^what\s+(?:time|date|day)\s+is\s+(?:it|today)\b""", RegexOption.IGNORE_CASE).containsMatchIn(lower)) {
         return false
     }
+    // #3401: this skips the search for saved facts, and "What happens if I eat it?" needs "allergic to shellfish".
+    if (isAboutFoodOrSafety(lower)) return false
     return Regex(
         """^(?:what|who|how|why|when|where|which)\b.*\b(?:it|they|them|that|this|those|these)\b""",
         RegexOption.IGNORE_CASE,

@@ -9,7 +9,7 @@ import com.kernel.ai.core.memory.repository.MemorySearchResult
  * A fact too many is better than a lost one: "Can I eat it?" shares no word with "allergic to shellfish".
  */
 internal fun followUpFactFilter(question: String, lastExchange: List<String>, userName: String?): ((MemorySearchResult) -> Boolean)? {
-    if (lastExchange.isEmpty() || !pointsBack(question) || NEEDS_ALL_FACTS_REGEX.containsMatchIn(question.lowercase())) return null
+    if (lastExchange.isEmpty() || !pointsBack(question) || needsAllFacts(question)) return null
     val chatWords = contentWords((lastExchange + question).joinToString("\n"), userName)
     return { fact -> fitsFollowUp(fact, chatWords, userName) }
 }
@@ -63,10 +63,14 @@ private val EVERYDAY_WORDS = (
         "kia ora morena hello hi hey jandal zealand"
     ).split(' ').toSet()
 
-/** The user ("I", "my"), or eating, drinking, medicine and safety for anyone ("can she have it"). */
-private val NEEDS_ALL_FACTS_REGEX = Regex(
-    """\b(?:i|me|my|mine|we|us|our|ours|eat|drink|safe|allergic|allergy|allergies)\b|\b(?:can|could)\b.*\b(?:have|take)\b""",
-)
+private val FOOD_OR_SAFETY_REGEX = Regex("""\b(?:eat|drink|safe|allergic|allergy|allergies)\b|\b(?:can|could)\b.*\b(?:have|take)\b""")
+private val FIRST_PERSON_REGEX = Regex("""\b(?:i|me|my|mine|we|us|our|ours)\b""")
+
+/** Eating, drinking, medicine or safety, for anyone ("can she have it"): what a person may not have must reach the model. */
+internal fun isAboutFoodOrSafety(text: String): Boolean = FOOD_OR_SAFETY_REGEX.containsMatchIn(text.lowercase())
+
+private fun needsAllFacts(question: String): Boolean =
+    isAboutFoodOrSafety(question) || FIRST_PERSON_REGEX.containsMatchIn(question.lowercase())
 
 private const val MAX_FOLLOW_UP_CHARS = 80
 private val QUESTION_OPENING_REGEX = Regex(
