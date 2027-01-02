@@ -9,12 +9,12 @@ internal object AlarmTimes {
 
     private const val WORD_HOUR = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
     private const val HOUR = "(?:1[0-2]|0?[1-9]|$WORD_HOUR)"
-    private const val CLOCK = "(?:(?:half(?: past)?|quarter (?:past|to)) $HOUR|$WORD_HOUR (?:fifteen|thirty|forty[ -]five)|" +
+    const val CLOCK = "(?:(?:half(?: past)?|quarter (?:past|to)) $HOUR|$WORD_HOUR (?:fifteen|thirty|forty[ -]five)|" +
         "$HOUR(?:[:.][0-5]\\d| o'?clock)?)"
-    private const val HALF = "(?: ?[ap](?:m\\b|\\.m\\.?))"
+    const val HALF = "(?: ?[ap](?:m\\b|\\.m\\.?))"
     private const val PART = "(?:morning|arvo|afternoon|evening|night)"
     private const val WEEKDAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day"
-    private const val DAY = "(?:(?:(?:on )?(?:next |this )?$WEEKDAY|today|tomorrow)(?: $PART)?|tonight|(?:in the|this|at) $PART)"
+    const val DAY = "(?:(?:(?:on )?(?:next |this )?$WEEKDAY|today|tomorrow)(?: $PART)?|tonight|(?:in the|this|at) $PART)"
     private const val NEXT = "(?:, ?(?:(?:and|&) )?| (?:and|&) )(?:(?:also|then) )?(?:(?:another|one)(?: one| alarm)? )?(?:(?:for|at) )?"
 
     private val TIME_RE = Regex("($CLOCK)($HALF)?(?: ($DAY))?", RegexOption.IGNORE_CASE)
@@ -31,8 +31,10 @@ internal object AlarmTimes {
 
     private class Time(val clock: String, val half: String, val day: String) {
         /** The hour on the dial, 12 as 0. */
-        val hour: Int = CLOCK_HOUR_RE.findAll(clock.lowercase()).last().value.let { word -> word.toIntOrNull()?.rem(12) ?: HOURS.indexOf(word) }
+        val hour: Int = hourOf(clock)
     }
+
+    fun hourOf(clock: String): Int = CLOCK_HOUR_RE.findAll(clock.lowercase()).last().value.let { word -> word.toIntOrNull()?.rem(12) ?: HOURS.indexOf(word) }
 
     /** The minutes of "6:30" and "six thirty" are not the hour. */
     private val CLOCK_HOUR_RE = Regex("(?<![:.\\d])\\d{1,2}|\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\b")

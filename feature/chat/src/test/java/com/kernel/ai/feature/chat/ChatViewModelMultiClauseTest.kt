@@ -58,6 +58,7 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.memory.prefs.ChatPreferences
+import com.kernel.ai.core.memory.turn.ProcessToken
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
@@ -68,6 +69,7 @@ import com.kernel.ai.core.voice.VoiceOutputStreamingSession
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.clearMocks
@@ -80,6 +82,7 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -304,6 +307,63 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
 
         assertEquals(listOf("7:00", "20:00"), times)
         assertEquals(listOf("Alarm set for 7:00.", "Alarm set for 20:00."), vm.assistantTexts())
+    }
+
+    /** An alarm skill that answers as the app does: the time, then the name. */
+    private val namedAlarms = object : Skill {
+        override val name = "set_alarm"
+        override val description = name
+        override val schema = SkillSchema()
+        override suspend fun execute(call: SkillCall): SkillResult =
+            SkillResult.DirectReply("Alarm set for ${call.arguments["time"]}${call.arguments["label"]?.let { " \u2014 $it" }.orEmpty()}.")
+    }
+
+    @Test
+    fun `#3384 the chat names both alarms, and so does the voice`() = runTest(dispatcher) {
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        val text = "Set an alarm called work for 11am and set an alarm called gym for 1pm"
+        val lines = listOf("Alarm set for 11:00 \u2014 work.", "Alarm set for 13:00 \u2014 gym.")
+
+        assertEquals(lines, sendTurn(realRouter.route(text), listOf(namedAlarms), text = text, voice = true).assistantTexts())
+
+        coVerify(exactly = 1) { voiceOutputController.openStreamingSession(VoiceSpeakRequest("Alarm set for 11:00, work. Alarm set for 13:00, gym.")) }
+    }
+
+    @Test
+    fun `#3384 the voice says the alarm before the recipe`() = runTest(dispatcher) {
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        val said = mutableListOf<VoiceSpeakRequest>()
+        coEvery { voiceOutputController.openStreamingSession(capture(said)) } returns mockk(relaxed = true)
+        every { inferenceEngine.generate(any()) } returns flowOf(GenerationResult.Token("Mix flour, milk and eggs."), GenerationResult.Complete(durationMs = 1L))
+        val text = "I need a good pancake recipe and wake me at 7:45am tomorrow"
+
+        val vm = sendTurn(realRouter.route(text), listOf(namedAlarms), text = text, voice = true)
+
+        assertEquals(listOf("Alarm set for 7:45.", "Mix flour, milk and eggs."), vm.assistantTexts())
+        assertTrue(said.first().text.startsWith("Alarm set for 7:45."), "$said")
+    }
+
+    @Test
+    fun `#3384 the chat notes after the alarm card that the recipe is still to come`() = runTest(dispatcher) {
+        every { inferenceEngine.generate(any()) } returns flow { awaitCancellation() }
+        val text = "I need a good pancake recipe and wake me at 7:45am tomorrow"
+
+        assertEquals(listOf("Alarm set for 7:45."), sendTurn(realRouter.route(text), listOf(namedAlarms), text = text).assistantTexts())
+
+        coVerifyOrder {
+            conversationRepository.addMessage(any(), "assistant", "Alarm set for 7:45.", any(), any(), any())
+            conversationRepository.markAnswerStillToCome("conv-existing", any(), ProcessToken.value)
+            inferenceEngine.generate(any())
+        }
+    }
+
+    @Test
+    fun `#3384 a request with nothing for the model has no answer still to come`() = runTest(dispatcher) {
+        val text = "set an alarm for 11am called work and an alarm for 1pm called gym"
+        sendTurn(realRouter.route(text), listOf(namedAlarms), text = text)
+        coVerify(exactly = 0) { conversationRepository.markAnswerStillToCome(any(), any(), any()) }
     }
 
     @Test

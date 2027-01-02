@@ -119,6 +119,38 @@ class ClauseTurnRunnerTest {
     }
 
     @Test
+    fun `requests joined by and all run, whatever stops the run (#3384)`() = runTest {
+        val expected = mapOf(
+            "turn on aeroplane mode and set an alarm for 6am" to "set_alarm + toggle_airplane_mode",
+            "open spotify and set a timer for 20 minutes" to "set_timer + open_app",
+            "call mum and turn on the torch" to "toggle_flashlight_on + make_call",
+            "set a timer and turn on the torch" to "toggle_flashlight_on + ask duration_seconds",
+            "set an alarm for 7am and a timer" to "set_alarm + ask duration_seconds",
+            "set an alarm for 7am and an alarm for 6pm" to "set_alarm + set_alarm",
+        )
+        assertEquals(expected, expected.keys.associateWith { commaTurn(it) })
+    }
+
+    @Test
+    fun `a lookup without its permission does not cost the alarm (#3384)`() = runTest {
+        val needed = SkillResult.CapabilityRequired(capabilityKey = com.kernel.ai.core.permissions.CapabilityKey.CalendarLookup, skillName = "lookup")
+        val exec = FakeExecutor(
+            mapOf(
+                "read_calendar_events" to ClauseOutcome.NeedsCapability(needed, "read_calendar_events", emptyMap()),
+                "get_weather" to ClauseOutcome.NeedsCapability(needed, "get_weather", emptyMap()),
+                "set_alarm" to done("set_alarm"),
+            ),
+        )
+        for (message in listOf("what's on my calendar tomorrow and wake me at 6am", "what's the weather tomorrow and set an alarm for 7am")) {
+            val clauses = com.kernel.ai.core.skills.QuickIntentRouter().route(message) as RouteResult.Clauses
+            val report = ClauseTurnRunner().run(message, clauses, exec)!!
+            assertEquals(setOf("set_alarm"), report.ranIntents, message)
+            assertEquals(emptyList<String>(), report.notRun, message)
+            assertInstanceOf(ClauseOutcome.NeedsCapability::class.java, report.stop)
+        }
+    }
+
+    @Test
     fun `a slot stops the run, the later clauses are not run and are named`() = runTest {
         val exec = FakeExecutor(
             mapOf(

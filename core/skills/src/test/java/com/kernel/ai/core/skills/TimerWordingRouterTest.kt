@@ -147,7 +147,7 @@ class TimerWordingRouterTest {
     fun `one weather question with a comma gives one answer`() {
         assertEquals("get_weather", outcome("what's the weather like, is it going to rain"))
         assertEquals("get_weather", outcome("what's the weather tomorrow, is it going to rain"))
-        assertEquals("get_weather + set_timer 300", outcome("what's the weather like, is it going to rain, set a timer for 5 minutes"))
+        assertEquals("set_timer 300 + get_weather", outcome("what's the weather like, is it going to rain, set a timer for 5 minutes"))
     }
 
     @Test
@@ -169,7 +169,7 @@ class TimerWordingRouterTest {
             "set a timer for 5 minutes, what's the weather|set_timer 300 + get_weather",
             "set a timer for 5 minutes, is it going to rain|set_timer 300 + get_weather",
             "remove oat biscuits from my grocery list, turn on the torch|remove_from_list + toggle_flashlight_on",
-            "what's the weather, set a timer for 5 minutes|get_weather + set_timer 300",
+            "what's the weather, set a timer for 5 minutes|set_timer 300 + get_weather",
         ],
     )
     fun `the complete requests run and the question comes last`(phrase: String, expected: String) {
@@ -183,13 +183,20 @@ class TimerWordingRouterTest {
         delimiter = '|',
         value = [
             "set a timer for 5 minutes, text sam dinner is ready|text sam dinner is ready",
-            "set a timer for 5 minutes, how long do I boil eggs?|how long do I boil eggs",
         ],
     )
     fun `a message or a question that does not run is named`(phrase: String, named: String) {
         val result = router.route(phrase) as RouteResult.Clauses
         assertEquals("set_timer 300", show(result))
         assertEquals(listOf("I haven't done the rest yet: $named. Ask me again."), result.skipped)
+    }
+
+    /** #3384: the model answers it, so it is no longer only named. */
+    @Test
+    fun `a question after a comma is answered`() {
+        val result = router.route("set a timer for 5 minutes, how long do I boil eggs?") as RouteResult.Clauses
+        assertEquals("set_timer 300 + model", show(result))
+        assertEquals(emptyList<String>(), result.skipped)
     }
 
     @Test
