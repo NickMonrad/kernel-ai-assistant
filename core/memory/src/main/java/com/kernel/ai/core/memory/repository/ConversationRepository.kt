@@ -11,6 +11,9 @@ import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
 import com.kernel.ai.core.memory.turn.LiveTurnRegistry
+import com.kernel.ai.core.memory.turn.isCutOff
+import com.kernel.ai.core.memory.turn.markerAfterParts
+import com.kernel.ai.core.memory.turn.markerProcess
 import com.kernel.ai.core.memory.vector.EmbeddingIndexMigration
 import com.kernel.ai.core.memory.vector.VectorStore
 import kotlinx.coroutines.Dispatchers
@@ -185,6 +188,18 @@ class ConversationRepository @Inject constructor(
         messageDao.updateExchangeTokens(replyId, tokens)
     }
 
+    /**
+     * #3384: the first parts of a joined request are done and shown, and the model answers the rest. If the turn is cut off
+     * now, the restore check still says so, although the user's message is no longer the last one.
+     */
+    suspend fun markAnswerStillToCome(conversationId: String, userMsgId: String, processToken: String) {
+        db.withTransaction {
+            if (conversationDao.getById(conversationId)?.pendingReplyUserMsgId != userMsgId) return@withTransaction
+            val last = messageDao.getLatestByConversation(conversationId) ?: return@withTransaction
+            conversationDao.setPendingReply(conversationId, userMsgId, markerAfterParts(processToken, last.id))
+        }
+    }
+
     /** Clears the in-flight marker when its turn ends, whatever the outcome. Only clears [userMsgId]'s marker (#2389). */
     suspend fun clearPendingReply(conversationId: String, userMsgId: String) {
         conversationDao.clearPendingReply(conversationId, userMsgId)
@@ -192,7 +207,7 @@ class ConversationRepository @Inject constructor(
 
     /**
      * Restore check (#2389). When the last message is the user message of a marker whose turn is not running in this
-     * process, saves [INTERRUPTED_TURN_NOTICE] and clears the marker in one transaction. Returns null when no notice was
+     * process, or the last one its finished parts showed ([markAnswerStillToCome]), saves [INTERRUPTED_TURN_NOTICE] and clears the marker in one transaction. Returns null when no notice was
      * saved; otherwise whether the marker was written by [processToken]'s process. Same process means the chat was
      * closed while its turn ran, not a process death.
      */
@@ -202,10 +217,10 @@ class ConversationRepository @Inject constructor(
             val pendingId = conversation.pendingReplyUserMsgId ?: return@withTransaction null
             if (LiveTurnRegistry.isTurnLive(pendingId)) return@withTransaction null
             val last = messageDao.getLatestByConversation(conversationId) ?: return@withTransaction null
-            if (last.id != pendingId || last.role != "user") return@withTransaction null
+            if (!isCutOff(pendingId, conversation.pendingReplyProcessToken, last)) return@withTransaction null
             addMessage(conversationId, "assistant", INTERRUPTED_TURN_NOTICE)
             conversationDao.clearPendingReply(conversationId, pendingId)
-            RecoveredTurn(sameProcess = conversation.pendingReplyProcessToken == processToken)
+            RecoveredTurn(sameProcess = markerProcess(conversation.pendingReplyProcessToken) == processToken)
         }
 
     suspend fun updateMessage(id: String, content: String, thinkingText: String? = null) {

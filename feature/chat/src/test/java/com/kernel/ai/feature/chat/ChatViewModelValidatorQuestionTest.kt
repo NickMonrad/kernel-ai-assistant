@@ -560,14 +560,14 @@ class ChatViewModelValidatorQuestionTest : ChatViewModelTestFixture() {
         val vm = createViewModel()
         advanceUntilIdle()
 
-        vm.onInputChanged("Ring my wife or you could do the shopping list and turn on the torch")
+        vm.onInputChanged("Ring my wife or you could do the shopping list and open the camera")
         vm.sendMessage()
         advanceUntilIdle()
 
         assertTrue(slotFillerManager.hasPendingFor(convId), vm.getConversationAsText())
         assertTrue(vm.getConversationAsText().contains("Who would you like to call?"), vm.getConversationAsText())
-        // The run stops at the question: the torch clause is not run, and the reply says what is left.
-        assertTrue(calls.none { it.arguments["intent_name"]?.startsWith("toggle_flashlight") == true }, "torch must not run: $calls")
+        // The run stops at the question: the camera is not opened, and the reply says what is left.
+        assertTrue(calls.none { it.arguments["intent_name"] == "open_app" }, "the camera must not open: $calls")
         assertTrue(vm.getConversationAsText().contains("haven't done the rest yet"), vm.getConversationAsText())
     }
 

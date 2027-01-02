@@ -173,6 +173,22 @@ class ConversationPendingReplyAndroidTest {
         assertEquals(newerMsgId, database.conversationDao().getById(convId)!!.pendingReplyUserMsgId)
     }
 
+    /** #3384: "a pancake recipe and wake me at 7:45": the alarm is set and shown, and the recipe never came. */
+    @Test
+    fun `a turn cut off after its first part is reported, and a finished one is not`() = runBlocking {
+        for (answered in listOf(false, true)) {
+            val convId = repository.createConversation()
+            val userMsgId = startTurn(convId, "A pancake recipe and wake me at 7:45")
+            repository.addMessage(convId, "assistant", "Alarm set for 7:45.")
+            repository.markAnswerStillToCome(convId, userMsgId, PROCESS_ONE)
+            if (answered) repository.addMessage(convId, "assistant", "Mix flour, milk and eggs.")
+            processDied(userMsgId)
+
+            assertEquals(if (answered) null else RecoveredTurn(sameProcess = true), repository.recoverInterruptedTurn(convId, PROCESS_ONE))
+            assertEquals(!answered, repository.getMessagesOnce(convId).last().content == INTERRUPTED_TURN_NOTICE)
+        }
+    }
+
     @Test
     fun `marker whose user message is no longer last is not reported as interrupted`() = runBlocking {
         val convId = repository.createConversation()
