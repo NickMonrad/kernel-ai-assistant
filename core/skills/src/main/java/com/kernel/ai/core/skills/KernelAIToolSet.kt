@@ -1321,6 +1321,10 @@ class KernelAIToolSet @Inject constructor(
         }
         // #3178: the model puts a memory in run_intent. It goes the way of a save_memory call, with all of its checks.
         memoryInRunIntent(mapOf("intent_name" to resolvedIntentName, "parameters" to parameters))?.let { return saveMemory(it) }
+        notAskedFor(resolvedIntentName)?.let {
+            recordRunIntentRejected(IntentOutcome.FAILURE)
+            return it
+        }
         framedTurnGate?.refusalForIntent(resolvedIntentName)?.let {
             recordRunIntentRejected(IntentOutcome.FAILURE)
             return denyByGate("run_intent", resolvedIntentName ?: intentName, request, arguments, it)
@@ -1723,6 +1727,19 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
+    /** #2938: the result for a media or weather call when the user's message is only chat. It goes to the model alone, so its own answer is kept. Null when the call may run. */
+    private fun notAskedFor(name: String?): Map<String, String>? = ChatNotRequest.refusal(name, turnUserMessage)?.let {
+        Log.i(TAG, "ToolSet: $name not run, the message is chat")
+        mapOf("result" to it)
+    }
+
+    /** The same check for a call written as text (ChatViewModel). */
+    fun isTextCallNotAskedFor(json: String): Boolean {
+        val call = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return false
+        val intentName = call.optJSONObject("arguments")?.optString("intent_name")?.takeIf { it.isNotBlank() }
+        return notAskedFor(intentName?.let { resolveRunIntentName(it.trim()) } ?: call.optString("name")) != null
+    }
+
     @Tool(description = "Get current weather or a forecast. NOT for date, time, or general knowledge.")
     fun getWeather(
         @ToolParam(description = "Optional location/city name. Leave blank for device GPS location.") location: String,
@@ -1737,6 +1754,7 @@ class KernelAIToolSet @Inject constructor(
         if (isSafeModelTestActive()) {
             return denyInSafeModelTest("get_weather", request, arguments)
         }
+        notAskedFor("get_weather")?.let { return it }
         val diagnosticOrder = recordToolCall("get_weather", request, arguments)
         Log.d(TAG, "ToolSet: getWeather(locationLen=${location.length}, forecastDays=$forecastDays)")
 
@@ -1777,7 +1795,7 @@ class KernelAIToolSet @Inject constructor(
      * a save or a memory search runs only as a real tool call. Null too when a tool was called in this turn, as its result may hold the text.
      */
     fun lookupArgumentsFromText(toolName: String, given: Map<String, String>): Map<String, String>? {
-        if (isSafeModelTestActive() || toolCalledInThisTurn) return null
+        if (isSafeModelTestActive() || toolCalledInThisTurn || notAskedFor(toolName) != null) return null
         return when (toolName) {
             "query_wikipedia" -> given.takeIf { it.keys == setOf("query") && it.getValue("query").isNotBlank() }
                 ?.plus(listOfNotNull(turnUserMessage?.let { QueryWikipediaSkill.QUESTION_ARGUMENT to it }))
