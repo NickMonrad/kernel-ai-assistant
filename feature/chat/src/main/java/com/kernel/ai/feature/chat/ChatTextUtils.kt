@@ -1208,7 +1208,7 @@ private fun onlyThanksOrLeaves(message: String): Boolean = onlyAcknowledges(mess
 
 /**
  * What came before [message], to tell a claim about this turn from a true one about an earlier (#3422): "Milk is on your shopping list" after
- * "and eggs too", or "I've got that saved" when [savedEarlier].
+ * "and eggs too", or "I've got that saved" when [savedEarlier] and the turn does not go on with an action.
  */
 internal class TurnTalk(
     private val message: String,
@@ -1228,7 +1228,7 @@ internal class TurnTalk(
         val isOfBefore = MoreOfTheSame.sharesWord(named(text), named(before))
         if (isOfBefore) return !followsAction || JUST_SET.containsMatchIn(text)
         if (NAMES_KEPT.containsMatchIn(text)) return false
-        return !savedEarlier || !KEEPS_IT.containsMatchIn(text) || MoreOfTheSame.sharesWord(named(reply), named(message))
+        return followsAction || !savedEarlier || !KEEPS_IT.containsMatchIn(text) || MoreOfTheSame.sharesWord(named(reply), named(message))
     }
 
     /** [reply] says that something from this turn was kept. After a question, thanks or a goodbye it is about something else. */

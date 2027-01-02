@@ -403,3 +403,4 @@ save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | three 
 save | |  | pipis as well, just so you know | Nick is allergic to shellfish and pipis
 save | |  | my throat closes up with octopus | Nick is allergic to shellfish and octopus
 save | |  | doctor reckons I should skip calamari | Nick is allergic to shellfish and calamari
+save | |  | bought crab, big mistake, face like a balloon | Nick is allergic to shellfish and crab

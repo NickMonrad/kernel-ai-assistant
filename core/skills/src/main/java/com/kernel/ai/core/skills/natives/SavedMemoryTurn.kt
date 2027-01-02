@@ -91,7 +91,7 @@ internal class EarlierMessage(val text: String, val ranAction: Boolean)
  * allergy came from an older memory. The memory is saved unless one of two things shows that the model made it up:
  *
  * 1. The turn is a few words that go on with an action, it answers no question of Jandal's, and the memory says more than those words.
- * 2. The memory joins a fact that only an older memory has to what was said.
+ * 2. The turn only adds something ("and eggs too"), to whatever came before, and the memory joins it to a fact that only an older memory has.
  *
  * There is no list of what a fact looks like: people tell them in too many ways. In doubt it is saved.
  *
@@ -124,11 +124,11 @@ internal class SavedMemoryTurn(
     }
 
     /**
-     * [content] joins ("shellfish and eggs") words that nobody said here and that stand in one older memory. One such word alone is a fair
-     * rewording: "eggs make my throat swell up" is an allergy. So is the joining when the user says that something is not for them.
+     * The turn is only "and eggs too", and [content] joins ("shellfish and eggs") words that nobody said here and that stand in one older
+     * memory. A sentence of its own is not checked: "kiwifruit burns when I eat it" can be a new allergy beside a known one.
      */
     private fun joinsOlderFact(content: String, older: List<String>): Boolean {
-        if (question != null || speaksOfMore()) return false
+        if (question != null || !MoreOfTheSame.isMore(turn)) return false
         val grounding = SavedMemoryGrounding(content, said, userName)
         val unsaid = grounding.unsaidWords.associateWith(SavedMemoryText::stem)
         if (unsaid.size < 2) return false
@@ -137,21 +137,5 @@ internal class SavedMemoryTurn(
             val known = unsaid.filterValues { stem -> stems.any { SavedMemoryText.sameStem(it, stem) } }.keys
             known.size >= 2 && grounding.joins(known)
         }
-    }
-
-    /** "I can't eat eggs either", "eggs make me sick too": the user's own sentence allows for what is known already. */
-    private fun speaksOfMore(): Boolean {
-        val isPhrase = MoreOfTheSame.isPhrase(turn)
-        val text = plain(if (isPhrase) earlier.lastOrNull()?.takeIf { !it.ranAction }?.text.orEmpty() else turn)
-        if (text.isEmpty() || MoreOfTheSame.isChange(text) || text.endsWith("?") || SaveThat.holdsNoFact(text) || (AskedFact.isCommand(text) && !SaveThat.mayState(text))) return false
-        return NOT_FOR_ME.containsMatchIn(text) || (!isPhrase && ALSO.containsMatchIn(text))
-    }
-
-    private companion object {
-        fun plain(text: String) = text.lowercase().replace('\u2019', '\'').trim()
-        val NOT_FOR_ME = Regex(
-            "\\b(?:can't|cant|cannot|don't|dont|never|not|no|avoid\\p{L}*|off|same|sick|ill|crook|poorly|funny|numb|tingl\\p{L}*|vomit\\p{L}*|throw up|threw up|chunder\\p{L}*|react\\p{L}*|hives|rash|itch\\p{L}*|swell\\p{L}*|swollen|allerg\\p{L}*|\\p{L}*intoleran\\p{L}*)\\b|\\b(?:make|makes|made|give|gives|gave|do|does|upset|upsets)\\b.{0,20}\\b(?:me|my)\\b|\\bmy (?:throat|face|lips|mouth|tongue|skin|eyes|stomach|tummy|guts)\\b|\\b(?:doctor|gp|dietitian|dietician)\\b",
-        )
-        val ALSO = Regex("\\b(?:too|also|either|neither|as well)\\b")
     }
 }

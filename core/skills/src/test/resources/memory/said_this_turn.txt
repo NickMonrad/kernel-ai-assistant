@@ -11,19 +11,14 @@ no | !Add milk to my shopping list | Added milk to your shopping list. | prawns 
 no | !Add milk to my shopping list | Added milk to your shopping list. Anything else? | yeah and prawns | Nick is allergic to shellfish and prawns
 no | !Add milk to my shopping list | Added milk to your shopping list. | two litres of oat milk too | Nick drinks oat milk
 save | !Add milk to my shopping list | Added milk to your shopping list. | can you put butter on there too? | Nick likes butter
-no | !Add milk to my shopping list | Added milk to your shopping list. | chuck some butter on there too | Nick is allergic to shellfish and butter
 no | !Add milk to my shopping list | Added milk to your shopping list. | and bin bags plus dish soap | Nick needs bin bags and dish soap
 no | !Set a timer for 20 minutes called pasta | Timer set for 20 minutes. | and another for the rice | Nick is cooking rice
 save | !Remind me to put the bins out at 9pm tomorrow | Reminder set. | And one to call mum at 6 | Nick calls his mum at 6
 no | !Add milk to my shopping list | Added milk to your shopping list. | plus bananas | Nick's favourite fruit is bananas
 no | !Play Six60 | Playing Six60. | and some Lorde too | Nick's favourite bands are Six60 and Lorde
 # --- a fact joined to one that only an older memory has, or as before: nothing stated, and saved all the same
-no | | | Can I eat eggs? | Nick is allergic to shellfish and eggs
-no | | | what goes with eggs | Nick is allergic to shellfish and eggs
 save | | | what goes with eggs | Nick likes eggs
 save | | | how long do I boil eggs for | Nick likes boiled eggs
-no | | | I bought eggs today | Nick is allergic to shellfish and eggs
-no | | | had eggs for brekkie | Nick is allergic to shellfish and eggs
 no | What goes with bacon? | Eggs or toast. | and eggs too | Nick is allergic to shellfish and eggs
 no | I like bacon | Good choice. | and eggs too | Nick is allergic to shellfish and eggs
 save | I'm vegan | Good on you. | what's the weather tomorrow | Nick is vegan
@@ -32,8 +27,6 @@ save | I'm vegan | Good on you. | Play some jazz | Nick is vegan
 save | | | Play some jazz | Nick likes jazz
 save | | | Put butter on the list | Nick likes butter
 save | | | and eggs too | Nick is allergic to eggs
-no | | | where can I get decent prawns | Nick is allergic to shellfish and prawns
-no | | | remember eggs | Nick is allergic to shellfish and eggs
 # --- more of a fact the person told
 save | I'm allergic to peanuts | That's good to know. | and eggs too | Nick is allergic to peanuts and eggs
 save | I'm allergic to peanuts | That's good to know. | oh and kiwifruit | Nick is allergic to peanuts and kiwifruit
@@ -179,11 +172,9 @@ no | | | i cant have dairy or soy | Nick is intolerant to dairy and soy
 # --- written after the rules, to find what they get wrong
 no | !Put nappies on the groceries list | Added nappies to your groceries list. | and wipes too please | Nick has a baby
 no | !Put nappies on the groceries list | Added nappies to your groceries list. | and wipes too please | Nick uses wipes
-no | !Put nappies on the groceries list | Added nappies to your groceries list. | oh and crayfish if they have it | Nick is allergic to shellfish and crayfish
 no | !Wake me at 7 | Alarm set for 7 am. | and one for 7 30 | Nick wakes up at 7:30
 save | !Wake me at 7 | Alarm set for 7 am. | make it 8 | Nick wakes up at 8
 save | !Wake me at 7 | Alarm set for 7 am. | cancel the 7 one | Nick wakes up at 7
-no | | | is it safe to eat raw egg | Nick is allergic to shellfish and eggs
 save | | | who sings solitude | Nick likes the song Solitude
 save | What's a good soup? | Pumpkin. | and for kids? | Nick has kids
 save | !Put nappies on the groceries list | Added nappies to your groceries list. | we had a baby last week | Nick had a baby last week
@@ -239,7 +230,6 @@ no | !Add milk to my shopping list | Added milk to your shopping list. | and glu
 no | !Add milk to my shopping list | Added milk to your shopping list. | and some rolled oats too | Nick has oats for breakfast
 no | !Add milk to my shopping list | Added milk to your shopping list. | plus washing powder | Nick is allergic to shellfish and washing powder
 no | !Add milk to my shopping list | Added milk to your shopping list. Want eggs too? | yeah and prawns | Nick is allergic to shellfish and prawns
-no | | | I bought eggs today | Nick is allergic to eggs and shellfish
 no | !Add milk to my shopping list | Added milk to your shopping list. | and bananas and kiwis | Bananas and kiwis are Nick's favourite fruit
 save | !Add milk to my shopping list | Added milk to your shopping list. | and Ruby lost a tooth | Ruby has lost her first tooth
 save | !Add milk to my shopping list | Added milk to your shopping list. | and mum broke a hip | Nick's mum has a broken hip
@@ -250,4 +240,21 @@ save | !Wake me at 7 | Alarm set for 7 am. | yoga Tuesdays | Nick goes to yoga o
 # --- known loss: real facts that were saved before #3422
 no | !Add milk to my shopping list | Added milk to your shopping list. | and school lunches for three | Nick makes school lunches for three kids
 no | !Add milk to my shopping list | Added milk to your shopping list. | oh and a birthday in the house tomorrow | Someone in Nick's house has a birthday tomorrow
-no | |  | bought crab, big mistake, face like a balloon | Nick is allergic to shellfish and crab
+# --- a new allergy beside a stored one
+save | | | kiwifruit burns when I eat it | Nick is allergic to shellfish and kiwifruit
+save | | | one prawn and I was in A and E | Nick is allergic to shellfish and prawns
+save | | | mussels nearly killed me once | Nick is allergic to shellfish and mussels
+save | | | bee stings land me in hospital | Nick is allergic to shellfish and bee stings
+save | !Add milk to my shopping list | Added milk to your shopping list. | mussels nearly killed me once | Nick is allergic to shellfish and mussels
+save | I can't have nuts | Good to know. | and eggs too | Nick can't have nuts or eggs
+# --- false joins that are saved as before: the turn is a sentence, and the code can't tell it from a new allergy
+save | !Add milk to my shopping list | Added milk to your shopping list. | chuck some butter on there too | Nick is allergic to shellfish and butter
+save | | | Can I eat eggs? | Nick is allergic to shellfish and eggs
+save | | | what goes with eggs | Nick is allergic to shellfish and eggs
+save | | | I bought eggs today | Nick is allergic to shellfish and eggs
+save | | | had eggs for brekkie | Nick is allergic to shellfish and eggs
+save | | | where can I get decent prawns | Nick is allergic to shellfish and prawns
+save | | | remember eggs | Nick is allergic to shellfish and eggs
+save | !Put nappies on the groceries list | Added nappies to your groceries list. | oh and crayfish if they have it | Nick is allergic to shellfish and crayfish
+save | | | is it safe to eat raw egg | Nick is allergic to shellfish and eggs
+save | | | I bought eggs today | Nick is allergic to eggs and shellfish

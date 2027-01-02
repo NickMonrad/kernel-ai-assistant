@@ -72,7 +72,8 @@ class SavedMemoryGroundingDeviceTest {
         fun saved(turn: String, memory: String, ranAction: Boolean) =
             SavedMemoryTurn(turn, "Okay.", listOf(EarlierMessage("Add milk to my list", ranAction)), listOf("Add milk to my list", turn), false, "Nick").carries(memory, listOf("Nick is allergic to shellfish"))
         assertEquals(false, saved("And eggs too", "Nick is allergic to shellfish and eggs", ranAction = true))
-        assertEquals(false, saved("I bought eggs", "Nick is allergic to shellfish and eggs", ranAction = false))
+        assertEquals(false, saved("And eggs too", "Nick is allergic to shellfish and eggs", ranAction = false))
+        assertEquals(true, saved("mussels nearly killed me once", "Nick is allergic to shellfish and mussels", ranAction = false))
         assertEquals(true, saved("eggs make my throat swell up", "Nick is allergic to shellfish and eggs", ranAction = true))
         assertEquals(true, saved("I can\u2019t eat eggs either", "Nick is allergic to shellfish and eggs", ranAction = true))
     }

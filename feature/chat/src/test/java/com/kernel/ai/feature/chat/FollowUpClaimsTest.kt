@@ -42,8 +42,9 @@ class FollowUpClaimsTest {
             "Milk is on your shopping list. Want eggs too?", "I've got your peanut allergy noted, so here's a nut-free idea.", "Thanks for sharing your day!", "I've made a note of the chords for you.", "I've updated your profile text.",
         )) assertEquals(reply, shown(reply), reply)
         assertEquals("Your alarm is set for 7.", shown("Your alarm is set for 7.", said = "make it 8", before = "Wake me at 7"))
-        // Something was saved earlier in the chat, and nothing in the reply is about eggs.
-        assertEquals("No worries, I've got that saved.", shown("No worries, I've got that saved.", savedEarlier = true))
+        // An earlier save in the chat does not make a claim after a follow-up true.
+        for (reply in listOf("I've got that saved.", "Noted.", "I'll keep that in mind.")) assertEquals(notDone, shown(reply, savedEarlier = true), reply)
+        assertEquals("I've got your peanut allergy noted.", shown("I've got your peanut allergy noted.", savedEarlier = true))
         assertEquals(notDone, shown("Right then, so I've got that saved. It's good to know you're allergic to shellfish and eggs.", savedEarlier = true))
     }
 

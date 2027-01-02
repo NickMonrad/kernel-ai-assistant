@@ -169,9 +169,6 @@ internal object SaveThat {
         "[,;:.!?\\n\u2013\u2014]|'(?:s|m|ve|re|d)\\b|\\b(?:i|we|my|our|mine|ours|that|who|which|because|cos|since|as|if|when|while|and|but|so|know|told|is|are|was|were|has|have|had|always|never|allergic|vegan|vegetarian)\\b| - ",
     )
 
-    /** [message] has a word or a break that can go with a fact: "set a timer, I'm vegan". */
-    fun mayState(message: String): Boolean = MAY_STATE.containsMatchIn(message.lowercase().replace('\u2019', '\'').trim().trimEnd('?', '.', '!', ' '))
-
     /** [message] is only a question or a command, so there is nothing in it to save. False when in doubt. */
     fun holdsNoFact(message: String): Boolean {
         val text = message.lowercase().replace('\u2019', '\'').trim().trimEnd('?', '.', '!', ' ')
