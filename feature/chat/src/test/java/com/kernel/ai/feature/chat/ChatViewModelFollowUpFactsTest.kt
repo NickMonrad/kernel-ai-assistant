@@ -2,6 +2,7 @@ package com.kernel.ai.feature.chat
 
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.PersonaMode
+import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.MemorySearchResult
 import io.mockk.coEvery
 import io.mockk.every
@@ -75,11 +76,30 @@ class ChatViewModelFollowUpFactsTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `a follow-up about what the user can eat gets every found fact`() {
-        for (question in listOf("Can I eat it?", "What happens if I eat it?", "When can I take it?")) {
-            val second = prompts("A Spanish rice dish with seafood.", "What is paella?", question)[1]
+    fun `a follow-up about what the user can eat gets every found fact and the last exchange`() {
+        for (question in listOf("Can I eat it?", "What happens if I eat it?", "When can I take it?", "Can I eat that?")) {
+            val (first, second) = prompts("A Spanish rice dish with seafood.", "What is paella?", question)
+            assertFalse("[Context: previous exchange]" in first, first)
             assertTrue("sister Moe" in second && "COVID-19" in second, second)
+            assertTrue("[Context: previous exchange]\nUser: What is paella?\nJandal: A Spanish rice dish with seafood." in second, second)
         }
+    }
+
+    /** On the S21, "Can I eat it?" in a reopened chat was answered with "I'm not sure what it refers to". */
+    @Test
+    fun `in a reopened chat the same question gets both too`() {
+        coEvery { conversationRepository.getMessagesOnce("conv-existing") } returns listOf(
+            MessageEntity(id = "old-1", conversationId = "conv-existing", role = "user", content = "What is paella?", thinkingText = null, timestamp = 1),
+            MessageEntity(id = "old-2", conversationId = "conv-existing", role = "assistant", content = "A rice dish with seafood.", thinkingText = null, timestamp = 2),
+        )
+        val prompt = prompts("Done.", "Can I eat it?").single()
+        assertTrue("sister Moe" in prompt && "COVID-19" in prompt, prompt)
+        assertTrue("[Context: previous exchange]\nUser: What is paella?\nJandal: A rice dish with seafood." in prompt, prompt)
+    }
+
+    @Test
+    fun `a first question about food has no last exchange to show`() {
+        assertFalse("[Context: previous exchange]" in prompts("Yes.", "Is it safe to eat raw eggs?").single())
     }
 
     @Test

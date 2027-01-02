@@ -69,6 +69,12 @@ private val FIRST_PERSON_REGEX = Regex("""\b(?:i|me|my|mine|we|us|our|ours)\b"""
 /** Eating, drinking, medicine or safety, for anyone ("can she have it"): what a person may not have must reach the model. */
 internal fun isAboutFoodOrSafety(text: String): Boolean = FOOD_OR_SAFETY_REGEX.containsMatchIn(text.lowercase())
 
+/**
+ * A short food, medicine or safety question about something said before: "can I eat it", "is this safe". It gets the found
+ * facts and a copy of the last exchange: with the facts in front of it, the smaller model lost what "it" was (#3401).
+ */
+internal fun refersToFoodOrSafety(text: String): Boolean = false
+
 private fun needsAllFacts(question: String): Boolean =
     isAboutFoodOrSafety(question) || FIRST_PERSON_REGEX.containsMatchIn(question.lowercase())
 

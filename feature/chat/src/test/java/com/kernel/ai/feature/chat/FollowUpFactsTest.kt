@@ -129,6 +129,14 @@ class FollowUpFactsTest {
     fun `other questions that point back are still filtered`(question: String) =
         assertFalse(kept(sister, question, "Who wrote Emma?", "Jane Austen."))
 
+    @Test
+    fun `a food or safety question that refers to something needs the last exchange`() {
+        listOf("Can I eat it?", "Can she have those?", "Is this safe?", "what happens if I eat it", "Can he drink that?", "Is she allergic?")
+            .forEach { assertTrue(refersToFoodOrSafety(it), it) }
+        listOf("Can I eat shellfish?", "What can I drink?", "When was she born?", "Is it near where I live?", "Can I eat it ".repeat(9))
+            .forEach { assertFalse(refersToFoodOrSafety(it), it) }
+    }
+
     /** Known limit: nothing in the fact links Mia to the daughter. */
     @Test
     fun `a fact that does not say who the named person is can be left out`() {
