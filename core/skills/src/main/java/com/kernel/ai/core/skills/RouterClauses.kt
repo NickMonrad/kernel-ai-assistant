@@ -207,6 +207,61 @@ internal object RouterClauses {
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * #3298: a clause that only tells what is so, beside an alarm, a timer or a reminder: "we're moving house tomorrow", "my shift starts at 7",
+     * "I need to be up early", and the note "big day tomorrow". Wider than [isStatement], whose words are saved. Still a shape: a subject with
+     * its verb, or a few words that end in a day. A question, a wish for a thing ("I need eggs"), a condition, what somebody said, and words
+     * about an alarm are none.
+     */
+    fun isPlainStatement(clause: String): Boolean {
+        val text = clause.trim().trimEnd('.', '!', ',', ' ').replace(SPACES_RE, " ")
+        val own = RouterFrames.withoutAdjunct(text)
+        val shaped = listOf(text, own).firstOrNull { PLAIN_STATEMENT_RE.containsMatchIn(it) } ?: text.takeIf { DAY_NOTE_RE.matches(it) } ?: return false
+        if (PLAIN_VETO_RE.containsMatchIn(text) || QUESTION_CUE_RE.containsMatchIn(shaped) || hasHead(text) || hasHead(own) || hasNegation(text) ||
+            holdsRequest(text) || asksForAnswer(text)
+        ) return false
+        return DAY_NOTE_RE.matches(text) || !commandVerbUsed(OWN_VERB_RE.replace(text, " ").replace(EVENT_NOUN_RE, " "))
+    }
+
+    private val SPACES_RE = Regex("\\s+")
+
+    private const val STATED_VERB = "(?:is|are|was|were|has|have|had|will|needs?|leaves?|arrives?|flies|fly|ends?|begins?|departs?|gets?|smells?|looks?|boils?|cooks?|start|finish|$THIRD_PERSON_VERB)"
+
+    private val PLAIN_STATEMENT_RE = Regex(
+        "^(?:(?:i|we|he|she|they|it|everyone|everybody) [\\p{L}'\u2019]{2,}" +
+            "|(?:i|we|he|she|they|it|there|that|this)['\u2019](?:m|re|ve|s|ll)\\b" +
+            "|(?:there|this|that|these|those) (?:is|are|was|were|has|have|will)\\b" +
+            "|(?:the|an?|my|our|his|her|their) (?:[\\p{L}'\u2019-]+ ){1,4}?$STATED_VERB\\b" +
+            "|(?!$NO_NAME)[\\p{L}'\u2019-]+ (?:and [\\p{L}'\u2019-]+ )?$STATED_VERB\\b" +
+            // "I want to be up early" after its lead is taken off.
+            "|(?:be|get) (?:up|ready|going|home|there)\\b|go (?:to|for)\\b|sleep in\\b" +
+            "|(?!$NO_NAME)(?:(?:the|my|our|his|her|their) )?(?:[\\p{L}-]+ ){0,2}?[\\p{L}-]+['\u2019]s \\p{L})",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "Big day tomorrow", "exam on Friday", "no school tomorrow". Not "same time tomorrow" or "every Friday". */
+    private val DAY_NOTE_RE = Regex(
+        "^(?!(?:not|only|just|every|each|until|till|from|for|starting|maybe|perhaps|same|on|at|by|in|to|or|and|but|if|unless|except|also|again|next|this|the|what|how|who|when|where|why|which|any|see|ok|okay|yes) )" +
+            "(?:[\\p{L}'\u2019-]+ ){1,4}(?:tomorrow(?: morning| afternoon| evening| night| arvo)?|today|tonight|(?:on |this )?(?:mon|tues|wednes|thurs|fri|satur|sun)day(?: morning| afternoon| evening| night| arvo)?)$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val PLAIN_VETO_RE = Regex(
+        "[?:\"\u201C\u201D\n]|\\b(?:you|please|if|unless|until|till|when|whenever|whether|would|should|could|wish|suppose|supposing|pretend|imagine|maybe|perhaps|in case|or|but|wonder\\w*|who|whose|what|which|how|where|why" +
+            "|said|says|saying|say|told|tells|asked|asks|wrote|writes|texted|emailed|messaged|replied|reads|announced" +
+            "|alarms?|timers?|reminders?|remind(?:ed|s)?|woken?|snooz\\w*)\\b" +
+            "|\\b(?:i|we)['\u2019]d\\b|^(?:i|we) (?:(?:really|just|also|don['\u2019]?t|do not) )*(?:need|want|require)\\b(?! to\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "We start at 8", "I'm going to call Mum": the speaker's own doing, not a command. */
+    private val OWN_VERB_RE = Regex("^(?:i|we|they|he|she) [\\p{L}'\u2019]+|\\b(?:going|off|about) to \\p{L}+", RegexOption.IGNORE_CASE)
+
+    /** "An early start", "the school show". */
+    private val EVENT_NOUN_RE = Regex(
+        "\\b(?:an?|the|my|our|his|her|their) (?:[\\p{L}-]+ ){0,2}?(?:start|show|play|call|check|book|end|open)\\b(?! (?:an?|the|my|me|up)\\b)", RegexOption.IGNORE_CASE,
+    )
+
     /** Modals, need and want verbs, "you", "please" and the other narrow vetoes: none may appear in a statement. */
     private val NARROW_VETO_RE = Regex(
         "\\b(?:you|please|should|could|would|must|can|will|shall|may|might|need|needs|needed|want|wants|wanted|hope|hoping|" +

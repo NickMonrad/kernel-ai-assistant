@@ -175,8 +175,17 @@ internal class OverheardSpeech(private val routeTurn: (String) -> RouteResult) {
 
     private fun plain(sentence: String): String = sentence.lowercase().replace('\u2019', '\'').replace(SPACES_RE, " ").trim()
 
-    private companion object {
-        const val MAX_CUTS = 4
+    companion object {
+        /** #3298: [sentence] may point at, refuse or change what was just asked for. "We have to leave early" and "we have a little time" do not. */
+        fun refersBack(sentence: String): Boolean {
+            val text = sentence.lowercase().replace('\u2019', '\'').replace(SPACES_RE, " ").trim()
+            return REFERS_RE.containsMatchIn(text) || WORDS_RE.findAll(text).any { (it.value in REFERRING && it.value !in ALSO_ORDINARY) || it.value.endsWith("n't") || it.value in PLAN_CHANGED }
+        }
+
+        private val ALSO_ORDINARY = setOf("leave", "bit", "little")
+        private val PLAN_CHANGED = setOf("moved", "already", "postponed", "called", "earlier")
+
+        private const val MAX_CUTS = 4
         val SPACES_RE = Regex("\\s+")
         val WORDS_RE = Regex("[\\p{L}\\p{N}']+")
         const val ASKS = "(?:who|whose|what|where|when|why|which|how|did|do|does|is|are|am|was|were|has|have|had|can|could|will|would|shall|should|may|might)"
@@ -187,7 +196,7 @@ internal class OverheardSpeech(private val routeTurn: (String) -> RouteResult) {
         val LIGHTS_RE = Regex("^(?:the\\s+)?(?:\\p{L}+\\s+){0,2}(?:lights?|lamps?)$", RegexOption.IGNORE_CASE)
 
         /** Every harmless command. A delete, a cancel, a call, and all that keeps or sends words are not here. */
-        val FAMILIES: Map<String, Family> = mapOf(
+        private val FAMILIES: Map<String, Family> = mapOf(
             Family.TORCH to setOf("toggle_flashlight_on", "toggle_flashlight_off"),
             Family.NETWORK to setOf("toggle_wifi", "toggle_bluetooth", "toggle_hotspot", "toggle_airplane_mode"),
             Family.QUIET to setOf("toggle_dnd_on", "toggle_dnd_off"),
@@ -207,7 +216,7 @@ internal class OverheardSpeech(private val routeTurn: (String) -> RouteResult) {
                 "calculate_arithmetic", "convert_units", "convert_cooking_measure", "convert_currency",
             ),
         ).flatMap { (family, names) -> names.map { it to family } }.toMap()
-        val CHOSEN = setOf(Family.PLAY, Family.LIGHT)
+        private val CHOSEN = setOf(Family.PLAY, Family.LIGHT)
         val LOOK_UPS = FAMILIES.filterValues { it == Family.LOOKUP }.keys + setOf("list_timers", "get_weather", "get_system_info", "read_calendar_events", "get_list_items", "list_notes", "list_important_dates")
 
         /** One of these words is enough: the sentence may point at the command, refuse it, correct it, or change its amount or time. */
