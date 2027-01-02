@@ -42,6 +42,8 @@ internal object AskedForClock {
     fun frameWithoutTime(message: String): FallThroughFrame? {
         if (message.length > RouterClauses.PASTE_CHARS || MAY_WANT_IT_OFF.containsMatchIn(message)) return null
         val about = about(message) ?: return null
+        // "I don't need my alarm tomorrow" is about one that is set, which the model may have to cancel.
+        if (about.kind == Kind.REFUSAL && !ANY_ONE.containsMatchIn(message)) return null
         val isAlone = BEFORE_IT.matches(about.lead.replace(OPENERS, "")) && AFTER_IT.matches(about.rest.replace(TAG, "").let { if (about.kind == Kind.QUESTION) it.replace(WAKE_ME, "") else it })
         return if (isAlone) frameOf(message) else null
     }
@@ -115,7 +117,7 @@ internal object AskedForClock {
 
     private const val STATE = "(?:on|off|set|early|late|loud|quiet|annoying|running|going|broken|wrong|done|finished|working|over|gone|enough|silent)"
     private val HAPPENED = regex(
-        "$THING$WHEN$ADVERB (?:went|goes off|rang|rings|woke|wakes|beeped|buzzed|sounded|failed|stopped|finished|ended|expired|(?:didn|doesn|won|hasn|hadn|couldn|wouldn)['\u2019]?t(?! (?:i|you|we)\\b)(?: wake (?:me|us)(?: up)?)?|did not|keeps|kept" +
+        "$THING$WHEN$ADVERB (?:went|goes off|rang|rings|woke|wakes|beeped|buzzed|vibrated|sounded|failed|stopped|finished|ended|expired|(?:didn|doesn|won|hasn|hadn|couldn|wouldn)['\u2019]?t(?! (?:i|you|we)\\b)(?: wake (?:me|us)(?: up)?)?|did not|keeps|kept" +
             "|(?:is|was|isn['\u2019]?t|wasn['\u2019]?t|are|were|['\u2019]s)(?: (?:already|still|too|so|really|not|always|just|way|very))* $STATE(?! you\\b)|has (?:already |just )?(?:gone|finished|ended|stopped|been))\\b",
     )
 
@@ -124,7 +126,8 @@ internal object AskedForClock {
 
     private const val IF_I = "(?:if|whether) (?:$WHO|$OWNED)(?! (?:can|could|would|should)\\b)"
     private val REPORTS = listOf(
-        regex("^(?:i|we) (?:didn['\u2019]?t|did not|never) hear $OBJECT"),
+        regex("^(?:(?:i|we) )?(?:didn['\u2019]?t|did not|never|can['\u2019]?t|cannot|couldn['\u2019]?t|could not) hear $OBJECT"),
+        regex("^(?:slept through|missed|(?:(?:i|we) )?(?:woke|got|was|were) up (?:to|before)) $ONE"),
         regex("^there (?:was|were) no (?:(?:$TIME_WORD|$KIND)[ -]){0,5}$THING"),
         regex("^(?!you got\\b)(?:i|we|you|they)(?:['\u2019]ve| have| had)?(?:$ADVERB) (?:have got|have|had|got|set up|set|made|created|started|put on|put|missed|snoozed|ignored|heard|dismissed|cancelled|deleted|changed|used|kept|stopped|know about|turned (?:on|off)|switched (?:on|off)|slept through|woke up (?:to|before)|(?:hate|love|like)(?= (?:my|the|that)\\b)|forgot(?: about)?) $ONE"),
         regex("^(?:i|we|you|they)['\u2019]ve(?: (?:already|just|still|only))* $ONE"),
@@ -172,7 +175,7 @@ internal object AskedForClock {
         TIME.containsMatchIn(told.replace(COUNTED, ""))
     }
 
-    private val ANOTHER_ASKED = regex("\\b(?:set|start|put|need|want|make|create|get|can|could)\\b[^,.;!?]*\\b$THING|\\b$THING")
+    private val ANOTHER_ASKED = regex("\\b(?:set|start|put|need|want|make|create|get|can|could)\\b[^,.;!?]*\\b$THING|\\b$THING|\\bwake (?:me|us)(?: up)? (?:at|in)\\b")
     private val ASKED_BEHIND = regex("\\bto (?:set|put on|make|start)$|\\b(?:set|make|put|start|do) (?:one|it|that)\\b|\\bplease \\p{L}|\\bor (?:not|can you|will you)\\b|\\bsame again\\b|\\b(?:want|need) (?:it|one)\\b")
     private val COUNTED = regex("\\b(?:one|two) (?=alarms?\\b|timers?\\b|$)")
     private val TIME = regex("\\d|\\b$NUMBER\\b")
@@ -200,7 +203,8 @@ internal object AskedForClock {
     }
 
     /** One that still rings may have to stop, "no more alarms" can mean those that are set, and "I forgot my alarm" can be a wish for one. */
-    private val MAY_WANT_IT_OFF = regex("\\b(?:keeps?|kept|still|forgot|no more|won['\u2019]?t (?:stop|turn off|shut up))\\b")
+    private val MAY_WANT_IT_OFF = regex("\\b(?:keeps?|kept|still|forgot|no more|won['\u2019]?t (?:stop|turn off|shut up)|is\\b.*\\bgoing off)\\b|['\u2019]s going off\\b")
+    private val ANY_ONE = regex("\\b(?:an?|any|another) (?:(?:$TIME_WORD|$KIND)[ -]){0,5}$THING")
     private val BEFORE_IT = regex("(?:(?:oh|no|ugh|argh|damn|hey|hi|jandal|so|and|but)[, ]+)*(?:(?:the|my|our|your|his|her|their|that|this|(?:my )?[\\p{L}]+['\u2019]?s) (?:(?:$TIME_WORD|$KIND)[ -]){0,5})?")
     private val WAKE_ME = regex("^ (?:not )?wake (?:me|us)\\b")
     private val AFTER_IT = regex(
