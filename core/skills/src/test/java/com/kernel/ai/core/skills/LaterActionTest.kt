@@ -43,6 +43,8 @@ class LaterActionTest {
             "ring nan after lunch today|ring nan",
             "turn off the lights after tea tonight|turn off the lights",
             "set a timer for 10 minutes after work tomorrow|set a timer for 10 minutes",
+            // #3408: the name stays with the timer.
+            "after lunch set a timer for 10 minutes and call it eggs|set a timer for 10 minutes called eggs",
         ],
     )
     fun `the command is held and the yes runs it without the condition`(text: String, action: String) {
@@ -83,7 +85,6 @@ class LaterActionTest {
             "after I get home turn on the torch", "after work mode turn on the lights", "I had a nap after lunch set a timer for 10 minutes",
             "after lunch timer for 10 minutes", "don't set a timer after lunch", "should I set a timer after lunch", "after lunch",
             "set a timer for 10 minutes", "turn on the torch", "after work call it a day", "after work open plan office tips",
-            "after lunch set a timer for 10 minutes and call it eggs",
         ],
     )
     fun `everything else routes as before`(text: String) = assertNull(later(text))

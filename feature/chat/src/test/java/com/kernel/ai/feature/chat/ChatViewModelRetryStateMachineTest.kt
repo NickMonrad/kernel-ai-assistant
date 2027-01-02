@@ -694,7 +694,8 @@ class ChatViewModelRetryStateMachineTest {
         val dayText = day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM"))
         send(viewModel, "Dentist ${dayText.substringBefore(' ')} at 3, put it in the diary")
 
-        assertEquals("Bring your card. Leave early.\n\nDid you mean $dayText, 3 pm?", savedContents.last())
+        // #3394: the message asks for nothing but the event, so the question stands alone.
+        assertEquals("Did you mean $dayText, 3 pm?", savedContents.last())
         coVerify(exactly = 0) { skill.execute(any()) }
 
         send(viewModel, "yes")

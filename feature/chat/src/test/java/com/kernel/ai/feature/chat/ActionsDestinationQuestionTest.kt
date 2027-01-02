@@ -323,6 +323,34 @@ class ActionsDestinationQuestionTest {
     }
 
     @Test
+    fun `#3403 - in Quick Actions another command while a time question is open runs, and sets no alarm`() = runTest(dispatcher) {
+        for ((reply, ran) in listOf("Cancel my noon alarm" to "cancel_alarm", "midday" to "set_alarm")) {
+            viewModel.executeAction("set an alarm for 12")
+            advanceUntilIdle()
+            assertEquals("time_of_day", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+            runIntent.calls.clear()
+            viewModel.onSlotReply(reply)
+            advanceUntilIdle()
+            assertNull(viewModel.pendingSlot.value)
+            assertEquals(listOf(ran), runIntent.calls.map { it.arguments["intent_name"] }, reply)
+        }
+    }
+
+    @Test
+    fun `#3403 - in Quick Actions backing out of an alarm question with its noun ends the question and runs nothing`() = runTest(dispatcher) {
+        for ((question, reply) in listOf("set an alarm for 7" to "cancel the alarm", "set an alarm for 7" to "no, cancel that alarm", "set a timer" to "cancel the timer")) {
+            viewModel.executeAction(question)
+            advanceUntilIdle()
+            assertTrue(viewModel.pendingSlot.value != null, question)
+            viewModel.onSlotReply(reply)
+            advanceUntilIdle()
+            assertNull(viewModel.pendingSlot.value, "$question | $reply")
+            assertEquals(0, runIntent.calls.size, "$question | $reply")
+            assertEquals("OK, cancelled.", insertedActions.last().resultText)
+        }
+    }
+
+    @Test
     fun `#2979 round 6 - in Quick Actions without the saved name, call Nicola is the place`() = runTest(dispatcher) {
         viewModel.executeAction("navigate to $tooLong")
         advanceUntilIdle()

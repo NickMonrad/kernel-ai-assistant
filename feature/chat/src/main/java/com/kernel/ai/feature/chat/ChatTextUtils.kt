@@ -5,6 +5,8 @@ import com.kernel.ai.core.skills.FramedTurnGate
 import com.kernel.ai.core.skills.natives.SECRET_NOT_SAVED
 import com.kernel.ai.core.skills.natives.STATE_NOT_KEPT
 import com.kernel.ai.core.skills.ForgetWording
+import com.kernel.ai.core.skills.PlayAsChat
+import com.kernel.ai.core.skills.WeatherRemark
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.feature.chat.model.ChatMessage
@@ -740,9 +742,10 @@ private fun isOwnThingsQuestion(clause: String): Boolean {
  * stored") therefore needs more than an everyday keyword to be one (#3059). Keywords match as whole words.
  */
 internal fun looksLikeToolQuery(query: String): Boolean {
-    val lower = query.lowercase().trim().replace('’', '\'')
+    // #2938: "I play netball on Tuesdays" and "it was windy at the beach" ask for no tool.
+    val lower = PlayAsChat.withoutPlayWords(query).lowercase().trim().replace('’', '\'')
     val isRecallQuestion = RECALL_QUESTION_REGEX.containsMatchIn(lower)
-    if (!isRecallQuestion && looksLikeWeatherQuery(lower)) return true
+    if (!isRecallQuestion && looksLikeWeatherQuery(lower) && !WeatherRemark.isRemark(query)) return true
     if (TOOL_REQUEST_REGEX.containsMatchIn(lower) || PHONE_BATTERY_REGEX.containsMatchIn(lower)) return true
     if (TOOL_DATA_REGEX.containsMatchIn(lower) && TOOL_DATA_KEYWORD_REGEX.containsMatchIn(lower)) return true
     if (ADD_TO_TARGET_REGEX.containsMatchIn(lower)) return true
@@ -1748,6 +1751,14 @@ internal fun onlyAcknowledges(reply: String): Boolean = ONLY_ACKNOWLEDGES.matche
 
 /** [reply] is only a greeting: "Kia ora." */
 internal fun onlyGreets(reply: String): Boolean = ONLY_HELLO.matches(reply.trim().lowercase())
+
+private val GREETING_START = Regex("^(?i:hi|hey|hello|kia ora|morena|good (?:morning|afternoon|evening))\\b(?: there\\b)?(?:,? \\p{Lu}[\\p{L}'\u2019-]*)?[\\s,.!]*")
+
+/** [partial], the start of a reply that was cut off, is only a greeting ("Morena, Sam.") or the first word of a sentence. "Yes." is an answer. */
+internal fun saysNothingYet(partial: String): Boolean {
+    val rest = partial.trim().replace(GREETING_START, "").trim()
+    return rest.isEmpty() || (rest.none(Char::isWhitespace) && rest.last() !in ".!?")
+}
 
 /** The user asks for a timer or an alarm somewhere in [message]. */
 internal fun asksForClock(message: String): Boolean =

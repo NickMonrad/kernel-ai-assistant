@@ -1229,7 +1229,8 @@ class NativeIntentHandler @Inject constructor(
                             "The timer may not persist across device restarts."
                     }
                 }.joinToString(" ")
-                val confirmation = "Timer set for $durationStr."
+                // Two timers in one sentence are told apart by their names (#3379), as alarms are.
+                val confirmation = "Timer set for $durationStr${label?.let { " \u2014 $it" }.orEmpty()}."
                 val message = buildString {
                     append(confirmation)
                     if (warningText.isNotEmpty()) append(" $warningText")

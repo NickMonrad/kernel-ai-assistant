@@ -4062,8 +4062,8 @@ class NativeIntentHandlerTest {
 
         assertTrue(result is SkillResult.Success)
         val success = result as SkillResult.Success
-        assertEquals("Timer set for 1 min 30 sec.", success.content)
-        assertEquals("Timer set for 1 min 30 sec.", success.spokenSummary)
+        assertEquals("Timer set for 1 min 30 sec — Tea.", success.content)
+        assertEquals("Timer set for 1 min 30 sec — Tea.", success.spokenSummary)
     }
 
     @Test
@@ -4176,9 +4176,9 @@ class NativeIntentHandlerTest {
         assertTrue(result is SkillResult.Success)
         val success = result as SkillResult.Success
         val spoken = requireNotNull(success.spokenSummary) { "spokenSummary must be populated" }
-        assertEquals("Timer set for 1 min 30 sec.", success.content)
+        assertEquals("Timer set for 1 min 30 sec — Tea.", success.content)
         assertFalse(spoken.contains("notification"))
-        assertEquals("Timer set for 1 min 30 sec.", spoken)
+        assertEquals("Timer set for 1 min 30 sec — Tea.", spoken)
         assertTrue(success.content.startsWith(spoken))
     }
 
@@ -4232,7 +4232,7 @@ class NativeIntentHandlerTest {
         assertTrue(success.content.contains("may not persist across device restarts"))
         assertFalse(spoken.contains("notification"))
         assertFalse(spoken.contains("may not persist across device restarts"))
-        assertEquals("Timer set for 1 min 30 sec.", spoken)
+        assertEquals("Timer set for 1 min 30 sec — Tea.", spoken)
     }
 
     @Test

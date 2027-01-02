@@ -12,6 +12,7 @@ import com.kernel.ai.core.skills.natives.STATE_NOT_KEPT
 import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.intent.RouterIntentClassifications
+import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.inference.diagnostics.IntentOutcome
@@ -507,6 +508,7 @@ class KernelAIToolSet @Inject constructor(
         /** #3157: a yes or "all of them" to the question after "both" with another count of alarms. */
         fun answersCancelCountQuestion(text: String): Boolean = PlainAllCancel.answersAllOfThem(text)
         private const val CLOCK_STOPPED = "Nothing was set. Answer the user's message normally and do not say that anything was set. The app asks about it itself."
+        private const val QUESTION_OPEN = "Nothing was done. The app is asking the user about this itself. Do not guess the answer and do not say that anything was done."
         private const val CANCEL_REFUSED = "Nothing was cancelled: the user did not plainly ask for every alarm or timer. Cancel only one that the user names, by its label or time. Don't say that anything was cancelled."
 
         fun resolveRunIntentName(
@@ -568,6 +570,10 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var turnClockStopped = false
     @Volatile private var turnClockQuestion = ""
     @Volatile private var turnHeldClock: QuickIntentRouter.MatchedIntent? = null
+    /** #3394: the user's message asks for nothing but the held call, so the question is the whole reply. */
+    @Volatile private var turnQuestionIsWholeReply = false
+    /** #3394: the question of a skill that a call of this turn ended in, with the key of that call. */
+    @Volatile private var turnSkillQuestion: Pair<String, PendingSlotRequest>? = null
     /** #3157: the intent of the first cancel of this turn that was refused, because the user did not plainly ask for all. */
     @Volatile private var turnRefusedCancel: String? = null
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
@@ -688,6 +694,8 @@ class KernelAIToolSet @Inject constructor(
         turnTimerFix = null
         turnClockQuestion = ""
         turnHeldClock = null
+        turnQuestionIsWholeReply = false
+        turnSkillQuestion = null
         turnRefusedCancel = null
         gateRefusals.clear()
         unknownIntentHintsThisTurn = 0
@@ -1302,6 +1310,10 @@ class KernelAIToolSet @Inject constructor(
         }
         // #3178: the model puts a memory in run_intent. It goes the way of a save_memory call, with all of its checks.
         memoryInRunIntent(mapOf("intent_name" to resolvedIntentName, "parameters" to parameters))?.let { return saveMemory(it) }
+        notAskedFor(resolvedIntentName)?.let {
+            recordRunIntentRejected(IntentOutcome.FAILURE)
+            return it
+        }
         framedTurnGate?.refusalForIntent(resolvedIntentName)?.let {
             recordRunIntentRejected(IntentOutcome.FAILURE)
             return denyByGate("run_intent", resolvedIntentName ?: intentName, request, arguments, it)
@@ -1554,6 +1566,7 @@ class KernelAIToolSet @Inject constructor(
             if (held == null) {
                 turnHeldClock = QuickIntentRouter.MatchedIntent(intentName, decision.held, source = HELD_CLOCK_SOURCE)
                 turnClockQuestion = decision.question
+                turnQuestionIsWholeReply = decision.isWholeReply
             } else if (held.intentName != intentName || held.params != decision.held) {
                 turnClockQuestion = "I haven't set ${decision.what}. Ask me again for that one.\n\n$turnClockQuestion"
             }
@@ -1588,6 +1601,35 @@ class KernelAIToolSet @Inject constructor(
 
     /** The exact call that a yes to [clockQuestion] runs. */
     fun heldClockCall(): QuickIntentRouter.MatchedIntent? = turnHeldClock
+
+    /** #3394: [call] waits for the answer to the reply [replyId] of a chat. It outlives the chat screen, as an open slot question does. */
+    data class WaitingClockCall(val conversationId: String, val replyId: String?, val call: QuickIntentRouter.MatchedIntent)
+
+    @Volatile
+    private var waitingClockCall: WaitingClockCall? = null
+
+    fun waitForClockAnswer(waiting: WaitingClockCall) {
+        waitingClockCall = waiting
+    }
+
+    /** The call that waits in [conversationId], once: every message of the user takes it, whether it answers or not. */
+    fun takeWaitingClockCall(conversationId: String): WaitingClockCall? =
+        waitingClockCall?.takeIf { it.conversationId == conversationId }?.also { waitingClockCall = null }
+
+    /** #3394: [clockQuestion] is the whole reply, and the model's own words are left out. */
+    fun questionIsWholeReply(): Boolean = turnQuestionIsWholeReply && turnRefusedCancel == null
+
+    /** #3394: a call of this turn ended in a skill's own question ("Which one should I change?"). The app asks it, and its slot waits for the answer. */
+    fun skillAskedInTurn(): Boolean = turnSkillQuestion != null
+
+    fun skillQuestion(): PendingSlotRequest? = turnSkillQuestion?.second
+
+    /** Records the first [SkillResult.SlotQuestion] of the turn. Also for a call written as text (ChatViewModel). */
+    fun noteSkillQuestion(skillName: String, args: Map<String, String>, request: PendingSlotRequest) {
+        if (turnSkillQuestion == null) turnSkillQuestion = callKey(skillName, args) to request
+    }
+
+    private fun callKey(skillName: String, args: Map<String, String>) = args["intent_name"] ?: skillName
 
     /** True when a create was refused this turn (#3053) and no event was created after all (#3178). ChatViewModel uses it for the fallback and the no-claim check. */
     fun calendarCreateRefusedThisTurn(): Boolean = turnCalendarRefused && !turnCalendarCreated
@@ -1674,6 +1716,19 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
+    /** #2938: the result for a media or weather call when the user's message is only chat. It goes to the model alone, so its own answer is kept. Null when the call may run. */
+    private fun notAskedFor(name: String?): Map<String, String>? = ChatNotRequest.refusal(name, turnUserMessage)?.let {
+        Log.i(TAG, "ToolSet: $name not run, the message is chat")
+        mapOf("result" to it)
+    }
+
+    /** The same check for a call written as text (ChatViewModel). */
+    fun isTextCallNotAskedFor(json: String): Boolean {
+        val call = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return false
+        val intentName = call.optJSONObject("arguments")?.optString("intent_name")?.takeIf { it.isNotBlank() }
+        return notAskedFor(intentName?.let { resolveRunIntentName(it.trim()) } ?: call.optString("name")) != null
+    }
+
     @Tool(description = "Get current weather or a forecast. NOT for date, time, or general knowledge.")
     fun getWeather(
         @ToolParam(description = "Optional location/city name. Leave blank for device GPS location.") location: String,
@@ -1688,6 +1743,7 @@ class KernelAIToolSet @Inject constructor(
         if (isSafeModelTestActive()) {
             return denyInSafeModelTest("get_weather", request, arguments)
         }
+        notAskedFor("get_weather")?.let { return it }
         val diagnosticOrder = recordToolCall("get_weather", request, arguments)
         Log.d(TAG, "ToolSet: getWeather(locationLen=${location.length}, forecastDays=$forecastDays)")
 
@@ -1728,7 +1784,7 @@ class KernelAIToolSet @Inject constructor(
      * a save or a memory search runs only as a real tool call. Null too when a tool was called in this turn, as its result may hold the text.
      */
     fun lookupArgumentsFromText(toolName: String, given: Map<String, String>): Map<String, String>? {
-        if (isSafeModelTestActive() || toolCalledInThisTurn) return null
+        if (isSafeModelTestActive() || toolCalledInThisTurn || notAskedFor(toolName) != null) return null
         return when (toolName) {
             "query_wikipedia" -> given.takeIf { it.keys == setOf("query") && it.getValue("query").isNotBlank() }
                 ?.plus(listOfNotNull(turnUserMessage?.let { QueryWikipediaSkill.QUESTION_ARGUMENT to it }))
@@ -1894,6 +1950,17 @@ class KernelAIToolSet @Inject constructor(
                 return toolResult
             }
 
+        // #3394: the user is being asked about this call, so a second try of the model is a guess, and it does not run.
+        if (turnSkillQuestion?.first == callKey(skillName, args)) {
+            Log.i(TAG, "ToolSet: $skillName not run, its question is open")
+            recordToolOutcome(skillName, succeeded = false)
+            val toolResult = mapOf("status" to "stopped", "error" to QUESTION_OPEN)
+            recordLocalToolResult(
+                diagnosticOrder, "Stopped", QUESTION_OPEN, toolResult, succeeded = false, directReply = false, deliveredToModel = true,
+            )
+            return toolResult
+        }
+
         val call = SkillCall(
             skillName = skillName,
             arguments = args,
@@ -1913,6 +1980,7 @@ class KernelAIToolSet @Inject constructor(
             lastToolUserFailure = (result as? SkillResult.Failure)?.takeUnless { it.fallThroughToModel }?.error?.takeIf { it.isNotBlank() }
             if ((result as? SkillResult.Failure)?.modelHint != null) markModelHint(result.error)
             if (result is SkillResult.ParseError || result is SkillResult.UnknownSkill) markModelHint()
+            if (result is SkillResult.SlotQuestion) noteSkillQuestion(skillName, args, result.request)
             val succeeded = result is SkillResult.Success || result is SkillResult.DirectReply
             if (succeeded && skillName != LOAD_SKILL_NAME) actionExecutedThisTurn = true
             recordToolOutcome(skillName, succeeded)
@@ -1937,7 +2005,7 @@ class KernelAIToolSet @Inject constructor(
                 is SkillResult.Success -> result.content
                 is SkillResult.DirectReply -> result.content
                 is SkillResult.Failure -> result.textForModel
-                // #2789 — this path registers no slot, so the which-one question is the result the model reads.
+                // The model reads the question. The app asks it, and opens its slot (#3394).
                 is SkillResult.SlotQuestion -> result.request.promptMessage
                 else -> result::class.simpleName ?: "Unknown"
             }
@@ -1955,7 +2023,6 @@ class KernelAIToolSet @Inject constructor(
             val toolResult = when (result) {
                 is SkillResult.Success -> mapOf("result" to result.content)
                 is SkillResult.DirectReply -> mapOf("result" to result.content)
-                // #2789 — this path registers no slot, so the which-one question is returned to the model as the result.
                 is SkillResult.SlotQuestion -> mapOf("result" to result.request.promptMessage)
                 is SkillResult.Failure -> mapOf("error" to result.textForModel) +
                     (result.technicalDetail?.let { mapOf("detail" to it) } ?: emptyMap())

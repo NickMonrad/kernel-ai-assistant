@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.ClockRequest.Decision
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -294,5 +295,96 @@ class ClockRequestTest {
         assertEquals(Decision.Run, decide(text, day = "1 March 2025"))
         assertEquals("2027-03-01", day("remind me to renew my licence on 1 March 2027 at 3pm", call = "tomorrow"))
         assertEquals("run", day("remind me to renew my licence on 1 March 2027 at 3pm", call = "1 March 2027"))
+    }
+
+    // ---- #3394: the answer to the question, and when the question stands alone --------------------------------------
+
+    private val house = "I have to move house tomorrow, can you set an alarm for 6:30am"
+
+    private fun clockAt(dateTime: String): Clock =
+        java.time.LocalDateTime.parse(dateTime).atZone(java.time.ZoneId.of("UTC")).let { Clock.fixed(it.toInstant(), it.zone) }
+
+    @Test
+    fun `issue3394 before the alarm time a call without a day is asked about, and after it the call runs`() {
+        for (early in listOf("2027-01-02T00:16", "2027-01-02T04:07", "2027-01-02T06:29")) {
+            val ask = ClockRequest.decide("set_alarm", mapOf("time" to "06:30"), house, null, clockAt(early)) as Decision.Ask
+            assertEquals("2027-01-03", ask.held["day"], early)
+            assertTrue(ask.isWholeReply, early)
+        }
+        for (late in listOf("2027-01-02T06:30", "2027-01-02T23:59")) {
+            assertEquals(Decision.Run, ClockRequest.decide("set_alarm", mapOf("time" to "06:30"), house, null, clockAt(late)), late)
+        }
+    }
+
+    @Test
+    fun `issue3394 the question stands alone only when the message asks for nothing else`() {
+        fun alone(text: String) = (ClockRequest.decide("set_alarm", mapOf("time" to "06:30", "day" to "2027-01-05"), text, null, clockAt("2027-01-02T04:07")) as Decision.Ask).isWholeReply
+        for (text in listOf(house, "wake me at 6:30 tomorrow", "Big day tomorrow. Alarm for 6:30 please.", "I need to be up at 6:30 tomorrow, we're going fishing",
+            "I also need an alarm for 6:30 tomorrow", "Remind me to check the weather at 6:30 tomorrow", "I need to leave at 7 tomorrow, wake me at 6:30",
+            "I need an early start tomorrow, alarm at 6:30", "The weather is bad tomorrow so wake me at 6:30", "Early flight tomorrow, wake me at 6:30")) assertTrue(alone(text), text)
+        for (text in listOf(
+            "I have a flight tomorrow. What should I do so I don't miss it?",
+            "What's the capital of Peru? And set an alarm for 6:30 tomorrow",
+            "Tell me a joke and set an alarm for 6:30 tomorrow",
+            "Help me plan my morning tomorrow, I have to be up at 6:30am",
+            "I need a good pancake recipe and wake me at 6:30 tomorrow",
+            "Give me a pancake recipe and wake me at 6:30 tomorrow",
+            "Wake me at 6:30 tomorrow, also the weather for tomorrow",
+            "Wake me at 6:30 tomorrow and also the weather for tomorrow",
+            "Wake me at 6:30 tomorrow also the weather for tomorrow",
+            "Convert 5 miles to km and set an alarm for 6:30 tomorrow",
+            "Translate good morning to French and set an alarm for 6:30 tomorrow",
+            "I'd like some packing tips, and an alarm for 6:30 tomorrow",
+        )) assertFalse(alone(text), text)
+    }
+
+    @Test
+    fun `issue3394 a day is an answer to the question`() {
+        // A Saturday.
+        val clock = clockAt("2027-01-02T04:07")
+        val held = mapOf("time" to "06:30", "day" to "2027-01-03")
+        fun day(text: String, call: Map<String, String> = held) = ClockRequest.heldAnswer(call, text, clock)?.get("day")
+        for (text in listOf("tomorrow", "Yes, tomorrow.", "sunday", "on Sunday please", "the 3rd", "3 January", "I meant tomorrow", "tomorrow morning", "tomorrow at 6:30", "yes, 6:30 am tomorrow", "Yep, 6:30", "apopo")) {
+            assertEquals("2027-01-03", day(text), text)
+        }
+        for (text in listOf("today", "no, today", "No, this morning", "nah, today please")) assertEquals("2027-01-02", day(text), text)
+        assertEquals("2027-01-04", day("no, Monday"))
+        for (text in listOf(
+            "yes", "no", "not tomorrow", "tomorrow at 7", "what's on tomorrow?", "what's the weather tomorrow", "tomorrow or Monday", "next week", "remind me tomorrow",
+            "yesterday", "never mind", "tomorrow is a holiday", "call mum tomorrow", "",
+        )) assertNull(ClockRequest.heldAnswer(held, text, clock), text)
+        assertNull(ClockRequest.heldAnswer(held, "today", clockAt("2027-01-02T07:00")), "it has passed")
+        assertNull(ClockRequest.heldAnswer(mapOf("duration_seconds" to "600"), "tomorrow", clock), "a timer has no day")
+        assertEquals("2027-01-03", ClockRequest.heldAnswer(mapOf("title" to "Golf", "date" to "2027-01-04"), "tomorrow", clock)?.get("date"))
+    }
+
+    @Test
+    fun `issue3394 a date in the answer is that date, not the day in the question`() {
+        val clock = clockAt("2027-01-02T04:07")
+        fun day(text: String, held: String = "2027-01-03", time: String = "06:30") = ClockRequest.heldAnswer(mapOf("time" to time, "day" to held), text, clock)?.get("day")
+        for (text in listOf("no, Sunday the 10th", "Sunday 10 January", "Sunday, January 10th", "the 10th", "10 January", "no, Sunday the 10th at 6:30")) assertEquals("2027-01-10", day(text), text)
+        assertEquals("2027-01-12", day("Tuesday the 12th", held = "2027-01-05"))
+        assertEquals("2027-01-12", ClockRequest.heldAnswer(mapOf("title" to "Golf", "date" to "2027-01-05"), "no, Tuesday the 12th", clock)?.get("date"))
+        for (text in listOf("Sunday the 3rd", "Sunday 3 January", "sunday")) assertEquals("2027-01-03", day(text), text)
+        for (text in listOf("Sunday 10th", "Sunday the 10", "Sunday 10", "Sunday week", "next Sunday", "the Sunday after", "Sunday the 11th")) assertNull(day(text), text)
+        assertNull(day("Sunday the 10", time = "10:00"), "a date, not a time")
+        assertEquals("2027-01-03", day("sunday at 3", time = "15:00"))
+        assertEquals("2027-01-03", day("sunday at seven", time = "07:00"))
+        assertNull(day("sunday at 4", time = "15:00"))
+    }
+
+    @Test
+    fun `issue3394 a held call passes with its day and time`() {
+        val clock = clockAt("2027-01-02T04:07")
+        for ((held, passed) in listOf(
+            mapOf("time" to "04:08", "day" to "2027-01-02") to false, mapOf("time" to "04:07", "day" to "2027-01-02") to true, mapOf("time" to "06:30", "day" to "2027-01-01") to true,
+            mapOf("title" to "Golf", "date" to "2027-01-02") to false, mapOf("title" to "Golf", "date" to "2027-01-01") to true, mapOf("duration_seconds" to "600") to false,
+        )) assertEquals(passed, ClockRequest.hasPassed(held, clock), "$held")
+    }
+
+    @Test
+    fun `issue3394 an alarm set without a verb is a claim`() {
+        for (claim in listOf("There you go, an alarm set for 6:30 am tomorrow.", "Done, your alarm set for 6:30 am.", "Okay! An alarm set for 7.")) assertEquals("", ClockRequest.withoutClaims(claim).replace("Okay!", "").trim(), claim)
+        for (advice in listOf("It helps to have an alarm set for 7.", "Keep an alarm set for the night before.")) assertEquals(advice, ClockRequest.withoutClaims(advice))
     }
 }

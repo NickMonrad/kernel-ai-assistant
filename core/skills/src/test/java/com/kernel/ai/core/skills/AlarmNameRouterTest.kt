@@ -58,12 +58,12 @@ class AlarmNameRouterTest {
             "set a new gym alarm for 7am|set_alarm gym, 7:00",
             "set an alarm called mum and dad for 7am|set_alarm mum and dad, 7:00",
             "set an alarm called work for 7am and set an alarm called gym for 6pm|set_alarm work, 7:00 + set_alarm gym, 18:00",
-            // One of the two would be lost.
-            "set an alarm called work for 7am and an alarm called gym for 6pm|model",
-            "set a 7am alarm called gym and an 8am alarm called work|model",
-            "set an alarm called work for 7am and one called gym for 6pm|model",
-            "set a work alarm for 7am and a gym alarm for 6pm|model",
-            "set a gym alarm for 7am and 8am|model",
+            // Both are set (#3379).
+            "set an alarm called work for 7am and an alarm called gym for 6pm|set_alarm work, 7:00 + set_alarm gym, 18:00",
+            "set a 7am alarm called gym and an 8am alarm called work|set_alarm gym, 7:00 + set_alarm work, 8:00",
+            "set an alarm called work for 7am and one called gym for 6pm|set_alarm work, 7:00 + set_alarm gym, 18:00",
+            "set a work alarm for 7am and a gym alarm for 6pm|set_alarm work, 7:00 + set_alarm gym, 18:00",
+            "set a gym alarm for 7am and 8am|set_alarm gym, 7:00 + set_alarm gym, 8:00",
             "set a wake up alarm for 7am|set_alarm wake up, 7:00",
             "set a night shift alarm for 6pm|set_alarm night shift, 18:00",
             "set a gym alarm for 7am and turn on the torch|set_alarm gym, 7:00 + toggle_flashlight_on",

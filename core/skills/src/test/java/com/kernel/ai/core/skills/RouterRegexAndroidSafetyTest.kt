@@ -25,6 +25,7 @@ class RouterRegexAndroidSafetyTest {
     private val sourceDir = File("src/main/java/com/kernel/ai/core/skills")
     private val files = listOf(
         "RouterFrames.kt", "RouterLeads.kt", "QuickIntentRouter.kt", "RouterClauses.kt", "RequestedDay.kt", "PlainAllCancel.kt",
+        "StatementBesideClock.kt", "CallItName.kt", "EmergencyCall.kt",
     )
 
     // Group 1 is the opening quote(s), or empty when the argument is not a string literal.

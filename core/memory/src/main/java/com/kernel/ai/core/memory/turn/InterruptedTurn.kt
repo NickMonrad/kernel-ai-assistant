@@ -1,5 +1,6 @@
 package com.kernel.ai.core.memory.turn
 
+import com.kernel.ai.core.memory.entity.MessageEntity
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -29,6 +30,22 @@ object LiveTurnRegistry {
 
     fun isTurnLive(userMsgId: String): Boolean = userMsgId in liveTurns
 }
+
+/**
+ * #3384: the marker of a turn whose first parts are done and whose answer is still to come ("a pancake recipe and wake me at
+ * 7:45"): the process token, then the id of the last message those parts showed.
+ */
+fun markerAfterParts(processToken: String, lastMessageId: String): String = "$processToken|$lastMessageId"
+
+/** The process that wrote [marker]. */
+fun markerProcess(marker: String?): String? = marker?.substringBefore('|')
+
+/**
+ * True when the turn of [userMsgId] was cut off before its answer: [last], the newest message, is still the user's own, or
+ * the last one its finished parts showed ([markerAfterParts]).
+ */
+fun isCutOff(userMsgId: String, marker: String?, last: MessageEntity): Boolean =
+    (last.id == userMsgId && last.role == "user") || last.id == marker?.substringAfter('|', "")
 
 /** Saved as the reply to a turn that process death cut off. Not indexed, not spoken, not replayed to the model (#2389). */
 const val INTERRUPTED_TURN_NOTICE = "Jandal was closed before it could answer. Ask again to retry."

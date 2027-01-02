@@ -190,6 +190,9 @@ object EmergencyCall {
     /** #3167: [text] may tell of a danger anywhere in it: "I think she's having a seizure", "is he breathing". Wide, because it only stops a command. */
     fun mayBeDanger(text: String): Boolean = DANGER_ANYWHERE_RE.containsMatchIn(text)
 
+    /** #3298: a danger, or a word for harm anywhere in [text]. Unlike [mayBeDanger], "Mum is coming on Friday" is none. */
+    fun tellsOfHarm(text: String): Boolean = isDanger(text) || TELLS_OF_HARM_RE.containsMatchIn(text)
+
     /**
      * #2990: all of [sentence] is a call for help, and only "now", "please" or "quick" may follow it. A bare number needs a "!": "111." may
      * be the end of the note before it.
@@ -430,9 +433,15 @@ object EmergencyCall {
             """(?:$HURT|chest\s+pains?)\b|$DANGER_REST)"""
     private val DANGER_START_RE = Regex("""^[\s,.!;:-]*(?:(?:and|because|cos|now|please|quick)[\s,]+)*$DANGER""", CASE)
 
+    private const val HARM_WORDS =
+        """\b(?:$HURT|fire|smoke|flames|heart|stroke|seizure|breath\w*|gun|knife|faint\w*|swallowed|broke\s+in|passed\s+out|conscious|responding|pills|overdose\w*|cut\s+(?:his|her|my|their)|chest|blood|emergency)\b"""
+
     private val DANGER_ANYWHERE_RE = Regex(
-        """(?:^|[\s,.!;:-])$DANGER|\b(?:$HURT|fire|smoke|flames|heart|stroke|seizure|breath\w*|gun|knife|faint\w*|swallowed|broke\s+in|passed\s+out|conscious|responding|pills|overdose\w*|cut\s+(?:his|her|my|their)|chest|blood|emergency)\b""", CASE,
+        """(?:^|[\s,.!;:-])$DANGER|$HARM_WORDS""", CASE,
     )
+
+    /** More words for somebody who is hurt or unwell. */
+    private val TELLS_OF_HARM_RE = Regex("""$HARM_WORDS|\b(?:pains?|dizzy|burnt|burned|scalded|hits?\s+(?:me|her|him|us)|attack\w*|poison\w*|ambulance|police|suicid\w*|hurts|hurting|stung|vomiting|had\s+a\s+fall|burglars?|intruders?|(?:someone|somebody|a\s+stranger)(?:['’]s|\s+is)\s+(?:in|inside|outside|breaking|following|trying)|there(?:['’]s|\s+is)\s+(?:someone|somebody|a\s+(?:man|stranger))|accident|crash(?:ed)?|gas\s+leak|smells?\s+(?:of|like)\s+gas|smell\s+gas|water(?:['’]s|\s+is)\s+rising|flood\w*|tsunami|earthquake)\b""", CASE)
 
     private const val KIN =
         """(?:dad|daddy|mum|mummy|nana?|gran\w*|koro|kuia|bab(?:y|ies)|bubs?|newborn|infant|toddler|twin|son|daughter|brother|sister|husband|wife|partner|mate|friend|girlfriend|boyfriend|flatmate|neighbou?r|kid|child|children|boy|girl|man|men|woman|women|guy|lady|person|ex|aunty|auntie|aunt|uncle|cousin|nephew|niece|driver|patient|worker|builder|tradie|roofer|student|teacher|customer|pedestrian|hiker|tramper|swimmer|surfer|skier|biker|workmate|colleague|teen|teenager|rider|cyclist|climber|passenger|farmer|bloke|(?:wee|little)\s+one)s?"""

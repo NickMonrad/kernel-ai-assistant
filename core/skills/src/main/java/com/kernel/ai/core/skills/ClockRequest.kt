@@ -34,8 +34,11 @@ object ClockRequest {
         /** The user said no. */
         object No : Decision
 
-        /** [question] is asked after the model's answer. A yes runs [held]. [what] names it when it is not the first one. */
-        data class Ask(val question: String, val held: Map<String, String>, val what: String) : Decision
+        /**
+         * [question] is asked after the model's answer, or alone with [isWholeReply] (#3394). A yes, or a day ([heldAnswer]), runs [held].
+         * [what] names it when it is not the first one.
+         */
+        data class Ask(val question: String, val held: Map<String, String>, val what: String, val isWholeReply: Boolean = false) : Decision
     }
 
     internal fun decide(
@@ -75,8 +78,100 @@ object ClockRequest {
         val held = args - "date" + ("day" to date.toString())
         val item = args["item"]?.trim()?.takeIf { intentName == "add_reminder" && it.isNotEmpty() }?.let { ": $it" }.orEmpty()
         val what = "${if (intentName == "set_alarm") "an alarm" else "a reminder"} for ${timeText(time)} on ${dayText(date)}$item"
-        return if (isWanted && !hasPassed) Decision.Ask("Did you mean ${dayText(date)}, ${timeText(time)}?", held, what) else ask(what, held)
+        val question = if (isWanted && !hasPassed) "Did you mean ${dayText(date)}, ${timeText(time)}?" else "Want me to set $what?"
+        return Decision.Ask(question, held, what, isWholeReply = isWanted && asksOnlyForIt(text, clock))
     }
+
+    /**
+     * #3394: the message asks for the held call and for nothing else, so the question is the whole reply: what the model writes beside it
+     * can only be about a thing that was not done. [text] is normalized.
+     */
+    internal fun asksOnlyForIt(text: String, clock: Clock): Boolean =
+        text.split(CLAUSES).flatMap { it.split(ALSO) }.map { it.trim().replace(OPENER, "") }.filter { it.isNotEmpty() }.all { clause ->
+            when {
+                GIVE_ME.containsMatchIn(clause) -> false
+                QUESTION.containsMatchIn(clause) && !TO_JANDAL.containsMatchIn(clause) -> false
+                WISH.containsMatchIn(clause) -> true
+                WONDERS.containsMatchIn(clause) || ASKS_MORE.containsMatchIn(clause) || ASKS_FOR.containsMatchIn(clause) -> false
+                else -> TELLS.containsMatchIn(clause) || TIME.containsMatchIn(clause) || DURATION.containsMatchIn(clause) ||
+                    RequestedDay.dates(clause, clock).isNotEmpty() || clause.count { it == ' ' } < 2
+            }
+        }
+
+    /** "I have to move house", "my flight's early". */
+    private val TELLS = Regex("^(?:i|we|my|our|it|there|the|he|she|they|that)\\b")
+
+    /** "Help me plan my morning tomorrow" wants an answer. */
+    private val ASKS_MORE = Regex("^(?:please )?(?:help|tell|explain|write|suggest|recommend|list|show|find|teach|describe|read|sing|play|convert|translate|calculate|work out|check|give|" +
+        "get me|make me|define|spell|summari[sz]e|search|look up|google|turn|switch|call|text|send|message|email|open|stop|cancel|delete|plan|draft|compare|count|pick|choose|" +
+        "remember|add (?!it\\b|that\\b|this\\b))\\b")
+
+    /** "I need a good pancake recipe", "the weather for tomorrow". Not "I need to leave at 7", "I want it at 6" or "the weather is bad tomorrow". */
+    private val ASKS_FOR = Regex(
+        "^(?:i|we)(?:'d| would)? (?:really |just )?(?:need|want|like|love|fancy|could use|could do with)\\b(?! (?:to|it|one|that|this|an early|(?:(?:an?|some) )?(?:good |decent )?(?:night's )?sleep)\\b)|" +
+            "^(?:(?:the|an?|some|any|my|today's|tomorrow's) )?(?:\\w+ )?(?:weather|forecast|news|headlines|traffic|recipes?|jokes?|tips|ideas|directions|scores?)\\b" +
+            "(?!'s\\b| (?:is|are|was|looks?|says?|will)\\b)",
+    )
+    private val GIVE_ME = Regex("^(?:please )?give (?:me|us) an?\\b(?!.*\\b(?:alarms?|timers?|reminders?|countdown|wake|nudge|buzz|ping|shout|call|yell|poke|prod|heads)\\b)")
+    private val ALSO = Regex("\\s(?:also|plus)(?=\\s)")
+    private val WONDERS = Regex("^(?:i|we)\\b.*\\b(?:know|wonder|wondering|curious)\\b")
+
+    /**
+     * #3394: the call to run when [text] answers its question with a day ("tomorrow", "yes, Sunday", "no, today"), with or without the
+     * time of the call. Null for anything else: a plain yes ([isYes]), another time, or another request.
+     */
+    fun heldAnswer(held: Map<String, String>, text: String, clock: Clock = Clock.systemDefaultZone()): Map<String, String>? {
+        if (text.length > 80 || '?' in text) return null
+        val key = listOf("day", "date").firstOrNull { it in held } ?: return null
+        val heldDate = runCatching { LocalDate.parse(held.getValue(key)) }.getOrNull() ?: return null
+        val said = normalize(text)
+        if (QUESTION.containsMatchIn(said)) return null
+        val named = RequestedDay.find(said, clock)
+        val withoutDay = RequestedDay.withoutDays(said)
+        val times = TIME.findAll(withoutDay).map { it.value }.toList()
+        if (named == RequestedDay.Unclear || (named == RequestedDay.None && times.isEmpty())) return null
+        if (!TIME.replace(withoutDay, " ").split(NOT_LETTERS).all { it.isEmpty() || it in ANSWER_WORDS }) return null
+        val time = held["time"]?.let { resolveTime(it) }
+        if (time != null && (LATER_IN_DAY.containsMatchIn(said) && time.hour < 12 || "morning" in said && time.hour >= 12)) return null
+        if (!times.all { isSameTime(if (Regex("\\bat $it$").containsMatchIn(withoutDay.trim())) onTheHour(it) else it, time) }) return null
+        // "Sunday" is the Sunday in the question, also on a Sunday. "Sunday the 10th" has a date of its own.
+        val weekday = heldDate.dayOfWeek.name.lowercase()
+        val isOnlyWeekday = weekday in said && RequestedDay.find(said.replace(weekday, " "), clock) == RequestedDay.None
+        val date = (named as? RequestedDay.One)?.date?.takeUnless { isOnlyWeekday } ?: heldDate
+        val now = LocalDateTime.now(clock)
+        val isAhead = if (time == null) !date.isBefore(now.toLocalDate()) else date.atTime(time).isAfter(now)
+        return if (isAhead) held + (key to date.toString()) else null
+    }
+
+    /** True when the day and time of a held call are behind us, so a late yes must not run it. A timer never passes. */
+    fun hasPassed(held: Map<String, String>, clock: Clock = Clock.systemDefaultZone()): Boolean {
+        val date = (held["day"] ?: held["date"])?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return false
+        val now = LocalDateTime.now(clock)
+        val time = held["time"]?.let { resolveTime(it) } ?: return date.isBefore(now.toLocalDate())
+        return !date.atTime(time).isAfter(now)
+    }
+
+    /** "At 3" and "at seven" are 3:00 and 7:00. A number without "at" can be a date: "Sunday the 10". */
+    private fun onTheHour(said: String): String {
+        val hour = said.toIntOrNull() ?: HOURS.indexOf(said) + 1
+        return if (hour in 1..12) "$hour:00" else said
+    }
+
+    private val HOURS = listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+
+    private fun isSameTime(said: String, held: LocalTime?): Boolean {
+        val time = resolveTime(said) ?: return false
+        if (held == null || time.minute != held.minute) return false
+        return time.hour == held.hour || (said.none { it == 'm' } && time.hour % 12 == held.hour % 12)
+    }
+
+    private val NOT_LETTERS = Regex("[^a-z']+")
+    private val LATER_IN_DAY = Regex("\\b(?:tonight|evening|afternoon|arvo)\\b")
+    private val ANSWER_WORDS = setOf(
+        "yes", "yeah", "yep", "yup", "ok", "okay", "sure", "please", "correct", "right", "no", "nah", "nope", "sorry", "actually", "i", "meant", "mean", "said",
+        "want", "it", "it's", "that's", "is", "make", "for", "on", "at", "the", "um", "oh", "thanks", "thank", "you", "cheers", "ta", "jandal", "mate",
+        "morning", "evening", "afternoon", "arvo", "fine", "good", "great", "then",
+    )
 
     /**
      * The day that the message names. When it names none and Jandal just offered one, the call must have an offered day ([callDate],
@@ -198,7 +293,9 @@ object ClockRequest {
         "\\bi(?:'ve| have|'m| am)?(?: just| now| also| already| gone ahead and)* (?:(?:set|added|saved|created|scheduled) (?:it|that)\\b|$DONE (?:another )?one\\b(?= for\\b|[.!]*$)|$DONE (?:[\\w'-]+ ){0,5}$THING\\b)|" +
             "\\bi(?:'ll| will|'m going to| am going to) (?:remind|wake|alert) you\\b|\\bi(?:'ll| will) set (?:it|that|(?:[\\w'-]+ ){0,3}$THING)\\b|" +
             "\\b$THING(?: (?!(?:is|are|has|have|so|and|the|which|until|but|then|while) )[\\w':.,-]+){0,8}(?:'s| is| are| has been| have been)(?: now| all| already)* (?:$DONE|running)\\b|" +
-            "\\b(?:it|that|everything)(?:'s| is| has been)(?: now| all| already)* set(?= (?:for|up)\\b|[.!]*$)",
+            "\\b(?:it|that|everything)(?:'s| is| has been)(?: now| all| already)* set(?= (?:for|up)\\b|[.!]*$)|" +
+            // "There you go, an alarm set for 6:30 am" (#3394). "It helps to have an alarm set for 7" is advice.
+            "(?:^|[,!] |\\bgo )(?:an?|your|the) (?:[\\w'-]+ ){0,3}$THING (?:all )?set (?:for|up)\\b",
     )
 
     /** "Done!", "All set.", "Alarm set for 3 pm.": short for "it is set". */
