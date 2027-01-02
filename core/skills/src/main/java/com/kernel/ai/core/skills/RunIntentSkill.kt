@@ -60,6 +60,7 @@ class RunIntentSkill @Inject constructor(
                 RunIntentModelAction("set_alarm", "time, day?, label?"),
                 RunIntentModelAction("change_alarm", "time, old_time?, label?"),
                 RunIntentModelAction("cancel_alarm", "label?, all? for every alarm"),
+                RunIntentModelAction("list_alarms", ""),
                 RunIntentModelAction("set_timer", "duration_seconds, label?"),
                 RunIntentModelAction("cancel_timer", "all? true only for explicit all timers; count? 2 for explicit both timers"),
                 RunIntentModelAction("cancel_timer_named", "name? for a specific timer; omit name for a generic request, never for bulk"),
@@ -160,7 +161,7 @@ class RunIntentSkill @Inject constructor(
             appendLine("For set_alarm, label may be a name given with called/named/labelled or a purpose after 'for'; never use a time, day, or part of day as the label.")
             appendLine("For bulk_add_to_list, include all items in one JSON array and the requested list_name.")
             appendLine("If a list-add pronoun is unclear, ask instead of guessing; never create a list from a pronoun.")
-            appendLine("Callable intents and parameter hints:")
+            appendLine("Intents and parameters:")
             MODEL_ACTION_CATEGORIES.forEach { category ->
                 appendLine(
                     category.actions.joinToString("; ") { action ->
@@ -229,7 +230,7 @@ class RunIntentSkill @Inject constructor(
     override val fullInstructions: String = buildString {
         appendLine("run_intent: Execute a supported native Android action or local calculation.")
         appendLine("Parameters: use the exact catalogue intent_name and a JSON object string with the shown field names.")
-        appendLine("If instructions are requested first, call load_skill(\"run_intent\") first; wait for success.")
+        appendLine("If instructions are requested first, call load_skill(\"run_intent\"); wait for success.")
         appendLine("After successful load_skill, call run_intent once for the same request before replying; do not stop, reload, summarize, or ask the user to repeat.")
         appendLine("For bulk_add_to_list, call once with all items as a JSON array and the requested list_name.")
         appendLine("If a list-add pronoun is unclear, ask instead of guessing; never create a list from a pronoun.")

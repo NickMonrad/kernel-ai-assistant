@@ -655,6 +655,8 @@ class ChatViewModelAskedSaveTest : ChatViewModelTestFixture() {
         every { kernelAIToolSet.actionSuccessTextInCurrentAttempt() } returns "Timer set for 10 minutes"
         assertEquals("$she\n\nTimer set for 10 minutes", replyTo("Set a timer for ten minutes and she's allergic to nuts, remember that", "Noted."))
         assertEquals("Timer set.", replyTo("Set a timer for ten minutes, please don't forget", "Timer set."))
+        // #3418: a note that the model made up is no reply.
+        assertEquals("Timer set for 10 minutes", replyTo("Set a timer for ten minutes", "[System: Timers have been set.]"))
         assertTrue(saved.isEmpty())
     }
 

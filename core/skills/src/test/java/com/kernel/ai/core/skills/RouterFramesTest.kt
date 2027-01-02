@@ -173,7 +173,7 @@ class RouterFramesTest {
         @ValueSource(
             strings = [
                 "should I set an alarm",
-                "did I set an alarm",
+                "did I delete an alarm",
                 "what happens if I delete the alarm",
                 "how do I stop the timer",
                 "this evening should I set an alarm for 8",
@@ -201,7 +201,7 @@ class RouterFramesTest {
         }
 
         @ParameterizedTest(name = "[{index}] {0}")
-        @ValueSource(strings = ["should I set an alarm", "did I set an alarm"])
+        @ValueSource(strings = ["should I set an alarm", "did I delete an alarm"])
         fun `these are framed as questions`(input: String) {
             assertFrame(input, FallThroughFrame.Question)
         }
@@ -412,7 +412,7 @@ class RouterFramesTest {
         @Test
         fun `should I and did I stay framed questions`() {
             assertFrame("should I set an alarm for 9 at once", FallThroughFrame.Question)
-            assertFrame("did I set an alarm", FallThroughFrame.Question)
+            assertFrame("did I delete an alarm", FallThroughFrame.Question)
         }
 
         private fun intentOf(r: RouteResult): String? = when (r) {
@@ -1090,7 +1090,7 @@ class RouterFramesTest {
         }
 
         @ParameterizedTest(name = "[{index}] {0} is a question and never reaches the classifier")
-        @ValueSource(strings = ["should I set an alarm for 7", "did I set an alarm for 7", "did I cancel the alarm", "should I cancel the alarm"])
+        @ValueSource(strings = ["should I set an alarm for 7", "did I delete the alarm for 7", "did I cancel the alarm", "should I cancel the alarm"])
         fun `should I and did I about an alarm are framed questions`(input: String) {
             assertFrame(input, FallThroughFrame.Question)
         }

@@ -19,7 +19,7 @@ object OutsideContent {
         "get_system_info", "get_time", "get_date", "get_battery", "get_date_diff",
         "toggle_flashlight_on", "toggle_flashlight_off", "toggle_dnd_on", "toggle_dnd_off", "toggle_wifi", "toggle_bluetooth",
         "toggle_airplane_mode", "toggle_hotspot", "set_volume", "set_brightness",
-        "set_alarm", "change_alarm", "cancel_alarm", "set_timer", "cancel_timer", "cancel_timer_named", "list_timers", "get_timer_remaining",
+        "set_alarm", "change_alarm", "cancel_alarm", "set_timer", "cancel_timer", "cancel_timer_named", "list_timers", "list_alarms", "get_timer_remaining",
         "start_stopwatch", "pause_stopwatch", "resume_stopwatch", "lap_stopwatch", "reset_stopwatch", "get_stopwatch_status",
         "add_to_list", "bulk_add_to_list", "create_list", "remove_from_list", "add_reminder", "create_note",
         "save_important_date", "remove_important_date", "create_calendar_event",

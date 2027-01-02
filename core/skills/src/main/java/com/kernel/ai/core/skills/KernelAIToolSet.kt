@@ -354,6 +354,17 @@ class KernelAIToolSet @Inject constructor(
             "createalarm" to "set_alarm",
             "makealarm" to "set_alarm",
             "addalarm" to "set_alarm",
+            // #2658, #3195: reading the alarms and timers changes nothing.
+            "getalarms" to "list_alarms",
+            "showalarms" to "list_alarms",
+            "checkalarm" to "list_alarms",
+            "checkalarms" to "list_alarms",
+            "getnextalarm" to "list_alarms",
+            "gettimers" to "list_timers",
+            "showtimers" to "list_timers",
+            "checktimers" to "list_timers",
+            "checktimer" to "get_timer_remaining",
+            "gettimerstatus" to "get_timer_remaining",
         )
 
         /** #3347: the keys that give a set_timer length with its unit in the name, and the seconds of one unit. */

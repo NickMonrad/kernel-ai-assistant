@@ -1623,7 +1623,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
 
     @Test
     fun `when nothing usable comes twice the failure is true, and good words beside a leaked action are never replaced`() = runTest(dispatcher) {
-        for (leak in listOf(leakedSave, leakedCall, "Sure! $leakedCall")) for (isToolTurn in listOf(false, true)) {
+        for (leak in listOf(leakedSave, leakedCall, "Sure! $leakedCall", "[System: Alarms have been set.]")) for (isToolTurn in listOf(false, true)) {
             assertEquals(nothingChanged, replyTo("Maybe a light green", leak, isToolTurn = isToolTurn), leak)
             assertEquals(actionFailed, replyTo("Turn on the torch", leak, isToolTurn = isToolTurn), leak)
         }

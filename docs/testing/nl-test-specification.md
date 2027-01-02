@@ -751,6 +751,7 @@ For each skill, these are phrases a real person would plausibly say to a voice/c
 | 4 | "list timers" | terse |
 | 5 | "do I have any timers" | yes/no question |
 | 6 | "active timers" | terse |
+| 7 | "are there any timers running" | yes/no question, answered with a yes or "No timers running." |
 
 ---
 
@@ -783,6 +784,30 @@ For each skill, these are phrases a real person would plausibly say to a voice/c
 | 3 | "how long until the timer goes off" | natural |
 | 4 | "time remaining on my timer" | terse |
 | 5 | "when does the timer end" | question form |
+| 6 | "is my timer still running" | yes/no question (#3195) |
+| 7 | "is the egg timer done" | yes/no question, named timer |
+| 8 | "did I set a timer for 10 minutes" | yes/no question, by length |
+
+---
+
+### 1.49a list_alarms
+
+> **Feature:** #2658
+> **Rationale:** Reads back the alarms that are on in Jandal's own table. It changes nothing. Alarms in the phone's Clock app are not known, so a reply that finds none says "in Jandal". On a locked phone it answers without the names.
+
+| # | Phrase | Style |
+|---|--------|-------|
+| 1 | "what alarms do I have" | question |
+| 2 | "when's my next alarm" | next one only |
+| 3 | "do I have an alarm for 6am" | yes/no question, by time |
+| 4 | "did I set an alarm for tomorrow" | yes/no question, by day |
+| 5 | "is my gym alarm on" | yes/no question, by name |
+| 6 | "list my alarms" | imperative |
+| 7 | "do I have an alarm for my flight tomorrow" | yes/no question, by name and day |
+| 8 | "do I have an alarm for the weekend" | yes/no question, Saturday and Sunday |
+| 9 | "check I have an alarm for 6am" | imperative, answered as a yes/no question |
+
+**Boundary:** "alarm for 6am", "can I get an alarm for 6am" and "shall I set an alarm for 6am" → `set_alarm`. "I don't need an alarm for 6am" and "my alarm for 6am didn't go off" → the model, and no alarm is set (#3416). The same without a time: "I didn't hear my alarm this morning". "My alarm didn't go off, set one for 7" → the model, which may set it. "Do I have a smoke alarm" → the model.
 
 ---
 

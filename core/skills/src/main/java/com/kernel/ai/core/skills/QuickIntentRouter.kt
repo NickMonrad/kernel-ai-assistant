@@ -6352,7 +6352,8 @@ class QuickIntentRouter(
         return without ?: when {
             route !is RouteResult.FallThrough -> dateBeforeStop(rawInput, route) ?: route
             route.handOff != null -> route
-            route.frame == null -> namedBirthday(rawInput) ?: route
+            route.frame == null -> namedBirthday(rawInput)
+                ?: AskedForClock.frameWithoutTime(rawInput)?.takeIf { route.later == null && route.refusedCancel == null }?.let { route.copy(bestGuess = null, bestConfidence = 0f, frame = it) } ?: route
             route.frame == FallThroughFrame.UnsafeClauses -> forgetTakenBack(rawInput) ?: route
             else -> route
         }
@@ -7138,6 +7139,10 @@ class QuickIntentRouter(
      * command block. A clause routes through here too, so each clause gets the result it would get said alone.
      */
     internal fun routeSingle(input: String): RouteResult =
+        // #2658, #3195: a question about the alarms and timers that are set. #3416: words about one that do not ask for it set nothing.
+        ClockQuestion.read(input, clock())?.let { RouteResult.RegexMatch(it) } ?: AskedForClock.orNothing(input, routeRequest(input))
+
+    private fun routeRequest(input: String): RouteResult =
         AlarmChange.read(input, clock())?.let { RouteResult.RegexMatch(MatchedIntent(intentName = AlarmChange.INTENT, params = it, source = "regex")) } ?:
         if (TimerWording.isChange(input)) RouteResult.FallThrough(input = input.trim()) else AddressedEmail.read(input)?.let { emailRoute(input, it) } ?:
         // #3347: "set us 17 mine timer" and "a timer for an hour thirty" in the words that the patterns read.
@@ -7367,7 +7372,7 @@ class QuickIntentRouter(
         return (routeCommaRequests(words) as? RouteResult.Clauses)?.takeIf { it.skipped.isEmpty() }?.clauses?.map { it.text }
     }
 
-    private val ANSWERED_IN_APP = setOf("get_weather", "get_time", "get_date_diff", "get_battery", "list_timers", "get_timer_remaining", "get_list_items",
+    private val ANSWERED_IN_APP = setOf("get_weather", "get_time", "get_date_diff", "get_battery", "list_timers", "list_alarms", "get_timer_remaining", "get_list_items",
         "read_calendar_events", "list_notes", "list_important_dates", "calculate_arithmetic", "convert_units", "convert_currency", "convert_cooking_measure")
     private val TAKES_NO_WORDS = ANSWERED_IN_APP + setOf(
         "set_alarm", "set_timer", "cancel_alarm", "cancel_timer", "change_alarm", "toggle_flashlight_on", "toggle_flashlight_off", "toggle_dnd_on", "toggle_dnd_off",
@@ -7481,12 +7486,18 @@ class QuickIntentRouter(
         ) {
             // "Setus 17 mine timer. What's the capital of France?": the model sets that timer and answers, as before #3347. A refused turn
             // would do neither.
+            // "What alarms do I have? Cancel them all." (#2658): the model had all of it, and may act on it.
+            if (results.mapNotNull(::intentOf).all(ClockQuestion::isNew) && parts.none(RouterClauses::isPlainStatement)) return RouteResult.FallThrough(input = text)
             val onlyNewTimers = parts.indices.none { intentOf(results[it]) != null && !isNewTimer(parts[it]) }
             return if (onlyNewTimers) null else RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
         // "I have work tomorrow. Don't set an alarm for 6am.": as one request it would set the alarm.
         if (!commandKept && parts.any(StatementBesideClock::refuses)) {
             return RouteResult.FallThrough(input = text, frame = FallThroughFrame.Negation)
+        }
+        // "I have work tomorrow. My alarm for 6am didn't go off." (#3416): only told.
+        if (!commandKept && parts.any(RouterClauses::isPlainStatement) && parts.any { AskedForClock.isOnlyAbout(it, routeRequest(it)) }) {
+            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
         // "Don't set an alarm for 6am, set one for 9am instead.": as one request it would set the one for 6.
         if (!commandKept && parts.any(StatementBesideClock::asksInstead)) return RouteResult.FallThrough(input = text)
@@ -9432,7 +9443,7 @@ class QuickIntentRouter(
             // Podcast transport (skip only — podcast_speed takes a rate param)
             "podcast_skip_forward", "podcast_skip_back",
             // Timer / Alarm — query and cancel (no required params)
-            "list_timers", "get_timer_remaining",
+            "list_timers", "list_alarms", "get_timer_remaining",
             "cancel_alarm", "cancel_timer",
             // Stopwatch
             "start_stopwatch", "pause_stopwatch", "resume_stopwatch",

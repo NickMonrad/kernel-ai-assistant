@@ -70,12 +70,17 @@ internal class AlarmMover(
         // When that alarm has rung or was cancelled, no other one is taken for it.
         if (params[AlarmChange.LAST] == "true") lastOne()?.let { last -> return alarms.filter { it.id == last.id } }
         if (params[AlarmChange.NEXT] == "true") return listOfNotNull(alarms.minByOrNull { it.triggerAtMillis })
+        val fitting = fitting(alarms, params)
+        val day = params[AlarmChange.OLD_DAY] ?: return fitting
+        val date = resolveCalendarDate(if (day == "tonight") "today" else day, clock)
+        return fitting.filter { it.ringsOn(date) && (day != "tonight" || it.hour >= EVENING) }
+    }
+
+    /** The [alarms] with the time, the part of the day and the name of [params], on whatever day they ring. */
+    fun fitting(alarms: List<ClockAlarm>, params: Map<String, String>): List<ClockAlarm> {
+        if (params[AlarmChange.LAST] == "true") lastOne()?.let { last -> return alarms.filter { it.id == last.id } }
         var fitting = alarms
         oldHours(params)?.let { (hours, minute) -> fitting = fitting.filter { it.hour in hours && it.minute == minute } }
-        params[AlarmChange.OLD_DAY]?.let { day ->
-            val date = resolveCalendarDate(if (day == "tonight") "today" else day, clock)
-            fitting = fitting.filter { it.ringsOn(date) && (day != "tonight" || it.hour >= EVENING) }
-        }
         params[AlarmChange.OLD_DAY_PART]?.let { part -> fitting = fitting.filter { it.isIn(part) } }
         params[AlarmChange.LABEL]?.ifBlank { null }?.let { name -> fitting = named(fitting, name) }
         return fitting
@@ -83,7 +88,7 @@ internal class AlarmMover(
 
     private fun lastOne(): Last? = last?.takeIf { clock.millis() - it.atMillis < LAST_COUNTS_MS }
 
-    private fun oldHours(params: Map<String, String>): Pair<Set<Int>, Int>? {
+    fun oldHours(params: Map<String, String>): Pair<Set<Int>, Int>? {
         val old = params[AlarmChange.OLD_TIME]?.let { resolveTime(it) } ?: return null
         val isEither = params[AlarmChange.OLD_TIME_AMBIGUOUS] == "true"
         return (if (isEither) setOf(old.hour % 12, old.hour % 12 + 12) else setOf(old.hour)) to old.minute
@@ -289,7 +294,7 @@ internal class AlarmMover(
         return "${time(at.toLocalTime())} $day" + alarm.label?.takeIf { hasName && it.isNotBlank() }?.let { " ($it)" }.orEmpty()
     }
 
-    private fun repeats(rule: AlarmRepeatRule): String = when {
+    fun repeats(rule: AlarmRepeatRule): String = when {
         rule !is AlarmRepeatRule.SelectedWeekdays || rule.daysMask == (WEEKDAYS or WEEKEND) -> "every day"
         rule.daysMask == WEEKDAYS -> "every weekday"
         rule.daysMask == WEEKEND -> "every weekend"
@@ -305,23 +310,23 @@ internal class AlarmMover(
 
     private fun time(time: LocalTime): String = JandalDateTimeFormat.formatTime(time, DateTimeDisplaySettings.current())
 
-    private companion object {
-        const val TAG = "KernelAI"
-        const val LAST_COUNTS_MS = 30 * 60 * 1000L
-        const val SAME_REQUEST_MS = 2 * 60 * 1000L
+    companion object {
+        private const val TAG = "KernelAI"
+        private const val LAST_COUNTS_MS = 30 * 60 * 1000L
+        private const val SAME_REQUEST_MS = 2 * 60 * 1000L
         const val EVENING = 17
-        const val SIX_HOURS = 6 * 60
-        const val MAX_LISTED = 5
-        const val MAX_NAMED = 3
+        private const val SIX_HOURS = 6 * 60
+        private const val MAX_LISTED = 5
+        private const val MAX_NAMED = 3
 
         /** "Morning gym", for an alarm in the morning called "Gym". */
-        val PART_AND_NAME = Regex("^(morning|afternoon|evening|night) (.+)$")
-        const val WEEKDAYS = 0b0011111
-        const val WEEKEND = 0b1100000
-        val NEW_ALARM_KEYS = setOf("time", "day", "date", DAY_CUE_PARAM)
+        private val PART_AND_NAME = Regex("^(morning|afternoon|evening|night) (.+)$")
+        private const val WEEKDAYS = 0b0011111
+        private const val WEEKEND = 0b1100000
+        private val NEW_ALARM_KEYS = setOf("time", "day", "date", DAY_CUE_PARAM)
 
         /** What only served to find the alarm. */
-        val FINDING_KEYS = setOf(
+        private val FINDING_KEYS = setOf(
             AlarmChange.OLD_TIME, AlarmChange.OLD_TIME_AMBIGUOUS, AlarmChange.OLD_DAY, AlarmChange.OLD_DAY_PART, AlarmChange.LABEL,
             AlarmChange.LAST, AlarmChange.NEXT, AlarmChange.REPLACE, WhichAlarm.CHOICES, WhichAlarm.CANDIDATES,
         )
