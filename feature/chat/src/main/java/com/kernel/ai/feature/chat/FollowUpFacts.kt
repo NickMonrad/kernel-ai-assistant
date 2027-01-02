@@ -4,11 +4,12 @@ import com.kernel.ai.core.memory.repository.MemorySearchResult
 
 /**
  * What decides whether a found fact goes in front of [question], or null when every found fact does: on a first question,
- * and for a question that does not point back (#3401). Without it, "When was she born?" after a question about a writer came
+ * for a question that does not point back, and for one about the user, food, medicine or safety (#3401). Without it, "When was she born?" after a question about a writer came
  * with a saved fact about the user's sister, and the smaller model answered about her or asked who was meant.
+ * A fact too many is better than a lost one: "Can I eat it?" shares no word with "allergic to shellfish".
  */
 internal fun followUpFactFilter(question: String, lastExchange: List<String>, userName: String?): ((MemorySearchResult) -> Boolean)? {
-    if (lastExchange.isEmpty() || !pointsBack(question)) return null
+    if (lastExchange.isEmpty() || !pointsBack(question) || NEEDS_ALL_FACTS_REGEX.containsMatchIn(question.lowercase())) return null
     val chatWords = contentWords((lastExchange + question).joinToString("\n"), userName)
     return { fact -> fitsFollowUp(fact, chatWords, userName) }
 }
@@ -61,6 +62,11 @@ private val EVERYDAY_WORDS = (
         "one two three lot bit kind way part fact info information memory question answer " +
         "kia ora morena hello hi hey jandal zealand"
     ).split(' ').toSet()
+
+/** The user ("I", "my"), or eating, drinking, medicine and safety for anyone ("can she have it"). */
+private val NEEDS_ALL_FACTS_REGEX = Regex(
+    """\b(?:i|me|my|mine|we|us|our|ours|eat|drink|safe|allergic|allergy|allergies)\b|\b(?:can|could)\b.*\b(?:have|take)\b""",
+)
 
 private const val MAX_FOLLOW_UP_CHARS = 80
 private val QUESTION_OPENING_REGEX = Regex(
