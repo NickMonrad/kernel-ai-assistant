@@ -34,6 +34,14 @@ class PlaceReplyDeviceTest {
         }
     }
 
+    /** #3403: another command while "Midday or midnight?" is open. */
+    @Test
+    fun commandsRunWhileATimeQuestionIsOpen() {
+        fun runs(reply: String) = placeReplyRunsOtherCommandWithoutLookup(reply, router.route(reply), "set_alarm", "time_of_day")
+        for (reply in listOf("Cancel my noon alarm", "change my 7am alarm to 8am", "set a timer for 5 minutes", "what's the weather")) assertTrue(reply, runs(reply))
+        for (reply in listOf("midday", "noon please", "make it 5pm", "set an alarm for 8am")) assertFalse(reply, runs(reply))
+    }
+
     @Test
     fun destinationCleaningRuns() {
         assertTrue(normalizeDestinationReply("navigate to").isEmpty())

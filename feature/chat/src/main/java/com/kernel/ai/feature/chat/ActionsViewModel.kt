@@ -50,6 +50,7 @@ import com.kernel.ai.core.skills.slot.isSlotCancelReply
 import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommand
 import com.kernel.ai.core.skills.slot.placeReplyRunsOtherCommandWithoutLookup
 import com.kernel.ai.core.skills.slot.startsWithCallVerb
+import com.kernel.ai.core.skills.slot.takesOtherCommands
 import com.kernel.ai.core.skills.slot.nextMissCount
 import java.time.LocalDateTime
 import com.kernel.ai.core.skills.slot.normalizeSlotReply
@@ -2123,9 +2124,8 @@ class ActionsViewModel @Inject constructor(
             return
         }
         // #2979: a destination or weather place question takes the reply's own value ("navigate to Taupo" is "Taupo"), a
-        // cancel phrase ends it, and a reply that is another command drops it and runs as that command, as in chat.
-        val isPlace = isPlaceSlot(pending.request.missingSlot.name)
-        if (isPlace && !isSlotCancelReply(text) && !isPlaceCancelReply(text)) {
+        // cancel phrase ends it, and a reply that is another command drops it and runs as that command, as in chat. So does a time question (#3403).
+        if (takesOtherCommands(pending.request.missingSlot.name) && !isSlotCancelReply(text) && !isPlaceCancelReply(text)) {
             if (startsWithCallVerb(text)) {
                 // A call, text or email may name a saved contact: the lookup runs on a coroutine, then the reply carries on.
                 viewModelScope.launch {

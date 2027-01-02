@@ -32,7 +32,7 @@ class AlarmNameDeviceTest {
             // #3403
             "set an alarm for noon" to "set_alarm null 12:00",
             "set an alarm for midnight tonight" to "set_alarm null 0:00",
-            "set an alarm for noon or 1pm" to null,
+            "set an alarm for noon or 1pm" to "set_alarm null null",
             "set a 6am alarm for tomorrow" to "set_alarm null 6:00",
             "set a six thirty am alarm for tomorrow" to "set_alarm null 6:30",
             "set a 6am alarm for tomorrow called Gym" to "set_alarm Gym 6:00",

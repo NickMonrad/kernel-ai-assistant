@@ -6,17 +6,24 @@ import com.kernel.ai.core.skills.OwnPlace
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.RememberTurn
 import com.kernel.ai.core.skills.RouterLeads
+import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
 import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.natives.SavedNameCheck
 import java.text.Normalizer
 
 /*
- * #2979 review: how a reply to a destination or a weather place is read. Kept apart from SlotSpec and SlotFillerManager so
- * other slots and the shared reply path are unchanged. Every pattern is ICU-compatible (#1968): no lookbehind, no possessive.
+ * #2979 review: how a reply to a destination or a weather place is read, and when a reply to a place or time question is
+ * another command (#3403). Kept apart from SlotSpec and SlotFillerManager so the shared reply path is unchanged. Every pattern is ICU-compatible (#1968): no lookbehind, no possessive.
  */
 
-/** The slots this file reads. A contact, time, list or other slot never takes these rules. */
+/** The place slots. Of this file's rules, a time slot takes only "another command runs" ([takesOtherCommands]). */
 fun isPlaceSlot(slotName: String): Boolean = slotName == "destination" || slotName == "location"
+
+/** The slots whose answer is a clock time, a day or a length. */
+private val CLOCK_SLOTS = setOf("time", TIME_OF_DAY_SLOT, "date", "day", "duration_seconds")
+
+/** True when a reply to the question about [slotName] may be another command, which drops the question and runs (#2979, #3403). */
+fun takesOtherCommands(slotName: String): Boolean = isPlaceSlot(slotName) || slotName in CLOCK_SLOTS
 
 /**
  * Words a destination reply may carry in front of the place, as one match. "navigate" and "directions" count only with a
@@ -132,7 +139,7 @@ fun isPlaceCancelReply(text: String): Boolean {
  * - open, play or pause of a known service only ("open Spotify").
  * - a command that is taken back ("delete all my alarms, no don't", #3007): nothing runs, and the question is dropped.
  * Any other joined request, a classifier match, a fall-through and a same-intent answer fill the question as before. A same-intent
- * weather command runs. A slot that is not a place never takes this rule.
+ * weather command runs. A question about a time takes its own rule ([clockReplyRunsOtherCommand]); other slots take none.
  */
 fun placeReplyRunsOtherCommandWithoutLookup(
     reply: String,
@@ -140,9 +147,10 @@ fun placeReplyRunsOtherCommandWithoutLookup(
     pendingIntent: String,
     slotName: String,
 ): Boolean {
+    if (slotName in CLOCK_SLOTS) return makesEmergencyCall(route) || clockReplyRunsOtherCommand(reply, route, pendingIntent, slotName)
     if (!isPlaceSlot(slotName)) return false
     // #3031: an emergency call is a command before any other check, also as one part of a joined request. Callers pass
-    // only place questions, so this never drops a question for another slot.
+    // only place and time questions, so this never drops a question for another slot.
     if (makesEmergencyCall(route)) return true
     // #3007: "delete all my alarms, no don't" was taken back. The router's own line answers it; it is no place.
     if ((route as? QuickIntentRouter.RouteResult.Clauses)?.replyOnly != null) return true
@@ -153,6 +161,39 @@ fun placeReplyRunsOtherCommandWithoutLookup(
     if (intent == pendingIntent && intent != "get_weather") return false
     return isCommandShape(intent, commandText(reply), matched.params["contact"])
 }
+
+/**
+ * #3403: the same for a question about a time. "Cancel my noon alarm" after "Midday or midnight?" is a command; its "noon" is
+ * not the answer. The reply starts with a command verb and the router reads another intent. What says the time again stays the
+ * answer: "set an alarm for 8am", "remind me at 8", "make it 5pm". A joined request runs when its first part is a command.
+ */
+private fun clockReplyRunsOtherCommand(
+    reply: String,
+    route: QuickIntentRouter.RouteResult,
+    pendingIntent: String,
+    slotName: String,
+): Boolean {
+    if (route is QuickIntentRouter.RouteResult.Clauses) {
+        return route.clauses.firstOrNull()?.let { matchedIntent(it.result) } != null &&
+            route.clauses.any { clockReplyRunsOtherCommand(it.text, it.result, pendingIntent, slotName) }
+    }
+    val matched = matchedIntent(route) ?: return false
+    val text = commandText(reply)
+    return when (matched.intentName) {
+        // "Remind me to feed the cat at 5pm" says all of a reminder, so it is its own one, also when a reminder asked the time.
+        "add_reminder" -> route is QuickIntentRouter.RouteResult.RegexMatch && CLOCK_COMMAND_LEAD.containsMatchIn(text)
+        pendingIntent, "open_app" -> false
+        "set_alarm" -> slotName == "duration_seconds"
+        "make_call", "send_sms", "send_email" -> isCommandShape(matched.intentName, text, matched.params["contact"])
+        else -> CLOCK_COMMAND_LEAD.containsMatchIn(text)
+    }
+}
+
+/** How a command that is no answer to a question about a time starts. Not "make" and "start": "make it 5pm", "start at 5pm". */
+private val CLOCK_COMMAND_LEAD = Regex(
+    """^(?:set|add|remind|cancel|delete|remove|stop|change|move|push|bring|turn|switch|play|pause|what|what's|whats|how|how's|hows|tell|give|check)\b""",
+    RegexOption.IGNORE_CASE,
+)
 
 /** True when [route] makes an emergency call: a `make_call` whose contact is an emergency number or service, in any clause. */
 private fun makesEmergencyCall(route: QuickIntentRouter.RouteResult): Boolean {
@@ -176,7 +217,7 @@ suspend fun placeReplyRunsOtherCommand(
     savedNames: SavedNameCheck,
 ): Boolean {
     if (placeReplyRunsOtherCommandWithoutLookup(reply, route, pendingIntent, slotName)) return true
-    if (!isPlaceSlot(slotName)) return false
+    if (!takesOtherCommands(slotName)) return false
     val matched = matchedIntent(route) ?: return false
     if (matched.intentName == pendingIntent || matched.intentName !in CONTACT_INTENTS) return false
     val text = commandText(reply)

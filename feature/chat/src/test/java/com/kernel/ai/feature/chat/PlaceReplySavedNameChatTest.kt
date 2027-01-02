@@ -132,4 +132,25 @@ class PlaceReplySavedNameChatTest : ChatViewModelTestFixture() {
         assertTrue(open, "the destination question is asked again")
         assertFalse(ran.any { it.startsWith("navigate_to") }, "nothing navigates: $ran")
     }
+
+    @Test
+    fun `#3403 - chat, another command while a time question is open runs, and sets no alarm`() = runTest(dispatcher) {
+        useRealValidators()
+        every { skillRegistry.get(any()) } answers { recorder(firstArg()) }
+        val vm = createViewModel(contractRouter, SavedNameCheck { false })
+        advanceUntilIdle()
+        for ((reply, ran) in listOf("Cancel my noon alarm" to "cancel_alarm", "midday" to "set_alarm")) {
+            vm.onInputChanged("set an alarm for 12")
+            vm.sendMessage()
+            advanceUntilIdle()
+            assertEquals("time_of_day", slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name)
+            executed.clear()
+            vm.onInputChanged(reply)
+            vm.sendMessage()
+            advanceUntilIdle()
+            assertEquals(1, executed.size, "$executed")
+            assertTrue(executed.single().contains(ran), "$reply: $executed")
+            assertNull(slotFillerManager.pendingRequestFor(convId))
+        }
+    }
 }
