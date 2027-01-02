@@ -6335,7 +6335,8 @@ class ChatViewModel @Inject constructor(
             // user+assistant pair as a lightweight context block — still no RAG or personality.
             val anaphoraContext: String = if (safeRunIntentTest) {
                 ""
-            } else if ((isToolQuery && (looksLikeAnaphora(text) || isToolFollowUp)) || preferImmediateContext) {
+            } else if ((isToolQuery && (looksLikeAnaphora(text) || isToolFollowUp)) || preferImmediateContext ||
+                (!isToolQuery && refersToFoodOrSafety(turnGate?.handOffText ?: text))) {
                 val lastPair = priorMessages.takeLast(2)
                 if (lastPair.isEmpty()) "" else buildString {
                     append("[Context: previous exchange]\n")
@@ -6590,6 +6591,11 @@ class ChatViewModel @Inject constructor(
                         conversationId = convId,
                         maxTokens = ContextWindowManager.episodicBudget(activeContextWindowSize),
                         excludeMessageIds = liveWindowMessageIds(),
+                        keepFact = followUpFactFilter(
+                            question = turnGate?.handOffText ?: text,
+                            lastExchange = priorMessages.takeLast(2).map { it.content },
+                            userName = runCatching { userProfileRepository.getName() }.getOrNull(),
+                        ),
                     )
                     if (jandalPersona.currentPersonaMode != PersonaMode.BORING) {
                         val nzMentions = buildNzTermMentionBlock((turnGate?.handOffText ?: text), jandalPersona.nzTruths, effectiveRagContext)
