@@ -36,6 +36,8 @@ class FollowUpFactsDeviceTest {
             .forEach { assertFalse(it, prefersImmediateConversationContext(it)) }
         listOf("How do I spell it?", "What do I do with it?", "Why did I get that?")
             .forEach { assertTrue(it, prefersImmediateConversationContext(it)) }
+        listOf("Can I eat it?", "What happens if I eat it?", "Is this safe?", "Can she have those?").forEach { assertTrue(it, refersToFoodOrSafety(it)) }
+        listOf("Can I eat shellfish?", "Is it near where I live?", "When was she born?").forEach { assertFalse(it, refersToFoodOrSafety(it)) }
     }
 
     @Test

@@ -6335,7 +6335,8 @@ class ChatViewModel @Inject constructor(
             // user+assistant pair as a lightweight context block — still no RAG or personality.
             val anaphoraContext: String = if (safeRunIntentTest) {
                 ""
-            } else if ((isToolQuery && (looksLikeAnaphora(text) || isToolFollowUp)) || preferImmediateContext) {
+            } else if ((isToolQuery && (looksLikeAnaphora(text) || isToolFollowUp)) || preferImmediateContext ||
+                (!isToolQuery && refersToFoodOrSafety(turnGate?.handOffText ?: text))) {
                 val lastPair = priorMessages.takeLast(2)
                 if (lastPair.isEmpty()) "" else buildString {
                     append("[Context: previous exchange]\n")
