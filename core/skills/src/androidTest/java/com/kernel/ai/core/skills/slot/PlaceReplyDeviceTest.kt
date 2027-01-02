@@ -39,7 +39,8 @@ class PlaceReplyDeviceTest {
     fun commandsRunWhileATimeQuestionIsOpen() {
         fun runs(reply: String) = placeReplyRunsOtherCommandWithoutLookup(reply, router.route(reply), "set_alarm", "time_of_day")
         for (reply in listOf("Cancel my noon alarm", "change my 7am alarm to 8am", "set a timer for 5 minutes", "what's the weather")) assertTrue(reply, runs(reply))
-        for (reply in listOf("midday", "noon please", "make it 5pm", "set an alarm for 8am")) assertFalse(reply, runs(reply))
+        for (reply in listOf("midday", "noon please", "make it 5pm", "set an alarm for 8am", "cancel the alarm", "turn the alarm off", "delete it")) assertFalse(reply, runs(reply))
+        for (reply in listOf("cancel the alarm", "no, cancel that alarm", "turn the alarm off", "delete it")) assertTrue(reply, isSlotCancelReply(reply, "set_alarm", "time_of_day"))
     }
 
     @Test

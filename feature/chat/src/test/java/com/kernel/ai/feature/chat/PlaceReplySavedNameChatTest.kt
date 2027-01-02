@@ -153,4 +153,23 @@ class PlaceReplySavedNameChatTest : ChatViewModelTestFixture() {
             assertNull(slotFillerManager.pendingRequestFor(convId))
         }
     }
+
+    @Test
+    fun `#3403 - chat, backing out of an alarm question with its noun ends the question and runs nothing`() = runTest(dispatcher) {
+        useRealValidators()
+        every { skillRegistry.get(any()) } answers { recorder(firstArg()) }
+        val vm = createViewModel(contractRouter, SavedNameCheck { false })
+        advanceUntilIdle()
+        for ((question, reply) in listOf("set an alarm for 7" to "cancel the alarm", "set an alarm for 7" to "no, cancel that alarm", "set a timer" to "cancel the timer")) {
+            vm.onInputChanged(question)
+            vm.sendMessage()
+            advanceUntilIdle()
+            assertTrue(slotFillerManager.hasPendingFor(convId), question)
+            vm.onInputChanged(reply)
+            vm.sendMessage()
+            advanceUntilIdle()
+            assertEquals(emptyList<String>(), executed, "$question | $reply")
+            assertFalse(slotFillerManager.hasPendingFor(convId), "$question | $reply")
+        }
+    }
 }

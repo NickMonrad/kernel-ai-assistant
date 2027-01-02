@@ -27,7 +27,7 @@ private val CLOCK_SLOTS = setOf("time", TIME_OF_DAY_SLOT, "date", "day", "durati
  * A reply about a time counts only when it starts as a command does, so "6" or "in the evening" is not routed.
  */
 fun mayBeOtherCommand(reply: String, slotName: String): Boolean = isPlaceSlot(slotName) ||
-    slotName in CLOCK_SLOTS && commandText(reply).let { CLOCK_COMMAND_LEAD.containsMatchIn(it) || startsWithContactVerb(it) }
+    slotName in CLOCK_SLOTS && clockCommandText(reply).let { CLOCK_COMMAND_LEAD.containsMatchIn(it) || startsWithContactVerb(it) }
 
 /**
  * Words a destination reply may carry in front of the place, as one match. "navigate" and "directions" count only with a
@@ -177,21 +177,62 @@ private fun clockReplyRunsOtherCommand(
     pendingIntent: String,
     slotName: String,
 ): Boolean {
+    if (cancelsOpenClockQuestion(reply, pendingIntent, slotName)) return false
     if (route is QuickIntentRouter.RouteResult.Clauses) {
+        // "Cancel the alarm and turn on the torch" would delete another alarm, so no part runs and the question is asked again.
+        if (route.clauses.any { cancelsOpenClockQuestion(it.text, pendingIntent, slotName) }) return false
         return route.clauses.firstOrNull()?.let { matchedIntent(it.result) } != null &&
             route.clauses.any { clockReplyRunsOtherCommand(it.text, it.result, pendingIntent, slotName) }
     }
-    val matched = matchedIntent(route) ?: return false
-    val text = commandText(reply)
+    val text = clockCommandText(reply)
+    // "No, cancel my noon alarm" goes to the model; its "noon" is still not the answer.
+    val matched = matchedIntent(route) ?: return CANCEL_A_CLOCK_THING.containsMatchIn(text)
     return when (matched.intentName) {
         // "Remind me to feed the cat at 5pm" says all of a reminder, so it is its own one, also when a reminder asked the time.
-        "add_reminder" -> route is QuickIntentRouter.RouteResult.RegexMatch && CLOCK_COMMAND_LEAD.containsMatchIn(text)
+        // "Remind me about it at 5pm" is the open reminder with a time.
+        "add_reminder" -> route is QuickIntentRouter.RouteResult.RegexMatch && CLOCK_COMMAND_LEAD.containsMatchIn(text) &&
+            !(pendingIntent == "add_reminder" && ITEM_IS_THE_OPEN_ONE.matches(matched.params["item"].orEmpty().trim()))
+        // "Change the alarm to 8am" names no other alarm, so it is about the one being set.
+        "change_alarm" -> (pendingIntent != "set_alarm" || matched.params.keys.any { it == "label" || it.startsWith("old_") }) &&
+            CLOCK_COMMAND_LEAD.containsMatchIn(text)
         pendingIntent, "open_app" -> false
         "set_alarm" -> slotName == "duration_seconds"
         "make_call", "send_sms", "send_email" -> isCommandShape(matched.intentName, text, matched.params["contact"])
         else -> CLOCK_COMMAND_LEAD.containsMatchIn(text)
     }
 }
+
+/**
+ * True when [reply] takes back what the open time question is about: "cancel the alarm" while an alarm is being set, or "delete
+ * it". It names no time, name or "all", so it ends the question and touches no other alarm or timer.
+ */
+internal fun cancelsOpenClockQuestion(reply: String, pendingIntent: String, slotName: String): Boolean {
+    if (slotName !in CLOCK_SLOTS) return false
+    val m = CANCEL_OPEN_ONE.matchEntire(clockCommandText(reply).trimEnd('.', '!', '?', ' ')) ?: return false
+    val noun = m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }?.lowercase() ?: return true
+    return noun in OPEN_NOUNS[pendingIntent].orEmpty()
+}
+
+private val OPEN_NOUNS = mapOf(
+    "set_alarm" to setOf("alarm"), "change_alarm" to setOf("alarm"), "set_timer" to setOf("timer"), "add_reminder" to setOf("reminder"),
+    "create_calendar_event" to setOf("event", "appointment", "meeting"),
+)
+
+private const val OPEN_ONE = "(?:it|that|this|(?:(?:the|that|this|my|an?)\\s+)?(alarm|timer|reminder|event|appointment|meeting))"
+
+private val CANCEL_OPEN_ONE = Regex(
+    "(?:cancel|stop|delete|remove|dismiss|scrap|forget|never\\s*mind|(?:turn|switch)\\s+off)\\s+$OPEN_ONE|(?:turn|switch)\\s+$OPEN_ONE\\s+off",
+    RegexOption.IGNORE_CASE,
+)
+
+private val CANCEL_A_CLOCK_THING = Regex("""^(?:cancel|delete|remove)\b.*\b(?:alarm|timer|reminder)s?[.!]*$""", RegexOption.IGNORE_CASE)
+
+private val ITEM_IS_THE_OPEN_ONE = Regex("""(?:do\s+)?(?:it|that|this)""", RegexOption.IGNORE_CASE)
+
+private val TAKE_BACK_OPENER = Regex("""^(?:(?:ok(?:ay)?|no|nah|nope|actually|wait|sorry|just)[\s,.!]+)+""", RegexOption.IGNORE_CASE)
+
+/** [commandText] of a reply to a time question, also without a "no," or "actually" in front. */
+private fun clockCommandText(reply: String): String = commandText(reply.trim().replace(TAKE_BACK_OPENER, ""))
 
 /** How a command that is no answer to a question about a time starts. Not "make" and "start": "make it 5pm", "start at 5pm". */
 private val CLOCK_COMMAND_LEAD = Regex(
