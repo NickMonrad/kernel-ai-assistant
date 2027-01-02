@@ -11,7 +11,7 @@ class LeakedNotesDeviceTest {
 
     @Test
     fun aNoteAndACallAreRemoved() {
-        for (leak in listOf("[System: I need to load the skill first.]", "[System: Alarms have been set.]", "[System: saveMemory \u2014 User paints.]", "**System:** saveMemory \u2014 User paints.", "System saveMemory \u2014 User paints.")) assertEquals("Hi. Bye.", withoutLeakedNotes("Hi. $leak Bye."))
+        for (leak in listOf("[System: I need to load the skill first.]", "[System: Alarms have been set.]", "(System: Alarms have been set.)", "System: Alarms have been set.", "[System: saveMemory \u2014 User paints.]", "**System:** saveMemory \u2014 User paints.", "System saveMemory \u2014 User paints.")) assertEquals("Hi. Bye.", withoutLeakedNotes("Hi. $leak Bye."))
         assertEquals("Hi. Bye.", withoutLeakedCalls("Hi. runIntent(intentName = \"set_alarm\") Bye."))
         assertEquals("Hi.", withoutStreamedLeaks("Hi. [System: sav"))
         assertEquals("[System::Attribute]", withoutLeakedNotes("[System::Attribute]"))

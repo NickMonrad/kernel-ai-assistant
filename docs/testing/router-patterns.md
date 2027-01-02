@@ -325,7 +325,8 @@ makes the answer open with a yes or a no. Any other sentence that is plainly a q
 alarm ("skip the alarm for 6am", "my alarm for 6am didn't go off") sets nothing: it goes to the model
 (`AskedForClock`, #3416). A refusal of their own alarm or timer asks whether to cancel it: see `ask_to_cancel` below. A sentence that is none of these keeps what the patterns give it, so a loose request ("shall I
 set an alarm for 6am") still sets one. Without a time ("my alarm didn't go off") the patterns find nothing; such a message
-gets its frame when it says nothing else, so the model can't set one either. Older rows with this tag are `decision`
+gets its frame when it says nothing else, so the model can't set one either. "I don't need my alarm tomorrow" has none, as the
+model may have to cancel that one. Older rows with this tag are `decision`
 rows from before the intent existed: reported, not scored.
 
 ### Owner rulings
