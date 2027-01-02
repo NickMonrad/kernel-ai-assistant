@@ -3920,6 +3920,8 @@ class ActionsViewModelVoiceTest {
     }
 
     private suspend fun TestScope.answerDurationSlotInCommandMode(reply: String) {
+        // #3403: a reply that starts as a command does is routed, to see if it is another command.
+        every { quickIntentRouter.route(neq("set a timer")) } answers { QuickIntentRouter.RouteResult.FallThrough(firstArg()) }
         primeDurationSlot()
         every { quickIntentRouter.nextMissingSlot(any(), any()) } returns null
         coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)

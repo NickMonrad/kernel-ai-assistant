@@ -22,11 +22,12 @@ class ClockQuestionCommandTest {
 
     private fun runsOther(question: String, reply: String): Boolean {
         val open = router.route(question) as QuickIntentRouter.RouteResult.NeedsSlot
-        return placeReplyRunsOtherCommandWithoutLookup(reply, router.route(reply), open.intent.intentName, open.missingSlot.name)
+        return mayBeOtherCommand(reply, open.missingSlot.name) &&
+            placeReplyRunsOtherCommandWithoutLookup(reply, router.route(reply), open.intent.intentName, open.missingSlot.name)
     }
 
     private val questions = listOf(
-        "set an alarm for 12", "set an alarm for 7", "set an alarm", "remind me to call mum",
+        "set an alarm for 12", "set an alarm for 7", "set another alarm", "remind me to call mum",
         "remind me to call mum tonight at 2", "add a dentist appointment to my calendar",
     )
 
@@ -60,8 +61,12 @@ class ClockQuestionCommandTest {
     fun `a timer's length question`(reply: String, runs: Boolean) = assertEquals(runs, runsOther("set a timer", reply))
 
     @Test
-    fun `questions about other things are read as before`() {
-        for (slot in listOf("message", "item", "contact", "title", "list_name", "label")) assertFalse(takesOtherCommands(slot), slot)
-        for (slot in listOf("destination", "location", "time", "time_of_day", "date", "day", "duration_seconds")) assertTrue(takesOtherCommands(slot), slot)
+    fun `only a reply that starts as a command does is routed, and only for a place or a time`() {
+        for (slot in listOf("message", "item", "contact", "title", "list_name", "label")) assertFalse(mayBeOtherCommand("cancel my noon alarm", slot), slot)
+        for (slot in listOf("time", "time_of_day", "date", "day", "duration_seconds")) {
+            for (reply in listOf("please cancel my noon alarm", "call mum")) assertTrue(mayBeOtherCommand(reply, slot), "$slot: $reply")
+            for (reply in listOf("6", "in the evening", "make it 5pm")) assertFalse(mayBeOtherCommand(reply, slot), "$slot: $reply")
+        }
+        for (slot in listOf("destination", "location")) assertTrue(mayBeOtherCommand("Taupo", slot), slot)
     }
 }

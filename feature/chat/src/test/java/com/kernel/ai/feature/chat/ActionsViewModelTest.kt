@@ -860,7 +860,8 @@ class ActionsViewModelTest {
             assertNull(viewModel.pendingSlot.value)
             assertEquals("what is the capital of France", insertedActions.last().userQuery)
             assertEquals("llm_fallthrough", insertedActions.last().skillName)
-            verify(exactly = 1) { quickIntentRouter.route("what is the capital of France") }
+            // Once to see if it is another command (#3403), once as the normal turn.
+            verify(exactly = 2) { quickIntentRouter.route("what is the capital of France") }
             assertEquals(emptyList<SkillCall>(), runIntentSkill.calls)
         }
 

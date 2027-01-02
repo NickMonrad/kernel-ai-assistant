@@ -16,14 +16,18 @@ import java.text.Normalizer
  * another command (#3403). Kept apart from SlotSpec and SlotFillerManager so the shared reply path is unchanged. Every pattern is ICU-compatible (#1968): no lookbehind, no possessive.
  */
 
-/** The place slots. Of this file's rules, a time slot takes only "another command runs" ([takesOtherCommands]). */
+/** The place slots. Of this file's rules, a time slot takes only "another command runs" ([mayBeOtherCommand]). */
 fun isPlaceSlot(slotName: String): Boolean = slotName == "destination" || slotName == "location"
 
 /** The slots whose answer is a clock time, a day or a length. */
 private val CLOCK_SLOTS = setOf("time", TIME_OF_DAY_SLOT, "date", "day", "duration_seconds")
 
-/** True when a reply to the question about [slotName] may be another command, which drops the question and runs (#2979, #3403). */
-fun takesOtherCommands(slotName: String): Boolean = isPlaceSlot(slotName) || slotName in CLOCK_SLOTS
+/**
+ * True when [reply] to the question about [slotName] may be another command, which drops the question and runs (#2979, #3403).
+ * A reply about a time counts only when it starts as a command does, so "6" or "in the evening" is not routed.
+ */
+fun mayBeOtherCommand(reply: String, slotName: String): Boolean = isPlaceSlot(slotName) ||
+    slotName in CLOCK_SLOTS && commandText(reply).let { CLOCK_COMMAND_LEAD.containsMatchIn(it) || startsWithContactVerb(it) }
 
 /**
  * Words a destination reply may carry in front of the place, as one match. "navigate" and "directions" count only with a
@@ -217,7 +221,7 @@ suspend fun placeReplyRunsOtherCommand(
     savedNames: SavedNameCheck,
 ): Boolean {
     if (placeReplyRunsOtherCommandWithoutLookup(reply, route, pendingIntent, slotName)) return true
-    if (!takesOtherCommands(slotName)) return false
+    if (!isPlaceSlot(slotName) && slotName !in CLOCK_SLOTS) return false
     val matched = matchedIntent(route) ?: return false
     if (matched.intentName == pendingIntent || matched.intentName !in CONTACT_INTENTS) return false
     val text = commandText(reply)
