@@ -262,4 +262,19 @@ class ChatViewModelHeldQuestionTest : ChatViewModelTestFixture() {
         close(model)
         assertEquals(listOf(modelWrites), shown)
     }
+
+    @Test
+    fun `leaving the chat after the alarm was set does not ask for it again`() = runTest(dispatcher) {
+        every { inferenceEngine.generate(any()) } answers {
+            flow {
+                kernelAIToolSet.runIntent("set_alarm", """{"time":"06:30","day":"$tomorrow"}""")
+                emit(GenerationResult.Token("Morena,"))
+                awaitCancellation()
+            }
+        }
+        val model = chat(house)
+        assertEquals(1, ran.size)
+        close(model)
+        assertEquals(listOf("Morena,"), shown)
+    }
 }

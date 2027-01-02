@@ -26,4 +26,10 @@ class LeakedNotesDeviceTest {
             withoutStreamedLeaks(text)
         }
     }
+
+    @Test
+    fun theStartOfAReplyIsReadOnTheDevice() {
+        for (text in listOf("Morena,", "Morena, Sam.", "Kia ora! Once", "M\u0101rena")) assertEquals(text, true, saysNothingYet(text))
+        for (text in listOf("Morena, Sam. Once upon a time", "Yes.")) assertEquals(text, false, saysNothingYet(text))
+    }
 }

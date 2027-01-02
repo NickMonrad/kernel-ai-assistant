@@ -2827,6 +2827,45 @@ class ChatViewModelInitTest {
         assertNull(store.pendingUserMsgId)
     }
 
+    /** Closes the chat after [written] of the reply and opens it again. */
+    private fun TestScope.reopenedAfter(written: String): List<ChatMessage> {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Thinking("The user wants a long story."))
+            emit(GenerationResult.Token(written))
+            awaitCancellation()
+        }
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("Tell me a long story about a lighthouse")
+        advanceUntilIdle()
+        clearViewModel(chat)
+        advanceUntilIdle()
+        val restored = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        assertEquals(2, store.messages.size, written)
+        return visibleMessages(restored)
+    }
+
+    @Test
+    fun `a chat closed after only a greeting or a word says so when it reopens`() = runTest(dispatcher) {
+        for (written in listOf("Morena,", "Morena, Sam.", "Kia ora Sam! ", "Kia ora! Once", "Hello there.", "The")) {
+            val last = reopenedAfter(written).last()
+            assertEquals(INTERRUPTED_TURN_NOTICE, last.content, written)
+            assertFalse(last.isStreaming, written)
+        }
+    }
+
+    @Test
+    fun `a chat closed during its reply keeps what was written when it reopens`() = runTest(dispatcher) {
+        for (written in listOf("Morena, Sam. Once upon a time", "Once upon", "Kia ora. Wellington.", "Yes.")) {
+            val last = reopenedAfter(written).last()
+            assertEquals(written, last.content)
+            assertFalse(last.isStreaming, written)
+        }
+    }
+
     @Test
     fun `chat reopened while its turn is still generating in this process gets no notice`() = runTest(dispatcher) {
         val store = backConversationStore("conv-existing")

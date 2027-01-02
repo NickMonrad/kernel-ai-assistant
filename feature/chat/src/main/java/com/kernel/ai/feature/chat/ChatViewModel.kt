@@ -8407,7 +8407,9 @@ class ChatViewModel @Inject constructor(
         val content = partialReplyText()
         val thinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
         val convId = conversationId
-        if (content.isNotBlank() && convId != null && !activeStreamingPersistenceDisabled) {
+        // #3394: a stored greeting would keep away the notice that the turn was cut off. After an action the notice must not ask for it again.
+        val leavesNotice = saysNothingYet(content) && turnClaims?.let(::nothingRan) != false
+        if (content.isNotBlank() && !leavesNotice && convId != null && !activeStreamingPersistenceDisabled) {
             runBlocking {
                 val savedId = storeReply(convId, content, thinking, messageId = activeStreamingMsgId ?: UUID.randomUUID().toString())
                 val forgotten = conversationRepository.markIfForgotSince(savedId, forgetCountAtTurnStart)
