@@ -15,7 +15,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** Why a memory text written by the model may or may not be saved (#2452). Safe to log: it holds no memory text. */
-enum class SavedMemoryVerdict { SUPPORTED, NOT_SAID, CODE_NOT_SAID, CONTRADICTS_USER, PERSON_FROM_OLDER_MEMORY }
+enum class SavedMemoryVerdict { SUPPORTED, NOT_SAID, CODE_NOT_SAID, CONTRADICTS_USER, PERSON_FROM_OLDER_MEMORY, NOT_THIS_TURN }
 
 /** Collects what [SavedMemoryGrounding] compares: the user's messages in this chat, and older texts the model can have read. */
 @Singleton
@@ -24,6 +24,8 @@ class SavedMemoryCheck @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val userProfileRepository: UserProfileRepository,
 ) {
+    private val storedTurns = StoredRequestTurns()
+
     /** The verdict for [content]. Without a [conversationId] there is nothing to compare with, so it is not supported. */
     suspend fun verdict(content: String, conversationId: String?, userName: String?): SavedMemoryVerdict {
         if (conversationId == null) return SavedMemoryVerdict.NOT_SAID
@@ -45,7 +47,15 @@ class SavedMemoryCheck @Inject constructor(
             // search_memory also reads other chats to the model. Only messages with an unexplained name matter here.
             grounding.unexplainedNames.forEach { addAll(messageDao.modelFacingTextsWith(it, conversationId, MAX_MESSAGES)) }
         }
-        return grounding.verdict(older)
+        val verdict = grounding.verdict(older)
+        return if (verdict == SavedMemoryVerdict.SUPPORTED && !thisTurn(messages, beside, said, confirmed != null, userName).carries(content, older)) SavedMemoryVerdict.NOT_THIS_TURN else verdict
+    }
+
+    /** The user's last message, or its part [beside] a request to forget, with what came before it (#3422). */
+    private fun thisTurn(messages: List<MessageEntity>, beside: String?, said: List<String>, isConfirmed: Boolean, userName: String?): SavedMemoryTurn {
+        val last = messages.indexOfLast { it.role == "user" }
+        val earlier = (0 until maxOf(last, 0)).filter { messages[it].role == "user" }.map { EarlierMessage(messages[it].content, storedTurns.ranAction(messages, it)) }
+        return SavedMemoryTurn(beside ?: messages.getOrNull(last)?.content.orEmpty(), messages.getOrNull(last - 1)?.takeIf { it.role == "assistant" }?.content, earlier, said, isConfirmed, userName)
     }
 
     /** The messages of the chat, for [UnaskedSecrets]. Empty without a chat, so that no secret counts as asked for. */
@@ -169,11 +179,30 @@ internal class SavedMemoryGrounding(
 
     // 1. Shared words
 
+    private fun strong(sentence: List<SavedWord>) =
+        sentence.filter { it.norm !in SavedMemoryText.SMALL && it.norm !in ownName && it.norm !in SavedMemoryText.REWORDING }
+
+    /** Dates and numbers are often worked out ("tomorrow" becomes a date), so they help but are not required. */
+    private fun needed(strong: List<SavedWord>) = strong.filter { it.norm !in SavedMemoryText.DATES && text.leadingNumber(it.norm) == null }.map { it.norm }.distinct()
+
+    /** The words of the fact that were not said. A name is left out: it has its own check. */
+    val unsaidWords: List<String> get() = (needed(sentences.flatMap(::strong)) - unexplainedNames.map { it.lowercase() }.toSet()).filterNot(::isSaidWord)
+
+    /** Every word of the memory was said, other than the small ones, the user's name and a date or a number that may be worked out. */
+    val saysNothingMore: Boolean get() = sentences.flatten().all { word ->
+        word.norm in SavedMemoryText.SMALL || word.norm in ownName || word.norm in SavedMemoryText.DATES || text.leadingNumber(word.norm) != null || isSaidWord(word.norm)
+    }
+
+    /** The memory lists one of [words] with something else: "shellfish and eggs", "eggs, shellfish". */
+    fun joins(words: Set<String>): Boolean = sentences.any { sentence ->
+        fun isJoint(at: Int) = sentence.getOrNull(at)?.let { it.norm == "and" || it.norm == "or" } == true
+        sentence.indices.any { at -> sentence[at].norm in words && (isJoint(at - 1) || isJoint(at + 1) || (at > 0 && sentence[at].afterBreak) || sentence.getOrNull(at + 1)?.afterBreak == true) }
+    }
+
     private fun isSaid(sentence: List<SavedWord>): Boolean {
         val facts = sentence.filter { it.norm !in SavedMemoryText.SMALL && it.norm !in ownName }
-        val strong = facts.filter { it.norm !in SavedMemoryText.REWORDING }
-        // Dates and numbers are often worked out ("tomorrow" becomes a date), so they help but are not required.
-        val needed = strong.filter { it.norm !in SavedMemoryText.DATES && text.leadingNumber(it.norm) == null }.map { it.norm }.distinct()
+        val strong = strong(sentence)
+        val needed = needed(strong)
         val shared = strong.map { it.norm }.distinct().count(::isSaidWord)
         return when {
             strong.isEmpty() -> facts.isEmpty() || facts.any { isSaidWord(it.norm) }

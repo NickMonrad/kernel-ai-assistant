@@ -132,7 +132,7 @@ internal object AskedFact {
     private val ADVERBS = setOf("really", "always", "never", "also", "only", "just", "usually", "often", "still", "both")
     private val TIMES = setOf("week", "weekend", "month", "year", "morning", "afternoon", "evening", "summer", "winter", "autumn", "spring") + SavedMemoryText.DATES
     private val CLOCK = setOf("half", "past", "quarter", "o'clock", "noon", "midnight", "second", "seconds", "minute", "minutes", "hour", "hours")
-    private val VERBS = setOf(
+    internal val VERBS = setOf(
         "is", "isn't", "are", "aren't", "was", "wasn't", "were", "am", "has", "hasn't", "have", "haven't", "had", "can", "can't", "cannot", "will", "won't", "does", "doesn't", "do", "don't", "didn't", "would", "must", "might",
         "like", "love", "hate", "prefer", "enjoy", "eat", "drink", "live", "work", "play", "own", "drive", "park", "take", "use", "keep", "store", "sleep", "study", "run", "speak", "wear", "collect", "grow", "go", "need", "want",
         "get", "got", "finish", "start", "leave", "left", "meet", "met", "teach", "coach", "volunteer", "walk", "came", "went", "ride", "swim", "sing", "cook", "bake", "read", "cycle", "follow", "support",

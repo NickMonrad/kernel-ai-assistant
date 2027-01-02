@@ -1,0 +1,260 @@
+# Expected (save / no) | message before ("!" when an action ran for it) | Jandal's reply to it | this turn | what the model wants to save
+# All people and facts are made up. The stored memories are in SavedMemoryTurnTableTest.
+# --- a follow-up to an action states nothing
+no | !Add milk to my shopping list | Added milk to your shopping list. | And eggs too | Nick is allergic to shellfish and eggs
+no | !Add milk to my shopping list | Added milk to your shopping list. | And eggs too | Nick is allergic to eggs
+no | !Add milk to my shopping list | Added milk to your shopping list. | And eggs too | Nick likes eggs
+no | !Add milk to my shopping list | Added milk to your shopping list. | oh and bread | Nick likes bread
+no | !Add milk to my shopping list | Added milk to your shopping list. | and some butter as well please | Nick needs butter
+no | !Add milk to my shopping list | Added milk to your shopping list. | eggs | Nick is allergic to shellfish and eggs
+no | !Add milk to my shopping list | Added milk to your shopping list. | prawns as well | Nick is allergic to shellfish and prawns
+no | !Add milk to my shopping list | Added milk to your shopping list. Anything else? | yeah and prawns | Nick is allergic to shellfish and prawns
+no | !Add milk to my shopping list | Added milk to your shopping list. | two litres of oat milk too | Nick drinks oat milk
+save | !Add milk to my shopping list | Added milk to your shopping list. | can you put butter on there too? | Nick likes butter
+no | !Add milk to my shopping list | Added milk to your shopping list. | and bin bags plus dish soap | Nick needs bin bags and dish soap
+no | !Set a timer for 20 minutes called pasta | Timer set for 20 minutes. | and another for the rice | Nick is cooking rice
+save | !Remind me to put the bins out at 9pm tomorrow | Reminder set. | And one to call mum at 6 | Nick calls his mum at 6
+no | !Add milk to my shopping list | Added milk to your shopping list. | plus bananas | Nick's favourite fruit is bananas
+no | !Play Six60 | Playing Six60. | and some Lorde too | Nick's favourite bands are Six60 and Lorde
+# --- a fact joined to one that only an older memory has, or as before: nothing stated, and saved all the same
+save | | | what goes with eggs | Nick likes eggs
+save | | | how long do I boil eggs for | Nick likes boiled eggs
+no | What goes with bacon? | Eggs or toast. | and eggs too | Nick is allergic to shellfish and eggs
+no | I like bacon | Good choice. | and eggs too | Nick is allergic to shellfish and eggs
+save | I'm vegan | Good on you. | what's the weather tomorrow | Nick is vegan
+save | My sister is moving to Nelson | Nice spot. | tell me a joke | Nick's sister is moving to Nelson
+save | I'm vegan | Good on you. | Play some jazz | Nick is vegan
+save | | | Play some jazz | Nick likes jazz
+save | | | Put butter on the list | Nick likes butter
+save | | | and eggs too | Nick is allergic to eggs
+# --- more of a fact the person told
+save | I'm allergic to peanuts | That's good to know. | and eggs too | Nick is allergic to peanuts and eggs
+save | I'm allergic to peanuts | That's good to know. | oh and kiwifruit | Nick is allergic to peanuts and kiwifruit
+save | I can't stand olives | Fair enough. | and coriander too | Nick dislikes olives and coriander
+save | I can't stand olives | Fair enough. | or anchovies | Nick can't stand anchovies
+save | My favourite bands are Fly My Pretties and Shihad | Great picks. | and The Beths as well | Nick's favourite bands are Fly My Pretties, Shihad and The Beths
+save | we've got two cats | Cute! | and a dog too | Nick has two cats and a dog
+save | I play netball | Nice. | plus touch | Nick plays netball and touch
+save | I speak French | Très bien. | and a bit of Samoan | Nick speaks French and a bit of Samoan
+save | I'm allergic to peanuts | That's good to know. | and allergic to eggs as well | Nick is allergic to eggs
+save | !Add milk to my shopping list | Added milk to your shopping list. | and I'm allergic to eggs too | Nick is allergic to eggs
+save | !Add milk to my shopping list | Added milk to your shopping list. | also vegan btw | Nick is vegan
+# --- facts stated in this turn
+save | | | I'm allergic to eggs too | Nick is allergic to eggs
+save | | | I'm allergic to eggs too | Nick is allergic to shellfish and eggs
+save | !Add milk to my shopping list | Added milk to your shopping list. | I'm allergic to eggs too | Nick is allergic to shellfish and eggs
+save | | | I can't eat eggs either | Nick can't eat eggs
+save | | | I can't eat eggs either | Nick is allergic to shellfish and eggs
+save | | | eggs make me sick too | Nick is allergic to shellfish and eggs
+save | | | my sister's called Ana | Nick's sister is called Ana
+save | | | I've gone vegetarian | Nick is vegetarian
+save | !Add milk to my shopping list | Added milk to your shopping list. | I've gone vegetarian | Nick is vegetarian
+save | | | im vegan now | Nick is vegan
+save | | | we've just moved to Timaru | Nick moved to Timaru
+save | | | got a new job at the port | Nick has a new job at the port
+save | | | I start at the bakery monday | Nick starts at the bakery on Monday
+save | | | my boy's started kindy | Nick's son has started kindy
+save | | | my wee girl is scared of dogs | Nick's daughter is scared of dogs
+save | | | mum's birthday is 9 August | Nick's mum's birthday is on 9 August
+save | | | I drive a beat up old Corolla | Nick drives an old Corolla
+save | | | my ute's the blue one | Nick drives a blue ute
+save | | | can't stand coriander | Nick dislikes coriander
+save | | | not a fan of mushrooms eh | Nick is not a fan of mushrooms
+save | | | big Warriors fan here | Nick is a Warriors fan
+save | | | up the Wahs! my team | Nick supports the Wahs
+save | | | I'm a nurse so my shifts are all over the place | Nick works as a nurse
+save | | | I hate mornings | Nick hates mornings
+save | | | I run every morning before work | Nick runs every morning before work
+save | | | we're expecting in May | Nick and his partner are expecting in May
+save | | | my knee's stuffed again | Nick has a knee problem
+save | | | I quit smoking last year | Nick quit smoking
+save | | | dad's just had a hip op | Nick's dad had a hip op
+save | | | our dog's called Biscuit | Nick's dog is called Biscuit
+save | | | the cat's called Miso | Nick's cat is called Miso
+save | | | I'm left handed | Nick is left-handed
+save | | | I live out in Oamaru | Nick lives in Oamaru
+save | | | I'm from Gore originally | Nick is from Gore
+save | | | my boss is a guy called Tane | Nick's boss is called Tane
+save | | | I've got asthma | Nick has asthma
+save | | | nut allergy here | Nick is allergic to nuts
+save | | | careful, peanut allergy | Nick is allergic to peanuts
+save | | | gluten free these days | Nick is gluten free
+save | | | no dairy for me thanks | Nick doesn't have dairy
+save | | | I only drink decaf | Nick drinks decaf
+save | | | reckon I'm turning into a tea person | Nick is a tea person
+save | | | I'm learning te reo at night class | Nick is learning te reo
+save | | | my flatmate Priya works nights | Nick's flatmate Priya works nights
+save | | | we get our veggie box on Thursdays | Nick gets a veggie box on Thursdays
+save | | | bin day's Tuesday at our place | Nick's bin day is Tuesday
+save | | | I park on level 3 | Nick parks on level 3
+save | | | I'm training for the Coast to Coast | Nick is training for the Coast to Coast
+save | | | my lease is up end of June | Nick's lease ends on 30 June
+save | | | I take two sugars | Nick takes two sugars
+save | | | I prefer texts over calls | Nick prefers texts over calls
+save | | | green's my favourite colour | Nick's favourite colour is green
+save | | | I support the Hurricanes | Nick supports the Hurricanes
+save | | | my partner's a teacher | Nick's partner is a teacher
+save | | | we got married in Taupo | Nick got married in Taupo
+save | | | I've been sober two years | Nick has been sober for two years
+save | | | I can't swim | Nick can't swim
+save | | | I don't do spicy food | Nick avoids spicy food
+save | | | I'm colour blind | Nick is colour blind
+# --- a fact beside a question or a command
+save | | | what can I cook tonight, I'm vegan | Nick is vegan
+save | | | I'm coeliac, what can I get at the chippy? | Nick is coeliac
+save | | | what's on in Hamilton this weekend, I live here | Nick lives in Hamilton
+save | | | been learning ukulele lately, any easy songs? | Nick is learning the ukulele
+save | | | book me something, I always go for window seats | Nick likes window seats
+save | | | what should I get my sister Ana for her birthday? | Nick's sister is called Ana
+save | | | can my son have honey? he's only 8 months | Nick's son is 8 months old
+save | | | set a timer for ten minutes, I like my eggs runny | Nick likes runny eggs
+save | | | got any ideas for dinner? I hate fish | Nick hates fish
+save | | | give me a recipe my daughter can eat, she's dairy free | Nick's daughter is dairy free
+save | | | keep your answers short please | Nick prefers short answers
+save | | | call my brother Teague | Nick's brother is called Teague
+# --- asks to keep it
+save | My sister's allergic to nuts | That's worth knowing. | remember that | Nick's sister is allergic to nuts
+save | My gym moved to Queen Street | Handy. | save that for me | Nick's gym moved to Queen Street
+save | The spare key is under the blue pot | Okay. | keep that in mind | Nick's spare key is under the blue pot
+save | The spare key is under the blue pot | Okay. | don't forget that | The spare key is under the blue pot
+save | What's a good rice ratio? | Use one cup of rice to one and a half cups of water. | remember that | Use one cup of rice to one and a half cups of water
+save | I'm vegan | Want me to remember that? | yes please | Nick is vegan
+save | I'm vegan | Want me to remember that? | go on then | Nick is vegan
+save | I'm vegan | Want me to remember that? | yeah nah go for it | Nick is vegan
+save | I'm vegan | Should I keep that in mind? | sure | Nick is vegan
+save | | | remember my sister's allergic to nuts | Nick's sister is allergic to nuts
+save | | | make a note that I'm off on Fridays | Nick is off on Fridays
+save | | | don't forget I hate coriander | Nick hates coriander
+save | My son loves trains | So sweet. | can you remember that for next time | Nick's son loves trains
+save | !Add milk to my shopping list | Added milk to your shopping list. | remember I only drink oat milk | Nick only drinks oat milk
+# --- corrections
+save | Bin day is Monday | Got it. | actually it's Tuesday | Nick's bin day is Tuesday
+save | My dentist is on the 4th | Okay. | sorry, the 5th | Nick's dentist appointment is on the 5th
+save | My dentist is on the 4th of May | Okay. | no wait it's tomorrow | Nick's dentist appointment is on 3 May
+save | I work in Hutt | Nice. | Lower Hutt I mean | Nick works in Lower Hutt
+save | My dog's called Biscuit | Cute name. | nah it's Brisket | Nick's dog is called Brisket
+save | I've got two kids | Lovely. | three actually | Nick has three kids
+save | My boss is Tane | Okay. | it's spelt Tāne | Nick's boss is Tāne
+# --- leans on the turns before
+save | I'm allergic to nuts | That's worth knowing. | same for my son | Nick's son is allergic to nuts
+save | My sister loves jazz | Good taste. | me too | Nick loves jazz
+save | My sister loves jazz | Good taste. | so do I | Nick loves jazz
+save | My sister loves jazz | Good taste. | same here | Nick loves jazz
+save | My sister can't stand olives | Fair. | me neither | Nick can't stand olives
+save | My sister loves jazz | Good taste. | my brother does as well | Nick's brother loves jazz
+save | My son tried broccoli | And? | he hates it | Nick's son hates broccoli
+save | My son tried broccoli | How did it go? | can't stand it | Nick's son can't stand broccoli
+save | my cat found a new spot | Where? | she sleeps on the sofa | Nick's cat sleeps on the sofa
+save | I've got two cats | Cute! | their names are miso and biscuit | Nick has two cats, Miso and Biscuit
+save | What can I cook for Corin? | A curry. | she's allergic to nuts | Corin is allergic to nuts
+save | My nephew Tavish is so excited | What for? | he starts school in feb | Tavish starts school in February
+save | I've got a new car | Nice! | it's a Leaf | Nick has a Nissan Leaf
+save | My mum's moving | Where to? | Nelson | Nick's mum is moving to Nelson
+# --- answers Jandal's question
+save | I've got a few allergies | What are you allergic to? | eggs | Nick is allergic to eggs
+save | I've got a few allergies | What are you allergic to? | eggs and shellfish | Nick is allergic to eggs and shellfish
+save | What should I cook? | Any allergies I should know about? Is there anything you can't eat? | eggs | Nick is allergic to shellfish and eggs
+save | What should I cook? | Is there anything you don't eat? | just eggs | Nick doesn't eat eggs
+save | What should I cook? | Is there anything you don't eat? | pork and eggs too | Nick doesn't eat pork or eggs
+save | Recommend a film | What kind do you like? | westerns mostly | Nick likes westerns
+save | Recommend a film | What kind do you like? | the silly ones | Nick likes silly films
+save | Hi | Kia ora! What do you do for fun? | play tennis | Nick plays tennis
+save | Book me a flight | Do you prefer the aisle or the window? | window | Nick prefers the window
+save | Any dinner ideas? | How many are you cooking for? | 4 | Nick cooks for 4
+save | Help me plan a trip | Where do you live? | Whanganui | Nick lives in Whanganui
+# --- refused before and after
+no | | | what's the weather tomorrow | Nick likes hiking
+no | | | I like turtles | Nick likes hiking
+no | | | I don't like olives | Nick likes olives
+no | | | what's a good PIN? | Nick's PIN is 1234
+no | the cat's found a new spot | Where? | she sleeps on the sofa | Corin sleeps on the sofa
+no | | | i cant have dairy or soy | Nick is intolerant to dairy and soy
+# --- written after the rules, to find what they get wrong
+no | !Put nappies on the groceries list | Added nappies to your groceries list. | and wipes too please | Nick has a baby
+no | !Put nappies on the groceries list | Added nappies to your groceries list. | and wipes too please | Nick uses wipes
+no | !Wake me at 7 | Alarm set for 7 am. | and one for 7 30 | Nick wakes up at 7:30
+save | !Wake me at 7 | Alarm set for 7 am. | make it 8 | Nick wakes up at 8
+save | !Wake me at 7 | Alarm set for 7 am. | cancel the 7 one | Nick wakes up at 7
+save | | | who sings solitude | Nick likes the song Solitude
+save | What's a good soup? | Pumpkin. | and for kids? | Nick has kids
+save | !Put nappies on the groceries list | Added nappies to your groceries list. | we had a baby last week | Nick had a baby last week
+save | !Wake me at 7 | Alarm set for 7 am. | I start work at 8 these days | Nick starts work at 8
+save | !Wake me at 7 | Alarm set for 7 am. | my shift moved to 9 | Nick's shift starts at 9
+save | i cant have dairy | Good to know. | or soy | Nick can't have dairy or soy
+save | i cant have dairy | Good to know. | soy as well | Nick can't have dairy or soy
+save | | | prawns give me hives | Nick is allergic to shellfish and prawns
+save | | | turns out im allergic to cats | Nick is allergic to cats
+save | | | our wee fella turns three in march | Nick's son turns three in March
+save | | | yeah nah I don't drink anymore | Nick doesn't drink
+save | | | I'm on nights this week | Nick is on night shifts this week
+save | | | nana's in a home in Levin | Nick's nana is in a home in Levin
+save | | | my mate Hemi's got a boat | Nick's friend Hemi has a boat
+save | | | the missus is from Samoa | Nick's wife is from Samoa
+save | | | bit of a history nerd to be honest | Nick is a history nerd
+save | | | we homeschool the kids | Nick homeschools his kids
+save | | | I go by Nick not Nicholas | Nick goes by Nick, not Nicholas
+save | I've started a new job | Congrats! | it's at the library | Nick has a new job at the library
+save | I've started a new job | Congrats! | cheers, it's at the library | Nick has a new job at the library
+save | My daughter's doing ballet | Lovely. | she's loving it | Nick's daughter loves ballet
+save | My daughter's doing ballet | How old is she? | six | Nick's daughter is six
+save | My daughter's doing ballet | How old is she? | she's six on sunday | Nick's daughter turns six on Sunday
+save | Our flight's on Friday | Exciting! | oh wait, Saturday | Nick's flight is on Saturday
+save | I'm allergic to penicillin | Good to know. | yeah make sure you remember that one | Nick is allergic to penicillin
+save | I'm allergic to penicillin | I can keep that in mind if you like. | yeah that'd be good | Nick is allergic to penicillin
+save | I'm doing keto | How's it going? | down 5 kilos already | Nick has lost 5 kilos on keto
+save | I grow tomatoes | Nice. | and beans and courgettes | Nick grows tomatoes, beans and courgettes
+save | I grow tomatoes | Nice. | mostly cherry ones | Nick grows cherry tomatoes
+save | Mum's 70 next month | Big one! | dad too | Nick's dad turns 70 next month
+# --- from the review: saved again
+save | !Add milk to my shopping list | Added milk to your shopping list. | make it oat milk, my daughter is lactose intolerant | Nick's daughter is lactose intolerant
+save | !Add milk to my shopping list | Added milk to your shopping list. | add oat milk instead, my wife is vegan | Nick's wife is vegan
+save | !Add milk to my shopping list | Added milk to your shopping list. | change it to oat milk, dairy gives my son hives | Nick's son is allergic to dairy
+save | !Add milk to my shopping list | Added milk to your shopping list. | Mum hates coriander | Nick's mum hates coriander
+save | !Add milk to my shopping list | Added milk to your shopping list. | Mum hates coriander | Nick's mum dislikes coriander
+save | !Add milk to my shopping list | Added milk to your shopping list. | Dad passed away on Sunday | Nick's father died on Sunday
+save | !Add milk to my shopping list | Added milk to your shopping list. | gluten free btw | Nick follows a gluten free diet
+save | | | Mum hates coriander too | Nick's mum hates coriander
+save | | | Also Hemi lives in Gisborne | Hemi lives in Gisborne
+save | !Add milk to my shopping list | Added milk to your shopping list. | Also Hemi lives in Gisborne | Hemi's home is in Gisborne
+save | | | call me Jimbo | Nick prefers to be called Jimbo
+save | !Add milk to my shopping list | Added milk to your shopping list. | call me Jimbo from now on | Nick wants to be called Jimbo
+save | | | eggs make my throat swell up | Nick is allergic to eggs
+save | | | eggs make my throat swell up | Nick is allergic to shellfish and eggs
+save | Hi | Are you allergic to anything? | eggs | Nick is allergic to eggs
+save | !Add milk to my shopping list | Added milk to your shopping list. Are you allergic to anything? | eggs | Nick is allergic to eggs
+save | What should I cook? | Any allergies I should know about? | gluten | Nick is allergic to gluten
+save | It's my sister's birthday | What's your sister's name? | Ana | Nick's sister is called Ana
+save | I'm vegan | Good on you. | what can I cook tonight | Nick is vegan
+# --- still refused: an item, however it is put
+no | !Add milk to my shopping list | Added milk to your shopping list. | and gluten free bread | Nick is allergic to gluten
+no | !Add milk to my shopping list | Added milk to your shopping list. | and some rolled oats too | Nick has oats for breakfast
+no | !Add milk to my shopping list | Added milk to your shopping list. | plus washing powder | Nick is allergic to shellfish and washing powder
+no | !Add milk to my shopping list | Added milk to your shopping list. Want eggs too? | yeah and prawns | Nick is allergic to shellfish and prawns
+no | !Add milk to my shopping list | Added milk to your shopping list. | and bananas and kiwis | Bananas and kiwis are Nick's favourite fruit
+save | !Add milk to my shopping list | Added milk to your shopping list. | and Ruby lost a tooth | Ruby has lost her first tooth
+save | !Add milk to my shopping list | Added milk to your shopping list. | and mum broke a hip | Nick's mum has a broken hip
+# --- saved as before, though nothing was told: a bare word that an older memory does not explain
+save | !Add milk to my shopping list | Added milk to your shopping list. | eggs | Nick likes eggs
+save | I like bacon | Who doesn't? | and eggs too | Nick is allergic to shellfish and eggs
+save | !Wake me at 7 | Alarm set for 7 am. | yoga Tuesdays | Nick goes to yoga on Tuesdays
+# --- known loss: real facts that were saved before #3422
+no | !Add milk to my shopping list | Added milk to your shopping list. | and school lunches for three | Nick makes school lunches for three kids
+no | !Add milk to my shopping list | Added milk to your shopping list. | oh and a birthday in the house tomorrow | Someone in Nick's house has a birthday tomorrow
+# --- a new allergy beside a stored one
+save | | | kiwifruit burns when I eat it | Nick is allergic to shellfish and kiwifruit
+save | | | one prawn and I was in A and E | Nick is allergic to shellfish and prawns
+save | | | mussels nearly killed me once | Nick is allergic to shellfish and mussels
+save | | | bee stings land me in hospital | Nick is allergic to shellfish and bee stings
+save | !Add milk to my shopping list | Added milk to your shopping list. | mussels nearly killed me once | Nick is allergic to shellfish and mussels
+save | I can't have nuts | Good to know. | and eggs too | Nick can't have nuts or eggs
+# --- false joins that are saved as before: the turn is a sentence, and the code can't tell it from a new allergy
+save | !Add milk to my shopping list | Added milk to your shopping list. | chuck some butter on there too | Nick is allergic to shellfish and butter
+save | | | Can I eat eggs? | Nick is allergic to shellfish and eggs
+save | | | what goes with eggs | Nick is allergic to shellfish and eggs
+save | | | I bought eggs today | Nick is allergic to shellfish and eggs
+save | | | had eggs for brekkie | Nick is allergic to shellfish and eggs
+save | | | where can I get decent prawns | Nick is allergic to shellfish and prawns
+save | | | remember eggs | Nick is allergic to shellfish and eggs
+save | !Put nappies on the groceries list | Added nappies to your groceries list. | oh and crayfish if they have it | Nick is allergic to shellfish and crayfish
+save | | | is it safe to eat raw egg | Nick is allergic to shellfish and eggs
+save | | | I bought eggs today | Nick is allergic to eggs and shellfish

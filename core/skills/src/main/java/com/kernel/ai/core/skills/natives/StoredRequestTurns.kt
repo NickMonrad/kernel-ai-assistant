@@ -22,10 +22,24 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
     override fun find(messages: List<MessageEntity>): Set<String> =
         messages.indices.filter { messages[it].role == "user" && isOnlyRequest(messages, it) }.map { messages[it].id }.toSet()
 
+    private fun callsFor(messages: List<MessageEntity>, at: Int): List<JSONObject> = messages.drop(at + 1).takeWhile { it.role != "user" }
+        .mapNotNull { reply -> reply.toolCallJson?.let { runCatching { JSONObject(it) }.getOrNull() } }
+        .filter { it.optString("skillName").isNotEmpty() }
+
+    /** Something was done for the message at [at], other than keep a fact (#3422). It may say more than the request. */
+    internal fun ranAction(messages: List<MessageEntity>, at: Int): Boolean {
+        val intents = callsFor(messages, at).map(::intentOf)
+        return if (intents.isEmpty()) messages[at].indexExcluded else intents.any { it !in SAVES && isAction(it) }
+    }
+
+    /** The same for one stored call. */
+    fun isActionCall(skillName: String, requestJson: String): Boolean = intentOf(skillName, requestJson).let { it !in SAVES && isAction(it) }
+
+    /** One stored call kept a fact. */
+    fun isSaveCall(skillName: String, requestJson: String): Boolean = intentOf(skillName, requestJson) in SAVES
+
     private fun isOnlyRequest(messages: List<MessageEntity>, at: Int): Boolean {
-        val calls = messages.drop(at + 1).takeWhile { it.role != "user" }
-            .mapNotNull { reply -> reply.toolCallJson?.let { runCatching { JSONObject(it) }.getOrNull() } }
-            .filter { it.optString("skillName").isNotEmpty() }
+        val calls = callsFor(messages, at)
         val intents = calls.map(::intentOf)
         if (intents.any { it in SAVES }) return false
         if (!intents.any(::isAction) && !(messages[at].indexExcluded && intents.isEmpty())) return false
@@ -34,10 +48,12 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
         return text.length <= MAX_LENGTH && !saysMore(withoutBody(text, stored(SENDS)), letters(stored(LISTS).joinToString(" ")), calls.mapIndexed { i, call -> words("${intents[i]} ${call.optString("requestJson")}") })
     }
 
-    private fun intentOf(call: JSONObject): String {
-        val skill = call.optString("skillName").removePrefix("Recovered: ")
+    private fun intentOf(call: JSONObject): String = intentOf(call.optString("skillName"), call.optString("requestJson"))
+
+    private fun intentOf(skillName: String, requestJson: String): String {
+        val skill = skillName.removePrefix("Recovered: ")
         if (skill != "run_intent") return skill
-        return INTENT_NAME.find(call.optString("requestJson"))?.let { KernelAIToolSet.resolveRunIntentName(it.groupValues[1]) } ?: skill
+        return INTENT_NAME.find(requestJson)?.let { KernelAIToolSet.resolveRunIntentName(it.groupValues[1]) } ?: skill
     }
 
     /** A look-up is no action. An unknown name is not taken for an action. */

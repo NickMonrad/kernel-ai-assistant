@@ -102,6 +102,36 @@ class SaveMemoryGroundingSkillTest {
         assertTrue(toolSet.saveHandledInTurn())
     }
 
+    /** Row K1 on the S21, 2 January (#3422). */
+    @Test
+    fun `and eggs too after a shopping request saves nothing, and the model is told so`() = runTest {
+        coEvery { memory.getAllCoreMemories() } returns listOf(
+            CoreMemoryEntity(id = "m1", content = "Nick is allergic to shellfish.", createdAt = 1, lastAccessedAt = 1, source = "user"),
+        )
+        fun stored(vararg said: String) {
+            val added = """{"skillName":"add_to_list","requestJson":"{}"}"""
+            coEvery { messages.getModelFacingByConversation("chat") } returns said.mapIndexed { i, text ->
+                MessageEntity("$i", "chat", if (i % 2 == 0) "user" else "assistant", text, null, i.toLong(), toolCallJson = added.takeIf { i == 1 })
+            }
+        }
+        suspend fun answer(content: String): String {
+            toolSet.resetTurnState()
+            toolSet.setTurnConversation("chat")
+            return toolSet.saveMemory(content).getValue("result")
+        }
+        stored("Add milk to my shopping list", "Added milk to your shopping list.", "And eggs too")
+        assertEquals(KernelAIToolSet.SAVE_REFUSED_FOR_MODEL, answer("Nick is allergic to shellfish and eggs"))
+        assertTrue(toolSet.saveFailedInTurn() && !toolSet.memorySavedInTurn())
+        // The one before it did nothing either, so this is still about the list.
+        stored("Add milk to my shopping list", "Added milk to your shopping list.", "And eggs too", "Eggs are great.", "oh and prawns")
+        assertEquals(KernelAIToolSet.SAVE_REFUSED_FOR_MODEL, answer("Nick is allergic to shellfish and prawns"))
+        coVerify(exactly = 0) { memory.addCoreMemory(any(), any(), any(), any(), any(), any()) }
+
+        stored("Add milk to my shopping list", "Added milk to your shopping list.", "I'm allergic to eggs too")
+        answer("Nick is allergic to eggs")
+        assertTrue(toolSet.memorySavedInTurn())
+    }
+
     /** Row T5 on the S21, 26 Dec: "Forget the milk" was stored as "User has asked to forget the milk." (#3179). */
     @Test
     fun `a request to forget never becomes a memory`() = runTest {
