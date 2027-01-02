@@ -114,7 +114,7 @@ internal class ClockAnswers(
         val at = ring(alarm)
         val isSnoozed = at.hour != alarm.hour || at.minute != alarm.minute
         val day = when {
-            on != null -> if (saysDay) " " + dayName(on, now(at.zone)) else ""
+            on != null -> if (saysDay) " " + oneOfTwoDays(on, now(at.zone)) else ""
             isNext || isSnoozed || alarm.repeatRule is AlarmRepeatRule.OneOff -> " " + dayName(at.toLocalDate(), now(at.zone))
             else -> " " + mover.repeats(alarm.repeatRule)
         }
@@ -141,6 +141,10 @@ internal class ClockAnswers(
         in 2L..6L -> "on ${JandalDateTimeFormat.formatWeekdayName(date, DateTimeDisplaySettings.current())}"
         else -> "on ${JandalDateTimeFormat.formatWeekdayDayMonth(date, DateTimeDisplaySettings.current())}"
     }
+
+    /** Before 3 am "tomorrow" was asked about, and it can be the day that has just begun: the day after that has its name. */
+    private fun oneOfTwoDays(date: LocalDate, now: ZonedDateTime): String =
+        if (now.hour < DAY_BEGINS && date > now.toLocalDate()) "on ${JandalDateTimeFormat.formatWeekdayName(date, DateTimeDisplaySettings.current())}" else dayName(date, now)
 
     private fun time(time: LocalTime): String = JandalDateTimeFormat.formatTime(time, DateTimeDisplaySettings.current())
 

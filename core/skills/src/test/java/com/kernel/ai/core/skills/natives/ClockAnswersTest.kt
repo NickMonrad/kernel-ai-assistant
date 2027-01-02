@@ -190,6 +190,14 @@ class ClockAnswersTest {
         now = today.atTime(0, 30)
         have(alarm(6, day = today))
         assertEquals("Yes, you have one alarm on: ${at(6)} today.", alarms(yesNo, "old_day" to "tomorrow"))
+        // Said at 00:20 on Thursday, "tomorrow" would be taken for Thursday morning.
+        now = today.atTime(0, 20)
+        have(alarm(6, day = tomorrow))
+        assertEquals("Yes, you have one alarm on: ${at(6)} on Friday.", alarms(yesNo, "old_day" to "tomorrow"))
+        assertEquals("Yes, you have one for ${at(6)} on Friday.", alarms(yesNo, "old_time" to "6:00", "old_day" to "tomorrow"))
+        have(alarm(6, day = today), alarm(7, day = tomorrow))
+        assertEquals("Yes, you have 2 alarms on: ${at(6)} today and ${at(7)} on Friday.", alarms(yesNo, "old_day" to "tomorrow"))
+        have(alarm(6, day = today))
         now = today.atTime(4, 7)
         assertEquals("No, there's no alarm for tomorrow in Jandal. You have one for ${at(6)} today.", alarms(yesNo, "old_day" to "tomorrow"))
     }

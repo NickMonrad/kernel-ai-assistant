@@ -1706,3 +1706,68 @@ set_alarm|I always have an alarm for 6am so set it
 set_alarm|sorry to bother you alarm for 6am
 set_alarm|sorry not a timer an alarm for 6am
 set_alarm|my bad an alarm for 6am
+set_alarm|no I want an alarm for 7am
+set_timer|no I need a 10 minute timer
+set_alarm|no we need an alarm for 7am
+set_alarm|no I'd like an alarm for 7am
+set_alarm|no I have to have an alarm for 7am
+set_alarm|no you set an alarm for 7am
+set_alarm|no can you set an alarm for 7am
+set_alarm|no I had a nap set an alarm for 7am
+set_alarm|no I don't want that set an alarm for 7am
+set_alarm|no I don't want a timer set an alarm for 7am
+set_alarm|no I don't want the alarm off set an alarm for 7am
+set_alarm|no don't do that set an alarm for 7am
+set_alarm|no there's work set an alarm for 7am
+set_alarm|don't bother with the timer set an alarm for 7am
+set_alarm|don't bother with that set an alarm for 7am
+set_alarm|don't bother with music just an alarm for 7am
+set_alarm|don't bother with the old alarm set an alarm for 7am
+set_alarm|don't worry about it set an alarm for 7am
+set_alarm|don't worry about the timer set an alarm for 7am
+set_alarm|don't worry set an alarm for 7am
+set_timer|don't worry about dinner set a timer for 10 minutes
+set_timer|don't worry about the alarm just set a timer for 10 minutes
+set_alarm|I'm good set an alarm for 7am
+set_alarm|nah I'm good just an alarm for 7am
+set_alarm|I'm fine with an alarm for 7am
+set_alarm|I'm good for an alarm for 7am
+set_alarm|I said set an alarm for 7am
+set_alarm|I said an alarm for 7am
+set_alarm|I said don't play music set an alarm for 7am
+set_alarm|I said don't forget set an alarm for 7am
+set_alarm|mum said don't be late set an alarm for 7am
+set_alarm|I didn't hear you set an alarm for 7am
+set_alarm|I didn't hear my alarm set an alarm for 7am
+set_alarm|I didn't hear the alarm so set a loud alarm for 7am
+set_alarm|there was no alarm today set an alarm for 7am
+set_timer|there was no time set a timer for 10 minutes
+set_alarm|there was no alarm so set an alarm for 7am
+set_alarm|my alarm isn't working set an alarm for 7am
+set_alarm|my alarm isn't working can you set an alarm for 7am
+set_timer|my watch isn't working set a timer for 10 minutes
+set_alarm|the last alarm wasn't working set an alarm for 7am
+set_alarm|I'm working tomorrow alarm for 7am
+set_alarm|alarm for 7am I'm working
+set_alarm|alarm for 7am if it's working
+-|no I don't want an alarm for 6am
+-|no I don't need an alarm for 6am
+-|no we don't need a 10 minute timer
+-|no don't need an alarm for 6am
+-|no I have an alarm for 6am
+-|don't worry about the alarm for 6am
+-|don't worry about setting an alarm for 6am
+-|don't worry about an alarm for 6am
+-|dont bother with an alarm for 7am
+-|don't bother with a 10 minute timer
+-|don't bother setting an alarm for 7am
+-|nah I'm good I don't need an alarm for 7am
+-|I'm good don't need an alarm for 7am
+-|I said don't set an alarm for 7am
+-|I told you not to set an alarm for 7am
+-|I didn't hear my alarm for 6am
+-|I didn't hear the 10 minute timer
+-|there was no alarm at 6am
+-|there wasn't an alarm at 6am
+-|my alarm for 6am isn't working
+-|the alarm for 6am is not working

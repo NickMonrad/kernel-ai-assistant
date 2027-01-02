@@ -94,13 +94,15 @@ internal object AskedForClock {
         regex("^(?:(?:$WHO|\\p{L}+)$ADVERB )?$DONT$ADVERB (?:think (?:i|we|you) )?(?:need|want|needed|wanted|have(?= to\\b)|require|be needing|be wanting|be using)" +
             "(?:(?: (?:you|me|us))? to (?:set|have|make|start|put|use|put on|turn on))? $OBJECT"),
         regex("^(?:(?:$WHO)$ADVERB )(?:no longer) (?:needs?|wants?) $OBJECT"),
+        regex("^(?:don['\u2019]?t|do not) (?:worry about|bother(?: with| about)?) (?:(?:setting|having|making|starting) )?$OBJECT"),
+        regex("^$WHO (?:said|told you) (?:$DONT|not to) (?:set|make|start|put on) $OBJECT"),
         // Not "no gym tomorrow alarm for 7am".
         regex("^no(?!.*\\b(?:instead|not)\\b)(?: more)? (?!work\\b)(?:$TIME_WORD[ -]){0,4}(?:$KIND[ -])?$THING"),
         regex("^(?:i|we) (?:never|didn['\u2019]?t|did not) ask(?:ed)? for $OBJECT"),
         regex("^(?:there(?:['\u2019]s| is) )?no need (?:for|to (?:set|have|put|start)) $OBJECT"),
     )
 
-    private const val STATE = "(?:on|off|set|early|late|loud|quiet|annoying|running|going|broken|wrong|done|finished|over|gone|enough|silent)"
+    private const val STATE = "(?:on|off|set|early|late|loud|quiet|annoying|running|going|broken|wrong|done|finished|working|over|gone|enough|silent)"
     private val HAPPENED = regex(
         "$THING$WHEN$ADVERB (?:went|goes off|rang|rings|woke|wakes|beeped|buzzed|sounded|failed|stopped|finished|ended|expired|(?:didn|doesn|won|hasn|hadn|couldn|wouldn)['\u2019]?t(?! (?:i|you|we)\\b)|did not|keeps|kept" +
             "|(?:is|was|isn['\u2019]?t|wasn['\u2019]?t|are|were|['\u2019]s)(?: (?:already|still|too|so|really|not|always|just|way|very))* $STATE(?! you\\b)|has (?:already |just )?(?:gone|finished|ended|stopped|been))\\b",
@@ -111,6 +113,8 @@ internal object AskedForClock {
 
     private const val IF_I = "(?:if|whether) (?:$WHO|$OWNED)(?! (?:can|could|would|should)\\b)"
     private val REPORTS = listOf(
+        regex("^(?:i|we) (?:didn['\u2019]?t|did not|never) hear $OBJECT"),
+        regex("^there (?:was|were) no (?:(?:$TIME_WORD|$KIND)[ -]){0,5}$THING"),
         regex("^(?!you got\\b)(?:i|we|you|they)(?:['\u2019]ve| have| had)?(?:$ADVERB) (?:have got|have|had|got|set up|set|made|created|started|put on|put|missed|snoozed|ignored|heard|dismissed|cancelled|deleted|changed|used|kept|stopped|know about|turned (?:on|off)|switched (?:on|off)|slept through|woke up (?:to|before)|(?:hate|love|like)(?= (?:my|the|that)\\b)|forgot(?: about)?) $ONE"),
         regex("^(?:i|we|you|they)['\u2019]ve(?: (?:already|just|still|only))* $ONE"),
         regex("^(?:he|she|it|mum|mom|dad|nana|my \\p{L}+|(?!(?:you|can|could|please|sure|first|then|now|just|also|great|cool|bro|mate|jandal)\\b)\\p{L}+)(?:['\u2019]s)?(?: (?:already|just|still|always|usually|also))* (?:has|had|got) $ONE"),
@@ -141,7 +145,7 @@ internal object AskedForClock {
     /** Where a sentence or a part of it starts. */
     private val STARTS = regex("^|[,.!;?]+ ?| (?:and|so|but|because|cause|cos) ")
     private val OPENERS = regex(
-        "^(?:(?:and|so|but|oh|ah|ok|okay|well|hey|hi|jandal|um|uh|er|like|look|listen|yes|yeah|yep|no(?=,)|no thanks|nah|sorry|actually|honestly|anyway|don['\u2019]?t worry|all good|it['\u2019]?s (?:ok|okay|fine|all good)" +
+        "^(?:(?:and|so|but|oh|ah|ok|okay|well|hey|hi|jandal|um|uh|er|like|look|listen|yes|yeah|yep|no(?=,| (?!you\\b)(?:$WHO|$DONT)\\b)|no thanks|nah|sorry|actually|honestly|anyway|don['\u2019]?t worry(?! about\\b)|i['\u2019]?m (?:good|fine|ok|okay|all good)|all good|it['\u2019]?s (?:ok|okay|fine|all good)" +
             "|this (?:morning|afternoon|evening)|last night|yesterday|today|tomorrow)[, ]+)+",
     )
 

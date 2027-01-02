@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -106,6 +107,22 @@ class ClockQuestionRouterTest {
             "nah don't need an alarm for 6am|model Negation",
             "don't need an alarm for 6am|model Negation",
             "don't want a 10 minute timer|model Negation",
+            "no I don't want an alarm for 6am|model Negation",
+            "no we don't want an alarm for 6am|model Negation",
+            "no don't want an alarm for 6am|model Negation",
+            "no I don't want a 10 minute timer|model Negation",
+            "don't worry about the alarm for 6am|model Negation",
+            "don't worry about an alarm for 6am|model Negation",
+            "don't bother with an alarm for 7am|model Negation",
+            "don't bother with setting an alarm for 7am|model Negation",
+            "nah I'm good I don't need an alarm for 7am|model Negation",
+            "I said don't set an alarm for 7am|model Negation",
+            // As before: these have no alarm of their own to set.
+            "no set it for 7am|model",
+            "no make it an alarm for 7am|model",
+            "I didn't hear my alarm for 6am|model Statement",
+            "there was no alarm at 6am|model Statement",
+            "my alarm for 6am isn't working|model Statement",
             "won't need an alarm for 6am|model Negation",
             "I don't have an alarm for 6am|model",
             "I have an alarm for 6am can you set one for 7am|model",
@@ -149,10 +166,23 @@ class ClockQuestionRouterTest {
             "excuse me set an alarm for 6am", "going to bed set an alarm for 6am", "I should probably set an alarm for 6am", "I think I'll need an alarm for 6am",
             "I'd probably better set an alarm for 6am", "it'd be good to have an alarm for 6am", "all I need is an alarm for 6am", "I need um an alarm for 6am",
             "my husband wants an alarm for 6am", "yeah alarm for 6am is fine", "never mind set an alarm for 6am", "I don't need a timer I need an alarm for 6am",
-            "my last alarm didn't go off set an alarm for 6am", "what time is it set an alarm for 6am", "no gym tomorrow alarm for 6am", "I've got a flight alarm for 6am",
+            "my last alarm didn't go off set an alarm for 6am", "what time is it set an alarm for 6am", "no gym tomorrow alarm for 6am", "don't bother with the timer set an alarm for 6am", "no I want an alarm for 6am",
+            "no you set an alarm for 6am", "don't worry set an alarm for 6am", "no I'm good set an alarm for 6am", "I've got a flight alarm for 6am",
         ],
     )
     fun `a loose request still sets an alarm`(phrase: String) = `a request still sets an alarm`(phrase)
+
+    @Test
+    fun `a thousand characters are read in time`() {
+        val words = listOf("no I don't want ", "don't worry about ", "nah I'm good ", "I said don't set ", "there was no 6 and a ", "my 10 minute ", "I didn't hear my 6 ", "no, so, and ")
+        for (word in words) for (end in listOf("alarm for 6am", "alarm for 6am isn't", "")) {
+            val long = word.repeat(1_000 / word.length) + end
+            val start = System.nanoTime()
+            AskedForClock.wantsNone(long)
+            val millis = (System.nanoTime() - start) / 1_000_000
+            assertTrue(millis < 500, "$word… $end: $millis ms")
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(
