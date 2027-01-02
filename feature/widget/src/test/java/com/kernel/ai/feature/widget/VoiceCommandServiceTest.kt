@@ -197,6 +197,28 @@ class VoiceCommandServiceTest {
     }
 
     @Test
+    fun `the question whether to cancel an alarm opens the Actions screen (#3421)`() = runTest {
+        val transcript = "I don't need the alarm for 6am"
+        every { quickIntentRouter.route(transcript) } returns
+            QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("ask_to_cancel", mapOf("kind" to "alarm")))
+        val skill = mockk<Skill>(relaxed = true)
+        every { skill.name } returns "ask_to_cancel"
+        every { skillRegistry.get("ask_to_cancel") } returns skill
+        coEvery { skill.execute(any()) } returns SkillResult.SlotQuestion(
+            com.kernel.ai.core.skills.slot.PendingSlotRequest(
+                intentName = "cancel_alarm",
+                existingParams = mapOf("cancel_items" to "[]"),
+                missingSlot = com.kernel.ai.core.skills.slot.SlotSpec("cancel_clock", "Shall I cancel it?"),
+            ),
+        )
+
+        handler.handle(transcript, context)
+
+        verify { navigator.navigateToActions(context, transcript) }
+        coVerify(exactly = 0) { quickActionDao.insert(any()) }
+    }
+
+    @Test
     fun `a which-one reminder question is not opened in Quick Actions by the widget (review r1 M3)`() = runTest {
         val transcript = "delete the reminder"
         val matchedIntent = QuickIntentRouter.MatchedIntent("delete_reminder", mapOf("title" to "Dentist"))

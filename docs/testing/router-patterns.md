@@ -322,8 +322,8 @@ alarms*, *what's set*.
 `list_alarms` (#2658), read by `ClockQuestion` when the question is the whole clause. Its slots say which alarm is meant:
 `old_time`, `old_day` (also `weekend`), `old_day_part`, `next_part` (the next morning), `label`, `next`. `ask: yes_no`
 makes the answer open with a yes or a no. Any other sentence that is plainly a question, a refusal or a report about an
-alarm ("I don't need an alarm for 6am", "my alarm for 6am didn't go off") sets nothing: it goes to the model
-(`AskedForClock`, #3416). A sentence that is none of these keeps what the patterns give it, so a loose request ("shall I
+alarm ("skip the alarm for 6am", "my alarm for 6am didn't go off") sets nothing: it goes to the model
+(`AskedForClock`, #3416). A refusal of their own alarm or timer asks whether to cancel it: see `ask_to_cancel` below. A sentence that is none of these keeps what the patterns give it, so a loose request ("shall I
 set an alarm for 6am") still sets one. Without a time ("my alarm didn't go off") the patterns find nothing; such a message
 gets its frame when it says nothing else, so the model can't set one either. "I don't need my alarm tomorrow" has none, as the
 model may have to cancel that one. Older rows with this tag are `decision`
@@ -343,7 +343,31 @@ Owned by the **intent** step. Issue **#2658**.
 
 - `which alarms do I have` → `list_alarms`.
 - `did I set an alarm for 6am` → `list_alarms{ask: yes_no, old_time: 6:00}`.
-- `I don't need an alarm for 6am` → the model, and nothing is set.
+- `I don't need an alarm for 6am` → `ask_to_cancel{kind: alarm, old_time: 6:00}`.
+
+### Refusals: `ask_to_cancel` (#3421)
+
+"I don't need", "don't want", "won't need", "don't worry about", "don't bother with" and "no need for" an alarm or a timer are read
+by `ClockRefusal`, when that is the whole message or stands beside plain statements ("I'm on holiday, I don't need my 6am alarm").
+Nothing is cancelled: one that matches gets "You have an alarm for 6:00 am tomorrow. Shall I cancel it?", several get "Which one
+should I cancel: …?", none gets "OK, there's no alarm for 6:00 am in Jandal.". Only a clear yes within two minutes, while the
+question is Jandal's last message, cancels that one by its id, when it is still on and unchanged. With another request beside it
+("… set one for 7") the message goes where it went before. Not about one of their alarms: "I don't need an alarm to wake up",
+"another alarm", "a smoke alarm", "an alarm clock", "don't worry about it".
+
+The reply is read by `CancelClockQuestion` and `ClockChoice`, before the router. A name, a time, a length or a place counts only when
+it is the whole reply ("just the first one", "yes cancel the 6am alarm"), and "both" or "all of them" means the ones in the question.
+"Keep the gym one", "no cancel it", "ok thanks" and other short replies that the router does not know ask again, twice at most, and then
+Jandal says that the alarm is still on. A request that the router knows, or a cancel of another one, drops the question. When in doubt
+it asks; it never cancels. When the dropped reply could seem to answer it ("yes and set one for 7", "make it 7"), Jandal first says that
+the alarm is still on. A lone "yes" that the model takes for a cancel without a name opens this same question.
+
+A day never cancels an alarm that repeats. "I don't need my alarm tomorrow" asks "Shall I skip it just for tomorrow?", and "just cancel
+tomorrow's alarm" skips that ring and leaves the alarm on. "Skip it" is a yes to that question and a no to "Shall I cancel it?".
+"Not just tomorrow" and "no, delete it" ask whether to cancel it for all days. The app can skip only the next ring, and not a snoozed one. For another day
+it says "I can't skip just that day" and asks whether to cancel it for all days, or leaves it on when the day was in the reply.
+
+- **2 January 2027 (owner):** ask before it is cancelled, since a misheard sentence could make someone oversleep.
 
 ---
 

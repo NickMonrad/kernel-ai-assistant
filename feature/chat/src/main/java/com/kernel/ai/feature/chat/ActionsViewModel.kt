@@ -29,7 +29,10 @@ import com.kernel.ai.core.skills.SettingsDeepLink
 import com.kernel.ai.core.skills.ToolPresentationJson
 import com.kernel.ai.core.skills.toSpokenSummary
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
+import com.kernel.ai.core.skills.slot.CANCEL_CLOCK_SLOT
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
+import com.kernel.ai.core.skills.slot.CancelClockQuestion
+import com.kernel.ai.core.skills.slot.CancelClockStep
 import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.ContactChoiceStep
 import com.kernel.ai.core.skills.slot.quietIfLocked
@@ -629,9 +632,11 @@ class ActionsViewModel @Inject constructor(
                         actionsVoiceAwaitingFinal = false
                         // Review r4 item 1: a did-you-mean partial counts only as a clear yes or no. Anything else is a
                         // silent miss, counted against the cap like the other slot silences, never a command or a name.
+                        // So does one to "Shall I cancel it?" (#3421).
+                        val openSlot = _pendingSlot.value?.request?.missingSlot?.name
                         if (event.fromPartial && screenMode == VoiceCaptureMode.SlotReply &&
-                            _pendingSlot.value?.request?.missingSlot?.name == CONTACT_CHOICE_SLOT &&
-                            !LockedActionPolicy.isYes(event.text) && !LockedActionPolicy.isNo(event.text)
+                            ((openSlot == CONTACT_CHOICE_SLOT && !LockedActionPolicy.isYes(event.text) && !LockedActionPolicy.isNo(event.text)) ||
+                                (openSlot == CANCEL_CLOCK_SLOT && !CancelClockQuestion.isClear(event.text)))
                         ) {
                             cancelCaptureDeadline()
                             onVoiceCaptureSilence(
@@ -645,7 +650,7 @@ class ActionsViewModel @Inject constructor(
                         }
                         val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
-                        if (echoedPrompt != null && isRetryPromptEcho(event.text, echoedPrompt)) {
+                        if (echoedPrompt != null && isEchoOf(echoedPrompt, event.text)) {
                             // #2508: the reopened mic heard the re-ask just spoken. It is silence, never a reply to send.
                             Log.d(TAG, "ActionsViewModel: re-ask echo discarded as silence")
                             _voiceCaptureState.value = VoiceCaptureState.Idle
@@ -683,7 +688,7 @@ class ActionsViewModel @Inject constructor(
                         cancelCaptureDeadline()
                         val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
-                        val heard = event.heardText?.takeUnless { echoedPrompt != null && isRetryPromptEcho(it, echoedPrompt) }
+                        val heard = event.heardText?.takeUnless { echoedPrompt != null && isEchoOf(echoedPrompt, it) }
                         if (heard != null && handleHeardText(screenMode, heard)) return@collect
                         // #790: Auto-retry with reprompt on voice errors during slot-fill or idle command.
                         // #1853: a capture that already handed off to asr4all is not retried; a retry
@@ -2051,6 +2056,7 @@ class ActionsViewModel @Inject constructor(
                 if (!holdPassedOn) InferenceGenerationService.endVoiceHandoff(holdSeq)
                 _voiceCaptureState.value = VoiceCaptureState.Idle
                 _uiState.value = UiState.Idle
+                stillOnNote = null
             }
             if (wantsHelpReply) quickActionDao.insert(QuickActionEntity(userQuery = query.trim(), resultText = HelpReply.text(), isSuccess = true))
         }
@@ -2157,8 +2163,43 @@ class ActionsViewModel @Inject constructor(
         executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
     }
 
+    /** #2508, #3421: an answer that repeats words of "Shall I cancel it?" is no echo. The mic opens after the question has been spoken. */
+    private fun isEchoOf(prompt: String, heard: String): Boolean =
+        isRetryPromptEcho(heard, prompt) && _pendingSlot.value?.request?.let { CancelClockQuestion.isAnswer(it, heard) } != true
+
+    /** #3421: what was asked about is still on. Said before the reply to the words that ended the question, and dropped with that command. */
+    private var stillOnNote: String? = null
+
+    /** #3421: "Shall I cancel it?", read by the same step as chat. */
+    private fun answerCancelClock(text: String, replyMode: InputMode, pending: PendingSlotState) {
+        setSlotReplyAutoRearmArmed(false, "onSlotReply")
+        clearExpectedSlotPromptSpeech()
+        when (val step = CancelClockQuestion.step(pending.request, text) { CancelClockQuestion.isCommand(quickIntentRouter.route(it)) }) {
+            is CancelClockStep.Chosen -> completeSlotFill(pending, step.params)
+            is CancelClockStep.Reask -> primePendingSlot(
+                intentName = step.request.intentName,
+                existingParams = step.request.existingParams,
+                missingSlot = step.request.missingSlot,
+                originalQuery = pending.originalQuery,
+                inputMode = pending.inputMode,
+                delayVoicePrompt = pending.inputMode == InputMode.Voice,
+                misses = step.request.misses,
+            )
+            is CancelClockStep.End -> endOpenQuestion(text, step.reply, if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode)
+            CancelClockStep.NotAnAnswer -> {
+                _pendingSlot.value = null
+                stillOnNote = CancelClockQuestion.stillOn(pending.request, text)?.also { note ->
+                    viewModelScope.launch { quickActionDao.insert(QuickActionEntity(userQuery = text, resultText = note, isSuccess = true)) }
+                }
+                executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
+            }
+        }
+    }
+
     /** The reply answers the open question: the value, the cap, the cancel. */
     private fun answerSlotReply(said: String, replyMode: InputMode, pending: PendingSlotState) {
+        // #3421: before the cancel words, whose "OK, cancelled." would read as if the alarm was cancelled.
+        if (pending.request.missingSlot.name == CANCEL_CLOCK_SLOT) return answerCancelClock(said, replyMode, pending)
         val text = withWrittenClock(said, pending.request.intentName, pending.request.missingSlot.name)
         val isPlace = isPlaceSlot(pending.request.missingSlot.name)
         val reminderReply = scheduleSlotReply(
@@ -3042,6 +3083,8 @@ class ActionsViewModel @Inject constructor(
             isSuccess = true,
         )
         quickActionDao.insert(entity)
+        stillOnNote?.let { StillOnNote.put(query, it) }
+        stillOnNote = null
         speakHandoffAcknowledgement(inputMode, entity.resultText, HANDOFF_ACK_AUTO_SPEAK_OFF)
         _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
     }
@@ -3283,7 +3326,7 @@ class ActionsViewModel @Inject constructor(
                 if (pending != null && retryable) {
                     // #2413: a silent miss counts against the slot's cap, shared with its typed misses,
                     // whichever input opened the sheet.
-                    val reask = pending.request.withMiss()
+                    val reask = pending.request.withMiss()?.let(CancelClockQuestion::quietIfLocked)
                     if (reask == null) {
                         Log.d(TAG, "ActionsViewModel: slot-reply silence past the cap, question left")
                         endOpenQuestion(pending.originalQuery, SLOT_LEFT_REPLY, InputMode.Voice)
@@ -3426,7 +3469,12 @@ class ActionsViewModel @Inject constructor(
         )
         cancelPendingVoiceSlotReplyRestart()
         cancelPendingVoiceSpeech()
-        if (userInitiated) reaskEchoPrompt = null
+        if (userInitiated) {
+            reaskEchoPrompt = null
+        } else if (mode == VoiceCaptureMode.SlotReply && reaskEchoPrompt == null) {
+            // #3421: "Shall I cancel it?" ends in a yes, so its echo is guarded in the first capture too, not only after a re-ask.
+            reaskEchoPrompt = _pendingSlot.value?.request?.takeIf { it.missingSlot.name == CANCEL_CLOCK_SLOT }?.promptMessage
+        }
         _error.value = null
         if (interruptPlayback) {
             stopAllVoiceOutput(SpeechStopReason.USER)
@@ -3503,9 +3551,14 @@ class ActionsViewModel @Inject constructor(
     ): Boolean {
         if (inputMode != InputMode.Voice) return false
         if (!spokenResponsesEnabled) return false
-        val summary = spokenOverride?.takeIf { it.isNotBlank() }
+        val reply = spokenOverride?.takeIf { it.isNotBlank() }
             ?: normaliseUserValuesForTts(toSpokenSummary(text), userValues)
-        if (summary.isBlank()) return false
+        if (reply.isBlank()) return false
+        // #3421: that the alarm is still on is said before the reply to the words that ended the question.
+        val note = stillOnNote
+        stillOnNote = null
+        val summary = if (note == null) reply else "$note $reply"
+        if (note != null && expectedSlotPromptSpeech == reply) expectedSlotPromptSpeech = summary
         cancelPendingVoiceSlotReplyRestart()
         if (_speakingActionId.value != null) stopAllVoiceOutput(SpeechStopReason.NEW_REPLY)
         cancelPendingVoiceSpeech()

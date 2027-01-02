@@ -14,8 +14,9 @@ const val WHICH_ALARM_SLOT = "which_alarm"
 /** The reply when the question is not answered. */
 const val WHICH_ALARM_GIVEUP_REPLY = "OK, I haven't changed any alarm."
 
-/** A question about moving an alarm. Nothing has changed yet, so it may be asked again where the answer can be taken. */
-fun isAlarmQuestion(request: PendingSlotRequest): Boolean = request.intentName == AlarmChange.INTENT || request.existingParams[AlarmChange.REPLACE] == "true"
+/** A question about moving an alarm, or about cancelling an alarm or a timer (#3421). Nothing has changed yet, so it may be asked again where the answer can be taken. */
+fun isAlarmQuestion(request: PendingSlotRequest): Boolean =
+    request.intentName == AlarmChange.INTENT || request.existingParams[AlarmChange.REPLACE] == "true" || request.missingSlot.name == CANCEL_CLOCK_SLOT
 
 /** What a reply to the question does. Shared by chat and the Actions screen. */
 sealed interface WhichAlarmStep {

@@ -6986,6 +6986,8 @@ class QuickIntentRouter(
         // #2819: a play request joined to a command ("play music and turn on the lights") falls through whole. The media part
         // is not split off, so no part of the request runs alone.
         if (playJoinedToCommand(input)) return RouteResult.FallThrough(input = input.trim())
+        // #3421: "I don't need the alarm for 6am" asks whether to cancel it. Only when nothing else is asked for.
+        ClockRefusal.read(input, clock())?.let { return RouteResult.RegexMatch(it) }
         return ChatNotRequest.leaveToModel(input, besideForget(input, withoutSlotPunctuation(routeClauses(input) ?: routeSingle(input), input)))
     }
 
@@ -9443,7 +9445,7 @@ class QuickIntentRouter(
             // Podcast transport (skip only — podcast_speed takes a rate param)
             "podcast_skip_forward", "podcast_skip_back",
             // Timer / Alarm — query and cancel (no required params)
-            "list_timers", "list_alarms", "get_timer_remaining",
+            "list_timers", "list_alarms", "ask_to_cancel", "get_timer_remaining",
             "cancel_alarm", "cancel_timer",
             // Stopwatch
             "start_stopwatch", "pause_stopwatch", "resume_stopwatch",

@@ -177,6 +177,9 @@ class RunIntentSkill @Inject constructor(
 
         internal val CHAT_ONLY_INTENTS = setOf("forget_memory", "confirm_forget_memory", "undo_forget")
 
+        /** #3421: it asks the user a question that only the app can hold open, so the model is not told of it. */
+        internal const val ROUTER_ONLY_INTENT = "ask_to_cancel"
+
         internal val MODEL_EXCLUDED_INTENTS = linkedMapOf(
             "get_weather" to "Dedicated top-level tool; use get_weather.",
             "get_system_info" to "Dedicated top-level tool; use get_system_info.",
@@ -184,6 +187,7 @@ class RunIntentSkill @Inject constructor(
             "forget_memory" to "Chat only: the user says 'forget that ...' and confirms in chat.",
             "confirm_forget_memory" to "Chat only: follows the user's yes in chat.",
             "undo_forget" to "Chat only: the user says 'undo the forget' in chat.",
+            "ask_to_cancel" to "Router only: the user says 'I don't need the alarm for 6am', and a yes cancels it.",
             "convert_currency" to "Dedicated top-level tool; use convert_currency.",
             "smart_home_on" to "Non-callable stub; integration unavailable.",
             "smart_home_off" to "Non-callable stub; integration unavailable.",
@@ -242,7 +246,7 @@ class RunIntentSkill @Inject constructor(
         }
         appendLine("Excluded:")
         // Chat-only intents (forget_memory) are never offered to the model, so they are not listed here.
-        MODEL_EXCLUDED_INTENTS.filterKeys { it !in CHAT_ONLY_INTENTS }.forEach { (intent, reason) -> appendLine("$intent: $reason") }
+        MODEL_EXCLUDED_INTENTS.filterKeys { it !in CHAT_ONLY_INTENTS && it != ROUTER_ONLY_INTENT }.forEach { (intent, reason) -> appendLine("$intent: $reason") }
         appendLine("Alarm: use set_alarm for clock-time alarms, wake-ups, or reminders at a time; pass time/day as said. A label may be a name given with called/named/labelled or a purpose after 'for' (for example, for work, for my flight, or for meds); never infer one from a time, day, or part of day. Reminders in X minutes/seconds use set_timer.")
         appendLine("Never use a time, day, or part of day as an alarm label.")
         appendLine("Calendar: create_calendar_event for event requests; preserve relative dates, use HH:MM, and set duration_minutes from start/end.")

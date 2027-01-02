@@ -26,6 +26,7 @@ object RouterIntentClassifications {
         "get_timer_remaining",
         "list_timers",
         "list_alarms",
+        "ask_to_cancel",
         "list_notes",
         "list_important_dates",
         "read_calendar_events",
@@ -38,7 +39,7 @@ object RouterIntentClassifications {
     private val BY_KIND: Map<IntentKind, Set<String>> = mapOf(
         IntentKind.CLOCK to setOf(
             "set_alarm", "change_alarm", "cancel_alarm", "set_timer", "cancel_timer", "cancel_timer_named", "get_timer_remaining",
-            "list_timers", "list_alarms", "add_reminder", "create_calendar_event", "read_calendar_events", "get_time", "get_date",
+            "list_timers", "list_alarms", "ask_to_cancel", "add_reminder", "create_calendar_event", "read_calendar_events", "get_time", "get_date",
             "get_date_diff", "get_stopwatch_status", "start_stopwatch", "lap_stopwatch", "pause_stopwatch",
             "resume_stopwatch", "reset_stopwatch",
         ),

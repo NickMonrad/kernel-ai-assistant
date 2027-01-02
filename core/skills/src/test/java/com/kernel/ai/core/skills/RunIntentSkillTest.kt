@@ -6,6 +6,7 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -278,7 +279,7 @@ class RunIntentSkillTest {
 
         assertEquals(callable.size, callableSet.size, "The model action definition must not contain duplicates")
         val chatOnly = setOf("forget_memory", "confirm_forget_memory", "undo_forget")
-        assertEquals(dedicatedTools + unavailableStubs + chatOnly, exclusions.keys)
+        assertEquals(dedicatedTools + unavailableStubs + chatOnly + "ask_to_cancel", exclusions.keys)
         assertEquals(NativeIntentHandler.KNOWN_INTENTS, callableSet + exclusions.keys)
         assertTrue(callableSet.intersect(exclusions.keys).isEmpty())
         assertTrue("add_to_list" in callableSet)
@@ -296,9 +297,10 @@ class RunIntentSkillTest {
             assertTrue("$intent(" in instructions.substringBefore("Excluded:"), "$intent missing from compact catalogue")
         }
         assertTrue(RunIntentSkill.GET_DATE_DIFF_PARAMETER_HELP in instructions)
-        exclusions.filterKeys { it !in setOf("forget_memory", "confirm_forget_memory", "undo_forget") }.forEach { (intent, reason) ->
+        exclusions.filterKeys { it !in chatOnly + "ask_to_cancel" }.forEach { (intent, reason) ->
             assertTrue("$intent: $reason" in instructions, "$intent exclusion missing from discovery")
         }
+        assertFalse("ask_to_cancel" in instructions)
         assertEquals(callable, skill.schema.parameters.getValue("intent_name").enum)
 
         val exampleIntentPattern = Regex("intentName=\\\"([^\\\"]+)\\\"")

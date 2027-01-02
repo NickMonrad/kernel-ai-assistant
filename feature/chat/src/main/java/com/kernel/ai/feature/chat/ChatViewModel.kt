@@ -134,7 +134,9 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.mealplan.MealPlannerReply
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
+import com.kernel.ai.core.skills.slot.CANCEL_CLOCK_SLOT
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
+import com.kernel.ai.core.skills.slot.CancelClockQuestion
 import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
@@ -548,6 +550,13 @@ class ChatViewModel @Inject constructor(
         if (!isAfterForget || !ForgetUndoWords.countsAfterForget(text)) return null
         val params = if (ForgetUndoWords.isBare(text)) mapOf(ForgetMemoryPending.PARAM_REPLY_ID to reply.id) else emptyMap()
         return QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("undo_forget", params, source = "conversation"))
+    }
+
+    /** #3421: "Shall I cancel it?" can be answered only while it is Jandal's last message, so a yes to anything said after it cancels nothing. */
+    private fun dropCancelQuestionThatIsOver(convId: String) {
+        val open = slotFillerManager.pendingRequestFor(convId) ?: return
+        val last = _messages.value.dropLast(1).lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT }?.content
+        if (!CancelClockQuestion.isStillAsked(open, last)) slotFillerManager.dropPendingFor(convId)
     }
 
     /** #3199: "make that 8 instead" moves the alarm when Jandal's last message said that one was set or moved. An open question comes first. */
@@ -997,6 +1006,8 @@ class ChatViewModel @Inject constructor(
         if (conversationId?.let { slotFillerManager.pendingRequestFor(it)?.missingSlot?.name } == CONTACT_CHOICE_SLOT) {
             return LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
         }
+        // #3421: a cut-off "yes, but not that one" must not cancel an alarm.
+        if (conversationId?.let { slotFillerManager.pendingRequestFor(it)?.missingSlot?.name } == CANCEL_CLOCK_SLOT) return CancelClockQuestion.isClear(text)
         if (conversationId?.let { slotFillerManager.hasPendingFor(it) } == true) return true
         if (LockedActionGate.isHeldIn(conversationId)) {
             return LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
@@ -1889,7 +1900,7 @@ class ChatViewModel @Inject constructor(
                         chatVoiceAwaitingFinal = false
                         val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
-                        if (echoedPrompt != null && isRetryPromptEcho(event.text, echoedPrompt)) {
+                        if (echoedPrompt != null && isEchoOf(echoedPrompt, event.text)) {
                             discardEchoedReask()
                             return@collect
                         }
@@ -1912,7 +1923,7 @@ class ChatViewModel @Inject constructor(
                         voicePresynthesis.discard()
                         val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
-                        val heard = event.heardText?.takeUnless { echoedPrompt != null && isRetryPromptEcho(it, echoedPrompt) }
+                        val heard = event.heardText?.takeUnless { echoedPrompt != null && isEchoOf(echoedPrompt, it) }
                         if (heard != null && handleHeardText(heard)) return@collect
                         // #790: Retry before surfacing the error to the user. #1853: not after
                         // an asr4all hand-off; a retry would start the failing native recognizer again.
@@ -1930,7 +1941,7 @@ class ChatViewModel @Inject constructor(
                                 if (event.cancelled || currentState.transcript.isBlank()) {
                                     _voiceMode.value = null
                                     _voiceCaptureState.value = VoiceCaptureState.Idle
-                                } else if (echoedPrompt != null && isRetryPromptEcho(currentState.transcript, echoedPrompt)) {
+                                } else if (echoedPrompt != null && isEchoOf(echoedPrompt, currentState.transcript)) {
                                     discardEchoedReask()
                                 } else {
                                     submitVoiceTranscript(currentState.transcript)
@@ -3627,6 +3638,12 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** #3421: [line] is a message of its own before the turn's reply, and it is spoken with that reply. */
+    private suspend fun sayFirst(convId: String, line: String) {
+        appendAssistantMessage(convId, line, shouldIndex = false, speak = false)
+        pendingLeadSpeech = line
+    }
+
     /**
      * Immediately appends a completed assistant message to the UI and persists it to Room.
      * Used by the QuickIntentRouter skill-dispatch path where there is no streaming.
@@ -4210,6 +4227,10 @@ class ChatViewModel @Inject constructor(
         onSilentChatCapture(ECHO_CAPTURE_MESSAGE, handedOff = false)
     }
 
+    /** #3421: an answer that repeats words of "Shall I cancel it?" is no echo. The mic opens after the question has been spoken. */
+    private fun isEchoOf(prompt: String, heard: String): Boolean =
+        isRetryPromptEcho(heard, prompt) && conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.let { CancelClockQuestion.isAnswer(it, heard) } != true
+
     private fun openSlotName(): String? = conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot?.name
 
     /** #3127: the call to run when the words of a failed capture are a call for help. The capture then goes no further (#2877). */
@@ -4394,6 +4415,11 @@ class ChatViewModel @Inject constructor(
         _voiceCaptureState.value = VoiceCaptureState.Preparing
         launchChatVoiceAttempt(attemptId, reason = "rearm") {
             _error.value = null
+            // #3421: "Shall I cancel it?" ends in a yes, so its echo is guarded in the first capture too, as after a re-ask (#2508).
+            conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.takeIf { it.missingSlot.name == CANCEL_CLOCK_SLOT }?.let {
+                reaskEchoPrompt = it.promptMessage
+                delay(REASK_CAPTURE_DELAY_MS)
+            }
             null
         }
     }
@@ -5297,6 +5323,7 @@ class ChatViewModel @Inject constructor(
                 answerTo = slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name,
             )
             if (emergencyCall) dropQuestionsForEmergencyCall(convId)
+            dropCancelQuestionThatIsOver(convId)
             // Review r1 M1 / H3: a command the router recognises ends an open did-you-mean contact question, so the
             // command runs and a later yes cannot dial the bound contact. Only one "Did you mean" question is open.
             if (!safeRunIntentTest && ContactChoiceResolver.isCommandRoute(routerRoute) &&
@@ -5369,6 +5396,9 @@ class ChatViewModel @Inject constructor(
                     return@launch
                 }
             }
+
+            // #3421: the quick action ended its question whether to cancel an alarm, and these words came here.
+            StillOnNote.take(text)?.let { sayFirst(convId, it) }
 
             // Slot-fill shortcut: if the previous QIR match was paused awaiting a required
             // param for this conversation, route the user's reply here before touching QIR or the LLM.
@@ -5476,10 +5506,17 @@ class ChatViewModel @Inject constructor(
             }
             // #2543 — a remember save_memory sentence drops an open "Which list?" question (see consumesReplyOrDropsQuestion).
             if (!safeRunIntentTest && slotFillerManager.consumesReplyOrDropsQuestion(convId, text)) {
-                if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) {
+                val cancelQuestion = slotFillerManager.pendingRequestFor(convId)?.takeIf { it.missingSlot.name == CANCEL_CLOCK_SLOT }
+                val result = if (cancelQuestion != null) {
+                    slotFillerManager.onUserReply(convId, text, isCommand = { CancelClockQuestion.isCommand(routerRoute ?: quickIntentRouter.route(it)) })
+                } else {
+                    slotFillerManager.onUserReply(convId, text)
+                }
+                if (handleSlotFillReply(result)) {
                     SlotAnswers.note(userMsgId)
                     return@launch
                 }
+                cancelQuestion?.let { CancelClockQuestion.stillOn(it, text) }?.let { sayFirst(convId, it) }
             }
 
             // Confirmation shortcut (#621): if the user affirms a classifier match that
@@ -8210,11 +8247,11 @@ class ChatViewModel @Inject constructor(
      * Limits to 1 tool call per Gemma-4 response to prevent loops.
      */
     /** #3141: true when the text tool call [json] is an alarm, timer or reminder that must not run now. */
-    private fun clockTextCallStopped(json: String): Boolean {
+    private suspend fun clockTextCallStopped(json: String): Boolean {
         val arguments = runCatching { org.json.JSONObject(json) }.getOrNull()?.optJSONObject("arguments") ?: return false
         val intentName = KernelAIToolSet.resolveRunIntentName(arguments.optString("intent_name").trim())
         val given = arguments.keys().asSequence().filter { !arguments.isNull(it) }.associateWith { arguments.optString(it) }
-        return kernelAIToolSet.clockCallStopped(intentName, given)
+        return kernelAIToolSet.clockCallStopped(intentName, given).also { if (it) kernelAIToolSet.askAfterRefusedYes() }
     }
 
     /**

@@ -252,6 +252,18 @@ internal object PlainAllCancel {
         return NAMES_ONE.all { args[it].isNullOrBlank() } && refuses(message, MatchedIntent(intentName, emptyMap(), source = "model"))
     }
 
+    /**
+     * #3421: a lone "yes" or "ok" names no alarm, so a call without a name or a time would take the next one. The question it answered is gone, or
+     * was about something else. "Cancel my alarm" is a request and runs.
+     */
+    fun refusesYes(intentName: String, args: Map<String, String>, message: String?): Boolean =
+        intentName == "cancel_alarm" && message != null && NAMES_ONE.all { args[it].isNullOrBlank() } && ClockRequest.isYes(message.replace(LEADING_SOUND, ""))
+
+    private val LEADING_SOUND = Regex("^(?:(?:um+|uh+|oh|well)[ ,.]+)+", RegexOption.IGNORE_CASE)
+
+    /** What the user sees after [refusesYes] when the app's own question could not be asked. No question: nothing would hold it open. */
+    const val NO_ALARM_NAMED = "I haven't cancelled any alarms. Tell me which one, like \"cancel my 7am alarm\"."
+
     private fun answersForAll(message: String, previousReply: String, isTimer: Boolean, isAll: Boolean): Boolean {
         // #3157: a question about all of them, from the model or the app, is answered only by the chat's held question, never here.
         if (COUNT_QUESTION_WORDS.containsMatchIn(previousReply)) return false
