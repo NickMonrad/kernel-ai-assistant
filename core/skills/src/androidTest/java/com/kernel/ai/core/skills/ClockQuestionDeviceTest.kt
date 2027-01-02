@@ -122,13 +122,19 @@ class ClockQuestionDeviceTest {
             "why didn\u2019t my alarm go off this morning" to FallThroughFrame.Question,
             "I don\u2019t need an alarm to wake up" to FallThroughFrame.Negation,
             "couldn\u2019t hear my alarm" to FallThroughFrame.Statement,
-            "I don\u2019t need my alarm tomorrow" to null,
+            // #3421: one of their own asks whether to cancel it.
+            "I don\u2019t need my alarm tomorrow" to "ask_to_cancel",
             "the alarm is going off" to null,
             "my alarm didn\u2019t go off, set one for 7" to null,
             "my alarm didn\u2019t go off call mum" to null,
             "my alarm won\u2019t stop" to null,
         )
-        assertEquals(expected, expected.keys.associateWith { (router.route(it) as RouteResult.FallThrough).frame })
+        assertEquals(expected, expected.keys.associateWith { phrase ->
+            when (val route = router.route(phrase)) {
+                is RouteResult.RegexMatch -> route.intent.intentName
+                else -> (route as RouteResult.FallThrough).frame
+            }
+        })
     }
 
     @Test
