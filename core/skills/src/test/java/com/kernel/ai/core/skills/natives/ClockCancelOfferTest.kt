@@ -107,7 +107,7 @@ class ClockCancelOfferTest {
     fun `an alarm that repeats is named as one`() {
         have(alarm(6, rule = weekdays))
         assertEquals("You have an alarm for ${at(6)} every weekday. Shall I cancel it?", asks(six))
-        assertEquals("You have an alarm for ${at(6)} every weekday. Shall I cancel it for all days?", asks(six, "old_day" to "tomorrow"))
+        assertEquals("You have an alarm for ${at(6)} every weekday. Shall I skip it just for tomorrow?", asks(six, "old_day" to "tomorrow"))
         have(alarm(6, label = "Work", rule = AlarmRepeatRule.Daily))
         assertEquals("You have an alarm for ${at(6)} every day (Work). Shall I cancel it?", asks())
     }

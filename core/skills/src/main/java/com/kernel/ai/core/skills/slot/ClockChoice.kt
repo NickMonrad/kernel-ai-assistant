@@ -3,10 +3,12 @@ package com.kernel.ai.core.skills.slot
 import com.kernel.ai.core.skills.ClockRequest
 import com.kernel.ai.core.skills.normalizeSpokenClock
 import com.kernel.ai.core.skills.slot.CancelClockQuestion.Item
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * #3421: which of the listed alarms or timers a reply names. Every word must say something that is true of that one ("the gym one at 7",
@@ -57,15 +59,37 @@ internal object ClockChoice {
     /** "Timer for 5 minutes" and "a 5 minute timer" ask for a new one, and "the gym one on" does not end it. */
     private val NOT_THIS = Regex("^(?:alarm|timer|for)\\b|^an? .*\\b(?:alarm|timer)\\b| on$")
 
-    private fun spoken(text: String, isTimer: Boolean): String = if (isTimer) text else plain(normalizeSpokenClock(text))
+    /** "The 7am one tomorrow" is not 7:01. */
+    private val TIME_ONE = Regex("([ap]m|o'?clock) one\\b")
+
+    private fun spoken(text: String, isTimer: Boolean): String = if (isTimer) text else plain(normalizeSpokenClock(text.replace(TIME_ONE, "$1")))
 
     private fun bare(words: String): String = words.split(' ').filter { it.isNotEmpty() && it !in AROUND }.joinToString(" ")
 
+    private fun bareLabel(item: Item): String? = item.label?.let { bare(spoken(plain(it), item.seconds != null)) }?.ifEmpty { null }
+
+    /** True when [words], which fit [item], say one day of an alarm that repeats. They never mean the whole alarm. */
+    fun isOneDay(item: Item, words: String): Boolean {
+        if (item.repeats == null) return false
+        val said = bare(spoken(words, isTimer = false))
+        val label = bareLabel(item)
+        return said != label && ONE_DAY.containsMatchIn(if (label == null) said else " $said ".replaceFirst(" $label ", " ").trim())
+    }
+
+    /** True when the day of [words] is the one on which [item] rings next, at the time it is set for: a snoozed alarm rings at another time. */
+    fun isNextRing(item: Item, words: String, now: LocalDateTime): Boolean {
+        val rings = ringsAt(item)
+        val day = DAY.find(words)?.groupValues?.get(1) ?: "today"
+        return rings.toLocalTime().truncatedTo(ChronoUnit.MINUTES).toString() == item.clock && isOn(rings, day, now)
+    }
+
     private fun names(item: Item, words: String, now: LocalDateTime): Boolean {
-        val label = item.label?.let { bare(spoken(plain(it), item.seconds != null)) }?.ifEmpty { null }
+        val label = bareLabel(item)
         val said = bare(words)
         if (said.isEmpty()) return false
         if (said == label) return true
+        // "Seven" alone is a time, as "7" is.
+        HOURS.indexOf(said).takeIf { it >= 0 && item.seconds == null }?.let { return isTimeOf(item, "${it + 2}", now) }
         // The name can be a word such as "morning" too, so the words are read with and without it.
         val withoutName = label?.let { " $said ".replaceFirst(" $it ", " ").trim() }?.takeIf { it != said }
         return listOfNotNull(said, withoutName).any { if (item.seconds != null) isLengthOf(item, it, hasName = it != said) else isTimeOf(item, it, now) }
@@ -92,11 +116,13 @@ internal object ClockChoice {
     private val MINUTES_FROM = Regex("\\b(\\d{1,2}|quarter|half)(?: minutes?)? (to|past) (\\d{1,2})(?: ?([ap]m))?\\b")
     private val TIME = Regex("\\b(\\d{1,2})(?::(\\d{2}))?(?: ?([ap]m))?(?: o'?clock)?(?: ?([ap]m))?(?= |$)")
     private val DAY = Regex("\\b(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:'?s)?(?= |$)")
+    private val ONE_DAY = Regex("${DAY.pattern}|\\bthis (?:morning|afternoon|evening)\\b")
+    private val HOURS = listOf("two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
     private val PART = Regex("\\b(?:(?:in|this) )?(morning|afternoon|evening|night)(?:'s)?(?= |$)")
     private val REPEATS = Regex("\\b(?:(?:every|each) )?(weekdays?|weekends?|day|daily)(?= |$)")
 
     private fun isTimeOf(item: Item, words: String, now: LocalDateTime): Boolean {
-        val rings = Instant.ofEpochMilli(item.atMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
+        val rings = ringsAt(item)
         val clock = item.clock?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: rings.toLocalTime()
         var rest = words.replace(NOON, "12 pm").replace(MIDNIGHT, "12 am")
         fun take(pattern: Regex, isTrue: (MatchResult) -> Boolean): Boolean {
@@ -106,7 +132,7 @@ internal object ClockChoice {
         }
         val fits = take(MINUTES_FROM) { isAt(clock, it) } &&
             take(TIME) { (_, hour, minute, before, after) -> isAt(clock, hour.toInt(), minute.toIntOrNull() ?: 0, before.ifEmpty { after }) } &&
-            take(DAY) { isOn(rings, it.groupValues[1], now) } &&
+            take(DAY) { if (item.repeats == null) isOn(rings, it.groupValues[1], now) else repeatsOn(item.repeats, clock, it.groupValues[1], now) } &&
             take(PART) { isIn(clock.hour, it.groupValues[1]) } &&
             take(REPEATS) { isEvery(item.repeats.orEmpty(), it.groupValues[1]) }
         return fits && bare(rest).isEmpty()
@@ -142,6 +168,23 @@ internal object ClockChoice {
         "tonight" -> rings.toLocalDate() == now.toLocalDate() && rings.hour >= EVENING
         "tomorrow" -> rings.toLocalDate() == now.toLocalDate().plusDays(1)
         else -> rings.dayOfWeek.name.equals(day, ignoreCase = true)
+    }
+
+    private fun ringsAt(item: Item): LocalDateTime = Instant.ofEpochMilli(item.atMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
+
+    /** Whether an alarm that rings [repeats] ("every weekday", "every Monday and Friday") rings on [day]. */
+    private fun repeatsOn(repeats: String, clock: LocalTime, day: String, now: LocalDateTime): Boolean {
+        val date = when (day) {
+            "today", "tonight" -> now.dayOfWeek
+            "tomorrow" -> now.dayOfWeek.plus(1)
+            else -> DayOfWeek.valueOf(day.uppercase())
+        }
+        return (day != "tonight" || clock.hour >= EVENING) && when (repeats) {
+            "every day" -> true
+            "every weekday" -> date < DayOfWeek.SATURDAY
+            "every weekend" -> date >= DayOfWeek.SATURDAY
+            else -> repeats.contains(date.name, ignoreCase = true)
+        }
     }
 
     private fun isIn(hour: Int, part: String): Boolean = when (part) {

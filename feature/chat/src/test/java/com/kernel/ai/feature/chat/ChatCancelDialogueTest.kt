@@ -109,6 +109,7 @@ class ChatCancelDialogueTest : ChatViewModelTestFixture() {
         table.alarms.clear()
         table.timers.clear()
         table.ran.clear()
+        table.skipped.clear()
         table.alarm("six", 6)
         table.alarm("gym", 7, "Gym")
         slotFillerManager.dropPendingFor("conv-existing")
@@ -175,7 +176,8 @@ class ChatCancelDialogueTest : ChatViewModelTestFixture() {
             model = callsCancel()
             chat(yes)
             assertEquals(setOf("six", "gym"), table.ids(), yes)
-            assertEquals("I haven't cancelled any alarms. Which alarm should I cancel?", shown.last(), yes)
+            assertTrue(shown.last().startsWith("You have 2 alarms on. Which one should I cancel: "), shown.last())
+            assertTrue(slotFillerManager.hasPendingFor("conv-existing"), yes)
         }
         // The question was dropped by another request.
         fresh()
@@ -185,6 +187,77 @@ class ChatCancelDialogueTest : ChatViewModelTestFixture() {
         model = callsCancel()
         type(chat, "yes")
         assertEquals(setOf("six", "gym"), table.ids())
+    }
+
+    @Test
+    fun `yes to the model's own cancel question opens the app's question`() = runTest(dispatcher) {
+        for (reply in listOf("the 7am one", "the gym one", "seven")) {
+            fresh()
+            model = { "Do you want me to cancel your 7am alarm?" }
+            val chat = chat("my alarm is annoying me a bit, what do you reckon")
+            model = callsCancel()
+            type(chat, "yes")
+            assertEquals(setOf("six", "gym"), table.ids(), reply)
+            type(chat, reply)
+            assertEquals(setOf("six"), table.ids(), reply)
+        }
+        for ((reply, left) in mapOf("yes" to emptySet(), "no" to setOf("six"), "hang on" to setOf("six"))) {
+            fresh()
+            table.alarms.removeAll { it.id == "gym" }
+            model = { "Do you want me to cancel your 6am alarm?" }
+            val chat = chat("my alarm is annoying me a bit, what do you reckon")
+            model = callsCancel()
+            type(chat, "yes")
+            assertEquals(setOf("six"), table.ids())
+            assertTrue(shown.last().startsWith("You have an alarm for ") && shown.last().endsWith("Shall I cancel it?"), shown.last())
+            type(chat, reply)
+            assertEquals(left, table.ids(), reply)
+        }
+        fresh()
+        table.alarms.clear()
+        model = callsCancel()
+        chat("yes")
+        assertTrue("no alarms on" in shown.last() && !slotFillerManager.hasPendingFor("conv-existing"), shown.last())
+    }
+
+    @Test
+    fun `the same for a call that the model writes as text`() = runTest(dispatcher) {
+        model = { """{"name":"run_intent","arguments":{"intent_name":"cancel_alarm"}}""" }
+        val chat = chat("yes")
+        assertEquals(setOf("six", "gym"), table.ids())
+        assertTrue("Which one should I cancel" in shown.last(), shown.last())
+        type(chat, "the gym one")
+        assertEquals(setOf("six"), table.ids())
+    }
+
+    @Test
+    fun `only tomorrow's ring of a daily alarm is skipped`() = runTest(dispatcher) {
+        for (reply in listOf("just cancel tomorrow's alarm", "yes just tomorrow's alarm", "yes cancel the one for tomorrow")) {
+            fresh()
+            table.alarms.clear()
+            table.alarm("daily", 6, isDaily = true)
+            chat("I don't need the alarm for 6am", reply)
+            assertEquals(listOf("daily"), table.skipped, reply)
+            assertEquals(setOf("daily"), table.ids(), reply)
+            assertTrue("It's still on every day." in shown.last(), shown.last())
+        }
+    }
+
+    @Test
+    fun `a dropped question first says that the alarm is still on`() = runTest(dispatcher) {
+        for (reply in listOf("yes and set one for 7", "yes cancel the 7am alarm", "make it 7", "turn it off tomorrow")) {
+            fresh()
+            chat("I don't need the alarm for 6am", reply)
+            assertTrue("six" in table.ids(), reply)
+            val note = shown.indexOfFirst { it.startsWith("I haven't cancelled your ") && it.endsWith(" alarm, so it's still on.") }
+            assertEquals(1, note, "$reply: $shown")
+            assertTrue(shown.size > 2, "$reply: $shown")
+        }
+        for (reply in listOf("what's the capital of France", "cancel the gym alarm")) {
+            fresh()
+            chat("I don't need the alarm for 6am", reply)
+            assertTrue(shown.none { "still on" in it }, "$reply: $shown")
+        }
     }
 
     @Test
@@ -277,6 +350,23 @@ class ChatCancelDialogueTest : ChatViewModelTestFixture() {
             assertEquals(setOf("six", "gym"), table.ids(), noise)
             assertTrue(slotFillerManager.hasPendingFor("conv-existing"), noise)
         }
+    }
+
+    @Test
+    fun `that the alarm is still on is spoken before the model's reply`() = runTest(dispatcher) {
+        val parts = mutableListOf<String>()
+        coEvery { voiceStreamingSession.append(capture(parts), any()) } returns VoiceOutputResult.Spoken
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            parts += firstArg<VoiceSpeakRequest>().text
+            VoiceOutputResult.Spoken
+        }
+        model = { "Done talking." }
+        askByVoice()
+        parts.clear()
+        hear("make it 7")
+        advanceTimeBy(5_000)
+        val all = parts.joinToString(" ")
+        assertTrue(all.startsWith("I haven't cancelled your ") && all.endsWith("Done talking."), all)
     }
 
     @Test

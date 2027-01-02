@@ -590,6 +590,9 @@ class KernelAIToolSet @Inject constructor(
 
     /** #3421: the refused cancel was the model's answer to a lone yes. */
     @Volatile private var turnRefusedYes = false
+
+    /** #3421: what [askAfterRefusedYes] says when there is nothing to ask about. */
+    @Volatile private var turnRefusedYesReply: String? = null
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
     // #2424/#2463 — the terminal result executed nothing: a hint for the model (#3178), or a refused open_app Settings.
@@ -712,6 +715,7 @@ class KernelAIToolSet @Inject constructor(
         turnSkillQuestion = null
         turnRefusedCancel = null
         turnRefusedYes = false
+        turnRefusedYesReply = null
         gateRefusals.clear()
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
@@ -1470,6 +1474,7 @@ class KernelAIToolSet @Inject constructor(
         if (clockCallStopped(args.getValue("intent_name"), args)) {
             Log.i(TAG, "ToolSet: $resolvedIntentName not run, asked=${turnHeldClock != null}")
             recordRunIntentRejected(IntentOutcome.FAILURE)
+            runBlocking { askAfterRefusedYes() }
             val stopped = lastToolResult ?: CLOCK_STOPPED
             val toolResult = mapOf("status" to "stopped", "error" to stopped)
             recordLocalToolResult(
@@ -1592,6 +1597,28 @@ class KernelAIToolSet @Inject constructor(
         return stopClockCall(CLOCK_STOPPED)
     }
 
+    /**
+     * #3421: a lone yes that the model took for a cancel names no alarm, so after [clockCallStopped] the app asks its own question. The slot waits
+     * for the answer, which cancels by id. Also for a call written as text (ChatViewModel).
+     */
+    suspend fun askAfterRefusedYes() {
+        if (!turnRefusedYes || turnRefusedYesReply != null || turnSkillQuestion != null) return
+        val params = mapOf("intent_name" to ClockRefusal.INTENT, ClockRefusal.KIND to ClockRefusal.ALARM)
+        val result = try {
+            skillRegistry.get().get("run_intent")?.execute(SkillCall(skillName = "run_intent", arguments = params, route = IntentRoute.LLM_TOOL))
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "ToolSet: the question which alarm to cancel failed: ${e.javaClass.simpleName}")
+            null
+        }
+        when (result) {
+            is SkillResult.SlotQuestion -> noteSkillQuestion("run_intent", params, result.request)
+            is SkillResult.DirectReply -> turnRefusedYesReply = result.content.removePrefix("OK, ").replaceFirstChar(Char::uppercase)
+            else -> Unit
+        }
+    }
+
     private fun stopClockCall(resultForModel: String): Boolean {
         turnClockStopped = true
         lastToolResult = resultForModel
@@ -1616,7 +1643,7 @@ class KernelAIToolSet @Inject constructor(
 
     /** What the app says about the stopped calls: that nothing was cancelled (#3157), and the question for [heldClockCall]. Empty after a no. */
     fun clockQuestion(): String =
-        listOfNotNull(turnRefusedCancel?.let { if (turnRefusedYes) PlainAllCancel.WHICH_ALARM else PlainAllCancel.refusal(it, isPartDone = actionToolSucceededThisTurn) }, turnClockQuestion.ifEmpty { null }).joinToString("\n\n")
+        listOfNotNull(turnRefusedCancel?.let { if (turnRefusedYes) turnRefusedYesReply ?: PlainAllCancel.NO_ALARM_NAMED else PlainAllCancel.refusal(it, isPartDone = actionToolSucceededThisTurn) }, turnClockQuestion.ifEmpty { null }).joinToString("\n\n")
 
     /** The exact call that a yes to [clockQuestion] runs. */
     fun heldClockCall(): QuickIntentRouter.MatchedIntent? = turnHeldClock

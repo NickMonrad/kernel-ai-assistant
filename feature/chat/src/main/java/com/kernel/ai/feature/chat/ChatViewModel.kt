@@ -3638,6 +3638,12 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** #3421: [line] is a message of its own before the turn's reply, and it is spoken with that reply. */
+    private suspend fun sayFirst(convId: String, line: String) {
+        appendAssistantMessage(convId, line, shouldIndex = false, speak = false)
+        pendingLeadSpeech = line
+    }
+
     /**
      * Immediately appends a completed assistant message to the UI and persists it to Room.
      * Used by the QuickIntentRouter skill-dispatch path where there is no streaming.
@@ -5391,6 +5397,9 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
+            // #3421: the quick action ended its question whether to cancel an alarm, and these words came here.
+            StillOnNote.take(text)?.let { sayFirst(convId, it) }
+
             // Slot-fill shortcut: if the previous QIR match was paused awaiting a required
             // param for this conversation, route the user's reply here before touching QIR or the LLM.
             suspend fun handleSlotFillReply(fillResult: SlotFillResult): Boolean {
@@ -5497,7 +5506,8 @@ class ChatViewModel @Inject constructor(
             }
             // #2543 — a remember save_memory sentence drops an open "Which list?" question (see consumesReplyOrDropsQuestion).
             if (!safeRunIntentTest && slotFillerManager.consumesReplyOrDropsQuestion(convId, text)) {
-                val result = if (openSlotName() == CANCEL_CLOCK_SLOT) {
+                val cancelQuestion = slotFillerManager.pendingRequestFor(convId)?.takeIf { it.missingSlot.name == CANCEL_CLOCK_SLOT }
+                val result = if (cancelQuestion != null) {
                     slotFillerManager.onUserReply(convId, text, isCommand = { CancelClockQuestion.isCommand(routerRoute ?: quickIntentRouter.route(it)) })
                 } else {
                     slotFillerManager.onUserReply(convId, text)
@@ -5506,6 +5516,7 @@ class ChatViewModel @Inject constructor(
                     SlotAnswers.note(userMsgId)
                     return@launch
                 }
+                cancelQuestion?.let { CancelClockQuestion.stillOn(it, text) }?.let { sayFirst(convId, it) }
             }
 
             // Confirmation shortcut (#621): if the user affirms a classifier match that
@@ -8236,11 +8247,11 @@ class ChatViewModel @Inject constructor(
      * Limits to 1 tool call per Gemma-4 response to prevent loops.
      */
     /** #3141: true when the text tool call [json] is an alarm, timer or reminder that must not run now. */
-    private fun clockTextCallStopped(json: String): Boolean {
+    private suspend fun clockTextCallStopped(json: String): Boolean {
         val arguments = runCatching { org.json.JSONObject(json) }.getOrNull()?.optJSONObject("arguments") ?: return false
         val intentName = KernelAIToolSet.resolveRunIntentName(arguments.optString("intent_name").trim())
         val given = arguments.keys().asSequence().filter { !arguments.isNull(it) }.associateWith { arguments.optString(it) }
-        return kernelAIToolSet.clockCallStopped(intentName, given)
+        return kernelAIToolSet.clockCallStopped(intentName, given).also { if (it) kernelAIToolSet.askAfterRefusedYes() }
     }
 
     /**

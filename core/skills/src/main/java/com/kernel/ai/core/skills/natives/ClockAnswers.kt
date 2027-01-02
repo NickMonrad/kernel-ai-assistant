@@ -140,6 +140,9 @@ internal class ClockAnswers(
 
     private fun now(zone: ZoneId = ZoneId.systemDefault()): ZonedDateTime = clock.instant().atZone(zone)
 
+    /** "tomorrow", "Monday": the day [alarm] rings next. */
+    fun nextDay(alarm: ClockAlarm): String = ring(alarm).let { dayName(it.toLocalDate(), now(it.zone)) }.removePrefix("on ")
+
     private fun dayName(date: LocalDate, now: ZonedDateTime): String = when (ChronoUnit.DAYS.between(now.toLocalDate(), date)) {
         0L -> "today"
         1L -> "tomorrow"

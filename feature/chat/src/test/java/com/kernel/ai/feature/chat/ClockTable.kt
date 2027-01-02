@@ -21,6 +21,7 @@ internal class ClockTable {
     val alarms = mutableListOf<ClockAlarm>()
     val timers = mutableListOf<ClockTimer>()
     val ran = mutableListOf<String?>()
+    val skipped = mutableListOf<String>()
 
     private val repository = mockk<ClockRepository>(relaxed = true) {
         every { observeActiveAlarms() } answers { flowOf(alarms.toList()) }
@@ -31,6 +32,11 @@ internal class ClockTable {
         coEvery { cancelAlarm(any()) } answers { alarms.removeAll { it.id == firstArg<String>() } }
         coEvery { cancelAlarms(any()) } answers { alarms.removeAll { it.id in firstArg<Collection<String>>() } }
         coEvery { cancelNextAlarm() } answers { alarms.minByOrNull { it.triggerAtMillis }?.also { alarms.remove(it) } }
+        coEvery { skipAlarmOccurrence(any(), any()) } answers {
+            val alarm = alarms.firstOrNull { it.id == firstArg<String>() && it.triggerAtMillis == secondArg<Long>() }
+            if (alarm != null) alarms[alarms.indexOf(alarm)] = alarm.copy(triggerAtMillis = alarm.triggerAtMillis + 24 * 3_600_000L).also { skipped += alarm.id }
+            alarm != null
+        }
         coEvery { cancelTimer(any()) } answers { timers.removeAll { it.id == firstArg<String>() } }
     }
     private val handler = NativeIntentHandler(
@@ -51,10 +57,10 @@ internal class ClockTable {
         }
     }
 
-    fun alarm(id: String, hour: Int, label: String? = null) {
+    fun alarm(id: String, hour: Int, label: String? = null, isDaily: Boolean = false) {
         val day = LocalDate.now().plusDays(1)
         val zone = ZoneId.systemDefault()
-        alarms += ClockAlarm(id, label, 0L, true, hour, 0, AlarmRepeatRule.OneOff(day.toEpochDay()), zone.id, day.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli(), null)
+        alarms += ClockAlarm(id, label, 0L, true, hour, 0, if (isDaily) AlarmRepeatRule.Daily else AlarmRepeatRule.OneOff(day.toEpochDay()), zone.id, day.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli(), null)
     }
 
     fun timer(id: String, label: String?, minutes: Long) {

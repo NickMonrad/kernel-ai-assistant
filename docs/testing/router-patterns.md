@@ -357,7 +357,12 @@ The reply is read by `CancelClockQuestion` and `ClockChoice`, before the router.
 it is the whole reply ("just the first one", "yes cancel the 6am alarm"), and "both" or "all of them" means the ones in the question.
 "Keep the gym one", "no cancel it", "ok thanks" and other short replies that the router does not know ask again, twice at most, and then
 Jandal says that the alarm is still on. A request that the router knows, or a cancel of another one, drops the question. When in doubt
-it asks; it never cancels. A lone "yes" with no question open can't make the model cancel an alarm that it doesn't name.
+it asks; it never cancels. When the dropped reply could seem to answer it ("yes and set one for 7", "make it 7"), Jandal first says that
+the alarm is still on. A lone "yes" that the model takes for a cancel without a name opens this same question.
+
+A day never cancels an alarm that repeats. "I don't need my alarm tomorrow" asks "Shall I skip it just for tomorrow?", and "just cancel
+tomorrow's alarm" skips that ring and leaves the alarm on. The app can skip only the next ring, and not a snoozed one. For another day
+it says "I can't skip just that day" and asks whether to cancel it for all days, or leaves it on when the day was in the reply.
 
 - **2 January 2027 (owner):** ask before it is cancelled, since a misheard sentence could make someone oversleep.
 

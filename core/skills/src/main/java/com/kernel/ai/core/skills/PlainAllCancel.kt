@@ -261,8 +261,8 @@ internal object PlainAllCancel {
 
     private val LEADING_SOUND = Regex("^(?:(?:um+|uh+|oh|well)[ ,.]+)+", RegexOption.IGNORE_CASE)
 
-    /** What the user sees after [refusesYes]. */
-    const val WHICH_ALARM = "I haven't cancelled any alarms. Which alarm should I cancel?"
+    /** What the user sees after [refusesYes] when the app's own question could not be asked. No question: nothing would hold it open. */
+    const val NO_ALARM_NAMED = "I haven't cancelled any alarms. Tell me which one, like \"cancel my 7am alarm\"."
 
     private fun answersForAll(message: String, previousReply: String, isTimer: Boolean, isAll: Boolean): Boolean {
         // #3157: a question about all of them, from the model or the app, is answered only by the chat's held question, never here.

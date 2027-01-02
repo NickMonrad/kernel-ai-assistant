@@ -2056,6 +2056,7 @@ class ActionsViewModel @Inject constructor(
                 if (!holdPassedOn) InferenceGenerationService.endVoiceHandoff(holdSeq)
                 _voiceCaptureState.value = VoiceCaptureState.Idle
                 _uiState.value = UiState.Idle
+                stillOnNote = null
             }
             if (wantsHelpReply) quickActionDao.insert(QuickActionEntity(userQuery = query.trim(), resultText = HelpReply.text(), isSuccess = true))
         }
@@ -2166,6 +2167,9 @@ class ActionsViewModel @Inject constructor(
     private fun isEchoOf(prompt: String, heard: String): Boolean =
         isRetryPromptEcho(heard, prompt) && _pendingSlot.value?.request?.let { CancelClockQuestion.isAnswer(it, heard) } != true
 
+    /** #3421: what was asked about is still on. Said before the reply to the words that ended the question, and dropped with that command. */
+    private var stillOnNote: String? = null
+
     /** #3421: "Shall I cancel it?", read by the same step as chat. */
     private fun answerCancelClock(text: String, replyMode: InputMode, pending: PendingSlotState) {
         setSlotReplyAutoRearmArmed(false, "onSlotReply")
@@ -2184,6 +2188,9 @@ class ActionsViewModel @Inject constructor(
             is CancelClockStep.End -> endOpenQuestion(text, step.reply, if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode)
             CancelClockStep.NotAnAnswer -> {
                 _pendingSlot.value = null
+                stillOnNote = CancelClockQuestion.stillOn(pending.request, text)?.also { note ->
+                    viewModelScope.launch { quickActionDao.insert(QuickActionEntity(userQuery = text, resultText = note, isSuccess = true)) }
+                }
                 executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
             }
         }
@@ -3076,6 +3083,8 @@ class ActionsViewModel @Inject constructor(
             isSuccess = true,
         )
         quickActionDao.insert(entity)
+        stillOnNote?.let { StillOnNote.put(query, it) }
+        stillOnNote = null
         speakHandoffAcknowledgement(inputMode, entity.resultText, HANDOFF_ACK_AUTO_SPEAK_OFF)
         _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
     }
@@ -3542,9 +3551,14 @@ class ActionsViewModel @Inject constructor(
     ): Boolean {
         if (inputMode != InputMode.Voice) return false
         if (!spokenResponsesEnabled) return false
-        val summary = spokenOverride?.takeIf { it.isNotBlank() }
+        val reply = spokenOverride?.takeIf { it.isNotBlank() }
             ?: normaliseUserValuesForTts(toSpokenSummary(text), userValues)
-        if (summary.isBlank()) return false
+        if (reply.isBlank()) return false
+        // #3421: that the alarm is still on is said before the reply to the words that ended the question.
+        val note = stillOnNote
+        stillOnNote = null
+        val summary = if (note == null) reply else "$note $reply"
+        if (note != null && expectedSlotPromptSpeech == reply) expectedSlotPromptSpeech = summary
         cancelPendingVoiceSlotReplyRestart()
         if (_speakingActionId.value != null) stopAllVoiceOutput(SpeechStopReason.NEW_REPLY)
         cancelPendingVoiceSpeech()

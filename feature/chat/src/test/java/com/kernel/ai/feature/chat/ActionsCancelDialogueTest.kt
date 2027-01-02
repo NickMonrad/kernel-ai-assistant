@@ -114,6 +114,8 @@ class ActionsCancelDialogueTest {
         table.alarms.clear()
         table.timers.clear()
         table.ran.clear()
+        table.skipped.clear()
+        stored.clear()
         table.alarm("six", 6, "Clinic")
         table.alarm("gym", 7, "Gym")
         said.clear()
@@ -151,6 +153,34 @@ class ActionsCancelDialogueTest {
             assertEquals(setOf("six", "gym"), table.ids(), unclear)
             assertEquals("OK, I haven't cancelled it. Your alarm is still on.", stored.last().resultText)
         }
+    }
+
+    @Test
+    fun `only tomorrow's ring of a daily alarm is skipped`() = runTest(dispatcher) {
+        for (reply in listOf("just cancel tomorrow's alarm", "yes just tomorrow's alarm", "yes cancel the one for tomorrow")) {
+            open()
+            table.alarms.clear()
+            table.alarm("daily", 6, isDaily = true)
+            say("I don't need the alarm for 6am")
+            say(reply)
+            assertEquals(listOf("daily"), table.skipped, reply)
+            assertEquals(setOf("daily"), table.ids(), reply)
+        }
+    }
+
+    @Test
+    fun `a dropped question first says that the alarm is still on`() = runTest(dispatcher) {
+        for (reply in listOf("yes and set one for 7", "yes cancel the 7am alarm", "make it 7", "turn it off tomorrow")) {
+            open()
+            say("I don't need the alarm for 6am")
+            say(reply)
+            assertTrue("six" in table.ids(), reply)
+            assertTrue(stored.first { "haven't cancelled" in it.resultText }.resultText.endsWith(" alarm, so it's still on."), "$reply: ${stored.map { it.resultText }}")
+        }
+        open()
+        say("I don't need the alarm for 6am")
+        say("what's the capital of France")
+        assertTrue(stored.none { "still on" in it.resultText })
     }
 
     @Test
@@ -208,6 +238,43 @@ class ActionsCancelDialogueTest {
         spokenThenMic()
         hear("yes cancel it")
         assertEquals(setOf("gym"), table.ids())
+    }
+
+    @Test
+    fun `that the alarm is still on is spoken before the reply, once`() = runTest(dispatcher) {
+        coEvery { voiceOutput.openStreamingSession(any()) } returns mockk(relaxed = true) {
+            coEvery { append(any(), any()) } coAnswers {
+                said += firstArg<String>()
+                VoiceOutputResult.Spoken
+            }
+        }
+        askByVoice()
+        hear("yes cancel the gym alarm")
+        assertEquals(setOf("six"), table.ids())
+        val reply = said.drop(1).joinToString(" ")
+        assertTrue(reply.startsWith("I haven't cancelled your ") && "so it's still on. Cancelled" in reply, said.toString())
+        say("I don't need the alarm for 6am", InputMode.Voice)
+        assertFalse("haven't cancelled" in said.last(), said.last())
+        open()
+        say("I don't need the alarm for 6am")
+        say("yes cancel the gym alarm")
+        say("I don't need the alarm for 6am", InputMode.Voice)
+        assertFalse("haven't cancelled" in said.last(), said.last())
+    }
+
+    @Test
+    fun `the end of the question about tomorrow is an echo`() = runTest(dispatcher) {
+        open()
+        table.alarms.clear()
+        table.alarm("daily", 6, isDaily = true)
+        say("I don't need my alarm tomorrow", InputMode.Voice)
+        assertTrue(said.last().endsWith("Shall I skip it just for tomorrow?"), said.toString())
+        spokenThenMic()
+        hear("just for tomorrow")
+        assertEquals(emptyList<String>(), table.skipped)
+        spokenThenMic()
+        hear("yes")
+        assertEquals(listOf("daily"), table.skipped)
     }
 
     @Test

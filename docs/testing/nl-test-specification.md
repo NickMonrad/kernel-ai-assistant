@@ -824,6 +824,8 @@ For each skill, these are phrases a real person would plausibly say to a voice/c
 | 6 | "I'm on holiday so I don't need my 6am alarm" | with the reason |
 | 7 | "i dont need the alarm for 6am" | typed without an apostrophe |
 
+**Repeating alarm:** #3 asks "Shall I skip it just for tomorrow?". After "Shall I cancel it?", "just cancel tomorrow's alarm" skips tomorrow and keeps the rest.
+
 **Boundary:** "I don't need an alarm to wake up", "I don't need another alarm" and "don't worry about it" → the model. "I don't need an alarm for 6am, set one for 7" → the whole message goes to the model. "Cancel my 6am alarm" → `cancel_alarm`, at once.
 
 ---

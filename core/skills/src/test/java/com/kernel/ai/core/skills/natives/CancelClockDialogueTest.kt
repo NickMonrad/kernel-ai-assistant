@@ -10,6 +10,8 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.LockedActionGate
 import com.kernel.ai.core.skills.slot.SlotFillResult
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import io.mockk.coEvery
 import io.mockk.every
@@ -28,6 +30,7 @@ import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 
 /**
@@ -36,7 +39,7 @@ import java.time.ZoneId
  */
 class CancelClockDialogueTest {
 
-    private enum class Reply { CANCELS, KEEPS, ASKS_AGAIN, NEW_REQUEST }
+    private enum class Reply { CANCELS, SKIPS, KEEPS, ASKS_AGAIN, NEW_REQUEST }
 
     private val zone = ZoneId.systemDefault()
     private val today = LocalDate.of(2027, 1, 7)
@@ -45,6 +48,7 @@ class CancelClockDialogueTest {
 
     private val alarms = mutableListOf<ClockAlarm>()
     private val timers = mutableListOf<ClockTimer>()
+    private val skipped = mutableListOf<String>()
     private val repository = mockk<ClockRepository>(relaxed = true) {
         every { observeActiveAlarms() } answers { flowOf(alarms.toList()) }
         every { observeManageableAlarms() } answers { flowOf(alarms.toList()) }
@@ -54,6 +58,11 @@ class CancelClockDialogueTest {
         coEvery { cancelAlarm(any()) } answers { alarms.removeAll { it.id == firstArg<String>() } }
         coEvery { cancelAlarms(any()) } answers { alarms.removeAll { it.id in firstArg<Collection<String>>() } }
         coEvery { cancelNextAlarm() } answers { alarms.minByOrNull { it.triggerAtMillis }?.also { alarms.remove(it) } }
+        coEvery { skipAlarmOccurrence(any(), any()) } answers {
+            val alarm = alarms.firstOrNull { it.id == firstArg<String>() && it.triggerAtMillis == secondArg<Long>() && it.repeatRule !is AlarmRepeatRule.OneOff }
+            if (alarm != null) alarms[alarms.indexOf(alarm)] = alarm.copy(triggerAtMillis = alarm.triggerAtMillis + 24 * 3_600_000L).also { skipped += alarm.id }
+            alarm != null
+        }
         coEvery { cancelTimer(any()) } answers { timers.removeAll { it.id == firstArg<String>() } }
         coEvery { cancelTimers(any()) } answers { timers.removeAll { it.id in firstArg<Collection<String>>() } }
         coEvery { cancelAllTimers() } answers { timers.size.also { timers.clear() } }
@@ -129,6 +138,7 @@ class CancelClockDialogueTest {
             JvmDatePatterns.install()
             manager.dropPendingFor("c")
             setUp()
+            skipped.clear()
             val before = ids()
             say(refusal)
             assertTrue(isAsked(), "no question")
@@ -136,14 +146,15 @@ class CancelClockDialogueTest {
             val kind = Reply.valueOf(expected.substringBefore(' '))
             val wasPending = manager.pendingRequestFor("c")
             val said = when (val result = manager.onUserReply("c", reply, now = now, isCommand = ::isCommand)) {
-                is SlotFillResult.Completed -> Reply.CANCELS.also { handle(result.intentName, result.params) }
+                is SlotFillResult.Completed -> (if (result.params["cancel_skip"] == "true") Reply.SKIPS else Reply.CANCELS).also { handle(result.intentName, result.params) }
                 is SlotFillResult.NeedsMore -> Reply.ASKS_AGAIN
                 is SlotFillResult.Cancelled -> Reply.KEEPS
                 else -> Reply.NEW_REQUEST
             }
             assertEquals(kind, said, "${wasPending?.promptMessage} / $reply")
             if (said == Reply.NEW_REQUEST) say(reply)
-            assertEquals(before - cancelled, ids().filter { it in before }.toSet(), "what is left after: $reply")
+            assertEquals(if (said == Reply.SKIPS) cancelled else emptySet<String>(), skipped.toSet(), "what is skipped after: $reply")
+            assertEquals(if (said == Reply.SKIPS) before else before - cancelled, ids().filter { it in before }.toSet(), "what is left after: $reply")
         }
     }
 
@@ -228,8 +239,21 @@ class CancelClockDialogueTest {
             "ASKS_AGAIN | yes cancel both",
             "ASKS_AGAIN | yes but not today",
             "ASKS_AGAIN | the gym one",
-            "ASKS_AGAIN | yes keep it",
-            "ASKS_AGAIN | yes leave it on",
+            "KEEPS | yes keep it",
+            "KEEPS | yes leave it on",
+            "KEEPS | no I'll keep it",
+            "KEEPS | sorry no",
+            "KEEPS | I'll keep it thanks",
+            "CANCELS six | alright go on",
+            "CANCELS six | alright yes",
+            "CANCELS six | all right cancel it",
+            "ASKS_AGAIN | alright",
+            "ASKS_AGAIN | alright then",
+            "ASKS_AGAIN | sorry",
+            "ASKS_AGAIN | sorry what",
+            "ASKS_AGAIN | six",
+            "NEW_REQUEST | make it 7",
+            "NEW_REQUEST | turn it off tomorrow",
             "ASKS_AGAIN | yes don't",
             "ASKS_AGAIN | yes no",
             "NEW_REQUEST | yes cancel the 7am alarm",
@@ -276,6 +300,11 @@ class CancelClockDialogueTest {
             "CANCELS six | the 6am alarm",
             "CANCELS six | 6",
             "CANCELS six | six am",
+            "CANCELS six | six",
+            "ASKS_AGAIN | seven",
+            "CANCELS work | the eight one",
+            "ASKS_AGAIN | nine",
+            "ASKS_AGAIN | one",
             "CANCELS six | the six o'clock one thanks",
             "CANCELS six | just the first one",
             "CANCELS six | the first one",
@@ -383,6 +412,113 @@ class CancelClockDialogueTest {
             "NEW_REQUEST | remind me in 5 minutes",
         ), cooking,
     )
+
+    /** Next on Friday the 8th. */
+    private val weekday = { have(alarm("work", 6, rule = weekdays), alarm("gym", 7, label = "Gym")); run() }
+    private val weekdays = AlarmRepeatRule.SelectedWeekdays(0b0011111)
+
+    private val oneDay = listOf(
+        "SKIPS work | just cancel tomorrow's alarm",
+        "SKIPS work | just cancel tomorrow's",
+        "SKIPS work | cancel tomorrow's alarm",
+        "SKIPS work | yes just tomorrow's alarm",
+        "SKIPS work | yes cancel tomorrow's one",
+        "SKIPS work | yes cancel the one for tomorrow",
+        "SKIPS work | yes but only tomorrow",
+        "SKIPS work | no just tomorrow",
+        "SKIPS work | only tomorrow",
+        "SKIPS work | just for tomorrow",
+        "SKIPS work | yes just for tomorrow please",
+        "SKIPS work | just cancel it for tomorrow",
+        "SKIPS work | just skip tomorrow",
+        "SKIPS work | cancel tomorrow morning's alarm",
+        "SKIPS work | yes cancel Friday's alarm",
+        "SKIPS work | cancel the 6am one tomorrow",
+        "SKIPS work | turn it off tomorrow",
+        "KEEPS | just cancel Monday's",
+        "KEEPS | yes cancel the one for Monday",
+        "KEEPS | just cancel today's alarm",
+        "KEEPS | just this morning's",
+        "KEEPS | keep tomorrow's alarm",
+        "KEEPS | no",
+        "ASKS_AGAIN | tomorrow",
+        "ASKS_AGAIN | ok tomorrow",
+        "ASKS_AGAIN | just cancel Sunday's",
+        "ASKS_AGAIN | yes but not tomorrow",
+        "CANCELS work | yes cancel it for all days",
+        "CANCELS work | yes for all days",
+        "CANCELS work | cancel it for every day",
+        "CANCELS work | cancel it completely",
+    )
+
+    @TestFactory
+    fun `a day never cancels an alarm that repeats`() = table("I don't need the 6am alarm", oneDay + listOf("CANCELS work | yes", "CANCELS work | yes cancel the 6am alarm", "CANCELS work | cancel the weekday one", "ASKS_AGAIN | for all days"), weekday)
+
+    @TestFactory
+    fun `only tomorrow is refused, so a yes skips tomorrow`() = table(
+        "I don't need my alarm tomorrow",
+        oneDay + listOf("SKIPS work | yes", "SKIPS work | yes please", "SKIPS work | yes cancel it", "CANCELS work | no cancel it for all days", "CANCELS work | no, all days", "CANCELS work | for all days"),
+    ) { have(alarm("work", 6, rule = weekdays)); run() }
+
+    @TestFactory
+    fun `a day that the app can't skip`() = table(
+        "I don't need my alarm on Monday",
+        oneDay + listOf("CANCELS work | yes", "CANCELS work | yes cancel it", "ASKS_AGAIN | for all days"),
+    ) { have(alarm("work", 6, rule = weekdays)); run() }
+
+    @TestFactory
+    fun `a day in a list never cancels the one that repeats`() = table(
+        "I don't need my alarms",
+        listOf(
+            "ASKS_AGAIN | tomorrow's one", "ASKS_AGAIN | cancel tomorrow's alarm", "CANCELS sat | Saturday's one", "CANCELS gym | the 7am one tomorrow", "SKIPS work | the 6am one tomorrow",
+            "SKIPS work | just cancel the 6am one tomorrow", "KEEPS | cancel Monday's alarm", "CANCELS work | the weekday one", "CANCELS work | the 6am one", "ASKS_AGAIN | Sunday's one",
+        ),
+    ) { have(alarm("work", 6, rule = weekdays), alarm("gym", 7), alarm("sat", 9, day = today.plusDays(2))); run() }
+
+    @TestFactory
+    fun `tomorrow is refused and two alarms ring then`() = table(
+        "I don't need my alarms tomorrow",
+        listOf("SKIPS work | the 6am one", "SKIPS work | the first one", "CANCELS gym | the 7am one", "KEEPS | neither", "ASKS_AGAIN | yes"), weekday,
+    )
+
+    @Test
+    fun `what is said about an alarm that repeats`() {
+        fun at(hour: Int) = JandalDateTimeFormat.formatTime(LocalTime.of(hour, 0), DateTimeDisplaySettings.current())
+        val stays = "I can't skip just that day, so I've left it on. It rings every weekday at ${at(6)}."
+        weekday()
+        say("I don't need the 6am alarm")
+        assertEquals("Skipped your ${at(6)} alarm for tomorrow. It's still on every weekday.", say("just cancel tomorrow's alarm"))
+        weekday()
+        say("I don't need the 6am alarm")
+        assertEquals(stays, say("just cancel Monday's alarm"))
+        say("I don't need the 6am alarm")
+        assertEquals("Cancelled your ${at(6)} alarm for every weekday.", say("yes"))
+        have(alarm("work", 6, rule = weekdays))
+        assertEquals("You have an alarm for ${at(6)} every weekday. Shall I skip it just for tomorrow?", say("I don't need my alarm tomorrow"))
+        assertEquals("Skipped your ${at(6)} alarm for tomorrow. It's still on every weekday.", say("yes"))
+        assertEquals("You have an alarm for ${at(6)} every weekday. I can't skip just that day. Shall I cancel it for all days?", say("I don't need my alarm on Tuesday"))
+        say("no")
+        weekday()
+        assertEquals("You have 2 alarms that fit. Which one should I turn off just for tomorrow: ${at(6)} every weekday or ${at(7)} tomorrow (Gym)?", say("I don't need my alarms tomorrow"))
+        val both = say("both")!!
+        assertEquals(setOf("work"), ids())
+        assertTrue("still on for the other days" in both, both)
+    }
+
+    @Test
+    fun `an alarm that changes or can't be skipped stays on`() {
+        weekday()
+        say("I don't need the 6am alarm")
+        alarms[0] = alarms[0].copy(hour = 5)
+        assertEquals("That alarm has changed since I asked, so I haven't cancelled it.", say("just cancel tomorrow's"))
+        // Snoozed: it rings at another time than the one it is set for, and the app can't skip that.
+        have(alarm("work", 6, rule = weekdays).let { it.copy(triggerAtMillis = it.triggerAtMillis + 9 * 60_000) })
+        skipped.clear()
+        assertTrue("I can't skip just that day" in say("I don't need my alarm tomorrow")!!)
+        assertTrue("so I've left it on" in say("just cancel tomorrow's")!!)
+        assertEquals(emptyList<String>(), skipped)
+        assertEquals(setOf("work"), ids())
+    }
 
     @Test
     fun `no cancel it asks again twice, then says that the alarm is still on`() {

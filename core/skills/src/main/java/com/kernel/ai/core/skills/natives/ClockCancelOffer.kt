@@ -45,20 +45,44 @@ internal class ClockCancelOffer(
             different.isEmpty() -> SkillResult.DirectReply("OK, there's ${answers.noneLike(params)}" + if (all.isEmpty()) "" else " ${answers.whatIsOn(all)}")
             different.size == 1 -> {
                 val alarm = different.single()
-                val end = if (AlarmChange.OLD_DAY in params && ringsOnSeveralDays(alarm)) "Shall I cancel it for all days?" else "Shall I cancel it?"
-                ask("cancel_alarm", different.map(::item)) { hasNames -> "You have an alarm for ${describe(alarm, hasNames)}. $end" }
+                val canSkip = skips(alarm, params)
+                val end = when {
+                    canSkip -> "Shall I skip it just for ${answers.nextDay(alarm)}?"
+                    isOneDay(params) && alarm.repeatRule !is AlarmRepeatRule.OneOff -> "$CANT_SKIP Shall I cancel it for all days?"
+                    else -> "Shall I cancel it?"
+                }
+                ask("cancel_alarm", listOf(item(alarm, canSkip))) { hasNames -> "You have an alarm for ${describe(alarm, hasNames)}. $end" }
             }
             else -> {
                 val listed = different.take(MAX_LISTED)
                 val first = "You have ${different.size} alarms ${if (params.isEmpty()) "on" else "that fit"}." + if (different.size > MAX_LISTED) " These are the next $MAX_LISTED." else ""
-                ask("cancel_alarm", listed.map(::item)) { hasNames -> "$first Which one should I cancel: ${choices(listed.map { describe(it, hasNames) })}?" }
+                val repeating = listed.filter { it.repeatRule !is AlarmRepeatRule.OneOff }.takeIf { isOneDay(params) }.orEmpty()
+                val canSkip = repeating.isNotEmpty() && repeating.all { skips(it, params) }
+                val which = when {
+                    canSkip -> "Which one should I turn off just for ${answers.nextDay(repeating.first())}"
+                    repeating.isNotEmpty() -> "$CANT_SKIP One that repeats is cancelled for all days. Which one should I cancel"
+                    else -> "Which one should I cancel"
+                }
+                ask("cancel_alarm", listed.map { item(it, canSkip && it in repeating) }) { hasNames -> "$first $which: ${choices(listed.map { describe(it, hasNames) })}?" }
             }
         }
     }
 
-    private fun item(alarm: ClockAlarm) = Item(
+    /** "I don't need my alarm tomorrow", "… in the morning", "my next alarm": one ring is refused, not every one of an alarm that repeats. */
+    private fun isOneDay(params: Map<String, String>): Boolean = AlarmChange.OLD_DAY in params || params[ClockQuestion.NEXT_PART] == "true" || params[AlarmChange.NEXT] == "true"
+
+    /** The app can skip only the next ring, and not one that was snoozed ([ClockRepository.skipAlarmOccurrence]). */
+    private fun skips(alarm: ClockAlarm, params: Map<String, String>): Boolean {
+        if (!isOneDay(params) || alarm.repeatRule is AlarmRepeatRule.OneOff) return false
+        val ring = answers.ring(alarm)
+        if (ring.toLocalTime().truncatedTo(ChronoUnit.MINUTES) != LocalTime.of(alarm.hour, alarm.minute)) return false
+        val days = answers.daysOf(params) ?: return true
+        return ring.toLocalDate() in days && (params[AlarmChange.OLD_DAY] != ClockQuestion.WEEKEND || days.count { ringsOn(alarm, it.dayOfWeek) } == 1)
+    }
+
+    private fun item(alarm: ClockAlarm, isSkip: Boolean) = Item(
         alarm.id, alarm.triggerAtMillis, alarm.label?.takeIf { LockedActionGate.personalReadsAllowed() }, state(alarm),
-        clock = clockTime(alarm).toString(), repeats = if (alarm.repeatRule is AlarmRepeatRule.OneOff) null else mover.repeats(alarm.repeatRule),
+        clock = clockTime(alarm).toString(), repeats = if (alarm.repeatRule is AlarmRepeatRule.OneOff) null else mover.repeats(alarm.repeatRule), isSkip = isSkip,
     )
 
     /** "6:00 am tomorrow (Gym)", "6:00 am every weekday". One that repeats is always named as one, also while it is snoozed. */
@@ -74,11 +98,7 @@ internal class ClockCancelOffer(
     private fun clockTime(alarm: ClockAlarm): LocalTime =
         if (alarm.repeatRule is AlarmRepeatRule.OneOff) answers.ring(alarm).toLocalTime().truncatedTo(ChronoUnit.MINUTES) else LocalTime.of(alarm.hour, alarm.minute)
 
-    private fun ringsOnSeveralDays(alarm: ClockAlarm): Boolean = when (val rule = alarm.repeatRule) {
-        is AlarmRepeatRule.OneOff -> false
-        AlarmRepeatRule.Daily -> true
-        is AlarmRepeatRule.SelectedWeekdays -> DayOfWeek.entries.count(rule::includes) > 1
-    }
+    private fun ringsOn(alarm: ClockAlarm, day: DayOfWeek): Boolean = alarm.repeatRule.let { it !is AlarmRepeatRule.SelectedWeekdays || it.includes(day) }
 
     /** What the question was about. The name is not written out. */
     private fun state(alarm: ClockAlarm): String = with(alarm) { "$hour:$minute $repeatRule $triggerAtMillis $timeZoneId ${label.orEmpty().hashCode()}" }
@@ -86,13 +106,20 @@ internal class ClockCancelOffer(
     suspend fun cancelAlarm(params: Map<String, String>): SkillResult {
         val all = alarmsOn()
         params[CancelClockQuestion.ITEMS]?.let { asked ->
-            return cancelEach(asked, all, { it.id }, ::state, { "${describe(it, LockedActionGate.personalReadsAllowed())} alarm" }, clockRepository::cancelAlarm, "alarms on")
+            return cancelEach(asked, all, { it.id }, ::state, { "${describe(it, LockedActionGate.personalReadsAllowed())} alarm" }, "alarms on") { alarm, isSkip ->
+                if (isSkip) clockRepository.skipAlarmOccurrence(alarm.id, alarm.triggerAtMillis) else true.also { clockRepository.cancelAlarm(alarm.id) }
+            }
         }
         val alarm = all.firstOrNull { it.id == params[CancelClockQuestion.ID] } ?: return SkillResult.DirectReply("That alarm isn't on any more, so I haven't cancelled anything.")
         if (state(alarm) != params[CancelClockQuestion.STATE]) return SkillResult.DirectReply("That alarm has changed since I asked, so I haven't cancelled it.")
+        val twin = if (all.any { it.id != alarm.id && state(it) == state(alarm) }) " You have another one for the same time." else ""
+        val repeats = if (alarm.repeatRule is AlarmRepeatRule.OneOff) null else mover.repeats(alarm.repeatRule)
+        if (params[CancelClockQuestion.SKIP] == "true") {
+            if (!clockRepository.skipAlarmOccurrence(alarm.id, alarm.triggerAtMillis)) return SkillResult.DirectReply("I couldn't skip it, so your ${time(alarm)} alarm is still on.")
+            return SkillResult.Success("Skipped your ${time(alarm)} alarm for ${answers.nextDay(alarm)}. It's still on $repeats.$twin")
+        }
         clockRepository.cancelAlarm(alarm.id)
-        val hasTwin = all.any { it.id != alarm.id && state(it) == state(alarm) }
-        return SkillResult.Success("Cancelled your ${time(alarm)} alarm." + if (hasTwin) " You have another one for the same time." else "")
+        return SkillResult.Success("Cancelled your ${time(alarm)} alarm${repeats?.let { " for $it" }.orEmpty()}.$twin")
     }
 
     // ---- Timers ---------------------------------------------------------------------------------------------------------
@@ -118,7 +145,7 @@ internal class ClockCancelOffer(
     suspend fun cancelTimer(params: Map<String, String>): SkillResult {
         val running = answers.running()
         params[CancelClockQuestion.ITEMS]?.let { asked ->
-            return cancelEach(asked, running, { it.id }, ::state, { answers.kind(if (LockedActionGate.personalReadsAllowed()) it else it.copy(label = null), running) }, clockRepository::cancelTimer, "timers running")
+            return cancelEach(asked, running, { it.id }, ::state, { answers.kind(if (LockedActionGate.personalReadsAllowed()) it else it.copy(label = null), running) }, "timers running") { timer, _ -> true.also { clockRepository.cancelTimer(timer.id) } }
         }
         val timer = running.firstOrNull { it.id == params[CancelClockQuestion.ID] } ?: return SkillResult.DirectReply("That timer isn't running any more, so I haven't cancelled anything.")
         if (state(timer) != params[CancelClockQuestion.STATE]) return SkillResult.DirectReply("That timer has changed since I asked, so I haven't cancelled it.")
@@ -133,18 +160,20 @@ internal class ClockCancelOffer(
         id: (T) -> String,
         state: (T) -> String,
         name: (T) -> String,
-        cancel: suspend (String) -> Unit,
         kind: String,
+        cancel: suspend (one: T, isSkip: Boolean) -> Boolean,
     ): SkillResult {
         val items = CancelClockQuestion.items(asked)
-        val same = all.filter { one -> items.any { it.id == id(one) && it.state == state(one) } }
+        val skips = items.filter { it.isSkip }.map { it.id }.toSet()
+        val same = all.filter { one -> items.any { it.id == id(one) && it.state == state(one) } }.filter { cancel(it, id(it) in skips) }
         if (same.isEmpty()) return SkillResult.DirectReply("None of them is ${kind.substringAfter(' ')} as it was when I asked, so I haven't cancelled anything.")
-        same.forEach { cancel(id(it)) }
         val missed = items.size - same.size
         val left = all.size - same.size
-        val names = same.map { "your ${name(it)}" }
+        val names = same.map { "your ${name(it)}" + if (id(it) in skips) " for one day" else "" }
+        val isStillOn = same.any { id(it) in skips }
         return SkillResult.Success(
             "Cancelled ${if (names.size == 1) names.single() else names.dropLast(1).joinToString(", ") + " and " + names.last()}." +
+                (if (isStillOn) " What repeats is still on for the other days." else "") +
                 when (missed) {
                     0 -> ""
                     1 -> " One of them has changed or isn't ${kind.substringAfter(' ')} any more, so I haven't cancelled that one."
@@ -166,6 +195,7 @@ internal class ClockCancelOffer(
 
     companion object {
         private const val MAX_LISTED = 5
+        private const val CANT_SKIP = "I can't skip just that day."
         private val AN = Regex("^(?:[aeiou]|8|11\\b|18\\b)", RegexOption.IGNORE_CASE)
 
         /** True when [params] of cancel_alarm or cancel_timer are the answer to the question. They never cancel another one. */

@@ -80,13 +80,14 @@ class ClockQuestionDeviceTest {
         val now = LocalDateTime.of(2027, 1, 7, 9, 0)
         fun item(id: String, hour: Int, label: String?) =
             CancelClockQuestion.Item(id, now.plusDays(1).withHour(hour).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), label, "s", clock = "%02d:00".format(Locale.ROOT, hour))
+        val weekday = listOf(item("work", 6, null).copy(repeats = "every weekday"))
         fun timer(id: String, label: String?, seconds: Long) = CancelClockQuestion.Item(id, 0L, label, "s", seconds)
         val one = listOf(item("six", 6, null))
         val two = listOf(item("six", 6, null), item("gym", 7, "Gym"))
         val timers = listOf(timer("five", null, 300), timer("pasta", "pasta", 600))
         fun read(items: List<CancelClockQuestion.Item>, reply: String): String =
             when (val step = CancelClockQuestion.step(CancelClockQuestion.ask("cancel_alarm", items, "Q", "Q", now), reply, now) { false }) {
-                is CancelClockStep.Chosen -> step.params[CancelClockQuestion.ID] ?: "all"
+                is CancelClockStep.Chosen -> (if (CancelClockQuestion.SKIP in step.params) "skip " else "") + (step.params[CancelClockQuestion.ID] ?: "all")
                 is CancelClockStep.Reask -> "again"
                 is CancelClockStep.End -> "keeps"
                 CancelClockStep.NotAnAnswer -> "new"
@@ -95,8 +96,13 @@ class ClockQuestionDeviceTest {
             one to mapOf(
                 "Yes, cancel the 6 a.m. alarm." to "six", "yes i dont need it" to "six", "go on then" to "six", "yes cancel the 7am alarm" to "new",
                 "no cancel it" to "again", "Okay. Thank you." to "again", "no I don\u2019t think so" to "keeps",
+                "alright go on" to "six", "yes keep it" to "keeps", "sorry no" to "keeps",
             ),
-            two to mapOf("the gym one" to "gym", "half past six" to "again", "the 7.00 one" to "gym", "just the first one" to "six", "keep the gym one" to "again", "both" to "all"),
+            weekday to mapOf(
+                "just cancel tomorrow\u2019s alarm" to "skip work", "yes but only tomorrow" to "skip work", "just cancel Monday\u2019s" to "keeps", "just this morning\u2019s" to "keeps",
+                "yes for all days" to "work", "yes" to "work",
+            ),
+            two to mapOf("the gym one" to "gym", "seven" to "gym", "the 7am one tomorrow" to "gym", "half past six" to "again", "the 7.00 one" to "gym", "just the first one" to "six", "keep the gym one" to "again", "both" to "all"),
             timers to mapOf("the five minute timer" to "five", "the 10 minute pasta timer" to "pasta", "not the 5 minute one" to "again", "add 5 minutes" to "new"),
         )
         for ((items, replies) in expected) assertEquals(replies, replies.keys.associateWith { read(items, it) })
