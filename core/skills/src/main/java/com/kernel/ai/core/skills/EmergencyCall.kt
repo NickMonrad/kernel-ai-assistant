@@ -441,7 +441,7 @@ object EmergencyCall {
     )
 
     /** More words for somebody who is hurt or unwell. */
-    private val TELLS_OF_HARM_RE = Regex("""$HARM_WORDS|\b(?:pains?|dizzy|burnt|burned|scalded|hits?\s+(?:me|her|him|us)|attack\w*|poison\w*|ambulance|police|suicid\w*|hurts|hurting|stung|vomiting|had\s+a\s+fall|burglars?|intruders?|(?:someone|somebody|a\s+stranger)(?:['’]s|\s+is)\s+(?:in|inside|outside|breaking|following|trying))\b""", CASE)
+    private val TELLS_OF_HARM_RE = Regex("""$HARM_WORDS|\b(?:pains?|dizzy|burnt|burned|scalded|hits?\s+(?:me|her|him|us)|attack\w*|poison\w*|ambulance|police|suicid\w*|hurts|hurting|stung|vomiting|had\s+a\s+fall|burglars?|intruders?|(?:someone|somebody|a\s+stranger)(?:['’]s|\s+is)\s+(?:in|inside|outside|breaking|following|trying)|there(?:['’]s|\s+is)\s+(?:someone|somebody|a\s+(?:man|stranger))|accident|crash(?:ed)?|gas\s+leak|smells?\s+(?:of|like)\s+gas|smell\s+gas|water(?:['’]s|\s+is)\s+rising|flood\w*|tsunami|earthquake)\b""", CASE)
 
     private const val KIN =
         """(?:dad|daddy|mum|mummy|nana?|gran\w*|koro|kuia|bab(?:y|ies)|bubs?|newborn|infant|toddler|twin|son|daughter|brother|sister|husband|wife|partner|mate|friend|girlfriend|boyfriend|flatmate|neighbou?r|kid|child|children|boy|girl|man|men|woman|women|guy|lady|person|ex|aunty|auntie|aunt|uncle|cousin|nephew|niece|driver|patient|worker|builder|tradie|roofer|student|teacher|customer|pedestrian|hiker|tramper|swimmer|surfer|skier|biker|workmate|colleague|teen|teenager|rider|cyclist|climber|passenger|farmer|bloke|(?:wee|little)\s+one)s?"""

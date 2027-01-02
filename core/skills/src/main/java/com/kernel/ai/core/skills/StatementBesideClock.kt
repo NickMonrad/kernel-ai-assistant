@@ -26,6 +26,56 @@ internal object StatementBesideClock {
     fun mayRead(text: String): Boolean = text.length <= RouterClauses.PASTE_CHARS && !QUOTE_OR_PASTE.containsMatchIn(text) &&
         !EmergencyCall.tellsOfHarm(text) && !UnaskedSecrets.namesOne(text)
 
+    private const val OPENERS = "(?:(?:and|also|so|then|now|ok|okay|hey|hi|please|just|jandal)[ ,]+)*"
+    private const val CLOCK_THING = "(?:alarms?|timers?|reminders?|countdown|wake[- ]up(?: call)?)"
+
+    /** The ways to ask without a command verb at the start: "I need an alarm for 7am", "timer for 10 minutes", "can I get …", "would you mind …". */
+    private val REQUEST_RE = Regex(
+        "^$OPENERS(?:" +
+            "(?:i|we)(?: (?:just|really|also|only))* (?:need|want|could (?:use|do with)) (?:an?|another|one|some|two|three|\\d+|to|you to|$CLOCK_THING)\\b" +
+            "|(?:i|we)(?:['\u2019]d| would)(?: (?:just|really|also))* (?:like|love) (?:an?|another|one|some|two|three|\\d+|to|you to)\\b" +
+            "|(?:can|could|may) (?:i|we) (?:please |just )*(?:get|have|set|make|add|start|put|do)\\b" +
+            "|(?:can|could|will|would) you (?:please |just |also )*(?:get|give|set|make|add|start|put|do|wake|remind|time|create|chuck)\\b" +
+            "|would you mind \\p{L}+ing\\b" +
+            "|(?:get|give|wake|time|remind) (?:me|us)\\b" +
+            "|(?!(?:my|the|this|that|your|his|her|our|their|no|any|mum|dad|i|we|he|she|they|it|you|there)\\b)(?:(?!(?:is|was|are|were|has|have|had|will|did|does|said|says|wants|needs|used|went|got|not|never)\\b)[\\p{L}\\d:.'\u2019-]+ ){0,4}?$CLOCK_THING(?![\\p{L}'\u2019])(?!.*$ALREADY))",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "Alarm for 6am went off", "a timer for 10 minutes is running": words about it. */
+    private const val ALREADY = "(?:\\b(?:is|was|are|were|has|have|had|will|won|went|goes|did|didn|does|doesn|isn|wasn|rang|rings|woke|wakes|never|already|finished|ended|stopped|started|failed|worked|works|sounded|beeped|buzzed|expired)\\b)"
+
+    /** True when [part], which the router reads as an alarm, a timer or a reminder, asks for one. "My alarm for 6am didn't go off" does not. */
+    fun isRequest(part: String): Boolean = part.trim().let { RouterClauses.hasHead(it) || REQUEST_RE.containsMatchIn(it) }
+
+    private val SENTENCE_START = Regex("[?!]\\s+|\\.\\s+(?=\\p{Lu})|(?:[^m]|[^ap.\\s\\d]m)\\.\\s+")
+    private val ASKS_JANDAL = Regex("(?:^|[,;]\\s*|\\b(?:so|and|then|please|jandal|now|also)[ ,]+)(?:(?:can|could|will|would|may) (?:you|i|we))\\b", RegexOption.IGNORE_CASE)
+
+    /** True when [text] has a question that is no polite request: "Is there an alarm for 6am?", "An alarm for 6am?" */
+    fun asksOtherwise(text: String): Boolean = text.indices.filter { text[it] == '?' }.any { end ->
+        val before = text.substring(0, end)
+        !ASKS_JANDAL.containsMatchIn(before.substring(SENTENCE_START.findAll(before).lastOrNull()?.range?.last?.plus(1) ?: 0))
+    }
+
+    private val TOMORROW_WORD = Regex("\\b(?:tomorrow|tomorow|tommorow|tmrw|tomoz)\\b", RegexOption.IGNORE_CASE)
+    private val PAST = Regex("\\b(?:was|were|wasn['\u2019]?t|weren['\u2019]?t|had|since|yesterday|ago|last (?:night|week|weekend|month|year|time|\\p{L}+day))\\b", RegexOption.IGNORE_CASE)
+
+    /** "We booked a table for Saturday" is about a day to come. */
+    private val PAST_VERB = Regex("\\b(?!(?:booked|invited|planned|scheduled|moved|need|tired|excited|supposed|expected)\\b)\\p{L}{2,}ed\\b", RegexOption.IGNORE_CASE)
+
+    /** "I was late on Monday" names a day that is over, so the request does not get it. "It was moved to tomorrow" does not. */
+    fun isOver(statement: String): Boolean = PAST.containsMatchIn(statement) && !TOMORROW_WORD.containsMatchIn(statement)
+
+    /**
+     * True when the older rules ran the request and their day stays: "It's bin day tomorrow. Remind me at 8pm to put the bins out." is for
+     * tonight, and a statement about the past gives no day.
+     */
+    fun keepsOlderDay(statement: String, intent: MatchedIntent, said: RequestedDay, clock: Clock): Boolean {
+        if (isOver(statement) || (PAST_VERB.containsMatchIn(statement) && !TOMORROW_WORD.containsMatchIn(statement))) return true
+        val time = intent.params["time"]?.let(::resolveTime) ?: return false
+        return time.hour >= 12 && said == RequestedDay.One(LocalDateTime.now(clock).toLocalDate().plusDays(1))
+    }
+
     /** True when [part] of [text] is a statement, a greeting or thanks, so that the request beside it stands as it was said. */
     fun isBeside(text: String, part: String, isAfter: Boolean): Boolean {
         if (RememberTurn.isThanks(part) || (part.any(Char::isLetter) && SaveThat.isGreeting(part))) return true
@@ -91,5 +141,15 @@ internal object StatementBesideClock {
     /** "I've got a flight tomorrow so set an alarm for 5am" as its statement and its request, or null. */
     fun inOneSentence(text: String): Pair<String, String>? = REQUEST_IN_SENTENCE.find(text)
         ?.let { text.substring(0, it.range.first).trim() to text.substring(it.range.last + 1).trim() }
-        ?.takeIf { (statement, request) -> RouterClauses.headCount(request) == 1 && RouterClauses.isPlainStatement(statement) }
+        ?.takeIf { (statement, request) -> RouterClauses.headCount(request) == 1 && !ENDS_OPEN.containsMatchIn(statement) && RouterClauses.isPlainStatement(statement) }
+
+    /** "I have work tomorrow don't", "Mum is home and will": the verb that follows is no request. */
+    private val ENDS_OPEN = Regex("\\b(?:not|never|dont|\\p{L}+n['\u2019]t|will|can|must|might|may|shall|to)$|['\u2019]ll$", RegexOption.IGNORE_CASE)
+
+    private val NEGATION_IN_SENTENCE = Regex("(?:,\\s*|\\s+)(?:(?:so|and|but|please)[ ,]+)*(?=(?:don['\u2019]?t|do not|never) )", RegexOption.IGNORE_CASE)
+
+    /** True for "I have work tomorrow so don't set an alarm for 6am". */
+    fun refusesInOneSentence(text: String): Boolean = text.takeIf { it.length <= RouterClauses.PASTE_CHARS }?.let(NEGATION_IN_SENTENCE::find)?.let {
+        RouterClauses.negatedRest(text.substring(it.range.last + 1))?.let(RouterClauses::hasHead) == true && RouterClauses.isPlainStatement(text.substring(0, it.range.first))
+    } == true
 }

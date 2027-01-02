@@ -7394,7 +7394,10 @@ class QuickIntentRouter(
         val tooMany = if (asked.size > RouteResult.Clauses.MAX_CLAUSES) emptyList() else all.drop(RouteResult.Clauses.MAX_CLAUSES)
         val parts = withSwaps(text, each)
         if (parts.size == 1 && AlarmChange.isSwap(parts[0], clock())) return routeSingle(parts[0])
-        if (parts.size <= 1) return dayOfOneSentence(text) ?: routeCommaRequests(text)
+        if (parts.size <= 1) {
+            if (StatementBesideClock.refusesInOneSentence(text)) return RouteResult.FallThrough(input = text, frame = FallThroughFrame.Negation)
+            return dayOfOneSentence(text) ?: routeCommaRequests(text)
+        }
         besideStatement(text, parts)?.let { return it }
         // More than three clauses, or more than three command heads (a bare comma is not a separator, so
         // "turn on the torch, set a timer, stop the music and open the camera" would otherwise lose two commands): the
@@ -7481,6 +7484,10 @@ class QuickIntentRouter(
             val onlyNewTimers = parts.indices.none { intentOf(results[it]) != null && !isNewTimer(parts[it]) }
             return if (onlyNewTimers) null else RouteResult.FallThrough(input = text, frame = FallThroughFrame.UnsafeClauses)
         }
+        // "I have work tomorrow. Don't set an alarm for 6am.": as one request it would set the alarm.
+        if (!commandKept && parts.any { part -> RouterClauses.negatedRest(part)?.let(RouterClauses::hasHead) == true }) {
+            return RouteResult.FallThrough(input = text, frame = FallThroughFrame.Negation)
+        }
         // A clause with no head that falls through is a fragment, a sign-off or a statement ("thanks", "can't sleep"):
         // the whole request routes as one request, as on main.
         if (parts.indices.any { it !in answers && !RouterClauses.hasHead(parts[it]) && results[it] is RouteResult.FallThrough }) return null
@@ -7515,13 +7522,13 @@ class QuickIntentRouter(
      * already and no day is lost.
      */
     private fun besideStatement(text: String, parts: List<String>): RouteResult? {
-        if (!StatementBesideClock.mayRead(text)) return null
+        if (!StatementBesideClock.mayRead(text) || StatementBesideClock.asksOtherwise(text)) return null
         val results = parts.map { if (RouterClauses.hasNegation(it)) return null else routeSingle(it) }
         val requests = parts.indices.filter { intentOf(results[it])?.intentName in StatementBesideClock.INTENTS }
         val others = parts.indices - requests.toSet()
         if (requests.isEmpty() || others.isEmpty() || requests.size > RouteResult.Clauses.MAX_CLAUSES || parts.size > MAX_WITH_STATEMENTS) return null
         // "I had an alarm for 6am" reads as an alarm.
-        if (requests.any { RouterClauses.isStatement(parts[it]) || RouterClauses.headCount(parts[it]) > 1 }) return null
+        if (requests.any { !StatementBesideClock.isRequest(parts[it]) || RouterClauses.isStatement(parts[it]) || RouterClauses.headCount(parts[it]) > 1 }) return null
         if (others.any { at ->
                 // "I need to be up early" has the statement frame.
                 val isUnread = (results[at] as? RouteResult.FallThrough)?.let { (it.frame == null || it.frame == FallThroughFrame.Statement) && it.handOff == null } == true
@@ -7535,13 +7542,14 @@ class QuickIntentRouter(
         // "Set an alarm. I need to be up at 6.": the statement has what the app would ask for.
         val asksForMore = requests.any { (results[it] as? RouteResult.NeedsSlot)?.missingSlot?.name.let { slot -> slot != null && slot != TIME_OF_DAY_SLOT } }
         if (asksForMore && others.any { StatementBesideClock.tellsWhen(parts[it], calendarClock()) }) return toModel
-        val said = StatementBesideClock.dayIn(others.joinToString(". ") { parts[it] }, calendarClock())
+        val beside = others.joinToString(". ") { parts[it] }
+        val said = StatementBesideClock.dayIn(others.map { parts[it] }.filterNot(StatementBesideClock::isOver).joinToString(". "), calendarClock())
         val days = requests.map { StatementBesideClock.dayFor(said, parts[it], intentOf(results[it])!!, calendarClock()) }
         if (others.all { STATEMENT_CLAUSE_RE.containsMatchIn(parts[it]) }) {
             val before = intentOf(routeSingle(text))
             // "Set an alarm for 5am. I've got a flight tomorrow." took its day from the statement already.
             val hasDay = before?.params?.get("day")?.let { resolveCalendarDate(it, calendarClock()) }?.let { said == RequestedDay.One(it) } == true
-            if (before != null && requests.size == 1 && (hasDay || days.single() == StatementBesideClock.Day.FITS)) return null
+            if (before != null && requests.size == 1 && (hasDay || days.single() == StatementBesideClock.Day.FITS || StatementBesideClock.keepsOlderDay(beside, before, said, calendarClock()))) return null
         }
         if (StatementBesideClock.Day.UNCLEAR in days) return toModel
         val clauses = requests.mapIndexed { i, at ->
@@ -7559,7 +7567,9 @@ class QuickIntentRouter(
         val whole = routeSingle(text)
         val intent = intentOf(whole)?.takeIf { it.intentName in StatementBesideClock.INTENTS && "day" !in it.params } ?: return null
         if (intentOf(routeSingle(request))?.intentName != intent.intentName) return null
-        return when (StatementBesideClock.dayFor(StatementBesideClock.dayIn(statement, calendarClock()), request, intent, calendarClock())) {
+        val said = StatementBesideClock.dayIn(statement, calendarClock())
+        if (StatementBesideClock.keepsOlderDay(statement, intent, said, calendarClock())) return null
+        return when (StatementBesideClock.dayFor(said, request, intent, calendarClock())) {
             StatementBesideClock.Day.FITS -> null
             StatementBesideClock.Day.TOMORROW -> forTomorrow(whole)
             StatementBesideClock.Day.UNCLEAR -> RouteResult.FallThrough(input = text)

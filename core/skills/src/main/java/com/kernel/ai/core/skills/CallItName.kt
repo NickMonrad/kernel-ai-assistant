@@ -16,7 +16,7 @@ internal object CallItName {
 
     /** "Call it off", "call it back", "call it a day": no name. */
     private val NO_NAME = Regex(
-        "^(?:off|back|again|later|now|quits|a\\s+(?:day|night)|when|if|in|on|at|for|from|to|and|or|so|because|please|thanks)\\b", RegexOption.IGNORE_CASE,
+        "^(?:off|back|again|later|now|quits|a\\s+(?:day|night)|when|if|in|on|at|for|from|to|after|before|something|whatever|and|or|so|because|please|thanks)\\b", RegexOption.IGNORE_CASE,
     )
 
     /** "Call the alarm company" and "call it support", as speech writes "IT", are calls. */
@@ -62,7 +62,8 @@ internal object CallItName {
         // In a note or a text the words stay as they were said.
         if (intent !in INTENTS || sentences.dropLast(1).any(RouterClauses::hasHead)) return null
         if (it.startsWith("the", ignoreCase = true) && !it.endsWith(intent!!.substringAfter('_'), ignoreCase = true)) return null
-        if (NO_NAME.containsMatchIn(name)) return Reading.NoName
+        // "Name it after Mum" was never a call: the timer is set without a name, as before.
+        if (NO_NAME.containsMatchIn(name)) return Reading.NoName.takeIf { match.groupValues[1].equals("call", ignoreCase = true) }
         val before = text.substring(0, match.range.first)
         val lengthLast = if (intent == "set_timer") NAME_THEN_LENGTH.find(name) else null
         val rest = lengthLast?.let { found -> "${found.groupValues[2]} called ${found.groupValues[1].trim()}${name.substring(found.range.last + 1)}" } ?: "called $name"

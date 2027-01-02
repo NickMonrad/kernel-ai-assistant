@@ -107,6 +107,89 @@ class StatementBesideClockRouterTest {
     )
     fun `what is no plain statement stays as it was`(phrase: String) = clocks.forEach { check(phrase, "refused", it) }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "No school tomorrow. I don't need an alarm for 7am.",
+            "The pasta is done. I don't need a 10 minute timer.",
+            "I have work tomorrow. Do I have an alarm for 6am?",
+            "I have work tomorrow. Is there an alarm for 6am?",
+            "I have work tomorrow. Did you set an alarm for 6am?",
+            "I have work tomorrow. An alarm for 6am?",
+            "I was late yesterday. My alarm for 6am didn't go off.",
+            "I was late yesterday. An alarm for 6am went off.",
+            "I have work tomorrow. Mum will wake me up at 6am.",
+            "I have work tomorrow. Mum said to set an alarm for 6am.",
+            "I have work tomorrow. There's an alarm for 6am.",
+            "I have work tomorrow. I already have an alarm for 6am.",
+            "I have work tomorrow. Aroha needs an alarm for 6am.",
+            "I have work tomorrow. I want Mum to wake me up at 6am.",
+            "The pasta is done. A 10 minute timer is running.",
+            "My alarm for 6am didn't go off. We were late.",
+            "The house smells of gas. Set a timer for 10 minutes.",
+            "There's someone in the house. Set an alarm for 6am.",
+            "We had an accident. Set an alarm for 6am.",
+            "The water is rising. Set an alarm for 6am.",
+        ],
+    )
+    fun `words about an alarm or a timer set nothing`(phrase: String) = clocks.forEach { check(phrase, "refused", it) }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "We're having pasta. Timer for 10 minutes.|set_timer 600",
+            "We're having pasta. 10 minute timer please.|set_timer 600",
+            "We're having pasta. Can I get a timer for 10 minutes?|set_timer 600",
+            "We're having pasta. Would you mind setting a timer for 10 minutes?|set_timer 600",
+            "We're having pasta. Time me for 10 minutes.|set_timer 600",
+            "We're having pasta. Give me a 10 minute timer.|set_timer 600",
+            "I need to be up early. Get me up at 6am.|set_alarm 6:00",
+            "I need to be up early. 6am alarm please.|set_alarm 6:00",
+            "I need to be up early. I just need an alarm for 6am.|set_alarm 6:00",
+            "I need to be up early. I'd like an alarm for 6am.|set_alarm 6:00",
+            "i need to be up early. can you set an alarm for 6 a.m.?|set_alarm 6:00",
+        ],
+    )
+    fun `every way to ask works beside a statement`(phrase: String, expected: String) = clocks.forEach { check(phrase, expected, it) }
+
+    /** The evening before, and a day that is over. */
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "It's bin day tomorrow. Remind me at 8pm to put the bins out.|add_reminder 20:00 put the bins out",
+            "I've got a big day tomorrow. Set an alarm for 10pm to go to bed.|set_alarm 22:00",
+            "I've got a big day tomorrow so set an alarm for 10pm|set_alarm 22:00",
+            "I've got a date tomorrow night. Set an alarm for 6pm.|set_alarm 18:00",
+            "I was late on Monday so set an alarm for 6am|set_alarm 6:00",
+            "I was late on Monday. Set an alarm for 6am.|set_alarm 6:00",
+            "I've been up since Tuesday. Set an alarm for 6am.|set_alarm 6:00",
+        ],
+    )
+    fun `the next such time stays`(phrase: String, expected: String) = clocks.forEach { check(phrase, expected, it) }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "I have work tomorrow. Don't set an alarm for 6am.",
+            "I have work tomorrow. Please don't set an alarm for 6am.",
+            "I have work tomorrow. Do not set an alarm for 6am.",
+            "I have work tomorrow. Never set an alarm for 6am.",
+            "I have work tomorrow. Don't wake me at 6.",
+            "I have work tomorrow. Don't set a timer for 10 minutes.",
+            "The baby is asleep. Don't turn on the lights.",
+            "The baby is asleep. Don't play music.",
+            "I have work tomorrow don't set an alarm for 6am",
+            "I have work tomorrow, don't set an alarm for 6am",
+            "i'm off tomorrow so please don't set an alarm for 6am",
+            "the baby is asleep don't turn on the lights",
+        ],
+    )
+    fun `a command that is refused beside a statement does not run`(phrase: String) = clocks.forEach {
+        assertEquals(QuickIntentRouter.FallThroughFrame.Negation, (route(phrase, it) as? RouteResult.FallThrough)?.frame, "$phrase at $it")
+    }
+
     @Test
     fun `words of harm and ordinary words`() {
         for (text in listOf("My chest hurts", "he hit me", "Grandad collapsed", "I feel dizzy", "someone's in my house", "the police are here")) assertEquals(true, EmergencyCall.tellsOfHarm(text), text)
