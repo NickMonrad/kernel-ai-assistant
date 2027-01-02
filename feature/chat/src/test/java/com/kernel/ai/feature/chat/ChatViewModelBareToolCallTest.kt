@@ -137,6 +137,22 @@ class ChatViewModelBareToolCallTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `a weather call written as text does not run for a remark about the weather`() = runTest(dispatcher) {
+        results["get_weather"] = SkillResult.DirectReply("Rain in Nelson.")
+        val calls = listOf("get_weather{location:${q}Nelson$q}", "{\"name\":\"get_weather\",\"arguments\":{\"location\":\"Nelson\"}}")
+        for (call in calls) {
+            writes += listOf(call, "That sounds lovely.")
+            chat("The hills were green after the rain")
+            assertEquals(emptyList<SkillCall>(), ran, call)
+            assertEquals("That sounds lovely.", shown.last(), call)
+            writes.clear()
+        }
+        writes += calls.last()
+        chat("do I need a coat in Nelson")
+        assertEquals(listOf("get_weather"), ran.map { it.skillName })
+    }
+
+    @Test
     fun `an action, a save or a memory search written as text never runs`() = runTest(dispatcher) {
         for (call in listOf(
             "run_intent{intent_name:${q}toggle_flashlight_on$q}",

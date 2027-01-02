@@ -124,6 +124,8 @@ the pass rate per pattern, split tuned vs hold-out. The full catalogue and expec
 | `pattern:closing_punctuation` | a short request ("Set an alarm.", "Can you make a list?") routes the same with and without its full stop or question mark; a real question about it does not run (#3295) |
 | `pattern:timer_length` | a timer's length as people say it or as it is heard ("17 mine timer", "an hour thirty") is used; an unclear one is asked (#3347, #3368) |
 | `pattern:split_meridiem` | a clock that is written in pieces ("9 p m", "7 30" in an event) is one clock (#3369) |
+| `pattern:play_as_chat` | a sentence that says what a person plays ("I play netball on Tuesdays") plays nothing; a request with an instrument or a person in it still plays (#2938) |
+| `pattern:weather_remark` | a remark about the weather ("we had great weather in Nelson") shows no weather; a question or request beside it does (#2938) |
 
 A slang variant of a phrase is tagged `slang` plus `region:nz` or `region:au` (the region the slang term belongs
 to). It is a hold-out row like its parent.

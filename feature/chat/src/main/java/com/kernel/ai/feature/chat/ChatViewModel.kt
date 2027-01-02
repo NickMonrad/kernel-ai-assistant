@@ -8291,6 +8291,7 @@ class ChatViewModel @Inject constructor(
         // {"name": ..., "arguments": ...} block from anywhere in the response.
         val original = ToolCallExtractor.extractNativeToolCall(raw)
             ?: ToolCallExtractor.extractToolCallJson(raw) ?: return null
+        if (kernelAIToolSet.isTextCallNotAskedFor(original)) return null
         // #3347: the same timer check as the tool call, before the clock gate, so the gate and the skill see the message's length.
         val extracted = textCallMovingAlarm(textCallWithTimerLength(original))
         // #3053: the text tool call goes through the same calendar gate as the tool call. A refusal never reaches the skill.

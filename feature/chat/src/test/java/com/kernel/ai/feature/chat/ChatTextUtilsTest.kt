@@ -847,6 +847,17 @@ class ChatTextUtilsTest {
     @DisplayName("looksLikeToolQuery")
     inner class ToolQueryTests {
 
+        @Test
+        fun `what somebody plays and a remark about the weather are no tool turn`() {
+            for (chat in listOf("I play netball on Tuesdays", "my kids play the drums", "It was windy at the beach yesterday", "it's so windy today", "the weather was awful on our holiday")) {
+                assertFalse(looksLikeToolQuery(chat), chat)
+            }
+            for (request in listOf(
+                "play some jazz", "dinner's ready play something chill", "I play the guitar, play some Hendrix", "I play golf tomorrow, remind me to pack",
+                "I play netball in Nelson what's the weather there tomorrow", "it was windy yesterday, is it windy today", "what was the weather like yesterday",
+            )) assertTrue(looksLikeToolQuery(request), request)
+        }
+
         @ParameterizedTest(name = "Tool query: \"{0}\"")
         @ValueSource(
             strings = [
