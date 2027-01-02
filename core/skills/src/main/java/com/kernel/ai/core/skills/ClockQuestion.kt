@@ -26,6 +26,12 @@ internal object ClockQuestion {
     /** "Is my timer done?": a yes would be a no to "is my timer running?". */
     const val IS_DONE = "done"
 
+    /** With a part of the day and no day: the next one. "Do I have an alarm in the morning" on Friday evening is about Saturday. */
+    const val NEXT_PART = "next_part"
+
+    /** The value of the day for "this weekend". */
+    const val WEEKEND = "weekend"
+
     /** The timer that is meant, by its name or its length. */
     const val TIMER_NAME = "name"
     const val TIMER_SECONDS = "duration_seconds"
@@ -48,7 +54,7 @@ internal object ClockQuestion {
     private const val CHECK = "(?:tell me|let me know|do you know|i want to know|double check|check|see|find out|can i check)"
     private val OPENER = regex("^(?:(?:and|but|also|wait|sorry|hmm|hang on|actually|quickly|just|please)[, ]+)+")
     private val CHECK_WHAT = regex("^$CHECK (?=what|which|how (?:many|long|much)|when)")
-    private val CHECK_IF = regex("^$CHECK (?:if|whether) ")
+    private val CHECK_IF = regex("^(?:$CHECK (?:if|whether) |(?:double )?check (?:that )?(?=(?:i|we|there)\\b|(?:my|the) .*(?:alarm|timer)s? (?:is|are)\\b))")
 
     /** "I have an alarm for 6am" after "check if", as the question that it is. */
     private val STATED = listOf(
@@ -133,7 +139,7 @@ internal object ClockQuestion {
             name != null -> alarmOf(name, now)?.takeIf { it.keys == setOf(AlarmChange.LABEL) }
             else -> WHEN.find(rest)?.destructured?.let { (preposition, time) ->
                 // "For work" is what it is for. "In the building", "on the car" and "that repeats" are another question.
-                alarmOf(time, now)?.takeIf { AlarmChange.LABEL !in it || (preposition.equals("for", ignoreCase = true) && it.size == 1) }
+                placed(time, now)?.takeIf { AlarmChange.LABEL !in it || (preposition.equals("for", ignoreCase = true) && AlarmChange.OLD_TIME !in it) }
             }
         }
         return said?.takeIf { it.isNotEmpty() && AlarmChange.NEXT !in it && it.keys.none(about::containsKey) }?.let { about + it }
@@ -145,6 +151,25 @@ internal object ClockQuestion {
     private fun alarmOf(words: String, now: LocalDateTime): Map<String, String>? =
         AlarmChange.alarmOf("", words.replace(ARVO, "afternoon").replace(THIS_PART, "today $1"), now)
             ?.takeIf { it[AlarmChange.LABEL]?.let(NO_NAME::containsMatchIn) != true }
+
+    /** "6am tomorrow", "the morning", "the weekend", "my flight on Saturday": a time, a day or what it is for, and a day behind that. */
+    private fun placed(words: String, now: LocalDateTime): Map<String, String>? {
+        val said = words.replace(ARVO, "afternoon")
+        if (THE_WEEKEND.matches(said)) return mapOf(AlarmChange.OLD_DAY to WEEKEND)
+        if (ONLY_PART.matches(said)) return alarmOf(said, now)?.plus(NEXT_PART to "true")
+        val whole = alarmOf(said, now)
+        if (whole != null && AlarmChange.LABEL !in whole) return whole
+        val (what, day) = NAME_THEN_DAY.find(said)?.destructured ?: return whole
+        val name = alarmOf(what, now)?.takeIf { it.keys == setOf(AlarmChange.LABEL) } ?: return whole
+        return placed(day, now)?.takeIf { AlarmChange.LABEL !in it }?.plus(name) ?: whole
+    }
+
+    private val THE_WEEKEND = regex("^(?:this )?weekend$")
+    private val ONLY_PART = regex("^(?:morning|afternoon|evening|night)$")
+    private val NAME_THEN_DAY = regex(
+        "^(.+?) (?:(?:on|for|in|at) )?(?:the )?((?:today|tonight|tomorrow|(?:this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day)(?: (?:morning|afternoon|evening|night))?" +
+            "|this (?:morning|afternoon|evening)|(?:this )?weekend|morning|afternoon|evening|night)$",
+    )
 
     private val ANY_ALARM = regex("^(?:(?:other|more|active|current|upcoming|app)(?: |$))+")
     private val NO_MORE = regex("^(?:for|at|at all|at the moment|right now) $")

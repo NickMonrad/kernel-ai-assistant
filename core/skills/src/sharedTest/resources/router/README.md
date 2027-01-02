@@ -119,7 +119,7 @@ the pass rate per pattern, split tuned vs hold-out. The full catalogue and expec
 | `pattern:later` | a command with a condition that is not here yet ("after lunch", "before bed"): it is asked about, not run (#2703) |
 | `pattern:list_alarms` | the user asks which alarms are set, or whether one is, and they are read back (#2658); older rows are `decision` rows |
 | `pattern:clock_question` | a question about a running timer is answered from the timers (#3195) |
-| `pattern:about_clock` | words about an alarm or a timer that do not ask for one ("I don't need an alarm for 6am") set nothing (#3416) |
+| `pattern:about_clock` | a question, a refusal or a report about an alarm or a timer ("I don't need an alarm for 6am") sets nothing, and a loose request still sets one (#3416) |
 | `pattern:days_ahead` | a day counted from today ("the day after tomorrow", "in two days") |
 | `pattern:calendar_day` | a calendar question about a named day ("on Wednesday", "for the 3rd") |
 | `pattern:lead_in` | the command's own words ("me", "back", "at 6", "right now", "up") stay out of its value, and an ordinary sentence that opens with them runs nothing (#3024) |

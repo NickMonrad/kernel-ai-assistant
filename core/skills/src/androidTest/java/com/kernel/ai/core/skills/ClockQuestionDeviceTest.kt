@@ -38,6 +38,15 @@ class ClockQuestionDeviceTest {
             "how do I set an alarm for 6am" to null,
             "do I have a smoke alarm" to null,
             "do I have an alarm for the 15th" to null,
+            "nah don\u2019t need an alarm for 6am" to null,
+            "how come my alarm for 6am didn\u2019t go off" to null,
+            "I wonder if I set an alarm for 6am" to null,
+            "check I have an alarm for 6am" to "list_alarms yes_no 6:00",
+            "do I have an alarm for my flight tomorrow" to "list_alarms yes_no tomorrow flight",
+            "do I have an alarm for the weekend" to "list_alarms yes_no weekend",
+            "shall I set an alarm for 6am" to "set_alarm 6:00",
+            "my last alarm didn\u2019t go off set an alarm for 6am" to "set_alarm 6:00",
+            "no gym tomorrow alarm for 6am" to "set_alarm 6:00",
             "alarm for 6am" to "set_alarm 6:00",
             "let\u2019s set an alarm for 6am" to "set_alarm 6:00",
             "I have work tomorrow I need an alarm for 6am" to "set_alarm 6:00",
@@ -52,7 +61,7 @@ class ClockQuestionDeviceTest {
     fun longMessage() {
         val long = "I have work, " + "the cat and the dog ".repeat(90) + "alarm for 6am"
         val start = System.nanoTime()
-        AskedForClock.asksFor(long)
+        AskedForClock.wantsNone(long)
         ClockQuestion.read(long, LocalDateTime.of(2027, 1, 7, 9, 0))
         assertTrue(System.nanoTime() - start < 2_000_000_000)
     }

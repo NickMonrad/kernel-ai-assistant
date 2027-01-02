@@ -48,11 +48,19 @@ class ClockQuestionRouterTest {
             "do I have an alarm for 6|list_alarms ask=yes_no old_time=06:00 old_time_ambiguous=true",
             "did I set an alarm for tomorrow|list_alarms ask=yes_no old_day=tomorrow",
             "have I got a 6am alarm tomorrow|list_alarms ask=yes_no old_day=tomorrow old_time=6:00",
-            "do I have any alarms in the morning|list_alarms ask=yes_no old_day_part=morning",
+            "do I have any alarms in the morning|list_alarms ask=yes_no next_part=true old_day_part=morning",
             "is there an alarm set|list_alarms ask=yes_no",
             "is my alarm for 6am on|list_alarms ask=yes_no old_time=6:00",
             "is my gym alarm set|list_alarms ask=yes_no label=gym",
             "did you set that alarm|list_alarms ask=yes_no last=true",
+            "check I have an alarm for 6am|list_alarms ask=yes_no old_time=6:00",
+            "can you check my alarm is set for 6am|list_alarms ask=yes_no old_time=6:00",
+            "do I have an alarm for my flight tomorrow|list_alarms ask=yes_no label=flight old_day=tomorrow",
+            "do I have an alarm for work on Saturday morning|list_alarms ask=yes_no label=work old_day=saturday old_day_part=morning",
+            "do I have an alarm for the gym in the morning|list_alarms ask=yes_no label=gym next_part=true old_day_part=morning",
+            "do I have an alarm for the weekend|list_alarms ask=yes_no old_day=weekend",
+            "do I have any alarms this weekend|list_alarms ask=yes_no old_day=weekend",
+            "is my morning alarm on|list_alarms ask=yes_no old_day_part=morning",
             "check if I have an alarm for 6am|list_alarms ask=yes_no old_time=6:00",
             "Is my timer still running?|get_timer_remaining ask=yes_no",
             "is the egg timer still going|get_timer_remaining ask=yes_no name=egg",
@@ -91,10 +99,16 @@ class ClockQuestionRouterTest {
             "alarm for 6am went off|model Statement",
             "Mum has an alarm for 6am|model Statement",
             "you set an alarm for 6am|model Statement",
-            "thanks for setting an alarm for 6am|model",
+            "thanks for setting an alarm for 6am|model Statement",
             "I forgot to set an alarm for 6am|model",
             "my 10 minute timer went off|model Statement",
             "I have a 10 minute timer on|model Statement",
+            "nah don't need an alarm for 6am|model Negation",
+            "don't need an alarm for 6am|model Negation",
+            "don't want a 10 minute timer|model Negation",
+            "won't need an alarm for 6am|model Negation",
+            "I don't have an alarm for 6am|model",
+            "I have an alarm for 6am can you set one for 7am|model",
             // More is asked than the answer or the refusal, so the model may act.
             "do I have an alarm for 6am if not set one|model",
             "I don't need an alarm for 6am, set one for 7am|model",
@@ -126,10 +140,24 @@ class ClockQuestionRouterTest {
         assertEquals("set_alarm 6:00", (result as? RouteResult.RegexMatch)?.intent?.let { "${it.intentName} ${it.params["time"]}" }, "$phrase at $now")
     }
 
+    /** #3418, first review: no list holds all the ways to ask, so only what is plainly no request is held back. */
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "10 minute timer", "timer for 10 minutes please", "I need the timer for 10 minutes", "how about a 10 minute timer", "the pasta needs a 10 minute timer",
+            "can you quickly set an alarm for 6am", "can ya set an alarm for 6am", "can you help me set an alarm for 6am", "do you think you could set an alarm for 6am?",
+            "do you reckon you could set an alarm for 6am?", "how about we set an alarm for 6am", "shall I set an alarm for 6am", "good night set an alarm for 6am",
+            "excuse me set an alarm for 6am", "going to bed set an alarm for 6am", "I should probably set an alarm for 6am", "I think I'll need an alarm for 6am",
+            "I'd probably better set an alarm for 6am", "it'd be good to have an alarm for 6am", "all I need is an alarm for 6am", "I need um an alarm for 6am",
+            "my husband wants an alarm for 6am", "yeah alarm for 6am is fine", "never mind set an alarm for 6am", "I don't need a timer I need an alarm for 6am",
+            "my last alarm didn't go off set an alarm for 6am", "what time is it set an alarm for 6am", "no gym tomorrow alarm for 6am", "I've got a flight alarm for 6am",
+        ],
+    )
+    fun `a loose request still sets an alarm`(phrase: String) = `a request still sets an alarm`(phrase)
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "10 minute timer", "a 10 minute timer is fine", "timer for 10 minutes please", "I need the timer for 10 minutes", "how about a 10 minute timer", "the pasta needs a 10 minute timer",
             "I've put the rice on, 10 minute timer please", "chicken's in the oven, 10 minute timer", "I'd love a 10 minute timer", "just 10 minutes on the timer",
             "could do with a 10 minute timer",
         ],
@@ -190,7 +218,7 @@ class ClockQuestionRouterTest {
         val long = "do I have an alarm " + "for the gym and ".repeat(400)
         assertEquals(null, ClockQuestion.read(long, clocks.first()))
         val start = System.nanoTime()
-        AskedForClock.asksFor("I have work, " + "a b c ".repeat(300) + "alarm for 6am")
+        AskedForClock.wantsNone("I have work, " + "a b c ".repeat(300) + "alarm for 6am")
         assert(System.nanoTime() - start < 2_000_000_000)
     }
 

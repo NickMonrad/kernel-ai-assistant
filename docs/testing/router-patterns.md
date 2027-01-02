@@ -320,9 +320,11 @@ alarms*, *what's set*.
 ### Expected router behaviour
 
 `list_alarms` (#2658), read by `ClockQuestion` when the question is the whole clause. Its slots say which alarm is meant:
-`old_time`, `old_day`, `old_day_part`, `label`, `next`. `ask: yes_no` makes the answer open with a yes or a no. Words
-about an alarm that are no such question and do not ask for one ("I don't need an alarm for 6am", "my alarm for 6am
-didn't go off") set nothing: they go to the model (`AskedForClock`, #3416). Older rows with this tag are `decision`
+`old_time`, `old_day` (also `weekend`), `old_day_part`, `next_part` (the next morning), `label`, `next`. `ask: yes_no`
+makes the answer open with a yes or a no. Any other sentence that is plainly a question, a refusal or a report about an
+alarm ("I don't need an alarm for 6am", "my alarm for 6am didn't go off") sets nothing: it goes to the model
+(`AskedForClock`, #3416). A sentence that is none of these keeps what the patterns give it, so a loose request ("shall I
+set an alarm for 6am") still sets one. Older rows with this tag are `decision`
 rows from before the intent existed: reported, not scored.
 
 ### Owner rulings

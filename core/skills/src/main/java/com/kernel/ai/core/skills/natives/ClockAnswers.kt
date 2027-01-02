@@ -12,12 +12,14 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.intent.LockedActionGate
 import kotlinx.coroutines.flow.first
 import java.time.Clock
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 
 /**
  * #2658, #3195: the answers to [ClockQuestion], from Jandal's own alarms and timers. They only read. An alarm in the phone's Clock app is not
@@ -38,41 +40,81 @@ internal class ClockAnswers(
     private fun none(params: Map<String, String>): String =
         (if (params[ClockQuestion.ASK] == ClockQuestion.YES_NO) "No, you" else "You") + " have no alarms on in Jandal."
 
-    private fun answer(all: List<ClockAlarm>, params: Map<String, String>): String {
+    private fun answer(all: List<ClockAlarm>, said: Map<String, String>): String {
+        // On a locked phone a yes or a no to a name would give the name away, so only the times are said (#2673).
+        val isHidden = AlarmChange.LABEL in said && !LockedActionGate.personalReadsAllowed()
+        val params = if (isHidden) said - AlarmChange.LABEL - ClockQuestion.ASK else said
         val isYesNo = params[ClockQuestion.ASK] == ClockQuestion.YES_NO
-        val day = params[AlarmChange.OLD_DAY]
-        val date = day?.let { resolveCalendarDate(if (it == "tonight") "today" else it, clock) }
-        if (params[AlarmChange.NEXT] == "true" && (date == null || ring(all.first()).toLocalDate() == date)) return "Your next alarm is at ${describe(all.first(), isNext = true)}."
-        val fitting = mover.fitting(all, params).filter { alarm -> date == null || (ringsOn(alarm, date) && (day != "tonight" || alarm.hour >= AlarmMover.EVENING)) }
-        val isAny = params.keys.none { it in WHICH }
-        // The day is said once: "You have 2 alarms tomorrow: 6:00 am and 7:00 am."
-        val items = fitting.map { describe(it, on = date) }
-        val onDay = date?.let { " " + (if (day == "tonight") "tonight" else dayName(it, now())) }.orEmpty()
+        val days = daysOf(params)
+        if (params[AlarmChange.NEXT] == "true" && (days == null || ring(all.first()).toLocalDate() in days)) return "Your next alarm is at ${describe(all.first(), isNext = true)}."
+        val fitting = fitting(all, params, days)
+        // A day is said once: "You have 2 alarms tomorrow: 6:00 am and 7:00 am."
+        val day = days?.singleOrNull()
+        val items = fitting.map { alarm ->
+            if (day == null && days != null && params[AlarmChange.OLD_DAY] != ClockQuestion.WEEKEND) describe(alarm, on = days.first { ringsOn(alarm, it) }, saysDay = true) else describe(alarm, on = day)
+        }
+        val onDay = day?.let { " " + if (params[AlarmChange.OLD_DAY] == "tonight") "tonight" else dayName(it, now()) }.orEmpty()
         val yes = if (isYesNo) "Yes, you" else "You"
-        return when {
-            fitting.size == 1 && !isAny -> "$yes have one for ${items.single()}$onDay."
-            fitting.isNotEmpty() -> "$yes have ${count(fitting.size)}${onDay.ifEmpty { " on" }}: ${list(items)}."
-            else -> "${if (isYesNo) "No, there's" else "There's"} no alarm${asked(params)}$onDay. " +
-                if (all.size == 1) "You have one for ${describe(all.single())}." else "You have ${count(all.size)} on: ${list(all.map { describe(it) })}."
+        if (fitting.size == 1 && params.keys.any { it in WHICH }) return "$yes have one for ${items.single()}$onDay."
+        if (fitting.isNotEmpty()) return "$yes have ${count(fitting.size)}${onDay.ifEmpty { " on" }}: ${list(items)}."
+        // An alarm without a name can be the one for the flight, so that is no plain "no".
+        val mayBeIt = AlarmChange.LABEL in params && fitting(all, params - AlarmChange.LABEL, days).any { it.label.isNullOrBlank() }
+        return "${if (isYesNo && !mayBeIt) "No, there's" else "There's"} no alarm${asked(params, day)} in Jandal. " +
+            if (all.size == 1) "You have one for ${describe(all.single())}." else "You have ${count(all.size)} on: ${list(all.map { describe(it) })}."
+    }
+
+    private fun fitting(all: List<ClockAlarm>, params: Map<String, String>, days: List<LocalDate>?): List<ClockAlarm> {
+        // A snoozed alarm is found by the time it was set for and by the time it rings now.
+        val asItRings = all.map { alarm -> ring(alarm).let { alarm.copy(hour = it.hour, minute = it.minute) } }
+        val ids = (mover.fitting(all, params) + mover.fitting(asItRings, params)).map { it.id }.toSet()
+        return all.filter { alarm ->
+            alarm.id in ids && (days == null || days.any { ringsOn(alarm, it) }) && (params[AlarmChange.OLD_DAY] != "tonight" || ring(alarm).hour >= AlarmMover.EVENING)
         }
     }
 
-    /** What was asked for, without its day: " called gym for 6:00 am". */
-    private fun asked(params: Map<String, String>): String {
+    /** The days that are meant, or null when none is said. */
+    private fun daysOf(params: Map<String, String>): List<LocalDate>? {
+        val now = now()
+        val today = now.toLocalDate()
+        val said = params[AlarmChange.OLD_DAY]
+        return when {
+            said == null && params[ClockQuestion.NEXT_PART] == "true" -> {
+                // At 9 pm "in the morning" is tomorrow. At 9 am it can be later this morning too.
+                val start = PART_STARTS[params[AlarmChange.OLD_DAY_PART]] ?: AlarmMover.EVENING
+                if (now.hour < start) listOf(today) else listOf(today, today.plusDays(1))
+            }
+            said == null -> null
+            said == ClockQuestion.WEEKEND -> if (today.dayOfWeek == DayOfWeek.SUNDAY) listOf(today) else today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY)).let { listOf(it, it.plusDays(1)) }
+            // Before 3 am it can be the day that has just begun, as for a request (#3394).
+            said == "tomorrow" && now.hour < DAY_BEGINS -> listOf(today, today.plusDays(1))
+            else -> resolveCalendarDate(if (said == "tonight") "today" else said, clock)?.let(::listOf)
+        }
+    }
+
+    /** What was asked for: " called gym for tomorrow morning", " for 6:00 am on Monday". */
+    private fun asked(params: Map<String, String>, date: LocalDate?): String {
         val name = params[AlarmChange.LABEL]?.let { " called $it" }.orEmpty()
         val time = mover.oldHours(params)?.let { (hours, minute) -> " for " + hours.sorted().joinToString(" or ") { time(LocalTime.of(it, minute)) } }.orEmpty()
-        val part = params[AlarmChange.OLD_DAY_PART]?.let { if (AlarmChange.OLD_DAY in params) "" else " in the $it" }.orEmpty()
-        return name + time + part
+        val part = params[AlarmChange.OLD_DAY_PART]
+        val said = params[AlarmChange.OLD_DAY]
+        val day = when {
+            said == null -> part?.let { if (params[ClockQuestion.NEXT_PART] == "true") "the $it" else return "$name$time in the $it" }
+            said == "tonight" || said == "tomorrow" -> said
+            said == ClockQuestion.WEEKEND -> "the weekend"
+            else -> date?.let { dayName(it, now()) }
+        } ?: return name + time
+        val whole = if (said == null || part == null) day else if (day == "today") "this $part" else "$day $part"
+        return name + time + if (time.isEmpty() || whole.startsWith("the ")) " for ${whole.removePrefix("on ")}" else " $whole"
     }
 
     private fun count(alarms: Int): String = if (alarms == 1) "one alarm" else "$alarms alarms"
 
-    /** "7:00 am tomorrow (Gym)", "7:00 am every weekday". With [on], a day that is said already, only the time. [isNext]: the day it rings next. */
-    private fun describe(alarm: ClockAlarm, on: LocalDate? = null, isNext: Boolean = false): String {
+    /** "7:00 am tomorrow (Gym)", "7:00 am every weekday". With [on], a day that is said already, only the time. [saysDay] adds it. [isNext]: the day it rings next. */
+    private fun describe(alarm: ClockAlarm, on: LocalDate? = null, isNext: Boolean = false, saysDay: Boolean = false): String {
         val at = ring(alarm)
         val isSnoozed = at.hour != alarm.hour || at.minute != alarm.minute
         val day = when {
-            on != null -> ""
+            on != null -> if (saysDay) " " + dayName(on, now(at.zone)) else ""
             isNext || isSnoozed || alarm.repeatRule is AlarmRepeatRule.OneOff -> " " + dayName(at.toLocalDate(), now(at.zone))
             else -> " " + mover.repeats(alarm.repeatRule)
         }
@@ -132,7 +174,7 @@ internal class ClockAnswers(
         if (ask == null && fitting.size == 1 && running.size == 1) return null
         val left = fitting.map { "your ${kind(it, running)} has ${left(it, now)} left" }
         val reply = when {
-            fitting.isEmpty() -> (if (ask == ClockQuestion.YES_NO) "No, there's" else "There's") +
+            fitting.isEmpty() -> (if (ask == ClockQuestion.YES_NO && (length != null || running.none { it.label.isNullOrBlank() })) "No, there's" else "There's") +
                 " no ${length?.let { lengthName(it) } ?: name} timer running. " + sentence(running.map { "your ${kind(it, running)} has ${left(it, now)} left" })
             ask == ClockQuestion.YES_NO -> "Yes, " + list(left) + "."
             ask == ClockQuestion.IS_DONE -> "Not yet, " + list(left) + "."
@@ -159,6 +201,8 @@ internal class ClockAnswers(
 
     private companion object {
         const val MAX_SAID = 5
+        const val DAY_BEGINS = 3
+        val PART_STARTS = mapOf("morning" to DAY_BEGINS, "afternoon" to 12)
         val WHICH = setOf(AlarmChange.OLD_TIME, AlarmChange.LABEL, AlarmChange.LAST)
     }
 }

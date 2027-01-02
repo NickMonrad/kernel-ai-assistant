@@ -793,7 +793,7 @@ For each skill, these are phrases a real person would plausibly say to a voice/c
 ### 1.49a list_alarms
 
 > **Feature:** #2658
-> **Rationale:** Reads back the alarms that are on in Jandal's own table. It changes nothing. Alarms in the phone's Clock app are not known, so the reply without any says "in Jandal". On a locked phone it answers without the names.
+> **Rationale:** Reads back the alarms that are on in Jandal's own table. It changes nothing. Alarms in the phone's Clock app are not known, so a reply that finds none says "in Jandal". On a locked phone it answers without the names.
 
 | # | Phrase | Style |
 |---|--------|-------|
@@ -803,8 +803,11 @@ For each skill, these are phrases a real person would plausibly say to a voice/c
 | 4 | "did I set an alarm for tomorrow" | yes/no question, by day |
 | 5 | "is my gym alarm on" | yes/no question, by name |
 | 6 | "list my alarms" | imperative |
+| 7 | "do I have an alarm for my flight tomorrow" | yes/no question, by name and day |
+| 8 | "do I have an alarm for the weekend" | yes/no question, Saturday and Sunday |
+| 9 | "check I have an alarm for 6am" | imperative, answered as a yes/no question |
 
-**Boundary:** "alarm for 6am" and "can I get an alarm for 6am" → `set_alarm`. "I don't need an alarm for 6am" and "my alarm for 6am didn't go off" → the model, and no alarm is set (#3416). "Do I have a smoke alarm" → the model.
+**Boundary:** "alarm for 6am", "can I get an alarm for 6am" and "shall I set an alarm for 6am" → `set_alarm`. "I don't need an alarm for 6am" and "my alarm for 6am didn't go off" → the model, and no alarm is set (#3416). "Do I have a smoke alarm" → the model.
 
 ---
 

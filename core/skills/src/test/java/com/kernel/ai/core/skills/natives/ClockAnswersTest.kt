@@ -94,9 +94,10 @@ class ClockAnswersTest {
     @Test
     fun `a yes or no comes first`() {
         have(alarm(7))
-        assertEquals("No, there's no alarm for ${at(6)}. You have one for ${at(7)} tomorrow.", alarms(yesNo, six))
-        assertEquals("No, there's no alarm called gym. You have one for ${at(7)} tomorrow.", alarms(yesNo, "label" to "gym"))
-        assertEquals("No, there's no alarm on Monday. You have one for ${at(7)} tomorrow.", alarms(yesNo, "old_day" to "monday"))
+        assertEquals("No, there's no alarm for ${at(6)} in Jandal. You have one for ${at(7)} tomorrow.", alarms(yesNo, six))
+        // It has no name, so it can be the one for the gym.
+        assertEquals("There's no alarm called gym in Jandal. You have one for ${at(7)} tomorrow.", alarms(yesNo, "label" to "gym"))
+        assertEquals("No, there's no alarm for Monday in Jandal. You have one for ${at(7)} tomorrow.", alarms(yesNo, "old_day" to "monday"))
         have(alarm(6, label = "Gym"), alarm(7))
         assertEquals("Yes, you have one for ${at(6)} tomorrow (Gym).", alarms(yesNo, six))
         assertEquals("You have one for ${at(6)} tomorrow (Gym).", alarms("label" to "gym"))
@@ -107,7 +108,7 @@ class ClockAnswersTest {
     fun `a bare hour is either half of the day`() {
         have(alarm(18, day = today))
         assertEquals("Yes, you have one for ${at(18)} today.", alarms(yesNo, "old_time" to "06:00", "old_time_ambiguous" to "true"))
-        assertEquals("No, there's no alarm for ${at(7)} or ${at(19)}. You have one for ${at(18)} today.", alarms(yesNo, "old_time" to "07:00", "old_time_ambiguous" to "true"))
+        assertEquals("No, there's no alarm for ${at(7)} or ${at(19)} in Jandal. You have one for ${at(18)} today.", alarms(yesNo, "old_time" to "07:00", "old_time_ambiguous" to "true"))
     }
 
     @Test
@@ -119,7 +120,7 @@ class ClockAnswersTest {
         assertEquals("You have 2 alarms on: ${at(6)} every weekday and ${at(8)} tomorrow (Gym).", alarms())
         assertEquals("Your next alarm is at ${at(6)} tomorrow.", alarms("next" to "true"))
         // Today's ring is over at 9.
-        assertEquals("No, there's no alarm today. You have 2 alarms on: ${at(6)} every weekday and ${at(8)} tomorrow (Gym).", alarms(yesNo, "old_day" to "today"))
+        assertEquals("No, there's no alarm for today in Jandal. You have 2 alarms on: ${at(6)} every weekday and ${at(8)} tomorrow (Gym).", alarms(yesNo, "old_day" to "today"))
     }
 
     @Test
@@ -143,6 +144,67 @@ class ClockAnswersTest {
         LockedActionGate.install(locked = { true }, optIn = { false })
         have(alarm(7, label = "Gym"))
         assertEquals("You have one alarm on: ${at(7)} tomorrow.", alarms())
+    }
+
+    @Test
+    fun `a locked phone ignores a name in the question`() {
+        LockedActionGate.install(locked = { true }, optIn = { false })
+        have(alarm(7, label = "Gym"))
+        for (name in listOf("gym", "work")) assertEquals("You have one alarm on: ${at(7)} tomorrow.", alarms(yesNo, "label" to name))
+        assertEquals("You have one alarm tomorrow: ${at(7)}.", alarms(yesNo, "label" to "work", "old_day" to "tomorrow"))
+    }
+
+    @Test
+    fun `a name that no alarm has is a no when all have one`() {
+        have(alarm(7, label = "Gym"))
+        assertEquals("No, there's no alarm called flight for tomorrow in Jandal. You have one for ${at(7)} tomorrow (Gym).", alarms(yesNo, "label" to "flight", "old_day" to "tomorrow"))
+        have(alarm(4, label = "Flight"))
+        assertEquals("Yes, you have one for ${at(4)} (Flight) tomorrow.", alarms(yesNo, "label" to "flight", "old_day" to "tomorrow"))
+    }
+
+    @Test
+    fun `in the morning is the next morning`() {
+        val morning = arrayOf(yesNo, "old_day_part" to "morning", "next_part" to "true")
+        // Friday evening, and the alarm for weekdays rings on Monday.
+        now = tomorrow.atTime(22, 0)
+        have(alarm(6, day = today.plusDays(4), rule = AlarmRepeatRule.SelectedWeekdays(0b0011111)))
+        assertEquals("No, there's no alarm for the morning in Jandal. You have one for ${at(6)} every weekday.", alarms(*morning))
+        assertEquals("Yes, you have one alarm on: ${at(6)} every weekday.", alarms(yesNo, "old_day_part" to "morning"))
+        now = today.atTime(22, 0)
+        have(alarm(6, rule = AlarmRepeatRule.SelectedWeekdays(0b0011111)))
+        assertEquals("Yes, you have one alarm on: ${at(6)} tomorrow.", alarms(*morning))
+        now = tomorrow.atTime(0, 30)
+        assertEquals("Yes, you have one alarm today: ${at(6)}.", alarms(*morning))
+    }
+
+    @Test
+    fun `the weekend is its two days`() {
+        have(alarm(6), alarm(8, day = today.plusDays(2)), alarm(9, day = today.plusDays(3)))
+        assertEquals("Yes, you have 2 alarms on: ${at(8)} on Saturday and ${at(9)} on Sunday.", alarms(yesNo, "old_day" to "weekend"))
+        have(alarm(6))
+        assertEquals("No, there's no alarm for the weekend in Jandal. You have one for ${at(6)} tomorrow.", alarms(yesNo, "old_day" to "weekend"))
+    }
+
+    @Test
+    fun `just after midnight tomorrow can be the day that has just begun`() {
+        now = today.atTime(0, 30)
+        have(alarm(6, day = today))
+        assertEquals("Yes, you have one alarm on: ${at(6)} today.", alarms(yesNo, "old_day" to "tomorrow"))
+        now = today.atTime(4, 7)
+        assertEquals("No, there's no alarm for tomorrow in Jandal. You have one for ${at(6)} today.", alarms(yesNo, "old_day" to "tomorrow"))
+    }
+
+    @Test
+    fun `a snoozed alarm is found by both of its times`() {
+        have(alarm(8, 55, day = today, rings = today.atTime(9, 5)))
+        for (time in listOf("9:05", "8:55")) assertEquals("Yes, you have one for ${at(9, 5)} today.", alarms(yesNo, "old_time" to time))
+    }
+
+    @Test
+    fun `what was asked is said back`() {
+        have(alarm(7, label = "Gym"))
+        assertEquals("No, there's no alarm for ${at(6)} tomorrow in Jandal. You have one for ${at(7)} tomorrow (Gym).", alarms(yesNo, six, "old_day" to "tomorrow"))
+        assertEquals("No, there's no alarm for this morning in Jandal. You have one for ${at(7)} tomorrow (Gym).", alarms(yesNo, "old_day" to "today", "old_day_part" to "morning"))
     }
 
     @Test
@@ -183,7 +245,7 @@ class ClockAnswersTest {
         assertEquals("Yes, your 20 minute timer has 10 minutes left.", timers(yesNo, "duration_seconds" to "1200"))
         assertEquals("Your Egg timer has 1 minute 1 second left, your 20 minute timer has 10 minutes left and your Roast timer has 1 hour left.", timers())
         assertEquals(
-            "No, there's no pasta timer running. Your Egg timer has 1 minute 1 second left, your 20 minute timer has 10 minutes left and your Roast timer has 1 hour left.",
+            "There's no pasta timer running. Your Egg timer has 1 minute 1 second left, your 20 minute timer has 10 minutes left and your Roast timer has 1 hour left.",
             timers(yesNo, "name" to "pasta"),
         )
     }
