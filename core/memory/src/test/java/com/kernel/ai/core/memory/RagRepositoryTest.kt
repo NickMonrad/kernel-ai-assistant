@@ -261,6 +261,24 @@ class RagRepositoryTest {
     }
 
     @Test
+    fun `getRelevantContext — keepFact leaves out what it refuses and the summaries of past chats, null keeps all`() = runTest {
+        coEvery { embeddingEngine.embedQuery(any()) } returns floatArrayOf(1.0f, 0.0f, 0.0f)
+        coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns listOf(
+            MemorySearchResult(id = "core-1", content = "Moe lives in Napier", source = "core", score = 0.3f),
+            MemorySearchResult(id = "core-2", content = "Katie lives in Timaru", source = "core", score = 0.3f),
+            MemorySearchResult(id = "kiwi-1", content = "", source = "kiwi", score = 0.3f, term = "Pavlova", definition = "A dessert"),
+            MemorySearchResult(id = "sum-1", content = "The user asked about Katie", source = "episodic", score = 0.4f),
+        )
+
+        val kept = ragRepository.getRelevantContext("where does she live", "conv-1", keepFact = { "Katie" in it.content })
+        assertTrue("Katie lives in Timaru" in kept, kept)
+        listOf("Moe", "Pavlova", "asked about", "NZ Cultural", "Episodic").forEach { assertFalse(it in kept, kept) }
+        assertEquals("", ragRepository.getRelevantContext("where does she live", "conv-1", keepFact = { false }))
+        val all = ragRepository.getRelevantContext("where does she live", "conv-1")
+        listOf("Moe", "Katie lives", "Pavlova", "asked about").forEach { assertTrue(it in all, all) }
+    }
+
+    @Test
     fun `getRelevantContext — no memories gives an empty string with neither heading`() = runTest {
         coEvery { embeddingEngine.embedQuery(any()) } returns floatArrayOf(1.0f, 0.0f, 0.0f)
         coEvery { memoryRepository.searchMemories(any(), any(), any(), any(), any()) } returns emptyList()

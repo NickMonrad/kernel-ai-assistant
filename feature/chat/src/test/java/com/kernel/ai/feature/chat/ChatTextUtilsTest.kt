@@ -737,6 +737,21 @@ class ChatTextUtilsTest {
             assertFalse(prefersImmediateConversationContext("Tell me everything you remember about sweet potatoes and their nutritional profile"))
             assertFalse(prefersImmediateConversationContext("What time is it"))
         }
+
+        /** #3401: the search for saved facts must run, or the model never sees "allergic to shellfish". */
+        @Test
+        fun `returns false for questions about food, medicine or safety`() {
+            listOf(
+                "What happens if I eat it?", "When can I take it?", "How much of it can she have?", "What if he drinks it, is it safe?",
+                "How do I know it's safe?", "Why is she allergic to them?", "Which of these could he take?", "What allergies do they have?",
+            ).forEach { assertFalse(prefersImmediateConversationContext(it), it) }
+        }
+
+        @Test
+        fun `a first-person word alone changes nothing`() {
+            listOf("How do I spell it?", "What do I do with it?", "Why did I get that?", "Where did we see them?", "What does it have to do with my car?")
+                .forEach { assertTrue(prefersImmediateConversationContext(it), it) }
+        }
     }
 
     @Nested
