@@ -147,7 +147,7 @@ class ChatViewModelTimerLengthTest : ChatViewModelTestFixture() {
 
     @Test
     fun `other minutes in the answer survive`() = runTest(dispatcher) {
-        val reply = say("Setus 17 mine timer, how long do I boil eggs", listOf("I've set a timer for 7 minutes. ", "Boil eggs for 7 minutes for soft, or 10 minutes for hard."))
+        val reply = say("Setus 17 mine timer. How long do I boil eggs", listOf("I've set a timer for 7 minutes. ", "Boil eggs for 7 minutes for soft, or 10 minutes for hard."))
 
         assertEquals("I've set a timer for 17 minutes. Boil eggs for 7 minutes for soft, or 10 minutes for hard.", reply)
         assertHeard(reply)
