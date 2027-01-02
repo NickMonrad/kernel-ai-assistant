@@ -209,7 +209,7 @@ class ChatViewModelEmergencyCallTest : ChatViewModelTestFixture() {
         val vm = createViewModel()
         advanceUntilIdle()
         coEvery { inferenceEngine.resetConversation() } throws IllegalStateException("reset failed")
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } throws IllegalStateException("reset failed")
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } throws IllegalStateException("reset failed")
 
         vm.submitInitialQueryIfNeeded("He's not breathing, call 111")
         advanceUntilIdle()

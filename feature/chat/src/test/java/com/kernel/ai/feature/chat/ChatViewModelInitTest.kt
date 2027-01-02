@@ -18,6 +18,7 @@ import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.Gemma4InitLock
 import com.kernel.ai.core.inference.InferenceException
 import com.kernel.ai.core.inference.InferenceGenerationService
+import com.kernel.ai.core.inference.HistoryTurn
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.MINIMAL_SYSTEM_PROMPT
@@ -869,8 +870,8 @@ class ChatViewModelInitTest {
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Hi"), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
-            systemPrompts += firstArg<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            systemPrompts += installedText()
         }
         coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "memory context"
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
@@ -930,7 +931,7 @@ class ChatViewModelInitTest {
             systemPrompts.any { prompt ->
                 prompt.contains(MINIMAL_SYSTEM_PROMPT) &&
                     !prompt.contains("[User Profile]") &&
-                    !prompt.contains("[Previous conversation context]")
+                    !prompt.contains("\nUser: ")
             },
             systemPrompts.joinToString(separator = "\n---\n"),
         )
@@ -945,8 +946,8 @@ class ChatViewModelInitTest {
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Hi"), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
-            systemPrompts += firstArg<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            systemPrompts += installedText()
         }
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg", "assistant-msg")
@@ -1062,8 +1063,8 @@ class ChatViewModelInitTest {
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("ok"), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
-            systemPrompts += firstArg<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            systemPrompts += installedText()
         }
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
             listOf("user-msg-1", "assistant-msg-1", "user-msg-2", "assistant-msg-2",
@@ -1162,7 +1163,7 @@ class ChatViewModelInitTest {
         every { inferenceEngine.activeBackend } returns MutableStateFlow(BackendType.GPU)
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Done."), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { systemPrompts += installedText() }
         coEvery { inferenceEngine.resetConversation() } just runs
         every { quickIntentRouter.route(query) } returns QuickIntentRouter.RouteResult.FallThrough(input = query)
         every { slotValidationRegistry.validateParams(any(), any()) } returns null
@@ -1193,7 +1194,7 @@ class ChatViewModelInitTest {
         every { inferenceEngine.activeBackend } returns MutableStateFlow(BackendType.GPU)
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Done."), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { systemPrompts += installedText() }
         coEvery { inferenceEngine.resetConversation() } answers { resets++ }
         every { quickIntentRouter.route(any()) } answers {
             QuickIntentRouter.RouteResult.FallThrough(input = firstArg())
@@ -1591,6 +1592,30 @@ class ChatViewModelInitTest {
     }
 
     @Test
+    fun `a replay gives the engine the earlier exchanges as turns, outside the system prompt (#3389)`() = runTest(dispatcher) {
+        val epoch = MutableStateFlow(0L)
+        stubEpochChat(mutableListOf(), MutableStateFlow(true), epoch, MutableSharedFlow(extraBufferCapacity = 1))
+        val installs = mutableListOf<Pair<String, List<HistoryTurn>>>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { installs += firstArg<String>() to secondArg() }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        listOf("What's the capital of France?", "How many people live there?").forEach { text ->
+            viewModel.onInputChanged(text)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        epoch.value += 1
+        viewModel.onInputChanged("Is it expensive to visit?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val (prompt, history) = installs.last()
+        assertEquals(listOf("What's the capital of France?", "How many people live there?"), history.map { it.user })
+        assertFalse(prompt.contains("capital of France"), prompt)
+    }
+
+    @Test
     fun `one-shot generation by another feature replays the chat history on the next turn`() = runTest(dispatcher) {
         // H1 (#1703): a foreign generateOnce writes into the shared native conversation, so the next turn must replay.
         val systemPrompts = mutableListOf<String>()
@@ -1716,8 +1741,8 @@ class ChatViewModelInitTest {
             ready.value = true
             epoch.value += 1
         }
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
-            systemPrompts += firstArg<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            systemPrompts += installedText()
             epoch.value += 1
         }
         every { inferenceEngine.generate(any()) } returns
@@ -1863,8 +1888,8 @@ class ChatViewModelInitTest {
         val epoch = MutableStateFlow(0L)
         stubEpochChat(systemPrompts, MutableStateFlow(true), epoch, MutableSharedFlow(extraBufferCapacity = 1))
         // As in the engine, every native rebuild advances the epoch.
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
-            systemPrompts += firstArg<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            systemPrompts += installedText()
             epoch.value += 1
         }
         every { inferenceEngine.generate(any()) } returnsMany listOf(
@@ -1999,8 +2024,8 @@ class ChatViewModelInitTest {
             ready.value = true
             epoch.value += 1
         }
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
-            systemPrompts += firstArg<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            systemPrompts += installedText()
             epoch.value += 1
         }
         every { inferenceEngine.generate(any()) } returns
@@ -2188,7 +2213,7 @@ class ChatViewModelInitTest {
         )
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { systemPrompts += installedText() }
         every { quickIntentRouter.route(any()) } answers {
             QuickIntentRouter.RouteResult.FallThrough(input = firstArg())
         }
@@ -2211,7 +2236,7 @@ class ChatViewModelInitTest {
         every { inferenceEngine.activeBackend } returns MutableStateFlow(BackendType.GPU)
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Done."), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { systemPrompts += installedText() }
         every { quickIntentRouter.route(query) } returns QuickIntentRouter.RouteResult.FallThrough(input = query)
         every { slotValidationRegistry.validateParams(any(), any()) } returns null
         every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()
@@ -2236,8 +2261,8 @@ class ChatViewModelInitTest {
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Hi"), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
-            systemPrompts += firstArg<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            systemPrompts += installedText()
         }
         coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "memory context"
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
@@ -2345,8 +2370,8 @@ class ChatViewModelInitTest {
         every { inferenceEngine.activeBackend } returns MutableStateFlow(BackendType.GPU)
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("You mentioned KORU-42."), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
-            prompts += firstArg<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            prompts += installedText()
         }
         coEvery { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) } returns "retrieved memory"
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any(), any()) } returnsMany
@@ -2697,7 +2722,7 @@ class ChatViewModelInitTest {
 
         store.simulateProcessDeath()
         val systemPrompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { systemPrompts += installedText() }
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Ok."), GenerationResult.Complete(durationMs = 1L))
         val restored = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
@@ -2733,7 +2758,7 @@ class ChatViewModelInitTest {
 
         store.simulateProcessDeath()
         val systemPrompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { systemPrompts += installedText() }
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Ok."), GenerationResult.Complete(durationMs = 1L))
         val restored = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
@@ -3021,8 +3046,8 @@ class ChatViewModelInitTest {
         every { inferenceEngine.isGenerating } returns MutableStateFlow(false)
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("ok"), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
-            systemPrompts += firstArg<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            systemPrompts += installedText()
         }
         every { slotValidationRegistry.validateParams(any(), any()) } returns null
         every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()

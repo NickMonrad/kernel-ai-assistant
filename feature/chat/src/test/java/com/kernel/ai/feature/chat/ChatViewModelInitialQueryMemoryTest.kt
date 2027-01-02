@@ -147,7 +147,7 @@ class ChatViewModelInitialQueryMemoryTest {
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(0)
         every { inferenceEngine.evictionEvents } returns emptyFlow()
         every { inferenceEngine.conversationEpoch } returns MutableStateFlow(0L)
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } just runs
         coEvery { inferenceEngine.resetConversation() } just runs
 
         every { downloadManager.downloadStates } returns MutableStateFlow<Map<KernelModel, DownloadState>>(emptyMap())

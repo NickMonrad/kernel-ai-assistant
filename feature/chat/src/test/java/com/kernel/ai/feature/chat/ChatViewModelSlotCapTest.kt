@@ -154,7 +154,7 @@ class ChatViewModelSlotCapTest {
             inferenceEngine.generate(firstArg())
         }
         every { inferenceEngine.generate(any()) } returns emptyFlow()
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } just runs
         coEvery { inferenceEngine.resetConversation() } just runs
 
         every { downloadManager.downloadStates } returns MutableStateFlow(emptyMap())

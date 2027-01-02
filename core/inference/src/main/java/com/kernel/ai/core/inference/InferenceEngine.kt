@@ -258,8 +258,11 @@ interface InferenceEngine {
     /**
      * Update the system prompt and reset the conversation with the new prompt.
      * The engine stays warm — no model reload required.
+     *
+     * The new conversation starts with [history] as real user and model turns. As text inside the system prompt, E-2B often
+     * answered a follow-up as if it had not seen them (#3389).
      */
-    suspend fun updateSystemPrompt(systemPrompt: String)
+    suspend fun updateSystemPrompt(systemPrompt: String, history: List<HistoryTurn> = emptyList())
 
     /**
      * Recreate the conversation with a new [ModelConfig] while keeping the engine warm.

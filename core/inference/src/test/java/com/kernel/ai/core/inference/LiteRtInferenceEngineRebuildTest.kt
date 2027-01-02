@@ -9,6 +9,7 @@ import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.MessageCallback
+import com.google.ai.edge.litertlm.Role
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
 import io.mockk.every
 import io.mockk.just
@@ -16,6 +17,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.runs
+import io.mockk.slot
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
@@ -127,6 +129,34 @@ class LiteRtInferenceEngineRebuildTest {
         withTimeout(3_000) { inferenceEngine.updateSystemPrompt("system prompt B") }
 
         verify(exactly = 1) { engineFake.createConversation(any()) }
+    }
+
+    @Test
+    fun `history starts the conversation as real turns, not as system prompt text (#3389)`() = runBlocking {
+        val created = slot<ConversationConfig>()
+        every { engineFake.createConversation(capture(created)) } returns mockk(relaxed = true)
+
+        val history = listOf(HistoryTurn("What's the capital of France?", "Paris."), HistoryTurn("Is it big?", "Yes."))
+        withTimeout(3_000) { inferenceEngine.updateSystemPrompt(SYSTEM_PROMPT_A, history) }
+
+        assertEquals(listOf(Role.USER, Role.MODEL, Role.USER, Role.MODEL), created.captured.initialMessages.map { it.role })
+        assertEquals(listOf("What's the capital of France?", "Paris.", "Is it big?", "Yes."), created.captured.initialMessages.map { it.toString() })
+        assertFalse(created.captured.systemInstruction.toString().contains("France"))
+    }
+
+    @Test
+    fun `the same prompt without the history rebuilds, so a new chat does not keep old turns (#3389)`() = runBlocking {
+        withTimeout(3_000) { inferenceEngine.updateSystemPrompt(SYSTEM_PROMPT_A, listOf(HistoryTurn("Hi", "Hello."))) }
+        withTimeout(3_000) { inferenceEngine.updateSystemPrompt(SYSTEM_PROMPT_A) }
+
+        verify(exactly = 2) { engineFake.createConversation(any()) }
+    }
+
+    @Test
+    fun `a one-shot never carries the chat's history (#3389)`() {
+        val chat = config.copy(history = listOf(HistoryTurn("Hi", "Hello.")))
+
+        assertEquals(emptyList<HistoryTurn>(), oneShotConfigFor(chat, systemPrompt = null, thinkingEnabled = false).history)
     }
 
     @Test

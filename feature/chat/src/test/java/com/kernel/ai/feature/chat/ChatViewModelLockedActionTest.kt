@@ -253,7 +253,7 @@ class ChatViewModelLockedActionTest {
         every { inferenceEngine.generateWithDebugTrace(any(), any()) } answers {
             inferenceEngine.generate(firstArg())
         }
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } just runs
         coEvery { inferenceEngine.resetConversation() } just runs
 
         every { downloadManager.downloadStates } returns MutableStateFlow<Map<KernelModel, DownloadState>>(emptyMap())
@@ -514,7 +514,7 @@ class ChatViewModelLockedActionTest {
         coEvery { userProfileRepository.get() } returns "SECRET_PROFILE_TEXT"
         scriptModel("Hi.")
         val installed = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(installed)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { installed += installedText() }
         val vm = createViewModel()
         advanceUntilIdle()
         installed.clear()
@@ -605,7 +605,7 @@ class ChatViewModelLockedActionTest {
         coEvery { userProfileRepository.get() } returns "SECRET_RAW_PROFILE"
         scriptModel("Hi.")
         val installed = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(installed)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { installed += installedText() }
         val vm = createViewModel()
         advanceUntilIdle()
         send(vm, "tell me a short fact about Rome")
@@ -624,7 +624,7 @@ class ChatViewModelLockedActionTest {
         coEvery { userProfileRepository.getStructured() } returns UserProfileYaml(name = "SECRET_STRUCT_NAME")
         every { modelSettingsRepository.getMaxUserProfileChars(any()) } returns 1000
         val installed = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(installed)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { installed += installedText() }
         val vm = createViewModel()
         advanceUntilIdle()
         send(vm, "tell me a short fact about Rome")
