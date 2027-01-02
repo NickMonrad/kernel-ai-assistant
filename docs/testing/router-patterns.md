@@ -322,8 +322,8 @@ alarms*, *what's set*.
 `list_alarms` (#2658), read by `ClockQuestion` when the question is the whole clause. Its slots say which alarm is meant:
 `old_time`, `old_day` (also `weekend`), `old_day_part`, `next_part` (the next morning), `label`, `next`. `ask: yes_no`
 makes the answer open with a yes or a no. Any other sentence that is plainly a question, a refusal or a report about an
-alarm ("I don't need an alarm for 6am", "my alarm for 6am didn't go off") sets nothing: it goes to the model
-(`AskedForClock`, #3416). A sentence that is none of these keeps what the patterns give it, so a loose request ("shall I
+alarm ("skip the alarm for 6am", "my alarm for 6am didn't go off") sets nothing: it goes to the model
+(`AskedForClock`, #3416). A refusal of their own alarm or timer asks whether to cancel it: see `ask_to_cancel` below. A sentence that is none of these keeps what the patterns give it, so a loose request ("shall I
 set an alarm for 6am") still sets one. Older rows with this tag are `decision`
 rows from before the intent existed: reported, not scored.
 
@@ -341,7 +341,19 @@ Owned by the **intent** step. Issue **#2658**.
 
 - `which alarms do I have` → `list_alarms`.
 - `did I set an alarm for 6am` → `list_alarms{ask: yes_no, old_time: 6:00}`.
-- `I don't need an alarm for 6am` → the model, and nothing is set.
+- `I don't need an alarm for 6am` → `ask_to_cancel{kind: alarm, old_time: 6:00}`.
+
+### Refusals: `ask_to_cancel` (#3421)
+
+"I don't need", "don't want", "won't need", "don't worry about", "don't bother with" and "no need for" an alarm or a timer are read
+by `ClockRefusal`, when that is the whole message or stands beside plain statements ("I'm on holiday, I don't need my 6am alarm").
+Nothing is cancelled: one that matches gets "You have an alarm for 6:00 am tomorrow. Shall I cancel it?", several get "Which one
+should I cancel: …?", none gets "OK, there's no alarm for 6:00 am in Jandal.". Only a clear yes within two minutes, while the
+question is Jandal's last message, cancels that one by its id, when it is still on and unchanged. With another request beside it
+("… set one for 7") the message goes where it went before. Not about one of their alarms: "I don't need an alarm to wake up",
+"another alarm", "a smoke alarm", "an alarm clock", "don't worry about it".
+
+- **2 January 2027 (owner):** ask before it is cancelled, since a misheard sentence could make someone oversleep.
 
 ---
 

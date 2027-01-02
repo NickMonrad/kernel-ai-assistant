@@ -59,11 +59,16 @@ internal class ClockAnswers(
         if (fitting.isNotEmpty()) return "$yes have ${count(fitting.size)}${onDay.ifEmpty { " on" }}: ${list(items)}."
         // An alarm without a name can be the one for the flight, so that is no plain "no".
         val mayBeIt = AlarmChange.LABEL in params && fitting(all, params - AlarmChange.LABEL, days).any { it.label.isNullOrBlank() }
-        return "${if (isYesNo && !mayBeIt) "No, there's" else "There's"} no alarm${asked(params, day)} in Jandal. " +
-            if (all.size == 1) "You have one for ${describe(all.single())}." else "You have ${count(all.size)} on: ${list(all.map { describe(it) })}."
+        return "${if (isYesNo && !mayBeIt) "No, there's" else "There's"} ${noneLike(params)} ${whatIsOn(all)}"
     }
 
-    private fun fitting(all: List<ClockAlarm>, params: Map<String, String>, days: List<LocalDate>?): List<ClockAlarm> {
+    /** "no alarm for 6:00 am tomorrow in Jandal." */
+    fun noneLike(params: Map<String, String>): String = "no alarm${asked(params, daysOf(params)?.singleOrNull())} in Jandal."
+
+    fun whatIsOn(all: List<ClockAlarm>): String =
+        if (all.size == 1) "You have one for ${describe(all.single())}." else "You have ${count(all.size)} on: ${list(all.map { describe(it) })}."
+
+    fun fitting(all: List<ClockAlarm>, params: Map<String, String>, days: List<LocalDate>?): List<ClockAlarm> {
         // A snoozed alarm is found by the time it was set for and by the time it rings now.
         val asItRings = all.map { alarm -> ring(alarm).let { alarm.copy(hour = it.hour, minute = it.minute) } }
         val ids = (mover.fitting(all, params) + mover.fitting(asItRings, params)).map { it.id }.toSet()
@@ -73,7 +78,7 @@ internal class ClockAnswers(
     }
 
     /** The days that are meant, or null when none is said. */
-    private fun daysOf(params: Map<String, String>): List<LocalDate>? {
+    fun daysOf(params: Map<String, String>): List<LocalDate>? {
         val now = now()
         val today = now.toLocalDate()
         val said = params[AlarmChange.OLD_DAY]
@@ -110,7 +115,7 @@ internal class ClockAnswers(
     private fun count(alarms: Int): String = if (alarms == 1) "one alarm" else "$alarms alarms"
 
     /** "7:00 am tomorrow (Gym)", "7:00 am every weekday". With [on], a day that is said already, only the time. [saysDay] adds it. [isNext]: the day it rings next. */
-    private fun describe(alarm: ClockAlarm, on: LocalDate? = null, isNext: Boolean = false, saysDay: Boolean = false): String {
+    fun describe(alarm: ClockAlarm, on: LocalDate? = null, isNext: Boolean = false, saysDay: Boolean = false): String {
         val at = ring(alarm)
         val isSnoozed = at.hour != alarm.hour || at.minute != alarm.minute
         val day = when {
@@ -124,7 +129,7 @@ internal class ClockAnswers(
     }
 
     /** When it rings next. After a snooze that is not the time it was set for. */
-    private fun ring(alarm: ClockAlarm): ZonedDateTime =
+    fun ring(alarm: ClockAlarm): ZonedDateTime =
         Instant.ofEpochMilli(alarm.triggerAtMillis).atZone(runCatching { ZoneId.of(alarm.timeZoneId) }.getOrDefault(ZoneId.systemDefault()))
 
     /** An alarm that repeats rings on [date] only when its next ring is not after it: today's 6 am is over at 9. */
@@ -146,7 +151,7 @@ internal class ClockAnswers(
     private fun oneOfTwoDays(date: LocalDate, now: ZonedDateTime): String =
         if (now.hour < DAY_BEGINS && date > now.toLocalDate()) "on ${JandalDateTimeFormat.formatWeekdayName(date, DateTimeDisplaySettings.current())}" else dayName(date, now)
 
-    private fun time(time: LocalTime): String = JandalDateTimeFormat.formatTime(time, DateTimeDisplaySettings.current())
+    fun time(time: LocalTime): String = JandalDateTimeFormat.formatTime(time, DateTimeDisplaySettings.current())
 
     /** At most [MAX_SAID], then "and 3 more". */
     private fun list(items: List<String>): String {
@@ -163,23 +168,16 @@ internal class ClockAnswers(
     /** Null when the older reply of the handler says it: no timers, one timer without a yes or no, a list. */
     suspend fun timers(params: Map<String, String>): SkillResult.DirectReply? {
         val now = clock.millis()
-        val running = clockRepository.getAllTimers().filter { it.startedAtMillis + it.durationMs > now }.sortedBy { it.startedAtMillis + it.durationMs }
+        val running = running()
         if (running.isEmpty()) return null
-        val name = params[ClockQuestion.TIMER_NAME]?.ifBlank { null }
         val length = params[ClockQuestion.TIMER_SECONDS]?.toLongOrNull()
-        val fitting = when {
-            length != null -> running.filter { it.durationMs == length * 1000 }
-            name != null -> running.filter { it.label?.contains(name, ignoreCase = true) == true }
-                // A timer without a name can be the one for the eggs.
-                .ifEmpty { running.takeIf { it.size == 1 && it.single().label.isNullOrBlank() }.orEmpty() }
-            else -> running
-        }
+        val fitting = fittingTimers(running, params)
         val ask = params[ClockQuestion.ASK]
         if (ask == null && fitting.size == 1 && running.size == 1) return null
         val left = fitting.map { "your ${kind(it, running)} has ${left(it, now)} left" }
         val reply = when {
             fitting.isEmpty() -> (if (ask == ClockQuestion.YES_NO && (length != null || running.none { it.label.isNullOrBlank() })) "No, there's" else "There's") +
-                " no ${length?.let { lengthName(it) } ?: name} timer running. " + sentence(running.map { "your ${kind(it, running)} has ${left(it, now)} left" })
+                " ${noTimerLike(running, params)}"
             ask == ClockQuestion.YES_NO -> "Yes, " + list(left) + "."
             ask == ClockQuestion.IS_DONE -> "Not yet, " + list(left) + "."
             else -> sentence(left)
@@ -187,10 +185,31 @@ internal class ClockAnswers(
         return SkillResult.DirectReply(reply)
     }
 
+    /** The timers that are not over yet, the next one first. */
+    suspend fun running(): List<ClockTimer> =
+        clockRepository.getAllTimers().filter { it.startedAtMillis + it.durationMs > clock.millis() }.sortedBy { it.startedAtMillis + it.durationMs }
+
+    fun fittingTimers(running: List<ClockTimer>, params: Map<String, String>): List<ClockTimer> {
+        val name = params[ClockQuestion.TIMER_NAME]?.ifBlank { null }
+        val length = params[ClockQuestion.TIMER_SECONDS]?.toLongOrNull()
+        return when {
+            length != null -> running.filter { it.durationMs == length * 1000 }
+            name != null -> running.filter { it.label?.contains(name, ignoreCase = true) == true }
+                // A timer without a name can be the one for the eggs.
+                .ifEmpty { running.takeIf { it.size == 1 && it.single().label.isNullOrBlank() }.orEmpty() }
+            else -> running
+        }
+    }
+
+    /** "no egg timer running. Your pasta timer has 4 minutes left." */
+    fun noTimerLike(running: List<ClockTimer>, params: Map<String, String>): String =
+        "no ${params[ClockQuestion.TIMER_SECONDS]?.toLongOrNull()?.let { lengthName(it) } ?: params[ClockQuestion.TIMER_NAME]} timer running. " +
+            sentence(running.map { "your ${kind(it, running)} has ${left(it, clock.millis())} left" })
+
     private fun sentence(parts: List<String>): String = list(parts).replaceFirstChar(Char::uppercase) + "."
 
     /** "Egg timer". Without a name it is told from others by its length: "10 minute timer". */
-    private fun kind(timer: ClockTimer, running: List<ClockTimer>): String {
+    fun kind(timer: ClockTimer, running: List<ClockTimer>): String {
         val name = timer.label?.trim()?.ifEmpty { null } ?: return if (running.size == 1) "timer" else "${lengthName(timer.durationMs / 1000)} timer"
         return if (name.endsWith("timer", ignoreCase = true)) name else "$name timer"
     }
@@ -200,7 +219,7 @@ internal class ClockAnswers(
 
     private fun lengthName(seconds: Long): String = parts(seconds).joinToString(" ") { (count, unit) -> "$count $unit" }
 
-    private fun left(timer: ClockTimer, now: Long): String =
+    fun left(timer: ClockTimer, now: Long = clock.millis()): String =
         parts((timer.startedAtMillis + timer.durationMs - now) / 1000).joinToString(" ") { (count, unit) -> if (count == 1L) "$count $unit" else "$count ${unit}s" }.ifEmpty { "less than a second" }
 
     private companion object {

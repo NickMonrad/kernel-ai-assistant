@@ -134,7 +134,9 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.mealplan.MealPlannerReply
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_ID
+import com.kernel.ai.core.skills.slot.CANCEL_CLOCK_SLOT
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
+import com.kernel.ai.core.skills.slot.CancelClockQuestion
 import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
@@ -548,6 +550,13 @@ class ChatViewModel @Inject constructor(
         if (!isAfterForget || !ForgetUndoWords.countsAfterForget(text)) return null
         val params = if (ForgetUndoWords.isBare(text)) mapOf(ForgetMemoryPending.PARAM_REPLY_ID to reply.id) else emptyMap()
         return QuickIntentRouter.RouteResult.RegexMatch(QuickIntentRouter.MatchedIntent("undo_forget", params, source = "conversation"))
+    }
+
+    /** #3421: "Shall I cancel it?" can be answered only while it is Jandal's last message, so a yes to anything said after it cancels nothing. */
+    private fun dropCancelQuestionThatIsOver(convId: String) {
+        val open = slotFillerManager.pendingRequestFor(convId) ?: return
+        val last = _messages.value.dropLast(1).lastOrNull()?.takeIf { it.role == ChatMessage.Role.ASSISTANT }?.content
+        if (!CancelClockQuestion.isStillAsked(open, last)) slotFillerManager.dropPendingFor(convId)
     }
 
     /** #3199: "make that 8 instead" moves the alarm when Jandal's last message said that one was set or moved. An open question comes first. */
@@ -997,6 +1006,8 @@ class ChatViewModel @Inject constructor(
         if (conversationId?.let { slotFillerManager.pendingRequestFor(it)?.missingSlot?.name } == CONTACT_CHOICE_SLOT) {
             return LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
         }
+        // #3421: a cut-off "yes, but not that one" must not cancel an alarm.
+        if (conversationId?.let { slotFillerManager.pendingRequestFor(it)?.missingSlot?.name } == CANCEL_CLOCK_SLOT) return CancelClockQuestion.isClear(text)
         if (conversationId?.let { slotFillerManager.hasPendingFor(it) } == true) return true
         if (LockedActionGate.isHeldIn(conversationId)) {
             return LockedActionPolicy.isYes(text) || LockedActionPolicy.isNo(text)
@@ -5297,6 +5308,7 @@ class ChatViewModel @Inject constructor(
                 answerTo = slotFillerManager.pendingRequestFor(convId)?.missingSlot?.name,
             )
             if (emergencyCall) dropQuestionsForEmergencyCall(convId)
+            dropCancelQuestionThatIsOver(convId)
             // Review r1 M1 / H3: a command the router recognises ends an open did-you-mean contact question, so the
             // command runs and a later yes cannot dial the bound contact. Only one "Did you mean" question is open.
             if (!safeRunIntentTest && ContactChoiceResolver.isCommandRoute(routerRoute) &&

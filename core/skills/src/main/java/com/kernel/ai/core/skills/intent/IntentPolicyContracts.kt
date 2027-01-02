@@ -19,6 +19,8 @@ internal val POLICY_CONTRACTS: List<IntentContract> = listOf(
     policy("list_timers", "List Timers", IntentRiskLevel.LOW, mutates = false, IntentKind.CLOCK),
     // As a timer it may be read on a locked phone. The names of the alarms are left out there.
     policy("list_alarms", "List Alarms", IntentRiskLevel.LOW, mutates = false, IntentKind.CLOCK),
+    // Only asks (#3421). The cancel after a yes is cancel_alarm or cancel_timer, which a locked phone runs too.
+    policy("ask_to_cancel", "Ask To Cancel", IntentRiskLevel.LOW, mutates = false, IntentKind.CLOCK),
     policy("read_calendar_events", "Read Calendar Events", IntentRiskLevel.LOW, mutates = false, IntentKind.CLOCK),
     policy("get_time", "Get Time", IntentRiskLevel.LOW, mutates = false, IntentKind.CLOCK),
     policy("get_date", "Get Date", IntentRiskLevel.LOW, mutates = false, IntentKind.CLOCK),

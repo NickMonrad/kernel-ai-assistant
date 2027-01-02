@@ -121,6 +121,8 @@ class SlotFillerManager @Inject constructor(
         now: LocalDateTime = LocalDateTime.now(),
     ): SlotFillResult {
         val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+        // #3421: before the cancel words, whose "OK, cancelled." would read as if the alarm was cancelled.
+        if (pending.missingSlot.name == CANCEL_CLOCK_SLOT) return resolveCancelClock(conversationId, pending, message, now)
         withWrittenClock(message, pending.intentName, pending.missingSlot.name).takeIf { it != message }
             ?.let { return onUserReply(conversationId, it, validationRegistry, now) }
         // #3240: "8am the day after tomorrow" is not tomorrow. The answer to another question, such as a message, keeps its words.
@@ -363,6 +365,27 @@ class SlotFillerManager @Inject constructor(
         }
     }
 
+    /** #3421: reads the reply to "Shall I cancel it?". */
+    private fun resolveCancelClock(conversationId: String, pending: PendingSlotRequest, message: String, now: LocalDateTime): SlotFillResult =
+        when (val step = CancelClockQuestion.step(pending, message, now)) {
+            is CancelClockStep.Chosen -> {
+                pendingRequests.remove(conversationId)
+                SlotFillResult.Completed(pending.intentName, step.params)
+            }
+            is CancelClockStep.Reask -> {
+                pendingRequests[conversationId] = step.request
+                SlotFillResult.NeedsMore(step.request)
+            }
+            is CancelClockStep.End -> {
+                dropPending(conversationId)
+                SlotFillResult.Cancelled(step.reply)
+            }
+            CancelClockStep.NotAnAnswer -> {
+                dropPending(conversationId)
+                SlotFillResult.Abandoned
+            }
+        }
+
     /** #3326: reads the reply to "Which one should I change?". */
     private fun resolveWhichAlarm(conversationId: String, pending: PendingSlotRequest, message: String, now: LocalDateTime): SlotFillResult =
         when (val step = WhichAlarm.step(pending, message, now)) {
@@ -392,7 +415,7 @@ class SlotFillerManager @Inject constructor(
     fun onMissedReply(conversationId: String): SlotFillResult {
         val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
         // Review r2 L3: a silent re-ask of the did-you-mean question says no name while the phone is locked.
-        val reask = countMiss(conversationId, pending, pending.missingSlot)?.quietIfLocked()
+        val reask = countMiss(conversationId, pending, pending.missingSlot)?.quietIfLocked()?.let(CancelClockQuestion::quietIfLocked)
             ?: return SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
         pendingRequests[conversationId] = reask
         return SlotFillResult.NeedsMore(reask)

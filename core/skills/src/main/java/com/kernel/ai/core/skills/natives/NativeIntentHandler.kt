@@ -70,6 +70,7 @@ import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.ForgetWording
 import com.kernel.ai.core.skills.StoreListCatalog
 import com.kernel.ai.core.skills.ClockQuestion
+import com.kernel.ai.core.skills.ClockRefusal
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotSpec
@@ -189,6 +190,7 @@ interface ClockAlertController {
  *   add_reminder            — Creates a reminder notification (params: item, day, time)
  *   smart_home_on/off       — Stub pending HA/Google Home (#311/#312) (params: device)
  *   cancel_alarm            — App-owned alarm cancellation (params: label?; all? and count? 2 for "all" and "both" alarms, see cancelAllAlarms)
+ *   ask_to_cancel           — Asks whether to cancel the alarm or timer of "I don't need the alarm for 6am" (params: kind, and those of list_alarms or get_timer_remaining); cancels nothing
  *   get_weather             — Opens Google search for weather (params: location?)
  *   get_system_info         — Returns storage and RAM info — returns DirectReply
  *   get_date_diff           — Native date arithmetic: days/weeks until or since a date (params: target_date, from_date?) — returns DirectReply
@@ -257,7 +259,7 @@ class NativeIntentHandler @Inject constructor(
                 "set_alarm" -> setAlarm(params)
                 AlarmChange.INTENT -> alarmMover.move(params)
                 "set_timer" -> setTimer(params)
-                "cancel_timer" -> cancelTimer(params)
+                "cancel_timer" -> if (ClockCancelOffer.isAnswer(params)) runBlocking { clockCancelOffer.cancelTimer(params) } else cancelTimer(params)
                 "list_timers" -> runBlocking { clockAnswers.timers(params) }?.takeIf { ClockQuestion.ASK in params } ?: listTimers()
                 "list_alarms" -> runBlocking { clockAnswers.alarms(params) }
                 "cancel_timer_named" -> cancelTimerNamed(params)
@@ -268,7 +270,8 @@ class NativeIntentHandler @Inject constructor(
                 "lap_stopwatch" -> lapStopwatch()
                 "reset_stopwatch" -> resetStopwatch()
                 "get_stopwatch_status" -> getStopwatchStatus()
-                "cancel_alarm" -> cancelAlarm(params)
+                "cancel_alarm" -> if (ClockCancelOffer.isAnswer(params)) runBlocking { clockCancelOffer.cancelAlarm(params) } else cancelAlarm(params)
+                ClockRefusal.INTENT -> runBlocking { clockCancelOffer.offer(params) }
                 "create_calendar_event" -> createCalendarEvent(params)
                 "read_calendar_events" -> {
                     val zone = ZoneId.systemDefault()
@@ -471,7 +474,7 @@ class NativeIntentHandler @Inject constructor(
         /** Every name the dispatch `when` handles. Logging gate for #1870; keep in sync with `execute`. */
         internal val HANDLED_INTENT_NAMES = setOf(
             "toggle_flashlight_on", "toggle_flashlight_off", "send_email", "send_sms", "set_alarm", "change_alarm", "set_timer",
-            "cancel_timer", "list_timers", "list_alarms", "cancel_timer_named", "get_timer_remaining", "start_stopwatch",
+            "cancel_timer", "list_timers", "list_alarms", "ask_to_cancel", "cancel_timer_named", "get_timer_remaining", "start_stopwatch",
             "pause_stopwatch", "resume_stopwatch", "lap_stopwatch", "reset_stopwatch", "get_stopwatch_status",
             "cancel_alarm", "create_calendar_event", "get_battery", "get_time", "get_date", "toggle_dnd_on",
             "toggle_dnd_off", "set_volume", "toggle_wifi", "toggle_bluetooth", "toggle_airplane_mode",
@@ -500,7 +503,7 @@ class NativeIntentHandler @Inject constructor(
             "toggle_flashlight_on", "toggle_flashlight_off",
             "send_email", "send_sms", "make_call",
             "set_alarm", "change_alarm", "cancel_alarm",
-            "set_timer", "cancel_timer", "cancel_timer_named", "list_timers", "list_alarms", "get_timer_remaining",
+            "set_timer", "cancel_timer", "cancel_timer_named", "list_timers", "list_alarms", "ask_to_cancel", "get_timer_remaining",
             "start_stopwatch", "pause_stopwatch", "resume_stopwatch", "lap_stopwatch", "reset_stopwatch", "get_stopwatch_status",
             "create_calendar_event", "read_calendar_events",
             "get_battery", "get_time", "get_date",
@@ -1122,6 +1125,7 @@ class NativeIntentHandler @Inject constructor(
 
     private val alarmMover = AlarmMover(clockRepository, clock, ::setAlarm)
     private val clockAnswers = ClockAnswers(clockRepository, clock, alarmMover)
+    private val clockCancelOffer = ClockCancelOffer(clockRepository, clock, clockAnswers, alarmMover)
 
     private fun setAlarm(params: Map<String, String>): SkillResult {
         // #3322: a weekday that contradicts the date is asked, as for a reminder.

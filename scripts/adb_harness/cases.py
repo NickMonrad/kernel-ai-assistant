@@ -98,6 +98,8 @@ PHASES: list[tuple[str, list[TestCase]]] = [
         TestCase("what alarms do I have", "list_alarms", expect_reply_contains=r"You have"),
         TestCase("when's my next alarm", "list_alarms", expect_reply_contains=r"alarm"),
         TestCase("do I have an alarm for 6am", "list_alarms", expect_reply_contains=r"^(Yes|No),"),
+        # ask_to_cancel (#3421): nothing is cancelled without a yes
+        TestCase("I don't need the alarm for 6am", "ask_to_cancel", expect_reply_contains=r"Shall I cancel it|Which one should I cancel|no alarm"),
     ]),
     ("weather", [
         # #1318 — bare/local weather and forecast

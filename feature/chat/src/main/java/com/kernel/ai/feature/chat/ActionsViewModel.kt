@@ -29,7 +29,10 @@ import com.kernel.ai.core.skills.SettingsDeepLink
 import com.kernel.ai.core.skills.ToolPresentationJson
 import com.kernel.ai.core.skills.toSpokenSummary
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
+import com.kernel.ai.core.skills.slot.CANCEL_CLOCK_SLOT
 import com.kernel.ai.core.skills.slot.CONTACT_CHOICE_SLOT
+import com.kernel.ai.core.skills.slot.CancelClockQuestion
+import com.kernel.ai.core.skills.slot.CancelClockStep
 import com.kernel.ai.core.skills.slot.ContactChoiceResolver
 import com.kernel.ai.core.skills.slot.ContactChoiceStep
 import com.kernel.ai.core.skills.slot.quietIfLocked
@@ -629,9 +632,11 @@ class ActionsViewModel @Inject constructor(
                         actionsVoiceAwaitingFinal = false
                         // Review r4 item 1: a did-you-mean partial counts only as a clear yes or no. Anything else is a
                         // silent miss, counted against the cap like the other slot silences, never a command or a name.
+                        // So does one to "Shall I cancel it?" (#3421).
+                        val openSlot = _pendingSlot.value?.request?.missingSlot?.name
                         if (event.fromPartial && screenMode == VoiceCaptureMode.SlotReply &&
-                            _pendingSlot.value?.request?.missingSlot?.name == CONTACT_CHOICE_SLOT &&
-                            !LockedActionPolicy.isYes(event.text) && !LockedActionPolicy.isNo(event.text)
+                            ((openSlot == CONTACT_CHOICE_SLOT && !LockedActionPolicy.isYes(event.text) && !LockedActionPolicy.isNo(event.text)) ||
+                                (openSlot == CANCEL_CLOCK_SLOT && !CancelClockQuestion.isClear(event.text)))
                         ) {
                             cancelCaptureDeadline()
                             onVoiceCaptureSilence(
@@ -2157,8 +2162,33 @@ class ActionsViewModel @Inject constructor(
         executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
     }
 
+    /** #3421: "Shall I cancel it?", read by the same step as chat. */
+    private fun answerCancelClock(text: String, replyMode: InputMode, pending: PendingSlotState) {
+        setSlotReplyAutoRearmArmed(false, "onSlotReply")
+        clearExpectedSlotPromptSpeech()
+        when (val step = CancelClockQuestion.step(pending.request, text)) {
+            is CancelClockStep.Chosen -> completeSlotFill(pending, step.params)
+            is CancelClockStep.Reask -> primePendingSlot(
+                intentName = step.request.intentName,
+                existingParams = step.request.existingParams,
+                missingSlot = step.request.missingSlot,
+                originalQuery = pending.originalQuery,
+                inputMode = pending.inputMode,
+                delayVoicePrompt = pending.inputMode == InputMode.Voice,
+                misses = step.request.misses,
+            )
+            is CancelClockStep.End -> endOpenQuestion(text, step.reply, if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode)
+            CancelClockStep.NotAnAnswer -> {
+                _pendingSlot.value = null
+                executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
+            }
+        }
+    }
+
     /** The reply answers the open question: the value, the cap, the cancel. */
     private fun answerSlotReply(said: String, replyMode: InputMode, pending: PendingSlotState) {
+        // #3421: before the cancel words, whose "OK, cancelled." would read as if the alarm was cancelled.
+        if (pending.request.missingSlot.name == CANCEL_CLOCK_SLOT) return answerCancelClock(said, replyMode, pending)
         val text = withWrittenClock(said, pending.request.intentName, pending.request.missingSlot.name)
         val isPlace = isPlaceSlot(pending.request.missingSlot.name)
         val reminderReply = scheduleSlotReply(

@@ -118,8 +118,6 @@ class StatementBesideClockRouterTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "No school tomorrow. I don't need an alarm for 7am.",
-            "The pasta is done. I don't need a 10 minute timer.",
             "I have work tomorrow. Do I have an alarm for 6am?",
             "I have work tomorrow. Is there an alarm for 6am?",
             "I have work tomorrow. Did you set an alarm for 6am?",
