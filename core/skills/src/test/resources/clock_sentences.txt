@@ -845,3 +845,6 @@ set_timer|I'm parking here, 2 hour timer
 -|I've got an alarm for 6am, right
 -|I have an alarm for 6am right
 -|I've set an alarm for 6am haven't I
+set_timer|before work I need a timer for 10 minutes
+set_alarm|after dinner can you set an alarm for 9pm
+-|before work I had an alarm for 6am

@@ -45,7 +45,7 @@ internal object AskedForClock {
     private val LONG_OPENERS = regex(
         "^(?:(?:you (?:can|could|should|need to|may)|go(?: ahead)?(?: and)?|$I (?:said|meant|asked (?:you )?(?:for|to))|(?:what if|why don['\u2019]?t) (?:you|we)|shall we|(?:are|would) you (?:be )?able to" +
             "|see if you can|it(?:['\u2019]d| would) be (?:great|good|nice|lovely|awesome|helpful) if you(?: could| would)?|$I(?:['\u2019]d| would) appreciate(?: it if you(?: could| would)?)?" +
-            "|why not|(?:ask|tell|get) jandal to|(?:before|after) (?:(?:the|my) )?\\p{L}+(?=[, ]+(?:set|start|put|an?|alarm|timer|wake)\\b)" +
+            "|why not|(?:ask|tell|get) jandal to|(?:before|after) (?:(?:the|my) )?\\p{L}+(?=[, ]+(?:set|start|put|an?|alarm|timer|wake|i|we|can|could|please)\\b)" +
             "|before $I (?:forget|go to (?:bed|sleep|work)|go|sleep)|while $I (?:remember|think of it)|when(?:ever)? you (?:get|have) (?:a|the) (?:chance|moment|minute|second|sec)|as usual" +
             "|not (?:an? )?[^ ,]+(?=,| an? )|let me (?:have|get)|hit me with|fire up|kick off|could do with|$I (?:don['\u2019]?t want to|can['\u2019]?t) (?:be late|sleep in|oversleep|forget)(?: tomorrow| again)?" +
             "|for (?:the |my )?\\p{L}+)[, ]+(?:(?:and|so) )?)+",
