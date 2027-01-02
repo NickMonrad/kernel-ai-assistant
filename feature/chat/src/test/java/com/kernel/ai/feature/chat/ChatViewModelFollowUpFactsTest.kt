@@ -75,6 +75,12 @@ class ChatViewModelFollowUpFactsTest : ChatViewModelTestFixture() {
     }
 
     @Test
+    fun `a follow-up about what the user can eat gets every found fact`() {
+        val second = prompts("A Spanish rice dish with seafood.", "What is paella?", "Can I eat it?")[1]
+        assertTrue("sister Moe" in second && "COVID-19" in second, second)
+    }
+
+    @Test
     fun `a first question and one that does not point back get every found fact`() {
         for (prompt in prompts("Paris.", "How many people live there?", "Name three birds")) {
             assertTrue("sister Moe" in prompt && "COVID-19" in prompt, prompt)

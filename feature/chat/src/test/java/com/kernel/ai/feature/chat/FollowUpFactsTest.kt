@@ -74,7 +74,7 @@ class FollowUpFactsTest {
         assertTrue(kept("Katie’s car is red", "Where does she park?", "Who is Katie?", "A neighbour."))
         assertTrue(kept("Barnaby keeps the Jones' key", "Where do they live?", "Who are the Jones family?", "Your neighbours."))
         assertTrue(kept("James's birthday is 3 March", "How old is he?", "Who is James?", "Your uncle."))
-        assertTrue(kept("Barnaby has two dogs", "What should it eat?", "My dog is ill", "Sorry to hear that."))
+        assertTrue(kept("Barnaby has two dogs", "Where does it sleep?", "My dog is ill", "Sorry to hear that."))
     }
 
     @Test
@@ -102,6 +102,39 @@ class FollowUpFactsTest {
     fun `nothing is filtered on a first question or one that does not point back`() {
         assertNull(followUpFactFilter("When was she born?", emptyList(), "Barnaby"))
         assertNull(followUpFactFilter("Where does my sister live?", listOf("Who is Katie?", "Your neighbour."), "Barnaby"))
+    }
+
+    /** What the user may not eat or take must reach the model, and "I" or "my" says that the user's own facts matter. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Can I eat it?", "Can I have it?", "Can I take it?", "What should I get her?", "Is it near where I live?", "Will it fit in my car?",
+            "Is it mine?", "Would he like me?", "Can we go there?", "Is it far from us?", "Did they see our house?", "Is it ours?", "Do you think I’m like her?",
+            "Can she eat it?", "can he drink it", "Is it safe for her?", "Is she allergic to it?", "Does he have an allergy?", "Does she have any allergies?",
+            "Can she have it?", "Can he take it?", "Could she have them?", "What can she take for it?",
+        ],
+    )
+    fun `a question about the user, food, medicine or safety gets every found fact`(question: String) {
+        assertTrue(pointsBack(question))
+        assertNull(followUpFactFilter(question, listOf("What is paella?", "A Spanish rice dish."), "Barnaby"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "When was she born?", "How many people live there?", "Where did he die?", "What else did he write?", "How old is he?",
+            "How long does it take there?", "Did she have children?", "Is it in the same theatre?", "Was he mean to them?",
+        ],
+    )
+    fun `other questions that point back are still filtered`(question: String) =
+        assertFalse(kept(sister, question, "Who wrote Emma?", "Jane Austen."))
+
+    /** Known limit: nothing in the fact links Mia to the daughter. */
+    @Test
+    fun `a fact that does not say who the named person is can be left out`() {
+        val exchange = arrayOf("My daughter starts school soon", "How exciting!")
+        assertFalse(kept("Mia's birthday is 4 May", "How old is she?", *exchange))
+        assertTrue(kept("Barnaby's daughter Mia was born on 4 May", "How old is she?", *exchange))
     }
 
     @ParameterizedTest
