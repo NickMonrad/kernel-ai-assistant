@@ -22,4 +22,6 @@ internal fun mockFramedGateToolSet(): KernelAIToolSet =
         every { it.timerArgsFromMessage(any(), any()) } returns null
         // #3326: the same for an alarm change.
         every { it.alarmChangeFromMessage(any(), any()) } returns null
+        // #3404: no call written as text runs here.
+        every { it.lookupArgumentsFromText(any(), any()) } returns null
     }
