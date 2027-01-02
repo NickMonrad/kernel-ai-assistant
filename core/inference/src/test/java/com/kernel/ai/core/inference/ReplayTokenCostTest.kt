@@ -16,11 +16,11 @@ class ReplayTokenCostTest {
     private fun native(text: String) = GemmaLikeTokenizer.count(text)
 
     private fun stored(user: String, reply: String, notReplayed: String = instructions, extraNative: Int = 0) =
-        exchangeReplayTokens(native(user) + native(reply) + native(notReplayed) + extraNative, user, reply, notReplayed)
+        exchangeReplayTokens(native(user) + native(reply) + native(notReplayed) + TURN_MARKER_TOKENS + extraNative, user, reply, notReplayed)
 
     private fun turn(user: String, reply: String) = ReplayTurn(user, reply, stored(user, reply))
 
-    private fun nativeOf(turns: List<ReplayTurn>) = turns.sumOf { native(it.user) + native(it.assistant) }
+    private fun nativeOf(turns: List<ReplayTurn>) = turns.sumOf { native(it.user) + native(it.assistant) + TURN_MARKER_TOKENS }
 
     @Test
     fun `prose and digit-heavy turns are charged within 10 percent of the native count and never below it`() {
@@ -50,7 +50,7 @@ class ReplayTokenCostTest {
         val user = text.prose(100)
         val reply = text.prose(900)
         val cost = stored(user, reply, notReplayed = instructions + text.prose(1000) + text.prose(2000))!!
-        val actual = native(user) + native(reply)
+        val actual = native(user) + native(reply) + TURN_MARKER_TOKENS
         assertTrue(cost in actual..(actual * 3 / 2), "cost $cost, native $actual")
     }
 
@@ -87,9 +87,9 @@ class ReplayTokenCostTest {
     fun `a turn with no usable count is charged the conservative cost`() {
         val user = text.prose(100)
         val reply = text.digits(400)
-        val conservative = tokenCost(user) + tokenCost(reply)
+        val conservative = tokenCost(user) + tokenCost(reply) + TURN_MARKER_TOKENS
         for (count in listOf(null, 0, -5)) assertEquals(conservative, ReplayTurn(user, reply, count).cost)
-        assertTrue(conservative >= native(user) + native(reply))
+        assertTrue(conservative >= native(user) + native(reply) + TURN_MARKER_TOKENS)
     }
 
     @Test
@@ -106,9 +106,9 @@ class ReplayTokenCostTest {
         val uncounted = texts.map { ReplayTurn(it.first, it.second) }
         assertEquals(10, manager.selectHistory(counted, budget = 1000, cap = 1000).size)
         assertEquals(counted.takeLast(7), manager.selectHistory(counted, budget = 1000, cap = 700))
-        assertEquals(5, manager.selectHistory(uncounted, budget = 1000, cap = 1000).size)
+        assertEquals(5, manager.selectHistory(uncounted, budget = 1050, cap = 1050).size)
         // A stored count never keeps fewer turns than no count would.
-        assertEquals(5, manager.selectHistory(counted, budget = 1000, cap = 100).size)
+        assertEquals(5, manager.selectHistory(counted, budget = 1050, cap = 100).size)
         // The replay the app asks for: the cap is a share of the budget.
         assertEquals(600, ContextWindowManager.replayCap(1000))
     }
@@ -129,6 +129,15 @@ class ReplayTokenCostTest {
             assertTrue(!kept.user.last().isHighSurrogate())
             assertTrue(nativeOf(listOf(kept)) <= 1000, "native ${nativeOf(listOf(kept))} is over the budget")
         }
+    }
+
+    @Test
+    fun `the turn markers are charged, so many short turns do not overfill the budget (#3419)`() {
+        val short = List(200) { ReplayTurn("ok $it", "yes") }
+        val kept = manager.selectHistory(short, budget = 512, cap = 512)
+        assertEquals(short.takeLast(kept.size), kept)
+        assertTrue(kept.sumOf { it.cost } in 480..512, "kept ${kept.size}")
+        assertTrue(nativeOf(kept) <= 512, "kept ${kept.size}")
     }
 
     @Test

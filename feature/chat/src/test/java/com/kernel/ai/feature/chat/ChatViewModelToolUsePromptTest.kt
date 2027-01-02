@@ -120,7 +120,7 @@ class ChatViewModelToolUsePromptTest {
             inferenceEngine.generate(firstArg())
         }
         every { inferenceEngine.generate(any()) } returns flowOf(GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } just runs
         coEvery { inferenceEngine.resetConversation() } just runs
         every { downloadManager.downloadStates } returns MutableStateFlow<Map<KernelModel, DownloadState>>(emptyMap())
         every { downloadManager.downloadSources } returns MutableStateFlow(emptyMap())

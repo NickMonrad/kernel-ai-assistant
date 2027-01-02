@@ -737,7 +737,7 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
         val timer = FakeSkill("set_timer", SkillResult.DirectReply("Timer set for 5 minutes."))
         val torch = FakeSkill("toggle_flashlight_on", SkillResult.DirectReply("Torch is on."))
         val systemPrompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } returns Unit
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { systemPrompts += installedText() }
         val route = joined(
             clause("set a timer for 5 minutes", regex("set_timer", mapOf("duration" to "5 minutes"))),
             clause("turn on the torch", regex("toggle_flashlight_on")),

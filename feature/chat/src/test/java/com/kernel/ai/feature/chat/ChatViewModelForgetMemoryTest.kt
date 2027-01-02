@@ -257,7 +257,7 @@ class ChatViewModelForgetMemoryTest {
         every { inferenceEngine.generateWithDebugTrace(any(), any()) } answers {
             inferenceEngine.generate(firstArg())
         }
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } just runs
         coEvery { inferenceEngine.resetConversation() } just runs
 
         every { downloadManager.downloadStates } returns MutableStateFlow<Map<KernelModel, DownloadState>>(emptyMap())
@@ -888,7 +888,7 @@ class ChatViewModelForgetMemoryTest {
         }
         useRealHandler()
         val prompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(prompts)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { prompts += installedText() }
         val vm = createViewModel()
         advanceUntilIdle()
 
@@ -1068,7 +1068,7 @@ class ChatViewModelForgetMemoryTest {
             }
         }
         val prompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(prompts)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { prompts += installedText() }
         val vm = createViewModel()
         advanceUntilIdle()
         say(vm, "forget that I'm allergic to nuts")
@@ -1422,7 +1422,7 @@ class ChatViewModelForgetMemoryTest {
             }
         }
         val prompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(prompts)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { prompts += installedText() }
         val vm = createViewModel()
         advanceUntilIdle()
         assertEquals(rows.map { it.first }, vm.messagesSnapshot.map { it.id })

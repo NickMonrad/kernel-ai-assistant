@@ -1853,7 +1853,7 @@ class ChatViewModelRememberAndAnswerTest : ChatViewModelTestFixture() {
         actionsWork()
         assertEquals("Torch on.", replyTo("Turn on the torch", leakedTorch, route = RouteResult.FallThrough(input = "Turn on the torch")) { kernelAIToolSet.runIntent("toggle_flashlight_on", "{}") })
         val history = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(history)) } returns Unit
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { history += installedText() }
         replyTo("Maybe a light green", "Good idea. $leakedSave")
         history.clear()
         chat.onInputChanged("It was a good day")

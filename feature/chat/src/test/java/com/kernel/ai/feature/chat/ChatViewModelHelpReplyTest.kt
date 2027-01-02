@@ -104,7 +104,7 @@ class ChatViewModelHelpReplyTest : ChatViewModelTestFixture() {
     @Test
     fun `the next message goes to the model with this exchange in its history`() = runTest(dispatcher) {
         val prompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(prompts)) } answers { }
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { prompts += installedText() }
         every { inferenceEngine.generate(any()) } returns flowOf(GenerationResult.Token("I'm here."), GenerationResult.Complete(durationMs = 1L))
         val vm = createViewModel()
         advanceUntilIdle()

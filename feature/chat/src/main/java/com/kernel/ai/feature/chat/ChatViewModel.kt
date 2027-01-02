@@ -33,6 +33,7 @@ import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.HALF_JANDAL_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.IdentityTier
 import com.kernel.ai.core.inference.Gemma4InitLock
+import com.kernel.ai.core.inference.HistoryTurn
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.InferenceException
 import com.kernel.ai.core.inference.JandalPersona
@@ -2126,14 +2127,13 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    /** Installs [prompt] in the engine and records whether it carries personal context (profile or history). #2673. */
-    private suspend fun installSystemPrompt(prompt: String, personal: Boolean) {
-        inferenceEngine.updateSystemPrompt(prompt)
+    /** Installs [prompt] and [history] in the engine and records whether they carry personal context (profile or history). #2673. */
+    private suspend fun installSystemPrompt(prompt: String, personal: Boolean, history: List<HistoryTurn> = emptyList()) {
+        inferenceEngine.updateSystemPrompt(prompt, history)
         enginePromptPersonal = personal
     }
 
     private suspend fun buildSystemPrompt(
-        historyTurns: List<Pair<String, String>> = emptyList(),
         isFirstReply: Boolean = conversationMessages(dropLast = 0).none { it.role == ChatMessage.Role.ASSISTANT },
         identityTier: IdentityTier = IdentityTier.FULL,
         includeCurrentDateTime: Boolean = true,
@@ -2197,14 +2197,6 @@ class ChatViewModel @Inject constructor(
                     val injectedProfile = profile.take(maxProfileChars)
                     append("\n\n[User Profile]\n$injectedProfile")
                 }
-            }
-            // Recent turns are replayed on every tier, so a tool turn's reset keeps its context (#2410).
-            if (historyTurns.isNotEmpty()) {
-                append("\n\n[Previous conversation context]\n")
-                for ((user, assistant) in historyTurns) {
-                    append("User: $user\nAssistant: $assistant\n")
-                }
-                append("[End of previous conversation context]")
             }
         }
     }
@@ -6481,24 +6473,21 @@ class ChatViewModel @Inject constructor(
                         .firstOrNull()?.id ?: userMsgId,
                 )
                 Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode tier=$effectiveIdentityTier budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size} expected_tokens=${selected.sumOf { it.expectedTokens }} counted=${selected.count { it.nativeTokens != null }}")
-                // Inject history into the system prompt so Gemma treats it as background context.
-                val systemPromptWithHistory = buildSystemPrompt(
-                    selected.map { it.user to it.assistant },
-                    isFirstReply = isFirstReply,
-                    identityTier = effectiveIdentityTier,
-                    includeCurrentDateTime = !safeRunIntentTest,
-                    includeProfile = !safeRunIntentTest && personalAllowed,
-                )
-                systemPromptForPrefill = systemPromptWithHistory
+                // Real turns, on every tier (#2410): in the system prompt, with the tool descriptions after them, E-2B often
+                // answered a follow-up as if it had not seen them (#3419).
+                val history = selected.map { HistoryTurn(user = it.user, reply = it.assistant) }
+                // Only for the token estimates: everything the rebuilt conversation starts with.
+                val promptAndHistory = baseSystemPrompt + historyPromptText(history)
+                systemPromptForPrefill = promptAndHistory
                 shouldMeasureToolDeclarations = true
                 logTurnStage("prompt_reset_start")
                 Log.i("KernelAI", "CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=$replayReason")
                 deferPromptInstallToFirstTurn = false
-                installSystemPrompt(systemPromptWithHistory, personal = personalAllowed)
+                installSystemPrompt(baseSystemPrompt, personal = personalAllowed, history = history)
                 logTurnStage("prompt_reset_done")
                 if (isLoadSkillAbortProbeFollowUp) {
-                    val probeReplayed = systemPromptWithHistory.contains(LOAD_SKILL_ABORT_REPLAY_PROBE_USER_TEXT)
-                    val failureReplayed = systemPromptWithHistory.contains(HONEST_ACTION_FAILURE)
+                    val probeReplayed = promptAndHistory.contains(LOAD_SKILL_ABORT_REPLAY_PROBE_USER_TEXT)
+                    val failureReplayed = promptAndHistory.contains(HONEST_ACTION_FAILURE)
                     Log.i(
                         TAG,
                         "debug_load_skill_abort_probe=history_replayed " +
@@ -6507,7 +6496,7 @@ class ChatViewModel @Inject constructor(
                 }
                 // Re-baseline from the complete system prompt (including selected history), tool
                 // declarations, and RAG context before the current user message is sent.
-                estimatedTokensUsed = estimateSystemAndToolPromptTokens(systemPromptWithHistory) + effectiveRagTokenCost
+                estimatedTokensUsed = estimateSystemAndToolPromptTokens(promptAndHistory) + effectiveRagTokenCost
                 turnsSinceReset = 0
                 nativeContextTokens = null
                 lastNativeTurnGrowth = null

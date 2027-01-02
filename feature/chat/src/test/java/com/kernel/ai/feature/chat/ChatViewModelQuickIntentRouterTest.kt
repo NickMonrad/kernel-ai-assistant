@@ -673,7 +673,7 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
                 GenerationResult.Complete(durationMs = 1L),
             )
         }
-        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { systemPrompts += installedText() }
         every { kernelAIToolSet.beginSafeModelTestSandbox() } answers {
             sandboxOpened = true
             AutoCloseable { sandboxClosed = true }
@@ -942,7 +942,7 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
         every { inferenceEngine.conversationEpoch } returns epoch
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { systemPrompts += installedText() }
 
         val viewModel = createViewModel(framedRouter())
         advanceUntilIdle()
@@ -969,7 +969,7 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.generate(capture(prompts)) } returns
             flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { systemPrompts += installedText() }
 
         val viewModel = createViewModel(framedRouter())
         advanceUntilIdle()
@@ -1073,7 +1073,7 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
         every { inferenceEngine.conversationEpoch } returns epoch
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { systemPrompts += installedText() }
         coEvery { conversationRepository.getMessagesOnce(any()) } returns listOf(
             com.kernel.ai.core.memory.entity.MessageEntity(
                 id = "msg-user",
@@ -1196,7 +1196,7 @@ class ChatViewModelQuickIntentRouterTest : ChatViewModelTestFixture() {
     fun `reopening a chat replays the framed hand-off, never the full framed message`() = runTest(dispatcher) {
         val engineTexts = mutableListOf<String>()
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
-        coEvery { inferenceEngine.updateSystemPrompt(capture(engineTexts)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { engineTexts += installedText() }
         every { inferenceEngine.generate(capture(engineTexts)) } returns flowOf(GenerationResult.Complete(durationMs = 1L))
         coEvery { conversationRepository.getMessagesOnce(any()) } returns listOf(
             MessageEntity(

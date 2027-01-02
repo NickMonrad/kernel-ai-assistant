@@ -1253,7 +1253,7 @@ class ChatViewModelRetryStateMachineTest {
             input = "set an alarm for 7 AM",
         )
         coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { events += "prompt" }
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { events += "prompt" }
         coEvery { inferenceEngine.resetConversation() } answers { events += "reset" }
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             toolChainFlow(
@@ -2068,7 +2068,7 @@ class ChatViewModelRetryStateMachineTest {
             throw ContextOverflowException("Status 8: Not enough space left in the context window")
         }
         // The user taps Stop while the recovery rebuild is replaying history.
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
             if (overflowed) viewModel.cancelGeneration()
         }
 
@@ -2087,7 +2087,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
         coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         val replayedPrompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { replayedPrompts += firstArg<String>() }
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { replayedPrompts += installedText() }
         // Default 4096 window: reset trigger 3072. The app estimate stays far below it; only the native count is high.
         every { inferenceEngine.generate(any()) } returns flowOf(
             GenerationResult.Token("Noted."),
@@ -2125,7 +2125,7 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
         coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         val installs = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { installs += firstArg<String>() }
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { installs += installedText() }
         every { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 4800)),
             toolChainFlow(
@@ -2163,7 +2163,7 @@ class ChatViewModelRetryStateMachineTest {
             every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
             coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
             val replayedPrompts = mutableListOf<String>()
-            coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { replayedPrompts += firstArg<String>() }
+            coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { replayedPrompts += installedText() }
             every { inferenceEngine.generate(any()) } returns flowOf(
                 GenerationResult.Token("Noted."),
                 GenerationResult.Complete(durationMs = 0),
@@ -2194,9 +2194,9 @@ class ChatViewModelRetryStateMachineTest {
         every { inferenceEngine.abortGenerationBeforeToolContinuation() } answers {
             lifecycleEvents += "reset"
         }
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
             lifecycleEvents += "replay"
-            replayedSystemPrompts += firstArg<String>()
+            replayedSystemPrompts += installedText()
         }
         every { quickIntentRouter.route(any()) } answers {
             QuickIntentRouter.RouteResult.FallThrough(input = firstArg<String>())
@@ -2324,9 +2324,9 @@ class ChatViewModelRetryStateMachineTest {
         every { inferenceEngine.abortGenerationBeforeToolContinuation() } answers {
             lifecycleEvents += "tool_abort"
         }
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
             lifecycleEvents += "replay"
-            replayedSystemPrompts += firstArg<String>()
+            replayedSystemPrompts += installedText()
         }
         coEvery {
             conversationRepository.addMessage(
@@ -2465,8 +2465,8 @@ class ChatViewModelRetryStateMachineTest {
         } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
 
         val replayedPrompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
-            replayedPrompts += firstArg<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            replayedPrompts += installedText()
         }
         val generationPrompts = mutableListOf<String>()
         var generationCount = 0
@@ -2553,8 +2553,8 @@ class ChatViewModelRetryStateMachineTest {
         }
 
         val replayedPrompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
-            replayedPrompts += firstArg<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            replayedPrompts += installedText()
         }
         val generationPrompts = mutableListOf<String>()
         every { inferenceEngine.generate(capture(generationPrompts)) } returns toolChainFlow(
@@ -2599,8 +2599,8 @@ class ChatViewModelRetryStateMachineTest {
         } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
 
         val replayedPrompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
-            replayedPrompts += firstArg<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            replayedPrompts += installedText()
         }
         val generationPrompts = mutableListOf<String>()
         var generationCount = 0
@@ -3226,7 +3226,8 @@ class ChatViewModelRetryStateMachineTest {
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
         coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any(), any()) } returns "user-msg-id"
         val systemPrompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } answers {
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
+            systemPrompts += installedText()
             blankRetryEpoch.update { it + 1 }
         }
         return systemPrompts

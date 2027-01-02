@@ -6,6 +6,7 @@ import com.google.ai.edge.litertlm.ToolProvider
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.GenerationResult
+import com.kernel.ai.core.inference.HistoryTurn
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
@@ -253,7 +254,7 @@ class ChatViewModelLockedActionTest {
         every { inferenceEngine.generateWithDebugTrace(any(), any()) } answers {
             inferenceEngine.generate(firstArg())
         }
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } just runs
         coEvery { inferenceEngine.resetConversation() } just runs
 
         every { downloadManager.downloadStates } returns MutableStateFlow<Map<KernelModel, DownloadState>>(emptyMap())
@@ -514,7 +515,7 @@ class ChatViewModelLockedActionTest {
         coEvery { userProfileRepository.get() } returns "SECRET_PROFILE_TEXT"
         scriptModel("Hi.")
         val installed = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(installed)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { installed += installedText() }
         val vm = createViewModel()
         advanceUntilIdle()
         installed.clear()
@@ -525,6 +526,29 @@ class ChatViewModelLockedActionTest {
         assertTrue(prompts.isNotEmpty(), "the model should still run for an ordinary question")
         assertFalse(prompts.any { it.contains("SECRET_PROFILE_TEXT") })
         assertFalse(installed.any { it.contains("SECRET_PROFILE_TEXT") }, "the installed prompt must drop the profile")
+    }
+
+    @Test
+    fun `a chat that is locked with the setting OFF is rebuilt without its earlier turns (#2673, #3419)`() = runTest(dispatcher) {
+        lockedNow = false
+        scriptModel("Hi.")
+        val installed = mutableListOf<List<HistoryTurn>>()
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { installed += secondArg<List<HistoryTurn>>() }
+        val vm = createViewModel()
+        advanceUntilIdle()
+        for (text in listOf("tell me a short fact about Rome", "tell me a short fact about Lyon", "tell me a short fact about Nice")) {
+            send(vm, text)
+            advanceUntilIdle()
+        }
+        assertTrue(installed.any { it.isNotEmpty() }, "the unlocked chat replays its turns (control)")
+        installed.clear()
+
+        lockedNow = true
+        send(vm, "tell me a short fact about Oslo")
+        advanceUntilIdle()
+
+        assertTrue(installed.isNotEmpty(), "the prompt with the turns is replaced")
+        assertTrue(installed.all { it.isEmpty() }, installed.toString())
     }
 
     @Test
@@ -605,7 +629,7 @@ class ChatViewModelLockedActionTest {
         coEvery { userProfileRepository.get() } returns "SECRET_RAW_PROFILE"
         scriptModel("Hi.")
         val installed = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(installed)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { installed += installedText() }
         val vm = createViewModel()
         advanceUntilIdle()
         send(vm, "tell me a short fact about Rome")
@@ -624,7 +648,7 @@ class ChatViewModelLockedActionTest {
         coEvery { userProfileRepository.getStructured() } returns UserProfileYaml(name = "SECRET_STRUCT_NAME")
         every { modelSettingsRepository.getMaxUserProfileChars(any()) } returns 1000
         val installed = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(installed)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { installed += installedText() }
         val vm = createViewModel()
         advanceUntilIdle()
         send(vm, "tell me a short fact about Rome")

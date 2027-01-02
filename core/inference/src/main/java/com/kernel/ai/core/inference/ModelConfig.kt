@@ -152,6 +152,7 @@ enum class PersonaMode {
  * @param toolProvider Optional [ToolProvider] wrapping a [ToolSet] for native SDK tool calling.
  * @param spokenRequest This load starts because of a spoken request. On 8 GB phones it then runs at default precision
  *   (#3299, see [reducedPrecisionReason]). It has no effect on an engine that is already loaded.
+ * @param history Earlier exchanges of the chat, oldest first. The conversation starts with them as real user and model turns.
  */
 data class ModelConfig(
     val modelPath: String,
@@ -165,4 +166,8 @@ data class ModelConfig(
     val speculativeDecodingEnabled: Boolean = true,
     val toolProvider: ToolProvider? = null,
     val spokenRequest: Boolean = false,
+    val history: List<HistoryTurn> = emptyList(),
 )
+
+/** One earlier exchange of a chat, put back into a rebuilt conversation (#3419). */
+data class HistoryTurn(val user: String, val reply: String)

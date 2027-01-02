@@ -1675,7 +1675,9 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun resetConversation() {
         withContext(LlmDispatcher) {
             val eng = engine ?: return@withContext
-            val config = chatConfig ?: return@withContext
+            // A reset starts an empty conversation: the chat's turns come back only with a replay (#3419).
+            val config = chatConfig?.copy(history = emptyList()) ?: return@withContext
+            chatConfig = config
             val backend = _activeBackend.value ?: BackendType.CPU
 
             // Periodic full restarts are disabled by default; the debug-only global setting
@@ -1803,10 +1805,10 @@ class LiteRtInferenceEngine @Inject constructor(
         }
     }
 
-    override suspend fun updateSystemPrompt(systemPrompt: String) {
+    override suspend fun updateSystemPrompt(systemPrompt: String, history: List<HistoryTurn>) {
         withContext(LlmDispatcher) {
             val config = chatConfig ?: return@withContext
-            resetConversationForConfig(config.copy(systemPrompt = systemPrompt), "updateSystemPrompt")
+            resetConversationForConfig(config.copy(systemPrompt = systemPrompt, history = history), "updateSystemPrompt")
         }
     }
 
@@ -2053,7 +2055,7 @@ class LiteRtInferenceEngine @Inject constructor(
         val sendAllowanceMs = if (prefillOverridden) {
             0L
         } else {
-            prefillAllowanceMs((chatConfig?.systemPrompt?.length ?: 0) + userMessage.length)
+            prefillAllowanceMs((chatConfig?.let(::promptChars) ?: 0) + userMessage.length)
         }
         val lastCallbackMs = AtomicLong(start)
         // True once a callback has arrived since the current send started. Before it, the send is still prefilling (#2833).
@@ -3038,6 +3040,7 @@ class LiteRtInferenceEngine @Inject constructor(
             )
             val requestedConfig = config.copy(
                 systemPrompt = requestedSystemPrompt ?: config.systemPrompt,
+                history = emptyList(),
                 thinkingEnabled = requestedThinkingEnabled,
             )
             val shouldSwapConfig = requestedConfig != config
@@ -3627,6 +3630,7 @@ class LiteRtInferenceEngine @Inject constructor(
         return ConversationConfig(
             samplerConfig = samplerConfig,
             systemInstruction = systemInstruction,
+            initialMessages = config.history.flatMap { listOf(Message.user(it.user), Message.model(it.reply)) },
             tools = tools,
             channels = channels,
             automaticToolCalling = false,
@@ -3912,11 +3916,16 @@ class LiteRtInferenceEngine @Inject constructor(
  * The config for a one-shot (`generateOnce`) call: the chat config with [systemPrompt] (when non-blank) and
  * [thinkingEnabled] applied. A one-shot never carries the chat's tool provider (#2550): its prompt can contain the
  * user's own messages, so the model must not be able to call a device action or a network tool while it generates.
- * With no tools the conversation also runs without tool-constrained decoding (#2487).
+ * With no tools the conversation also runs without tool-constrained decoding (#2487). It never carries the chat's history either.
  */
 internal fun oneShotConfigFor(chat: ModelConfig, systemPrompt: String?, thinkingEnabled: Boolean): ModelConfig =
     chat.copy(
         systemPrompt = systemPrompt?.takeIf { it.isNotBlank() } ?: chat.systemPrompt,
         thinkingEnabled = thinkingEnabled,
         toolProvider = null,
+        history = emptyList(),
     )
+
+/** The characters a conversation with [config] starts with: the system prompt and the history. */
+internal fun promptChars(config: ModelConfig): Int =
+    (config.systemPrompt?.length ?: 0) + config.history.sumOf { it.user.length + it.reply.length }

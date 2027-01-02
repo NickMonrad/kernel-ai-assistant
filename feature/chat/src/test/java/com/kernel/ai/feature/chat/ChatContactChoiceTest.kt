@@ -201,7 +201,7 @@ class ChatContactChoiceTest {
         every { inferenceEngine.generateWithDebugTrace(any(), any()) } answers {
             inferenceEngine.generate(firstArg())
         }
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } just runs
         coEvery { inferenceEngine.resetConversation() } just runs
 
         every { downloadManager.downloadStates } returns MutableStateFlow<Map<KernelModel, DownloadState>>(emptyMap())

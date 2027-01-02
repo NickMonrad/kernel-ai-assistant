@@ -188,7 +188,7 @@ abstract class ChatViewModelTestFixture {
         every { inferenceEngine.generateWithDebugTrace(any(), any()) } answers {
             inferenceEngine.generate(firstArg())
         }
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } just runs
         coEvery { inferenceEngine.resetConversation() } just runs
 
         // Download state

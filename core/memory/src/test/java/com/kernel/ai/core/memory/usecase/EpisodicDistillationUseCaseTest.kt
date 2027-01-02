@@ -213,7 +213,7 @@ class EpisodicDistillationUseCaseTest {
 
         useCase.distil(conversationId, lastDistilledAt = null)
 
-        coVerify(exactly = 0) { inferenceEngine.updateSystemPrompt(any()) }
+        coVerify(exactly = 0) { inferenceEngine.updateSystemPrompt(any(), any()) }
         coVerify(exactly = 1) {
             inferenceEngine.generateOnceOutcome(any(), systemPrompt = any(), thinkingEnabled = false, any())
         }

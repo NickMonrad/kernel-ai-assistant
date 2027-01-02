@@ -202,7 +202,7 @@ class ChatViewModelVoiceTest {
         }
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Hi back"), GenerationResult.Complete(durationMs = 1L))
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } just runs
         every { slotValidationRegistry.validateParams(any(), any()) } returns null
         every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()
         // No slot is pending by default: the chat mic captures a dictation. Slot tests stub a pending request.

@@ -300,7 +300,7 @@ class ChatViewModelSettingsApplyTest {
         val epoch = MutableStateFlow(0L)
         every { inferenceEngine.conversationEpoch } returns epoch
         var installs = 0
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers {
             installs++
             epoch.value += 1
         }
@@ -501,7 +501,7 @@ class ChatViewModelSettingsApplyTest {
         every { modelSettingsRepository.getMaxUserProfileChars(7000) } returns 700
         every { modelSettingsRepository.getMaxUserProfileChars(32000) } returns 3000
         val systemPrompts = mutableListOf<String>()
-        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { systemPrompts += installedText() }
 
         val viewModel = createViewModel()
         advanceUntilIdle()

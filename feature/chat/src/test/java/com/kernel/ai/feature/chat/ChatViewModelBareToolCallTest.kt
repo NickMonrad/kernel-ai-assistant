@@ -76,7 +76,7 @@ class ChatViewModelBareToolCallTest : ChatViewModelTestFixture() {
         val known = setOf("query_wikipedia", "get_weather", "convert_currency", "get_system_info", "search_memory", "save_memory", "run_intent", "run_js")
         every { skillRegistry.get(any()) } answers { firstArg<String>().takeIf { it in known }?.let(::skill) }
         coEvery { conversationRepository.addMessage(any(), "assistant", capture(shown), any(), any(), any()) } returns "assistant-msg"
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { engine += "rebuild: ${firstArg<String>()}" }
+        coEvery { inferenceEngine.updateSystemPrompt(any(), any()) } answers { engine += "rebuild: ${installedText()}" }
         every { inferenceEngine.generate(any()) } answers {
             engine += firstArg<String>()
             flow {

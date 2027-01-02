@@ -188,8 +188,9 @@ class ContextWindowManager {
             if (cost > budget || (expected > cap && conservative > budget)) break
             result.addFirst(turn)
         }
-        // Each half of a truncated turn costs at least 1 token, so a budget of 1 has no room for one.
-        if (result.isEmpty() && budget >= 2) result.addFirst(turns.last().truncatedTo(budget))
+        // Each half of a truncated turn costs at least 1 token, so less room than 2 has none for a turn.
+        val room = budget - TURN_MARKER_TOKENS
+        if (result.isEmpty() && room >= 2) result.addFirst(turns.last().truncatedTo(room))
         return result
     }
 

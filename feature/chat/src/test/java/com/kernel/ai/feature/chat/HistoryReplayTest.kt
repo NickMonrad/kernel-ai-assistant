@@ -32,6 +32,15 @@ class HistoryReplayTest {
     }
 
     @Test
+    fun `a blank reply is skipped, and a message with only blank replies counts as unanswered (#3419)`() {
+        fun blank(id: String) = reply(" ").copy(id = id, exchangeTokens = 9)
+        assertEquals(
+            listOf(ReplayTurn("q1", ChatViewModel.UNANSWERED_TURN_PLACEHOLDER), ReplayTurn("q2", "a2", 50)),
+            replayTurns(listOf(user("q1"), blank("b1"), user("q2"), blank("b2"), reply("a2", 50))),
+        )
+    }
+
+    @Test
     fun `a framed message is replayed as its hand-off text`() {
         val framed = user("full text").copy(engineContent = "hand-off")
         assertEquals(listOf(ReplayTurn("hand-off", "a", 12)), replayTurns(listOf(framed, reply("a", 12))))
