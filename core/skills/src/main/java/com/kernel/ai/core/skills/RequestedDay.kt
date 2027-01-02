@@ -211,6 +211,9 @@ internal sealed interface RequestedDay {
         fun hidden(message: String): Pair<String, String>? = DAYS_AHEAD.find(message)?.let { message.replaceRange(it.range, HIDDEN) to it.value }
         const val HIDDEN = "overmorrow"
 
+        /** [message] without the words that [dates] reads as a day (#3394). */
+        fun withoutDays(message: String): String = DAY.replace(TE_REO_DAY.replace(message, " "), " ")
+
         /** The different days in [message]. Null stands for one without a clear date. */
         fun dates(message: String, clock: Clock): List<LocalDate?> {
             val text = TE_REO_DAY.replace(message) { TE_REO.getValue(it.groupValues[1].ifEmpty { it.groupValues[2] }) }

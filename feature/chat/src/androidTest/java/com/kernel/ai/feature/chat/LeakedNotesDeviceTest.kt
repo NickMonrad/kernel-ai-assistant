@@ -11,7 +11,7 @@ class LeakedNotesDeviceTest {
 
     @Test
     fun aNoteAndACallAreRemoved() {
-        for (leak in listOf("[System: saveMemory \u2014 User paints.]", "**System:** saveMemory \u2014 User paints.", "System saveMemory \u2014 User paints.")) assertEquals("Hi. Bye.", withoutLeakedNotes("Hi. $leak Bye."))
+        for (leak in listOf("[System: I need to load the skill first.]", "[System: saveMemory \u2014 User paints.]", "**System:** saveMemory \u2014 User paints.", "System saveMemory \u2014 User paints.")) assertEquals("Hi. Bye.", withoutLeakedNotes("Hi. $leak Bye."))
         assertEquals("Hi. Bye.", withoutLeakedCalls("Hi. runIntent(intentName = \"set_alarm\") Bye."))
         assertEquals("Hi.", withoutStreamedLeaks("Hi. [System: sav"))
         assertEquals("[System::Attribute]", withoutLeakedNotes("[System::Attribute]"))
@@ -25,5 +25,11 @@ class LeakedNotesDeviceTest {
             withoutLeakedCalls(text)
             withoutStreamedLeaks(text)
         }
+    }
+
+    @Test
+    fun theStartOfAReplyIsReadOnTheDevice() {
+        for (text in listOf("Morena,", "Morena, Sam.", "Kia ora! Once", "M\u0101rena")) assertEquals(text, true, saysNothingYet(text))
+        for (text in listOf("Morena, Sam. Once upon a time", "Yes.")) assertEquals(text, false, saysNothingYet(text))
     }
 }
