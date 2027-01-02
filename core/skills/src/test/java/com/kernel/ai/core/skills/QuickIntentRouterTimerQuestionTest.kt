@@ -60,13 +60,20 @@ class QuickIntentRouterTimerQuestionTest {
     }
 
     @ParameterizedTest(name = "[{index}] \"{0}\" stays a plain fall-through with no frame")
-    @ValueSource(strings = ["is 20 minutes enough for rice", "is my timer broken"])
+    @ValueSource(strings = ["is 20 minutes enough for rice"])
     fun `timer statements and reads that were never routed still fall through without a frame`(input: String) {
         val result = router().route(input)
 
         val fallThrough = assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, result, "\"$input\"")
         assertNull(fallThrough.frame, "frame for \"$input\"")
         assertNull(fallThrough.bestGuess, "best guess for \"$input\"")
+    }
+
+    /** #3418: a question about a timer is framed with or without a time. */
+    @Test
+    fun `a question about a timer without a time is framed`() {
+        val result = assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, router().route("is my timer broken"))
+        assertEquals(QuickIntentRouter.FallThroughFrame.Question, result.frame)
     }
 
     @ParameterizedTest(name = "[{index}] \"{0}\" with a command after the question does not run the command")

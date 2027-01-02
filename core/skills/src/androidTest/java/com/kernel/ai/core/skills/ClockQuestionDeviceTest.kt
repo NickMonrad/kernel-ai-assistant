@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import com.kernel.ai.core.skills.slot.CancelClockQuestion
 import com.kernel.ai.core.skills.slot.CancelClockStep
@@ -112,10 +113,27 @@ class ClockQuestionDeviceTest {
     }
 
     @Test
+    fun framesWithoutATime() {
+        val expected = mapOf(
+            "I didn\u2019t hear my alarm this morning" to FallThroughFrame.Statement,
+            "my alarm didn\u2019t go off" to FallThroughFrame.Statement,
+            "my wife\u2019s alarm went off" to FallThroughFrame.Statement,
+            "I slept through my alarm again" to FallThroughFrame.Statement,
+            "why didn\u2019t my alarm go off this morning" to FallThroughFrame.Question,
+            "I don\u2019t need an alarm to wake up" to FallThroughFrame.Negation,
+            "my alarm didn\u2019t go off, set one for 7" to null,
+            "my alarm didn\u2019t go off call mum" to null,
+            "my alarm won\u2019t stop" to null,
+        )
+        assertEquals(expected, expected.keys.associateWith { (router.route(it) as RouteResult.FallThrough).frame })
+    }
+
+    @Test
     fun longMessage() {
         val long = "I have work, " + "the cat and the dog ".repeat(90) + "alarm for 6am"
         val start = System.nanoTime()
         AskedForClock.wantsNone(long)
+        AskedForClock.frameWithoutTime("my alarm didn't go off" + " on time at all".repeat(30) + " x")
         ClockQuestion.read(long, LocalDateTime.of(2027, 1, 7, 9, 0))
         ClockRefusal.read(long, LocalDateTime.of(2027, 1, 7, 9, 0))
         ClockRefusal.read(("no no no thanks ok " + "I don\u2019t need ".repeat(8)).take(150) + " alarm", LocalDateTime.of(2027, 1, 7, 9, 0))

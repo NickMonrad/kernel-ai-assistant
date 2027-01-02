@@ -15,9 +15,12 @@ private const val INSTRUCTIONS = "The user confirmed they want to run|The user m
     "|The user is asking about this conversation's history|The user did not ask for a calendar event|The user's command is dealt with|You cannot do anything on the phone in this reply" +
     "|Your previous response was blocked|You already loaded internal tool|You successfully loaded the required|This looks like a normal conversational|Do NOT start this reply with a greeting"
 
-/** "System" with or without its bracket and colon, then a tool or intent name with a dash or a call, or one of the [INSTRUCTIONS], a bare "[System:]" tag, or a note of the model's own ("[System: I need to load the skill…", #3394). */
+/** A note that says something is done. Not a link, and not a prompt ("You are…"). */
+private const val DONE_NOTE = "(?!You )(?:[\\p{L}\\p{N}:'\u2019]{1,20} ){1,10}(?:set|added|saved|created|cancelled|deleted|removed|scheduled|updated|changed|started|stopped|sent)\\b(?![^\\]\\n]{0,60}\\]\\()"
+
+/** "System" with or without its bracket and colon, then a tool or intent name with a dash or a call, or one of the [INSTRUCTIONS], a bare "[System:]" tag, or a note of the model's own ("[System: I need to load the skill…", #3394; "[System: Alarms have been set.]", #3418). */
 private val NOTE = Regex(
-    "$MARKS(?:\\[ ?$MARKS[Ss]ystem$MARKS: ?$MARKS\\]|\\[ ?$MARKS[Ss]ystem$MARKS: ?$MARKS(?=I(?:['\u2019][a-z]{1,2})? )|(?:[\\[(] ?$MARKS[Ss]ystem|(?<![\\p{L}\\p{N}_])System)$MARKS ?:?$MARKS ?(?:($NOTE_NAMES)(?: failed)? ?(?:[\u2014\u2013(]|- )|(?:$INSTRUCTIONS)))",
+    "$MARKS(?:\\[ ?$MARKS[Ss]ystem$MARKS: ?$MARKS\\]|\\[ ?$MARKS[Ss]ystem$MARKS: ?$MARKS(?=I(?:['\u2019][a-z]{1,2})? |$DONE_NOTE)|(?:[\\[(] ?$MARKS[Ss]ystem|(?<![\\p{L}\\p{N}_])System)$MARKS ?:?$MARKS ?(?:($NOTE_NAMES)(?: failed)? ?(?:[\u2014\u2013(]|- )|(?:$INSTRUCTIONS)))",
 )
 
 /** An action or a save as a call in a sentence, with values: "runIntent(intentName = …". "save_memory(content)" is prose about one. */

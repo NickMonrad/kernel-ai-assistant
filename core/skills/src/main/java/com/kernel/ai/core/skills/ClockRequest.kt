@@ -285,7 +285,8 @@ object ClockRequest {
         if (previousReply.isNullOrBlank() || text.split(" ").size > 12) return false
         if (QUESTION.containsMatchIn(text) && !TO_JANDAL.containsMatchIn(text)) return false
         val reply = normalize(previousReply.takeLast(MAX_READ))
-        return OFFER.containsMatchIn(reply) || (WAS_SET.containsMatchIn(reply) && (TIME.containsMatchIn(text) || RequestedDay.find(text, Clock.systemDefaultZone()) != RequestedDay.None))
+        // "I didn't hear my alarm this morning" (#3418) names a day and corrects nothing.
+        return OFFER.containsMatchIn(reply) || (WAS_SET.containsMatchIn(reply) && !AskedForClock.wantsNone(text) && (TIME.containsMatchIn(text) || RequestedDay.find(text, Clock.systemDefaultZone()) != RequestedDay.None))
     }
 
     // ---- What the model's answer says is set, but is not -------------------------------------------------------

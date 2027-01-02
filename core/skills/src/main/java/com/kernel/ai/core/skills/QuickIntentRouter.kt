@@ -6352,7 +6352,8 @@ class QuickIntentRouter(
         return without ?: when {
             route !is RouteResult.FallThrough -> dateBeforeStop(rawInput, route) ?: route
             route.handOff != null -> route
-            route.frame == null -> namedBirthday(rawInput) ?: route
+            route.frame == null -> namedBirthday(rawInput)
+                ?: AskedForClock.frameWithoutTime(rawInput)?.takeIf { route.later == null && route.refusedCancel == null }?.let { route.copy(bestGuess = null, bestConfidence = 0f, frame = it) } ?: route
             route.frame == FallThroughFrame.UnsafeClauses -> forgetTakenBack(rawInput) ?: route
             else -> route
         }

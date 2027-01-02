@@ -134,6 +134,62 @@ class ClockQuestionRouterTest {
     )
     fun `words about one set nothing`(phrase: String, expected: String) = check(phrase, expected)
 
+    /** #3418 on the S21: no time was said, so the patterns found nothing, and the model set an alarm for "I didn't hear my alarm this morning". */
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "I didn't hear my alarm this morning|model Statement",
+            "my alarm didn't go off|model Statement",
+            "my alarm didn't go off this morning|model Statement",
+            "hey Jandal my alarm didn't go off|model Statement",
+            "oh no my alarm didn't go off|model Statement",
+            "my wife's alarm went off|model Statement",
+            "my timer went off|model Statement",
+            "the alarm went off at 7 this morning|model Statement",
+            "my alarm didn't wake me up|model Statement",
+            "I slept through my alarm|model Statement",
+            "I slept through my alarm again|model Statement",
+            "I missed my alarm|model Statement",
+            "I hate my alarm|model Statement",
+            "my alarm isn't working|model Statement",
+            "my timer didn't go off|model Statement",
+            "I didn't hear the timer|model Statement",
+            "why didn't my alarm go off this morning|model Question",
+            "why didn't my alarm go off|model Question",
+            "why didn't my alarm wake me up|model Question",
+            "why is my alarm so quiet|model Question",
+            "what happened to my alarm|model Question",
+            "why didn't the timer go off|model Question",
+            "I don't want an alarm|ask_to_cancel kind=alarm",
+            "I don't need an alarm to wake up|model Negation",
+            "don't bother with the alarm|ask_to_cancel kind=alarm",
+            // More is asked, or it is not clear what is wanted: the model may act.
+            "my alarm didn't go off, set one for 7|model",
+            "my alarm didn't go off this morning set one for 7|model",
+            "my alarm didn't go off this morning so set one for tomorrow|model",
+            "my alarm didn't go off and I need one for tomorrow|model",
+            "my alarm didn't go off call mum|model",
+            "my alarm didn't go off email my boss|model",
+            "my alarm didn't go off can you check it|model",
+            "I missed my alarm tell Sarah to wait|model",
+            "I slept through my alarm wake me up in 10 minutes|model",
+            "tell Sarah my alarm didn't go off|model",
+            "text mum my alarm didn't go off|model",
+            "I hate my alarm turn it off|model",
+            "I don't need a timer call mum|model",
+            "my alarm won't stop|model",
+            "my alarm keeps going off|model",
+            "I forgot my alarm|model",
+            "I forgot to set an alarm|model",
+            "never mind the alarm|model",
+            "don't worry about it|model",
+            "no more alarms|model",
+            "the smoke alarm went off|model",
+        ],
+    )
+    fun `words without a time set nothing either`(phrase: String, expected: String) = check(phrase, expected)
+
     @Test
     fun `a report that an alarm is off sets nothing`() {
         clocks.forEach { now ->
@@ -179,8 +235,19 @@ class ClockQuestionRouterTest {
             val long = word.repeat(1_000 / word.length) + end
             val start = System.nanoTime()
             AskedForClock.wantsNone(long)
+            AskedForClock.frameWithoutTime(long)
             val millis = (System.nanoTime() - start) / 1_000_000
             assertTrue(millis < 500, "$word… $end: $millis ms")
+        }
+    }
+
+    @Test
+    fun `a long end after a report is read in time`() {
+        for (word in listOf(" at all", " on time", " this morning", " to go off", " 7 am", " wake me up", " me up off")) {
+            val long = "my alarm didn't go off" + word.repeat(500 / word.length) + " x"
+            val start = System.nanoTime()
+            assertEquals(null, AskedForClock.frameWithoutTime(long))
+            assertTrue((System.nanoTime() - start) / 1_000_000 < 500, word)
         }
     }
 
@@ -241,6 +308,21 @@ class ClockQuestionRouterTest {
             } is ClockRequest.Decision.Run
         }
         assertEquals(emptyList<String>(), set)
+    }
+
+    /** #3418 on the S21: the reply before had "alarm" and "set" in it, so "this morning" was read as another day for an alarm that was set. */
+    @Test
+    fun `a report after words about an alarm is no answer`() {
+        val zone = java.time.ZoneId.systemDefault()
+        val clock = java.time.Clock.fixed(LocalDateTime.of(2027, 1, 7, 0, 29).atZone(zone).toInstant(), zone)
+        val before = "If you don't want an alarm, there's no need to set one. We'll stick to what you need."
+        fun decide(text: String, reply: String) = ClockRequest.decide("set_alarm", mapOf("time" to "07:00"), text, reply, clock)
+        for (text in listOf("I didn't hear my alarm this morning", "my alarm didn't go off this morning", "I slept through my alarm today")) {
+            assertTrue(decide(text, before) is ClockRequest.Decision.Ask, text)
+        }
+        assertTrue(decide("no, 7", "I've set an alarm for 8:00 am.") is ClockRequest.Decision.Run)
+        assertTrue(decide("my alarm didn't go off this morning, set one for 7", before) is ClockRequest.Decision.Run)
+        assertTrue(decide("I usually have my alarm at 7", "What time should I set the alarm for?") is ClockRequest.Decision.Run)
     }
 
     @Test
