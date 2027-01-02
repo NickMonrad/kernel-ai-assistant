@@ -293,6 +293,50 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
         assertEquals("$SAVE_NOT_SUPPORTED\n\n$answer", storedReplyTo("I don't eat meat, keep that in mind. What can I cook tonight?").first)
     }
 
+    /** The chat before the turn: "Add milk to my shopping list", which a tool did. */
+    private fun milkWasAdded() {
+        val call = org.json.JSONObject().put("skillName", "run_intent").put("requestJson", """{"intent_name":"add_to_list","parameters":{"item":"milk"}}""")
+            .put("resultText", "Added milk to your shopping list.").put("isSuccess", true).toString()
+        coEvery { conversationRepository.getMessagesOnce(any()) } returns listOf(
+            com.kernel.ai.core.memory.entity.MessageEntity("u0", "conv-existing", "user", "Add milk to my shopping list", null, 1),
+            com.kernel.ai.core.memory.entity.MessageEntity("a0", "conv-existing", "assistant", "Added milk to your shopping list.", null, 2, toolCallJson = call),
+        )
+    }
+
+    /** Row K1 on the S21, 2 January (#3422): nothing was added or saved. */
+    @Test
+    fun `a claim after and eggs too is replaced, with or without a refused save`() = runTest(dispatcher) {
+        for (reply in listOf(
+            "Right then, so I've got that saved. It's good to know you're allergic to shellfish and eggs.",
+            "No worries. I've made a note in your preferences that you're allergic to shellfish and eggs. That way, I'll keep those things out of your list going forward.",
+            "Righto, got it. Thanks for letting me know about your allergies\u2014shellfish and eggs. I'll keep that in mind.",
+        )) {
+            milkWasAdded()
+            modelReplies(reply)
+            assertEquals(UnexecutedDataChange.NOT_DONE.honestReply, storedReplyTo("And eggs too").first)
+            modelRepliesAfterRefusedSave(reply)
+            assertEquals(UnexecutedDataChange.NOT_DONE.honestReply, storedReplyTo("And eggs too").first)
+            every { kernelAIToolSet.saveFailedInTurn() } returns false
+        }
+    }
+
+    @Test
+    fun `thanks after an action keeps the reply, which is about the action before`() = runTest(dispatcher) {
+        milkWasAdded()
+        modelReplies("No worries! Milk is on your shopping list.")
+        assertEquals("No worries! Milk is on your shopping list.", storedReplyTo("cheers mate").first)
+    }
+
+    @Test
+    fun `a claim of a save in ordinary chat goes and the answer stays`() = runTest(dispatcher) {
+        modelReplies("I've made a note in your preferences that you're vegan. Try a chickpea curry.")
+        assertEquals("Try a chickpea curry.\n\n$DROPPED_SAVE_LINE", storedReplyTo("I'm vegan, give me a dinner idea").first)
+        for (reply in listOf("Got it!", "Noted, sounds fun!", "Thanks for letting me know!")) {
+            modelReplies(reply)
+            assertEquals(reply, storedReplyTo("I'm off to the beach").first)
+        }
+    }
+
     /** Row T5 on the S21: the model tried to save "User has asked to forget the milk." (#3179). */
     @Test
     fun `after a refused save of a request to forget, the reply is about the forget`() = runTest(dispatcher) {

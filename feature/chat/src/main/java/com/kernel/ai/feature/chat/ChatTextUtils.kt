@@ -9,6 +9,7 @@ import com.kernel.ai.core.skills.PlayAsChat
 import com.kernel.ai.core.skills.WeatherRemark
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
+import com.kernel.ai.core.skills.natives.MoreOfTheSame
 import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.skills.QuickIntentRouter
@@ -944,7 +945,7 @@ internal fun looksLikeToolConfirmation(response: String, savedMemory: String? = 
 /** "I've saved that", "Got it, I've noted your gate code", "Saved to memory", "Noted.": the claim words only (#2956). */
 private val MEMORY_CLAIM = Regex(
     """(?:\bgot it[,.!]?\s+)?\bi(?:['\u2019]ve|\s+have)\s+(?:(?:already|also|now)\s+)?(?:saved|noted)\b(?:\s+(?:that|it|this|your|to\s+(?:your\s+)?memory)\b)?""" +
-        """|\bsaved\s+(?:that|to\s+(?:your\s+)?memory)\b|\bmemory\s+saved\b|\bnoted(?:\s+that\b|(?=\s*[.!,]))""",
+        """|\bi(?:['\u2019]ve|\s+have)\s+got\s+(?:that|this|it)\s+(?:saved|noted)\b|\bsaved\s+(?:that|to\s+(?:your\s+)?memory)\b|\bmemory\s+saved\b|\bnoted(?:\s+that\b|(?=\s*[.!,]))""",
     RegexOption.IGNORE_CASE,
 )
 
@@ -1041,6 +1042,9 @@ internal enum class UnexecutedDataChange(val honestReply: String) {
         "I haven't removed or cancelled anything. Say which one, like 'cancel my 7am alarm' or 'delete the reminder to call the vet'. " +
             "Calendar events can only be deleted in your calendar app.",
     ),
+
+    /** A short follow-up to an action ("and eggs too") that nothing was done for (#3422). No offer: a "yes" would not say what to do. */
+    NOT_DONE("I haven't done that yet. Please say the whole thing, like 'add eggs to my shopping list' or 'set a timer for 10 minutes'."),
 
     /** A removal and another change, both claimed and neither made (#2920): the user must not count on the reminder. */
     NOTHING_DONE("I haven't removed, saved or set anything. Please ask me for one thing at a time."),
@@ -1156,6 +1160,51 @@ private val UNEXECUTED_CHANGE_CLAIMS: List<Pair<UnexecutedDataChange, Regex>> = 
     UnexecutedDataChange.SET to Regex("""\bi(?:'ll| will) (?:remind you|(?:get|give|send|create|make|add|have) (?:you )?(?:a |an |the |that |your )(?:[a-z]+ )?(?:reminder|alarm|timer)s?)\b"""),
 )
 
+private const val FOLLOW_UP_LEAD = "^(?:(?:right|righto|right then|okay|ok|sure|sure thing|yes|yep|no worries|no problem|got it|done|all done|too easy|sweet as|sweet|great|perfect|so)[,.! ]+)*"
+
+/**
+ * More claims that are false after a short follow-up to an action when nothing ran (#3422). "And eggs too" told Jandal nothing, so thanks for
+ * it and "I'll keep that in mind" are claims too. In any other turn they can be true or harmless, and nothing is checked.
+ */
+private val FOLLOW_UP_CLAIMS = listOf(
+    Regex("""$FOLLOW_UP_LEAD(?:i(?:'ve| have)? )?(?:added|popped|put|chucked|stuck) .*\b(?:to|on|onto|in) (?:the|your|my) (?:[a-z]+ )?(?:lists?|calendar|diary|notes?|reminders?|tasks?)\b"""),
+    Regex("""$FOLLOW_UP_LEAD[^.!?]{1,40}\b(?:is|are|'s) (?:now |also )?(?:on|added to) (?:the|your|my) (?:[a-z]+ )?list\b"""),
+    Regex("""\b(?:reminder|alarm|timer)s?(?:'s| is| are| has been)?(?: now| all)? set (?:for|to)\b"""),
+    Regex("""\b(?:thanks|thank you|cheers) for (?:letting me know|telling me|sharing|the heads[- ]up)\b"""),
+    Regex("""\bi(?:'ll| will) (?:keep|bear) (?:that|this|it|those|them|your .*) in mind\b"""),
+)
+
+/**
+ * [userText] only makes sense as more of the action before it (#3422): "and eggs too", "cancel the pasta one". The caller knows that an
+ * action came before. Thanks and ordinary chat ("and how are you?") are none.
+ */
+internal fun asksForMoreOfAction(userText: String): Boolean = MoreOfTheSame.isMore(userText) || MoreOfTheSame.isChange(userText)
+
+private val CANCEL_FOLLOW_UP = Regex("""\b(?:cancel|delete|remove|stop)\b""")
+
+/** [asked], or [RemovalAsked.OUTRIGHT] for a follow-up like "cancel the pasta one", which does not say what kind of thing that is (#3422). */
+internal fun removalAskedAfterAction(asked: RemovalAsked, userText: String): RemovalAsked =
+    if (asked == RemovalAsked.ORDINARY && MoreOfTheSame.isChange(userText) && CANCEL_FOLLOW_UP.containsMatchIn(userText.lowercase())) RemovalAsked.OUTRIGHT else asked
+
+/** "So I've got that saved", "I've made a note in your preferences that …": a finished save, in any turn that is no question (#3422). */
+private val KEPT_CLAIMS = listOf(
+    Regex("""\bi(?:'ve| have)(?: now| just)? got (?:that|this|it|those|them|(?:that|your) (?:[a-z'-]+ ){1,3}?)(?: all| safely)? ?(?:saved|stored|recorded|logged|noted|written down)\b(?! (?:as|from|since|by|under)\b)"""),
+    Regex("""$FOLLOW_UP_LEAD(?:that|it)(?:'s| is|'s been| has been)(?: all| now)? (?:saved|stored|recorded|noted)[.!]*$"""),
+    Regex("""\bi(?:'ve| have)? (?:made|taken) (?:a|another) (?:quick |little )?note\b(?!.*\b(?:below|above)\b)"""),
+    Regex("""\bi(?:'ve| have) updated (?:your|my) (?:[a-z]+ )?(?:preferences|profile|memory|memories|notes)\b"""),
+)
+
+/** [reply] to [message] says that something was kept. After a question it can be true: "Yep, I've got that saved." */
+internal fun claimsKept(reply: String, message: String): Boolean {
+    if (message.trim().endsWith("?") || isOrdinaryQuestion(message)) return false
+    return reply.lowercase().replace('\u2019', '\'').replace(Regex("[*_]"), "").split(SENTENCE_BOUNDARY).map { it.trim() }.any { sentence ->
+        !sentence.endsWith("?") && !QUOTED_TEXT.containsMatchIn(sentence) && KEPT_CLAIMS.any { claim ->
+            // Only the words up to the claim can take it back: "I've made a note that you don't eat eggs" is one.
+            claim.find(sentence)?.let { !UNEXECUTED_CHANGE_EXCLUSIONS.containsMatchIn(sentence.substring(0, it.range.last + 1)) } == true
+        }
+    }
+}
+
 /**
  * How a turn asks to forget something about the user (#3040): the user's own words, or a yes. A yes repeats the message
  * before it. It is also a request when Jandal's last message offered to forget something ([ForgetWording.offersToForget]) or
@@ -1270,9 +1319,11 @@ internal fun unexecutedDataChange(
     savedMemory: String? = null,
     forgetAsked: ForgetWording.Asked = ForgetWording.Asked.NO,
     removalAsked: RemovalAsked = RemovalAsked.NO,
+    followsAction: Boolean = false,
 ): UnexecutedDataChange? {
     if (claimsToForget(response, forgetAsked)) return UnexecutedDataChange.FORGET_REQUEST
     if (claimsRemoval(response, removalAsked)) return UnexecutedDataChange.REMOVE
+    if (followsAction && (unexecutedDataChange(response, userAskedForDataChange = true, savedMemory) != null || claimsMoreDone(response))) return UnexecutedDataChange.NOT_DONE
     if (!userAskedForDataChange) return null
     val text = (savedMemory?.let { withoutMemoryClaims(response, it) } ?: response).lowercase().replace('’', '\'').let(::withoutSoftWords)
     val chunks = text.split(SENTENCE_BOUNDARY).map { it.trim() }.filter { it.isNotEmpty() }
@@ -1292,6 +1343,12 @@ internal fun unexecutedDataChange(
     return null
 }
 
+private fun claimsMoreDone(response: String): Boolean =
+    response.lowercase().replace('\u2019', '\'').let(::withoutSoftWords).split(SENTENCE_BOUNDARY).map { it.trim() }.any { sentence ->
+        !sentence.endsWith("?") && !QUOTED_TEXT.containsMatchIn(sentence) &&
+            (FOLLOW_UP_CLAIMS + KEPT_CLAIMS).any { claim -> claim.find(sentence)?.let { !UNEXECUTED_CHANGE_EXCLUSIONS.containsMatchIn(sentence.substring(0, it.range.last + 1)) } == true }
+    }
+
 /**
  * The reply to show. A turn in which an action ran keeps its reply. Otherwise a claim of a data change, made when the
  * user asked for one, gets the honest reply for that change (#2864). A false denial of this turn's save goes too (#2956).
@@ -1310,9 +1367,11 @@ internal fun replyWithoutUnexecutedChange(
     saveReported: Boolean = false,
     removalAsked: RemovalAsked = RemovalAsked.NO,
     removalRan: Boolean = false,
+    /** The message only asks for more of the action before it ([asksForMoreOfAction]), so any claim of a change is about that. */
+    followsAction: Boolean = false,
 ): String {
     fun claimsAnotherChange(text: String) = !toolRanThisTurn && savedMemory == null && !saveReported &&
-        unexecutedDataChange(text, userAskedForDataChange || removalAsked > RemovalAsked.ORDINARY) in OTHER_CHANGES
+        unexecutedDataChange(text, userAskedForDataChange || removalAsked > RemovalAsked.ORDINARY, followsAction = followsAction) in OTHER_CHANGES
     if (!deletionMayHaveRun && claimsToForget(response, forgetAsked)) {
         return (if (claimsAnotherChange(withoutRemovalClaims(response, RemovalAsked.BESIDE))) UnexecutedDataChange.NOTHING_DONE else UnexecutedDataChange.FORGET_REQUEST).honestReply
     }
@@ -1327,7 +1386,7 @@ internal fun replyWithoutUnexecutedChange(
     }
     if (toolRanThisTurn) return response
     val text = if (saveReported) response else withoutSaveDenials(response, savedMemory)
-    val claim = unexecutedDataChange(text, userAskedForDataChange, savedMemory) ?: return text
+    val claim = unexecutedDataChange(text, userAskedForDataChange, savedMemory, followsAction = followsAction) ?: return text
     return if (saveReported && claim == UnexecutedDataChange.SAVE) text else claim.honestReply
 }
 
@@ -1360,7 +1419,7 @@ internal fun withOneHonestLine(reply: String, somethingRan: Boolean): String {
     return listOf(rest, UnexecutedDataChange.NOTHING_DONE.honestReply).filter { it.isNotBlank() }.joinToString("\n\n")
 }
 
-private val OTHER_CHANGES = setOf(UnexecutedDataChange.SAVE, UnexecutedDataChange.ADD, UnexecutedDataChange.SET)
+private val OTHER_CHANGES = setOf(UnexecutedDataChange.SAVE, UnexecutedDataChange.ADD, UnexecutedDataChange.SET, UnexecutedDataChange.NOT_DONE)
 
 /** Shown when a reply was nothing but a denial of a save that was made in the same turn (#2956). */
 internal const val SAVE_STANDS_REPLY = "What you asked me to remember is saved."
@@ -1828,7 +1887,7 @@ internal fun withoutCodeClaims(reply: String, otherActionRan: Boolean, otherSave
 
 /** Words about keeping the fact, in a reply of a turn that saved nothing (#3135): "Nut-free for Rosalind is definitely noted". */
 private val KEEPS_IT = Regex(
-    """\b(?:noted|remembered|memori[sz]ed|(?:saved|stored)(?! by)|in mind|to memory|my memory)\b|\b(?:i'll|i will|i've|i have) (?:\w+ ){0,2}(?:remember|keep|note|save|store)\b|\b(?:won't|will not) forget\b""",
+    """\b(?:made|taken) (?:a|another) (?:quick |little )?note\b|\bupdated (?:your|my) (?:\w+ )?(?:preferences|profile|memory|memories|notes)\b|\b(?:noted|remembered|memori[sz]ed|(?:saved|stored)(?! by)|in mind|to memory|my memory)\b|\b(?:i'll|i will|i've|i have) (?:\w+ ){0,2}(?:remember|keep|note|save|store)\b|\b(?:won't|will not) forget\b""",
 )
 
 /** The model's own "that isn't saved", which [replyAfterUnsaved] says already. */

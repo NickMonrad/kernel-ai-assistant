@@ -50,6 +50,8 @@ internal class VoicePresynthesis(
     /** Set per turn: the user asked for a data change, so a claim of one in the streamed text ends holding (#2864). */
     private var userAskedForDataChange = false
     private var statesBirthday = false
+    private var followsAction = false
+    private var message = ""
     private var forgetAsked = ForgetWording.Asked.NO
     private var removalAsked = RemovalAsked.NO
 
@@ -79,6 +81,8 @@ internal class VoicePresynthesis(
         removalAsked: RemovalAsked = RemovalAsked.NO,
         lead: String = "",
         statesBirthday: Boolean = false,
+        followsAction: Boolean = false,
+        message: String = "",
     ) {
         discard()
         attempted = false
@@ -90,6 +94,8 @@ internal class VoicePresynthesis(
         this.removalAsked = removalAsked
         this.lead = lead
         this.statesBirthday = statesBirthday
+        this.followsAction = followsAction
+        this.message = message
     }
 
     /**
@@ -112,8 +118,8 @@ internal class VoicePresynthesis(
         // so a match in this prefix also matches the whole reply. The data-change claim is matched per sentence, so a
         // later sentence can still reject the turn: the reply is then spoken unstreamed, with the honest reply.
         if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text, savedMemory) ||
-            unexecutedDataChange(text, userAskedForDataChange, savedMemory, forgetAsked, removalAsked) != null || withoutSaveDenials(text, savedMemory) != text ||
-                SECRET_NOT_SAVED.substringBefore('.') in text || (statesBirthday && claimsToNote(text))
+            unexecutedDataChange(text, userAskedForDataChange, savedMemory, forgetAsked, removalAsked, followsAction) != null || withoutSaveDenials(text, savedMemory) != text ||
+                SECRET_NOT_SAVED.substringBefore('.') in text || (statesBirthday && claimsToNote(text)) || (savedMemory == null && claimsKept(text, message))
         ) {
             disableForTurn()
             return
