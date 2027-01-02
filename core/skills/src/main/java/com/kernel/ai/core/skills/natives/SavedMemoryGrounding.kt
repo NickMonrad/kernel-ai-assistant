@@ -51,7 +51,7 @@ class SavedMemoryCheck @Inject constructor(
         return if (verdict == SavedMemoryVerdict.SUPPORTED && !thisTurn(messages, beside, said, confirmed != null, userName).carries(content, older)) SavedMemoryVerdict.NOT_THIS_TURN else verdict
     }
 
-    /** What the user's last message, or its part [beside] a request to forget, says by itself (#3422). */
+    /** The user's last message, or its part [beside] a request to forget, with what came before it (#3422). */
     private fun thisTurn(messages: List<MessageEntity>, beside: String?, said: List<String>, isConfirmed: Boolean, userName: String?): SavedMemoryTurn {
         val last = messages.indexOfLast { it.role == "user" }
         val earlier = (0 until maxOf(last, 0)).filter { messages[it].role == "user" }.map { EarlierMessage(messages[it].content, storedTurns.ranAction(messages, it)) }
@@ -185,12 +185,19 @@ internal class SavedMemoryGrounding(
     /** Dates and numbers are often worked out ("tomorrow" becomes a date), so they help but are not required. */
     private fun needed(strong: List<SavedWord>) = strong.filter { it.norm !in SavedMemoryText.DATES && text.leadingNumber(it.norm) == null }.map { it.norm }.distinct()
 
-    /** The words that make up the fact, and the ones of them that were not said. A name is left out: it has its own check. */
-    val factWords: List<String> get() = needed(sentences.flatMap(::strong))
-    val unsaidWords: List<String> get() = (factWords - unexplainedNames.map { it.lowercase() }.toSet()).filterNot(::isSaidWord)
+    /** The words of the fact that were not said. A name is left out: it has its own check. */
+    val unsaidWords: List<String> get() = (needed(sentences.flatMap(::strong)) - unexplainedNames.map { it.lowercase() }.toSet()).filterNot(::isSaidWord)
 
-    /** A word of the memory was said, also a plain one like "prefers" when it has no other. */
-    val sharesWord: Boolean get() = sentences.any { sentence -> strong(sentence).ifEmpty { sentence.filter { it.norm !in SavedMemoryText.SMALL && it.norm !in ownName } }.any { isSaidWord(it.norm) || isSaidName(it.norm) } }
+    /** Every word of the memory was said, other than the small ones, the user's name and a date or a number that may be worked out. */
+    val saysNothingMore: Boolean get() = sentences.flatten().all { word ->
+        word.norm in SavedMemoryText.SMALL || word.norm in ownName || word.norm in SavedMemoryText.DATES || text.leadingNumber(word.norm) != null || isSaidWord(word.norm)
+    }
+
+    /** The memory lists one of [words] with something else: "shellfish and eggs", "eggs, shellfish". */
+    fun joins(words: Set<String>): Boolean = sentences.any { sentence ->
+        fun isJoint(at: Int) = sentence.getOrNull(at)?.let { it.norm == "and" || it.norm == "or" } == true
+        sentence.indices.any { at -> sentence[at].norm in words && (isJoint(at - 1) || isJoint(at + 1) || (at > 0 && sentence[at].afterBreak) || sentence.getOrNull(at + 1)?.afterBreak == true) }
+    }
 
     private fun isSaid(sentence: List<SavedWord>): Boolean {
         val facts = sentence.filter { it.norm !in SavedMemoryText.SMALL && it.norm !in ownName }

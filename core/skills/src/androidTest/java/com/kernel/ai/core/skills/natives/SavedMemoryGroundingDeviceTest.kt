@@ -60,6 +60,23 @@ class SavedMemoryGroundingDeviceTest {
         assertEquals(AskedFact.Reading.NotAsked, AskedFact.read("Mum says keep that in mind"))
     }
 
+    /** #3422: the patterns of [MoreOfTheSame] and [SavedMemoryTurn]. */
+    @Test
+    fun everyPatternForMoreOfAnActionRuns() {
+        for (said in listOf("And eggs too", "oh and bread", "& two litres of milk, please", "and some rolled oats", "and another on Tuesday")) assertEquals(said, true, MoreOfTheSame.isMore(said))
+        for (said in listOf("and mum hates coriander", "also vegan btw", "gluten free too", "and big on jazz", "and moved to Napier", "and I\u2019m allergic to eggs", "off sugar too")) assertEquals(said, false, MoreOfTheSame.isMore(said))
+        assertEquals(true, MoreOfTheSame.isChange("can you cancel the pasta one please"))
+        assertEquals("Any allergies?", MoreOfTheSame.question("Added milk. Anything else? Any allergies?"))
+        assertEquals(null, MoreOfTheSame.question("Want eggs too?"))
+        assertEquals(true, MoreOfTheSame.sharesWord("Your alarm\u2019s set for 7", "wake me at seven"))
+        fun saved(turn: String, memory: String, ranAction: Boolean) =
+            SavedMemoryTurn(turn, "Okay.", listOf(EarlierMessage("Add milk to my list", ranAction)), listOf("Add milk to my list", turn), false, "Nick").carries(memory, listOf("Nick is allergic to shellfish"))
+        assertEquals(false, saved("And eggs too", "Nick is allergic to shellfish and eggs", ranAction = true))
+        assertEquals(false, saved("I bought eggs", "Nick is allergic to shellfish and eggs", ranAction = false))
+        assertEquals(true, saved("eggs make my throat swell up", "Nick is allergic to shellfish and eggs", ranAction = true))
+        assertEquals(true, saved("I can\u2019t eat eggs either", "Nick is allergic to shellfish and eggs", ranAction = true))
+    }
+
     /** #2922: the patterns of [StoredRequestTurns]. */
     @Test
     fun everyRequestTurnPatternRuns() {

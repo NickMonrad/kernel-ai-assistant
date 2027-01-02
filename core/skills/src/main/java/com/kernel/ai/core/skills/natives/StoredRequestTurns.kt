@@ -35,6 +35,9 @@ class StoredRequestTurns @Inject constructor() : RequestOnlyTurns {
     /** The same for one stored call. */
     fun isActionCall(skillName: String, requestJson: String): Boolean = intentOf(skillName, requestJson).let { it !in SAVES && isAction(it) }
 
+    /** One stored call kept a fact. */
+    fun isSaveCall(skillName: String, requestJson: String): Boolean = intentOf(skillName, requestJson) in SAVES
+
     private fun isOnlyRequest(messages: List<MessageEntity>, at: Int): Boolean {
         val calls = callsFor(messages, at)
         val intents = calls.map(::intentOf)

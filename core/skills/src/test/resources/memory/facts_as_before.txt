@@ -1,0 +1,405 @@
+# Facts in everyday words, written before the rule was (#3422). Each one is saved as it was before it; "no" was refused before too.
+# Expected | message before ("!" when an action ran for it) | Jandal's reply to it | this turn | what the model wants to save
+# All people and facts are made up. The stored memories are in SavedMemoryTurnTableTest.
+# --- after an action
+save | !Add milk to my shopping list | Added milk to your shopping list. | my wife can't have gluten | Nick's wife can't have gluten
+save | !Add milk to my shopping list | Added milk to your shopping list. | get the lactose free one, my son reacts to normal milk | Nick's son is lactose intolerant
+save | !Add milk to my shopping list | Added milk to your shopping list. | Grandad's gone off dairy | Nick's grandad avoids dairy
+save | !Add milk to my shopping list | Added milk to your shopping list. | swap it for soy, I've given up dairy | Nick has given up dairy
+save | !Add milk to my shopping list | Added milk to your shopping list. | off sugar at the moment btw | Nick is avoiding sugar
+save | !Add milk to my shopping list | Added milk to your shopping list. | pescatarian these days | Nick is pescatarian
+save | !Add milk to my shopping list | Added milk to your shopping list. | we're a family of five | Nick has a family of five
+save | !Add milk to my shopping list | Added milk to your shopping list. | we go through heaps, three teenagers | Nick has three teenagers
+save | !Add milk to my shopping list | Added milk to your shopping list. | the twins drink two litres a day | Nick's twins drink two litres of milk a day
+save | !Add milk to my shopping list | Added milk to your shopping list. | Jonty only drinks goats milk | Jonty only drinks goat's milk
+save | !Add milk to my shopping list | Added milk to your shopping list. | no peanut butter ever, Maia's allergic | Maia is allergic to peanuts
+save | !Add milk to my shopping list | Added milk to your shopping list. | I shop at Pak'nSave on Wednesdays | Nick shops at Pak'nSave on Wednesdays
+save | !Add milk to my shopping list | Added milk to your shopping list. | also my mother in law is staying till Easter | Nick's mother-in-law is staying until Easter
+save | !Add milk to my shopping list | Added milk to your shopping list. | and we've got a new puppy | Nick has a new puppy
+save | !Add milk to my shopping list | Added milk to your shopping list. | oh and Tui turned four yesterday | Tui turned four
+save | !Add milk to my shopping list | Added milk to your shopping list. | plus Hamish moved out last month | Hamish moved out last month
+save | !Add milk to my shopping list | Added milk to your shopping list. | and nana passed away in winter | Nick's nana passed away in winter
+save | !Add milk to my shopping list | Added milk to your shopping list. | lactose intolerant by the way | Nick is lactose intolerant
+save | !Add milk to my shopping list | Added milk to your shopping list. | sugar free for me from now on | Nick is sugar free
+save | !Add milk to my shopping list | Added milk to your shopping list. | doctor says I've got high cholesterol | Nick has high cholesterol
+save | !Add milk to my shopping list | Added milk to your shopping list. | only the blue top, that's what we always get | Nick always gets blue top milk
+save | !Add milk to my shopping list | Added milk to your shopping list. | make it two, my brother's staying | Nick's brother is staying
+save | !Add milk to my shopping list | Added milk to your shopping list. | we're doing dry July | Nick is doing Dry July
+save | !Add milk to my shopping list | Added milk to your shopping list. | the baby's started solids | Nick's baby has started solids
+save | !Add milk to my shopping list | Added milk to your shopping list. | I hate almond milk | Nick hates almond milk
+save | !Set a timer for 12 minutes | Timer set for 12 minutes. | I'm making pavlova for my dad's seventieth | Nick's dad is turning seventy
+save | !Set a timer for 12 minutes | Timer set for 12 minutes. | I always overcook pasta | Nick always overcooks pasta
+save | !Set a timer for 12 minutes | Timer set for 12 minutes. | I like my steak rare | Nick likes his steak rare
+save | !Set a timer for 12 minutes | Timer set for 12 minutes. | our oven runs hot | Nick's oven runs hot
+save | !Set a timer for 12 minutes | Timer set for 12 minutes. | physio has me doing stretches every night | Nick does stretches every night for physio
+save | !Set a timer for 12 minutes | Timer set for 12 minutes. | I meditate for 12 minutes each morning | Nick meditates for 12 minutes each morning
+save | !Set a timer for 12 minutes | Timer set for 12 minutes. | also I'm diabetic | Nick is diabetic
+save | !Set a timer for 12 minutes | Timer set for 12 minutes. | and I've got ADHD so I lose track | Nick has ADHD
+save | !Wake me at 6 | Alarm set for 6 am. | I've got rowing at 7 | Nick has rowing at 7
+save | !Wake me at 6 | Alarm set for 6 am. | started a new job in Porirua | Nick started a new job in Porirua
+save | !Wake me at 6 | Alarm set for 6 am. | change it to 5, I'm on earlies this week | Nick is on early shifts this week
+save | !Wake me at 6 | Alarm set for 6 am. | I'm hopeless in the mornings | Nick is hopeless in the mornings
+save | !Wake me at 6 | Alarm set for 6 am. | my bus leaves at ten to seven | Nick's bus leaves at 6:50
+save | !Wake me at 6 | Alarm set for 6 am. | Saturdays I sleep in | Nick sleeps in on Saturdays
+save | !Wake me at 6 | Alarm set for 6 am. | and the kids have swimming on Thursdays | Nick's kids have swimming on Thursdays
+save | !Wake me at 6 | Alarm set for 6 am. | training for a half marathon | Nick is training for a half marathon
+save | !Wake me at 6 | Alarm set for 6 am. | working from home Fridays now | Nick works from home on Fridays
+save | !Play some Bic Runga | Playing Bic Runga. | she's my all time favourite | Bic Runga is Nick's favourite artist
+save | !Play some Bic Runga | Playing Bic Runga. | saw her live in Nelson once | Nick saw Bic Runga live in Nelson
+save | !Play some Bic Runga | Playing Bic Runga. | I used to play bass in a band | Nick used to play bass in a band
+save | !Play some Bic Runga | Playing Bic Runga. | my wife walked down the aisle to this | Nick's wife walked down the aisle to Bic Runga
+save | !Play some Bic Runga | Playing Bic Runga. | can't stand country music though | Nick can't stand country music
+save | !Play some Bic Runga | Playing Bic Runga. | also I'm learning guitar | Nick is learning guitar
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | the cat's got a thyroid problem | Nick's cat has a thyroid problem
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | our vet's the one on Devon Street | Nick's vet is on Devon Street
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | Pickle's having her stitches out | Pickle is having her stitches out
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | we adopted a greyhound | Nick adopted a greyhound
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | I work nights so afternoons are best | Nick works nights
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | and Biscuit hates the car | Biscuit hates the car
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | Koro lives with us now | Nick's koro lives with him
+# --- too, also, and
+save | |  | I hate olives too | Nick hates olives
+save | |  | my brother's vegan too | Nick's brother is vegan
+save | |  | I play the drums as well | Nick plays the drums
+save | |  | Dad can't have gluten either | Nick's dad can't have gluten
+save | |  | and my daughter has asthma | Nick's daughter has asthma
+save | |  | also I'm moving to Whangarei in April | Nick is moving to Whangarei in April
+save | |  | oh and we had the kitchen redone | Nick had the kitchen redone
+save | |  | and Maddie got into med school | Maddie got into med school
+save | |  | plus I've got a dodgy back | Nick has a bad back
+save | |  | also allergic to bee stings | Nick is allergic to bee stings
+save | |  | I love the Crusaders too | Nick loves the Crusaders
+save | |  | also the wifi's in the garage | Nick's wifi is in the garage
+save | |  | and I don't eat pork | Nick doesn't eat pork
+save | |  | my flatmate's a nurse as well | Nick's flatmate is a nurse
+save | |  | bees too, I swell right up | Nick is allergic to bees
+save | |  | also Ravi prefers being texted | Ravi prefers being texted
+save | |  | and my anniversary's the 3rd of October | Nick's anniversary is on 3 October
+save | |  | Mum plays bridge too | Nick's mum plays bridge
+save | |  | I've got a caravan as well | Nick has a caravan
+save | |  | also kids are at Hillcrest Primary | Nick's kids are at Hillcrest Primary
+save | |  | oh also I don't work Mondays | Nick doesn't work on Mondays
+save | |  | and the dog's allergic to chicken | Nick's dog is allergic to chicken
+save | |  | Aunty Jo is coeliac too | Aunty Jo is coeliac
+save | |  | also rooibos over coffee any day | Nick prefers rooibos over coffee
+no | |  | and I can't do heights | Nick is scared of heights
+save | |  | we've a boat too | Nick has a boat
+save | |  | also not keen on horror films | Nick doesn't like horror films
+save | |  | mussels too, they make me crook | Nick is allergic to shellfish and mussels
+save | |  | I can't have crab either | Nick can't have crab
+save | |  | kiwifruit makes my mouth itch too | Nick is allergic to kiwifruit
+# --- plain
+save | |  | I'm a sparky | Nick is a sparky
+save | |  | I coach under nines footy | Nick coaches under nines footy
+save | |  | we're in Ashburton these days | Nick lives in Ashburton
+save | |  | my middle name's Rewi | Nick's middle name is Rewi
+save | |  | I turned forty last week | Nick turned forty last week
+save | |  | we've got chooks | Nick has chooks
+save | |  | my daughter's at Otago uni | Nick's daughter is at Otago uni
+save | |  | just sold the house | Nick sold his house
+save | |  | I was born in Invercargill | Nick was born in Invercargill
+save | |  | I've got a bung knee | Nick has a bad knee
+save | |  | I take the train to work | Nick takes the train to work
+save | |  | my shoe size is 11 | Nick's shoe size is 11
+save | |  | the spare key's with Glenda next door | Nick's spare key is with Glenda next door
+save | |  | I volunteer at the hospice shop | Nick volunteers at the hospice shop
+save | |  | I'm a morning person | Nick is a morning person
+save | |  | our anniversary is in March | Nick's anniversary is in March
+save | |  | my son plays the trumpet | Nick's son plays the trumpet
+save | |  | I can't drive at the moment | Nick can't drive at the moment
+save | |  | Theo starts school after Easter | Theo starts school after Easter
+save | |  | my wife's due in November | Nick's wife is due in November
+save | |  | I read mostly sci fi | Nick reads mostly sci-fi
+save | |  | I've never seen Star Wars | Nick has never seen Star Wars
+save | |  | cilantro tastes like soap to me | Nick thinks cilantro tastes like soap
+save | |  | I'm a Blues supporter | Nick is a Blues supporter
+save | |  | my sister in law runs a cafe | Nick's sister-in-law runs a cafe
+save | |  | we're vegetarians in this house | Nick's household is vegetarian
+save | |  | I get migraines from red wine | Nick gets migraines from red wine
+save | |  | I'm on blood pressure tablets | Nick is on blood pressure tablets
+save | |  | I wear hearing aids | Nick wears hearing aids
+save | |  | Poppa was in the navy | Nick's poppa was in the navy
+save | |  | my car's a Mazda Demio | Nick's car is a Mazda Demio
+save | |  | the rego's due in August | Nick's rego is due in August
+save | |  | I don't drink coffee after two | Nick doesn't drink coffee after 2
+save | |  | my favourite film is Boy | Nick's favourite film is Boy
+save | |  | we do taco night on Tuesdays | Nick has taco night on Tuesdays
+save | |  | I studied chemistry at Canterbury | Nick studied chemistry at Canterbury
+save | |  | I've got three sisters | Nick has three sisters
+save | |  | my eldest is doing NCEA | Nick's eldest is doing NCEA
+save | |  | I prefer metric | Nick prefers metric
+save | |  | I talk to my counsellor every second Tuesday | Nick sees a counsellor every second Tuesday
+save | |  | the landlord's name is Errol | Nick's landlord is called Errol
+save | |  | I got made redundant | Nick was made redundant
+save | |  | we split up in June | Nick split up in June
+save | |  | Huia is my granddaughter | Huia is Nick's granddaughter
+save | |  | just call me Nicko | Nick goes by Nicko
+save | |  | my partner snores | Nick's partner snores
+save | |  | I'm scared of spiders | Nick is scared of spiders
+save | |  | strawberries bring me out in a rash | Nick is allergic to strawberries
+save | |  | penicillin nearly killed me once | Nick is allergic to penicillin
+save | |  | hopeless at maths me | Nick is hopeless at maths
+save | |  | I knit | Nick knits
+save | |  | bin night's Sunday | Nick's bin night is Sunday
+save | |  | I've been to Japan twice | Nick has been to Japan twice
+save | |  | I'm saving for a deposit | Nick is saving for a house deposit
+save | |  | Uncle Wiremu has a bach at Mahia | Uncle Wiremu has a bach at Mahia
+save | |  | my boss is away till the 20th | Nick's boss is away until the 20th
+save | |  | I ride a Triumph | Nick rides a Triumph
+save | |  | I work at the council | Nick works at the council
+save | |  | my youngest is scared of the dark | Nick's youngest is scared of the dark
+save | |  | I do pilates on Thursdays | Nick does pilates on Thursdays
+save | |  | we've got solar | Nick has solar power
+save | |  | I'm five foot four | Nick is five foot four
+save | |  | I burn easily | Nick burns easily
+save | |  | I go fishing with Dad most weekends | Nick goes fishing with his dad most weekends
+save | |  | my ex lives in Perth | Nick's ex lives in Perth
+save | |  | yeah I'm retired | Nick is retired
+save | |  | we got a heat pump put in | Nick had a heat pump installed
+save | |  | my girl's into horses | Nick's daughter is into horses
+save | |  | I only eat halal | Nick only eats halal
+save | |  | the alarm code's changed, ask Brenda | Brenda knows the alarm code has changed
+save | |  | mince pies are my weakness | Nick loves mince pies
+save | |  | I've got a stutter | Nick has a stutter
+save | |  | we homestay students from Korea | Nick homestays students from Korea
+save | |  | I'm doing a building apprenticeship | Nick is doing a building apprenticeship
+save | |  | Pania's my best mate | Pania is Nick's best friend
+save | |  | milk upsets my stomach | Nick is lactose intolerant to milk
+save | |  | I'm the eldest of six | Nick is the eldest of six
+save | |  | my father was a shearer | Nick's father was a shearer
+save | |  | the good scissors live in the top drawer | The good scissors are in the top drawer
+save | |  | I mow the lawns on Sundays | Nick mows the lawns on Sundays
+# --- answers to Jandal
+save | What should we do for dinner? | Any allergies I should know about? | dairy | Nick is allergic to dairy
+save | What should we do for dinner? | Any allergies I should know about? | sesame and soy | Nick is allergic to sesame and soy
+save | What should we do for dinner? | Any allergies I should know about? | just bees | Nick is allergic to bees
+save | What should we do for dinner? | Any allergies I should know about? | prawns | Nick is allergic to shellfish and prawns
+save | What should we do for dinner? | Any allergies I should know about? | yeah cashews | Nick is allergic to cashews
+save | What should we do for dinner? | Any allergies I should know about? | strawberries give me a rash | Nick is allergic to strawberries
+save | What should we do for dinner? | Is anyone in the house fussy? | the youngest | Nick's youngest is fussy
+save | What should we do for dinner? | Is anyone in the house fussy? | only Dad | Nick's dad is fussy
+save | What should we do for dinner? | Is anyone in the house fussy? | Mika won't touch veges | Mika won't eat veges
+save | My dog is hilarious | What's your dog's name? | Turbo | Nick's dog is called Turbo
+save | My dog is hilarious | What's your dog's name? | it's Moose | Nick's dog is called Moose
+save | My dog is hilarious | What's your dog's name? | Rua, short for Ruaumoko | Nick's dog is called Rua
+save | My son just started walking | What's his name? | Callum | Nick's son is called Callum
+save | My son just started walking | What's his name? | Ari | Nick's son is called Ari
+save | We got engaged! | When's the big day? | the 14th of March | Nick's wedding is on 14 March
+save | We got engaged! | When's the big day? | next spring | Nick's wedding is next spring
+save | Long day | Nice! What do you do for work? | plumbing | Nick works in plumbing
+save | Long day | Nice! What do you do for work? | teacher at the intermediate | Nick is a teacher at the intermediate
+save | Long day | Nice! What do you do for work? | bit of everything, mostly fencing | Nick mostly does fencing work
+save | Long day | Nice! What do you do for work? | retired | Nick is retired
+save | The weather here is rubbish | Where abouts are you? | Te Puke | Nick lives in Te Puke
+save | The weather here is rubbish | Where abouts are you? | just out of Gore | Nick lives just out of Gore
+save | Morning | Tea or coffee person? | coffee | Nick prefers coffee
+save | Morning | Tea or coffee person? | tea, milk no sugar | Nick drinks tea with milk and no sugar
+save | The kids are driving me mad | How many kids are there? | four | Nick has four kids
+save | The kids are driving me mad | How many kids are there? | two girls | Nick has two daughters
+save | Footy's on tonight | Which team do you follow? | Chiefs | Nick supports the Chiefs
+save | Footy's on tonight | Which team do you follow? | the Highlanders sadly | Nick supports the Highlanders
+save | Dot came over | Who's that? | my neighbour | Dot is Nick's neighbour
+save | Dot came over | Who's that? | a mate from work | Dot is a friend from Nick's work
+save | I'm doing crossfit | Which days do you train? | Tuesdays and Saturdays | Nick trains on Tuesdays and Saturdays
+save | I'm doing crossfit | Which days do you train? | most days | Nick trains most days
+save | !Add milk to my shopping list | Added milk to your shopping list. Does anyone at home avoid dairy? | my daughter | Nick's daughter avoids dairy
+no | !Add milk to my shopping list | Added milk to your shopping list. Does anyone at home avoid dairy? | me | Nick avoids dairy
+save | !Add milk to my shopping list | Added milk to your shopping list. Does anyone at home avoid dairy? | Jack | Jack avoids dairy
+save | !Set a timer for 12 minutes | Timer set for 12 minutes. What are you cooking? | risotto | Nick is cooking risotto
+save | !Set a timer for 12 minutes | Timer set for 12 minutes. What are you cooking? | salmon | Nick is cooking salmon
+save | !Play some Bic Runga | Playing Bic Runga. Who else are you into? | Fat Freddys | Nick likes Fat Freddy's Drop
+save | !Play some Bic Runga | Playing Bic Runga. Who else are you into? | Marlon Williams | Nick likes Marlon Williams
+save | !Play some Bic Runga | Playing Bic Runga. Who else are you into? | mostly nineties stuff | Nick likes nineties music
+# --- as the model rewords it
+save | |  | I don't eat meat anymore | Nick has stopped eating meat
+save | |  | bread does a number on my guts | Nick has a bread intolerance
+save | |  | I can't keep milk down | Nick has a milk intolerance
+save | |  | knees are shot so no running | Nick can't go running because of his knees
+save | |  | we had our first baby on Saturday | Nick became a parent to a baby on Saturday
+save | |  | the missus reckons I snore | Nick's wife says he snores
+save | |  | I'm flat out with the harvest till April | Nick is busy with harvest until April
+save | |  | cows need milking at five every day | Nick milks his cows at five every day
+save | |  | I'm up at sparrows for the milk run | Nick gets up early for his milk run
+save | |  | hubby's on a stag do in Queenstown | Nick's husband is at a stag do in Queenstown
+save | |  | I chucked in the smokes | Nick quit smokes
+save | |  | been off the booze since New Year | Nick has been sober from booze since New Year
+save | |  | I've got my restricted test on the 9th | Nick's restricted licence test is on the 9th
+save | |  | we're doing up a bus to live in | Nick is converting a bus to live in
+save | |  | I manage the Four Square | Nick is the manager of the Four Square
+save | |  | I look after my nephew on Mondays | Nick looks after his nephew every Monday
+save | |  | Mum's just gone into care | Nick's mum is in a care home
+save | |  | my old man's a truckie | Nick's old man is a truck driver
+no | |  | I can't smell anything since covid | Nick lost his sense of smell after covid
+save | |  | the in-laws are Dutch | Nick's in-laws are from the Netherlands and Dutch
+save | |  | I've been clean eight months | Nick has been clean for eight months
+save | |  | the boys share a room | Nick's sons share a bedroom room
+save | |  | we lost our dog in spring | Nick's dog died in spring
+save | |  | I sing in the cathedral choir | Nick is a member of the cathedral choir
+save | |  | allergic to anything with feathers | Nick has a feather allergy
+save | |  | I reckon I'll retire at sixty | Nick plans to retire at sixty
+save | |  | Gran taught me to make rewena | Nick learned to make rewena from his gran
+save | |  | I only watch stuff with subtitles | Nick prefers subtitles on
+save | |  | I go to Mass on Sundays | Nick attends Mass on Sundays
+no | |  | can't eat late or I get reflux | Nick gets reflux when he eats late
+save | |  | I'm up for promotion in June | Nick may be promoted in June
+save | |  | my daughter's wedding is at the vineyard | Nick's daughter is getting married at a vineyard
+save | |  | I keep bees out the back | Nick is a beekeeper who keeps bees
+save | |  | the kids are with me every second week | Nick has his kids every second week
+no | |  | I get seasick | Nick suffers from seasickness
+save | !Add milk to my shopping list | Added milk to your shopping list. | wife's gone plant based | Nick's wife follows a plant-based diet
+save | !Add milk to my shopping list | Added milk to your shopping list. | our lot won't drink the cheap stuff | Nick's family doesn't drink cheap milk
+save | !Add milk to my shopping list | Added milk to your shopping list. | Dad's having a stent put in Monday | Nick's father is getting a stent
+save | !Add milk to my shopping list | Added milk to your shopping list. | ditching meat for a month | Nick is not eating meat for a month
+save | !Add milk to my shopping list | Added milk to your shopping list. | my gluten thing's back | Nick has a gluten intolerance
+no | !Add milk to my shopping list | Added milk to your shopping list. | oh and Kauri can't do nuts | Kauri has a nut allergy
+save | !Add milk to my shopping list | Added milk to your shopping list. | and my reflux is playing up | Nick suffers from reflux
+save | !Add milk to my shopping list | Added milk to your shopping list. | we're hosting Christmas this year | Nick is hosting Christmas
+save | !Add milk to my shopping list | Added milk to your shopping list. | half the house is down with the flu | Nick's household has the flu
+save | !Add milk to my shopping list | Added milk to your shopping list. | Sione started daycare | Nick's child Sione goes to daycare
+save | !Add milk to my shopping list | Added milk to your shopping list. | Ruby broke her arm | Ruby has a broken arm
+save | !Add milk to my shopping list | Added milk to your shopping list. | Ruby lost a tooth | Ruby has lost her first tooth
+save | !Add milk to my shopping list | Added milk to your shopping list. | Pita quit his job | Pita is out of a job
+save | !Add milk to my shopping list | Added milk to your shopping list. | keto for the next month | Nick is on a keto diet
+save | !Add milk to my shopping list | Added milk to your shopping list. | nut free household | Nick's household is nut free
+save | !Add milk to my shopping list | Added milk to your shopping list. | strictly kosher | Nick keeps strictly kosher
+save | !Add milk to my shopping list | Added milk to your shopping list. | trying to cut down on salt | Nick is reducing his salt intake
+save | !Add milk to my shopping list | Added milk to your shopping list. | feeding six of us | Nick feeds a household of six
+# --- a second batch, written after the rule
+save | !Add milk to my shopping list | Added milk to your shopping list. | and Jasper only eats white bread | Jasper only eats white bread
+save | !Add milk to my shopping list | Added milk to your shopping list. | and Dad's doctor put him on low salt | Nick's dad is on a low salt diet
+save | !Add milk to my shopping list | Added milk to your shopping list. | oh and Kahu turned vegan | Kahu is vegan
+save | !Add milk to my shopping list | Added milk to your shopping list. | plus two growing boys | Nick has two growing sons
+save | !Add milk to my shopping list | Added milk to your shopping list. | and my cousin's crashing with us | Nick's cousin is staying with him
+no | !Add milk to my shopping list | Added milk to your shopping list. | also no nuts for Evie | Evie is allergic to nuts
+save | !Add milk to my shopping list | Added milk to your shopping list. | and nothing with egg for the baby | Nick's baby is allergic to egg
+save | !Add milk to my shopping list | Added milk to your shopping list. | oh and thirty for dinner on Saturday | Nick is hosting thirty for dinner on Saturday
+save | !Add milk to my shopping list | Added milk to your shopping list. | and a house full of vegetarians | Nick's household is vegetarian
+save | !Add milk to my shopping list | Added milk to your shopping list. | plus a new baby on the way | Nick is expecting a new baby
+save | !Add milk to my shopping list | Added milk to your shopping list. | new baby in the house | Nick has a new baby
+save | !Add milk to my shopping list | Added milk to your shopping list. | big family | Nick has a big family
+save | !Add milk to my shopping list | Added milk to your shopping list. | newly single too | Nick is newly single
+save | !Add milk to my shopping list | Added milk to your shopping list. | trying vegan this month | Nick is trying a vegan diet this month
+save | !Add milk to my shopping list | Added milk to your shopping list. | hosting book club on Friday | Nick is hosting book club on Friday
+save | !Add milk to my shopping list | Added milk to your shopping list. | and hosting book club on Friday | Nick is hosting book club on Friday
+save | !Add milk to my shopping list | Added milk to your shopping list. | Nate eats like a horse | Nate eats a lot
+save | !Add milk to my shopping list | Added milk to your shopping list. | Mum is off wheat | Nick's mum avoids wheat
+save | !Add milk to my shopping list | Added milk to your shopping list. | lactose free household | Nick's household is lactose free
+save | !Add milk to my shopping list | Added milk to your shopping list. | also dairy intolerant | Nick is dairy intolerant
+save | !Add milk to my shopping list | Added milk to your shopping list. | and hopeless at cooking | Nick is hopeless at cooking
+save | !Add milk to my shopping list | Added milk to your shopping list. | low carb at the moment | Nick is on a low carb diet
+save | !Add milk to my shopping list | Added milk to your shopping list. | on a tight budget till payday | Nick is on a tight budget until payday
+save | !Add milk to my shopping list | Added milk to your shopping list. | oh and broke till Thursday | Nick is broke until Thursday
+save | !Add milk to my shopping list | Added milk to your shopping list. | and our fridge died | Nick's fridge died
+save | !Add milk to my shopping list | Added milk to your shopping list. | and the freezer's in the garage | Nick's freezer is in the garage
+save | !Add milk to my shopping list | Added milk to your shopping list. | we have our milk delivered on Mondays | Nick gets milk delivered on Mondays
+save | !Add milk to my shopping list | Added milk to your shopping list. | soy for Lily, she's allergic to cows milk | Lily is allergic to cow's milk
+save | !Add milk to my shopping list | Added milk to your shopping list. | and Lily loves chocolate milk | Lily loves chocolate milk
+save | !Add milk to my shopping list | Added milk to your shopping list. | Lily refuses to drink it | Lily refuses to drink milk
+save | !Add milk to my shopping list | Added milk to your shopping list. | my granddaughter Lily refuses milk too | Nick's granddaughter Lily refuses milk
+save | !Add milk to my shopping list | Added milk to your shopping list. | house rule, no fizzy | Nick's house rule is no fizzy drinks
+save | !Add milk to my shopping list | Added milk to your shopping list. | Countdown's closest to us | Nick's closest supermarket is Countdown
+save | !Add milk to my shopping list | Added milk to your shopping list. | and payday's Thursday | Nick's payday is Thursday
+save | !Add milk to my shopping list | Added milk to your shopping list. | hubby hates skim | Nick's husband hates skim milk
+save | !Wake me at 6 | Alarm set for 6 am. | early shift at the hospital | Nick works an early shift at the hospital
+save | !Wake me at 6 | Alarm set for 6 am. | and a flight to Sydney at 9 | Nick has a flight to Sydney at 9
+save | !Wake me at 6 | Alarm set for 6 am. | first day at the new job | Nick is starting a new job
+save | !Wake me at 6 | Alarm set for 6 am. | night shifts all week | Nick is on night shifts all week
+save | !Wake me at 6 | Alarm set for 6 am. | and gym before work | Nick goes to the gym before work
+save | !Wake me at 6 | Alarm set for 6 am. | surf before work | Nick surfs before work
+save | !Wake me at 6 | Alarm set for 6 am. | Mum's picking me up at 7 | Nick's mum is picking him up at 7
+save | !Wake me at 6 | Alarm set for 6 am. | also the baby wakes at 5 | Nick's baby wakes at 5
+save | !Wake me at 6 | Alarm set for 6 am. | and a job interview at ten | Nick has a job interview at 10
+save | !Wake me at 6 | Alarm set for 6 am. | I sleep through everything | Nick sleeps through everything
+save | !Wake me at 6 | Alarm set for 6 am. | heavy sleeper | Nick is a heavy sleeper
+save | !Wake me at 6 | Alarm set for 6 am. | also a heavy sleeper | Nick is a heavy sleeper
+save | !Play some Bic Runga | Playing Bic Runga. | and Dave Dobbyn's my favourite | Nick's favourite artist is Dave Dobbyn
+save | !Play some Bic Runga | Playing Bic Runga. | massive fan | Nick is a massive fan of Bic Runga
+save | !Play some Bic Runga | Playing Bic Runga. | went to school with her | Nick went to school with Bic Runga
+save | !Play some Bic Runga | Playing Bic Runga. | also big on jazz | Nick likes jazz
+save | !Play some Bic Runga | Playing Bic Runga. | first dance at our wedding | Bic Runga was the first dance at Nick's wedding
+save | !Play some Bic Runga | Playing Bic Runga. | my son drums to this | Nick's son plays the drums
+save | !Play some Bic Runga | Playing Bic Runga. | and Ella sings in a choir | Ella sings in a choir
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | Fern has arthritis | Fern has arthritis
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | and Fern has a heart murmur | Fern has a heart murmur
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | old dog, bad hips | Nick's dog is old and has bad hips
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | and two cats | Nick has two cats
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | oh and the cat has diabetes | Nick's cat has diabetes
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | Milo ate a sock | Milo ate a sock
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | Milo got hit by a car | Milo was hit by a car
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | pet insurance is with Southern Cross | Nick's pet insurance is with Southern Cross
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | my vet's called Ingrid | Nick's vet is called Ingrid
+save | |  | and eggs, I can't have those | Nick can't have eggs
+save | |  | I had prawns and my lips tingled | Nick is allergic to prawns
+save | |  | can't have feta or brie, pregnant | Nick is pregnant and can't have feta or brie
+save | |  | my son's lips go funny with peanuts | Nick's son is allergic to peanuts
+save | |  | last time I had squid I was crook for days | Nick is allergic to shellfish and squid
+save | |  | squid makes me chunder | Nick is allergic to shellfish and squid
+save | |  | I'm the same with oysters | Nick is allergic to shellfish and oysters
+no | |  | I go to the gym on Fridays too | Nick goes to the gym on Mondays and Fridays
+no | |  | Wednesdays too at the gym now | Nick goes to the gym on Mondays and Wednesdays
+no | |  | I've got into L.A.B lately | Nick's favourite bands are Six60 and L.A.B
+save | |  | my sister's had twins | Nick's sister has had twins
+no | |  | I've got a brother as well, Dean | Nick has a sister called Corin and a brother called Dean
+save | |  | swapped the gym for swimming on Mondays | Nick swims on Mondays instead of the gym
+save | |  | the gym put its prices up | Nick's gym put its prices up
+save | |  | moved gyms, I'm at Snap now | Nick goes to Snap gym
+save | |  | Mondays are leg day | Monday is Nick's leg day at the gym
+save | |  | coffee keeps me awake | Nick avoids coffee because it keeps him awake
+save | |  | my ears pop on planes | Nick's ears pop on planes
+save | |  | I'm the wrong side of fifty | Nick is over fifty
+save | |  | gave blood today, I'm O negative | Nick's blood type is O negative
+save | What should we do for dinner? | Any foods you avoid? | capsicum | Nick avoids capsicum
+save | What should we do for dinner? | Any foods you avoid? | offal and that | Nick avoids offal
+save | What should we do for dinner? | Any foods you avoid? | mushrooms, and eggs too | Nick avoids mushrooms and eggs
+save | The kids are home | Lovely. How old are they? | nine and eleven | Nick's kids are nine and eleven
+save | The kids are home | Lovely. How old are they? | both in their teens | Nick's kids are both teenagers
+save | !Add milk to my shopping list | Added milk to your shopping list. Anyone with allergies? | Tom, nuts | Tom is allergic to nuts
+save | !Add milk to my shopping list | Added milk to your shopping list. Anyone with allergies? | just me, eggs | Nick is allergic to shellfish and eggs
+# --- a third batch, written after the rule
+save | !Add milk to my shopping list | Added milk to your shopping list. | and Rewi can't stand cheese | Rewi can't stand cheese
+save | !Add milk to my shopping list | Added milk to your shopping list. | also skint this week | Nick is skint this week
+save | !Add milk to my shopping list | Added milk to your shopping list. | and my flatmate eats everything | Nick's flatmate eats everything
+save | !Add milk to my shopping list | Added milk to your shopping list. | oh and Grandma's gone vegetarian | Nick's grandma is vegetarian
+save | !Add milk to my shopping list | Added milk to your shopping list. | and the fridge is on the blink | Nick's fridge is faulty
+save | !Add milk to my shopping list | Added milk to your shopping list. | plus Ben's home from uni | Ben is home from uni
+save | !Add milk to my shopping list | Added milk to your shopping list. | also out of work right now | Nick is out of work right now
+save | !Add milk to my shopping list | Added milk to your shopping list. | and a mad keen baker | Nick is a keen baker
+save | !Add milk to my shopping list | Added milk to your shopping list. | and five hungry shearers to feed | Nick has five shearers to feed
+save | !Add milk to my shopping list | Added milk to your shopping list. | also not a cheese person | Nick is not a cheese person
+save | !Add milk to my shopping list | Added milk to your shopping list. | and vegetarian as well | Nick is vegetarian
+save | !Add milk to my shopping list | Added milk to your shopping list. | and gluten's a no go for me | Nick can't have gluten
+save | !Add milk to my shopping list | Added milk to your shopping list. | plus my wife's pregnant | Nick's wife is pregnant
+save | !Add milk to my shopping list | Added milk to your shopping list. | and Ngaire swears by oat milk | Ngaire swears by oat milk
+save | !Add milk to my shopping list | Added milk to your shopping list. | also lactose makes me gassy | Nick is lactose intolerant
+save | !Add milk to my shopping list | Added milk to your shopping list. | and Sunday's our big shop | Nick does his big shop on Sundays
+save | !Add milk to my shopping list | Added milk to your shopping list. | oh and the dog ate the last lot | Nick's dog ate the last lot
+save | !Add milk to my shopping list | Added milk to your shopping list. | and a new flatmate moving in | Nick has a new flatmate moving in
+save | !Add milk to my shopping list | Added milk to your shopping list. | also trying to lose weight | Nick is trying to lose weight
+save | !Add milk to my shopping list | Added milk to your shopping list. | and super allergic to cashews | Nick is super allergic to cashews
+save | !Add milk to my shopping list | Added milk to your shopping list. | Tess drinks heaps of it | Tess drinks heaps of milk
+save | !Add milk to my shopping list | Added milk to your shopping list. | student budget | Nick is on a student budget
+save | !Add milk to my shopping list | Added milk to your shopping list. | fussy eaters here | Nick's family are fussy eaters
+save | !Add milk to my shopping list | Added milk to your shopping list. | iron deficient | Nick is iron deficient
+save | !Add milk to my shopping list | Added milk to your shopping list. | solo parent life | Nick is a solo parent
+save | !Wake me at 6 | Alarm set for 6 am. | and footy at ten | Nick has footy at 10
+save | !Wake me at 6 | Alarm set for 6 am. | also a new puppy to walk | Nick has a new puppy to walk
+save | !Wake me at 6 | Alarm set for 6 am. | and a long drive to Kaitaia | Nick has a long drive to Kaitaia
+save | !Wake me at 6 | Alarm set for 6 am. | plus Lou's shift starts at 7 | Lou's shift starts at 7
+save | !Wake me at 6 | Alarm set for 6 am. | and hot yoga after | Nick does hot yoga
+save | !Wake me at 6 | Alarm set for 6 am. | back at work tomorrow | Nick is back at work tomorrow
+save | !Wake me at 6 | Alarm set for 6 am. | chronic insomnia | Nick has chronic insomnia
+save | !Wake me at 6 | Alarm set for 6 am. | and terrible at waking up | Nick is terrible at waking up
+save | !Play some Bic Runga | Playing Bic Runga. | and Crowded House live in March | Nick is seeing Crowded House live in March
+save | !Play some Bic Runga | Playing Bic Runga. | also a huge Lorde fan | Nick is a huge Lorde fan
+save | !Play some Bic Runga | Playing Bic Runga. | and a bit of a metalhead | Nick is a bit of a metalhead
+save | !Play some Bic Runga | Playing Bic Runga. | Mum's favourite | Bic Runga is Nick's mum's favourite
+save | !Play some Bic Runga | Playing Bic Runga. | and Jo plays cello | Jo plays cello
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | and the vet's a mate of mine | Nick's vet is a friend of his
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | also a rabbit called Flops | Nick has a rabbit called Flops
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | and Flops needs his claws done | Flops needs his claws done
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | kitten's first jabs | Nick's kitten is getting its first jabs
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | and a budgie | Nick has a budgie
+save | !Remind me to ring the vet tomorrow | Reminder set for tomorrow. | three horses as well | Nick has three horses
+save | |  | pipis as well, just so you know | Nick is allergic to shellfish and pipis
+save | |  | my throat closes up with octopus | Nick is allergic to shellfish and octopus
+save | |  | doctor reckons I should skip calamari | Nick is allergic to shellfish and calamari

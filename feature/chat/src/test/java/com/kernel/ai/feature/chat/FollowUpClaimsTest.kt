@@ -8,9 +8,13 @@ import org.junit.jupiter.api.Test
 /** #3422 — "I've got that saved" and "Added eggs to your list" when nothing was. */
 class FollowUpClaimsTest {
 
-    private fun shown(reply: String, follows: Boolean = true, ran: Boolean = false, removal: RemovalAsked = RemovalAsked.ORDINARY) = replyWithoutUnexecutedChange(
-        reply, userAskedForDataChange = false, toolRanThisTurn = ran, removalAsked = removal, followsAction = follows,
+    private fun shown(
+        reply: String, follows: Boolean = true, ran: Boolean = false, removal: RemovalAsked = RemovalAsked.ORDINARY, said: String = "And eggs too", before: String = "Add milk to my shopping list", savedEarlier: Boolean = false,
+    ) = replyWithoutUnexecutedChange(
+        reply, userAskedForDataChange = false, toolRanThisTurn = ran, removalAsked = removal, talk = TurnTalk(said, before, savedEarlier, follows),
     )
+
+    private fun claimsKept(reply: String, said: String, before: String = "", savedEarlier: Boolean = false) = TurnTalk(said, before, savedEarlier).claimsKept(reply)
 
     private val notDone = UnexecutedDataChange.NOT_DONE.honestReply
 
@@ -21,11 +25,26 @@ class FollowUpClaimsTest {
             "No worries. I\u2019ve made a note in your preferences that you're allergic to shellfish and eggs. That way, I'll keep those things out of your list going forward.",
             "Righto, got it. Thanks for letting me know about your allergies\u2014shellfish and eggs. I'll keep that in mind.",
             "Added eggs to your shopping list.", "Sweet as, added eggs to the shopping list!", "I've popped eggs on your groceries list.", "Eggs are on the list too.",
-            "Reminder set for 6 pm to call Mum.", "Your reminder's set for 6.", "I'll remind you at 6.", "Noted!",
+            "Done, added it to your shopping list.", "Noted!",
         )) {
             assertEquals(notDone, shown(reply), reply)
             assertEquals(reply, shown(reply, ran = true), reply)
         }
+        for (reply in listOf("Reminder set for 6 pm to call Mum.", "Your reminder's set for 6.", "I'll remind you at 6.")) {
+            assertEquals(notDone, shown(reply, said = "And one to call mum at 6", before = "Remind me to put the bins out at 9"), reply)
+        }
+        assertEquals(notDone, shown("Timer set for 20 minutes.", said = "and another for the rice", before = "Set a timer for 20 minutes called pasta"))
+    }
+
+    @Test
+    fun `what is true of an earlier turn stays`() {
+        for (reply in listOf(
+            "Milk is on your shopping list. Want eggs too?", "I've got your peanut allergy noted, so here's a nut-free idea.", "Thanks for sharing your day!", "I've made a note of the chords for you.", "I've updated your profile text.",
+        )) assertEquals(reply, shown(reply), reply)
+        assertEquals("Your alarm is set for 7.", shown("Your alarm is set for 7.", said = "make it 8", before = "Wake me at 7"))
+        // Something was saved earlier in the chat, and nothing in the reply is about eggs.
+        assertEquals("No worries, I've got that saved.", shown("No worries, I've got that saved.", savedEarlier = true))
+        assertEquals(notDone, shown("Right then, so I've got that saved. It's good to know you're allergic to shellfish and eggs.", savedEarlier = true))
     }
 
     @Test
@@ -61,19 +80,24 @@ class FollowUpClaimsTest {
         )) assertFalse(asksForMoreOfAction(said), said)
     }
 
+    /** The chat looks at these only after a save that was refused. */
     @Test
-    fun `a finished save is a claim in any turn but a question`() {
+    fun `a finished save is a claim when it can be about this turn`() {
         val claims = listOf(
-            "So I've got that saved.", "I've got your allergy saved.", "I have made a note in your preferences that you don't eat eggs.", "I've made a note of that.", "Righto, that's saved.", "I've updated your preferences.",
+            "So I've got that saved.", "I've got your egg allergy saved.", "I have made a note in your preferences that you don't eat eggs.", "I've made a note of that.", "Righto, that's saved.", "I've updated your preferences.",
         )
         for (reply in claims) {
             assertTrue(claimsKept(reply, "I don't eat eggs"), reply)
             assertFalse(claimsKept(reply, "Do you know what I don't eat?"), reply)
+            for (said in listOf("cheers", "thanks heaps mate", "sweet as, bye!", "good night")) assertFalse(claimsKept(reply, said, "Remember I'm allergic to peanuts"), "$said / $reply")
         }
+        assertTrue(claimsKept("I've made a note that your son hates broccoli.", "he can't stand it", "My son tried broccoli"))
         for (reply in listOf(
             "Got it!", "Noted, sounds fun.", "Want me to make a note of that?", "I haven't made a note of that.", "I can make a note of that if you like.", "If you turn on sync, it's saved to the cloud.",
-            "I've made a note of the steps below.", "She said \"I've got that saved\".", "That's good to know.", "You've got that saved in your photos.",
+            "I've made a note of the steps below.", "I've made a note of the chords for you.", "I've updated your profile text.", "I've got your peanut allergy noted, so here's an idea.", "She said \"I've got that saved\".", "That's good to know.", "You've got that saved in your photos.",
         )) assertFalse(claimsKept(reply, "I don't eat eggs"), reply)
+        assertFalse(claimsKept("I've got that saved.", "I don't eat eggs", savedEarlier = true))
+        assertTrue(claimsKept("I've got that saved, no eggs.", "I don't eat eggs", savedEarlier = true))
     }
 
     @Test

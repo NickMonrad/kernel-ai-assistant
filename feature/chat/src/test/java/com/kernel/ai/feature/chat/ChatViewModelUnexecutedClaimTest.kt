@@ -328,13 +328,27 @@ class ChatViewModelUnexecutedClaimTest : ChatViewModelTestFixture() {
     }
 
     @Test
-    fun `a claim of a save in ordinary chat goes and the answer stays`() = runTest(dispatcher) {
-        modelReplies("I've made a note in your preferences that you're vegan. Try a chickpea curry.")
+    fun `a claim after a refused save goes, with the line for a fact, and the answer stays`() = runTest(dispatcher) {
+        val reply = "I've made a note in your preferences that you're vegan. Try a chickpea curry."
+        modelRepliesAfterRefusedSave(reply)
         assertEquals("Try a chickpea curry.\n\n$DROPPED_SAVE_LINE", storedReplyTo("I'm vegan, give me a dinner idea").first)
-        for (reply in listOf("Got it!", "Noted, sounds fun!", "Thanks for letting me know!")) {
-            modelReplies(reply)
-            assertEquals(reply, storedReplyTo("I'm off to the beach").first)
+        every { kernelAIToolSet.saveFailedInTurn() } returns false
+        for ((said, answer) in listOf("I'm vegan, give me a dinner idea" to reply, "I'm off to the beach" to "Got it!", "I'm off to the beach" to "Noted, sounds fun!", "cheers" to "No worries, I've got that saved.")) {
+            modelReplies(answer)
+            assertEquals(answer, storedReplyTo(said).first)
         }
+    }
+
+    /** The save before was made, so the reply to "cheers" is true (#3422). */
+    @Test
+    fun `thanks after a save keeps the claim`() = runTest(dispatcher) {
+        val call = org.json.JSONObject().put("skillName", "save_memory").put("requestJson", "{}").put("resultText", "Saved.").put("isSuccess", true).toString()
+        coEvery { conversationRepository.getMessagesOnce(any()) } returns listOf(
+            com.kernel.ai.core.memory.entity.MessageEntity("u0", "conv-existing", "user", "Remember I'm allergic to peanuts", null, 1),
+            com.kernel.ai.core.memory.entity.MessageEntity("a0", "conv-existing", "assistant", "Saved.", null, 2, toolCallJson = call),
+        )
+        modelReplies("No worries, I've got that saved.")
+        assertEquals("No worries, I've got that saved.", storedReplyTo("cheers").first)
     }
 
     /** Row T5 on the S21: the model tried to save "User has asked to forget the milk." (#3179). */

@@ -13,14 +13,13 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import java.io.File
 
-/** #3422 — whether a memory that the model wrote is saved, by what the person said in this turn. The rows are in said_this_turn.txt. */
+/** #3422 — whether a memory that the model wrote is saved, by what the person said in this turn. The rows are in test/resources/memory. */
 class SavedMemoryTurnTableTest {
 
     private class Row(val save: Boolean, val before: String, val reply: String, val turn: String, val memory: String)
 
-    private val rows = checkNotNull(javaClass.getResource("/memory/said_this_turn.txt")).readText().lines()
+    private fun rows(file: String) = checkNotNull(javaClass.getResource("/memory/$file")).readText().lines()
         .filter { it.isNotBlank() && !it.startsWith("#") }
         .map { line -> line.split("|").map { it.trim() }.let { Row(it[0] == "save", it[1], it[2], it[3], it[4]) } }
 
@@ -45,12 +44,18 @@ class SavedMemoryTurnTableTest {
     private fun message(at: Int, role: String, text: String) =
         MessageEntity(id = "$at", conversationId = "chat", role = role, content = text, thinkingText = null, timestamp = at.toLong())
 
-    @Test
-    fun `a memory is saved only when this turn states it or asks for it`() = runTest {
-        assertTrue(rows.size >= 150, "${rows.size} rows")
+    private suspend fun check(file: String, atLeast: Int) {
+        val rows = rows(file)
+        assertTrue(rows.size >= atLeast, "${rows.size} rows")
         val results = rows.map { it to verdict(it) }
-        File("build/said_this_turn_results.tsv").writeText(results.joinToString("\n") { (row, v) -> listOf(row.before, row.reply, row.turn, row.memory, v).joinToString("\t") })
         val wrong = results.filter { (row, verdict) -> (verdict == SavedMemoryVerdict.SUPPORTED) != row.save }
         assertEquals(emptyList<String>(), wrong.map { (row, v) -> "$v: ${row.before} / ${row.reply} / ${row.turn} -> ${row.memory}" }, "of ${rows.size}")
     }
+
+    @Test
+    fun `a follow-up to an action and a fact of an older memory are not saved as told`() = runTest { check("said_this_turn.txt", atLeast = 150) }
+
+    /** What the person told is saved as it was before #3422, however they said it. */
+    @Test
+    fun `ordinary facts are saved as before`() = runTest { check("facts_as_before.txt", atLeast = 250) }
 }

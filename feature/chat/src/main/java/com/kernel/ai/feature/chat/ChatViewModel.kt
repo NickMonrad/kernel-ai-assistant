@@ -93,6 +93,7 @@ import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.skills.OutsideContent
 import com.kernel.ai.core.skills.StartedContact
 import com.kernel.ai.core.skills.StartedContacts
+import com.kernel.ai.core.skills.natives.MoreOfTheSame
 import com.kernel.ai.core.skills.natives.StoredRequestTurns
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.natives.SAVE_NEEDS_NAME
@@ -251,6 +252,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 
 private const val TAG = "KernelAI"
+
+/** How many of the user's messages before this one [TurnTalk] looks at. */
+private const val TALK_MESSAGES = 3
 // Covers the 60s GPU attempt, CPU fallback, and cleanup; foreground and lock waits are excluded.
 internal const val MODEL_INITIALIZATION_WATCHDOG_MS = 150_000L
 
@@ -2332,8 +2336,8 @@ class ChatViewModel @Inject constructor(
         val forget: ForgetWording.Asked,
         val removal: RemovalAsked,
         val removalsBefore: Long,
-        /** The message is only more of the action before it: "and eggs too" (#3422). */
-        val followsAction: Boolean,
+        /** What a claim in the reply can be about (#3422). */
+        val talk: TurnTalk,
     ) {
         val savedMemory: String? get() = gate?.savedMemory
         val statesBirthday: Boolean = statesBirthday(message)
@@ -2353,17 +2357,26 @@ class ChatViewModel @Inject constructor(
         val removedEarlier = removalsBefore > removalsAtOpen ||
             removedBefore(_messages.value.asSequence().filter { it.role == ChatMessage.Role.ASSISTANT }.map { it.content })
         val earlierClockRuns = asksForClock(text) && clockRepository?.let { it.getAllTimers().isNotEmpty() || it.observeActiveAlarms().first().isNotEmpty() } == true
-        val follows = asksForMoreOfAction(text) && gate?.ranIntents.isNullOrEmpty() && lastReplyIsOfAction(previousReply)
+        val talk = turnTalk(text, previousReply, gate)
+        val follows = talk.followsAction
         val removal = removalAsked(text, previousReply, removedEarlier).let { if (follows) removalAskedAfterAction(it, text) else it }
-        val claims = ClaimChecks(text, gate, earlierClockRuns, dataChange, forget, removal, removalsBefore, follows)
+        val claims = ClaimChecks(text, gate, earlierClockRuns, dataChange, forget, removal, removalsBefore, talk)
         turnClaims = claims
         forgetMessage = text.takeIf { forget != ForgetWording.Asked.NO }
         // What the router removed in this turn is told to the model, so voice may start with it.
         val removalForVoice = if (RemovalRuns.count() > removalsBefore) RemovalAsked.NO else claims.removal
-        voicePresynthesis.startTurn(dataChange, gate?.savedMemory, forget, removalForVoice, lead = pendingLeadSpeech, statesBirthday = claims.statesBirthday, followsAction = follows, message = text)
+        voicePresynthesis.startTurn(dataChange, gate?.savedMemory, forget, removalForVoice, lead = pendingLeadSpeech, statesBirthday = claims.statesBirthday, talk = talk)
         val isRequest = claims.statesBirthday || follows || dataChange || forget != ForgetWording.Asked.NO || claims.removal > RemovalAsked.ORDINARY
         streamedClaims = StreamedClaimGuard(holdsEverySentence = isRequest, isOff = !isRequest && claims.removal == RemovalAsked.NO) { text -> withoutFalseClaims(text, claims).let { withoutNotedClaim(it) ?: it } }
         return claims
+    }
+
+    private fun turnTalk(text: String, previousReply: String?, gate: FramedTurnGate?): TurnTalk {
+        val shown = _messages.value
+        val before = shown.filter { it.role == ChatMessage.Role.USER }.map { it.content }.let { if (it.lastOrNull() == text) it.dropLast(1) else it }.takeLast(TALK_MESSAGES)
+        val saved = shown.any { it.toolCall?.let { call -> call.isSuccess && storedTurns.isSaveCall(call.skillName, call.requestJson) } == true }
+        val follows = asksForMoreOfAction(text) && gate?.ranIntents.isNullOrEmpty() && MoreOfTheSame.question(previousReply) == null && lastReplyIsOfAction(previousReply)
+        return TurnTalk(text, before.joinToString("\n"), saved, follows)
     }
 
     /** An action ran for the message before, or the app said that the one after it was not done (#3422). */
@@ -2388,14 +2401,14 @@ class ChatViewModel @Inject constructor(
         saveReported = saveReported(),
         removalAsked = claims.removal,
         removalRan = RemovalRuns.count() > claims.removalsBefore,
-        followsAction = claims.followsAction,
+        talk = claims.talk,
     )
 
     /** The finished [reply] to [message]: no false claim of a removal, a save, a clock or a call, and one true line for what was not done. */
     private fun honestReply(reply: String, claims: ClaimChecks): String = aroundOwnLines(reply, claims) { callClaims.whole(withoutKeptClaim(honestWords(it, claims))) }
 
     /** Here too, so that the false words are not spoken, indexed or left in the model's history (#3422). [withDroppedSave] covers every other end of a turn. */
-    private fun withoutKeptClaim(words: String): String = if (turnClaims?.let { claimsKept(words, it.message) } == true) withDroppedSave(words) else words
+    private fun withoutKeptClaim(words: String): String = if (claimsRefusedSave(words)) withDroppedSave(words) else words
 
     /** The app's own lines of the reply that [aroundOwnLines] checks now. */
     private var linesAside: List<String> = emptyList()
@@ -2713,14 +2726,17 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * [reply] without "I'll make a note of that" when the user told a birthday (#2844), or "I've got that saved" in any turn (#3422), and nothing
-     * was saved. Null when it has no such claim.
+     * [reply] without "I'll make a note of that" when the user told a birthday (#2844), or "I've got that saved" after a save that was
+     * refused (#3422), and nothing was saved. Null when it has no such claim.
      */
     private fun withoutNotedClaim(reply: String): String? {
-        val claims = turnClaims ?: return null
-        val isClaim = (claims.statesBirthday && claimsToNote(reply) && isUnsavedTurn()) || (claimsKept(reply, claims.message) && isUnsavedTurn(evenRefused = true))
+        val isClaim = (turnClaims?.statesBirthday == true && claimsToNote(reply) && isUnsavedTurn()) || claimsRefusedSave(reply)
         return if (isClaim) replyAfterUnsaved(reply, "") else null
     }
+
+    /** The model's save was refused in this turn, and [reply] says all the same that it was made. The user must be able to tell. */
+    private fun claimsRefusedSave(reply: String): Boolean =
+        kernelAIToolSet.saveFailedInTurn() && turnClaims?.talk?.claimsKept(reply) == true && isUnsavedTurn(evenRefused = true)
 
     /** Nothing ran or was saved in this turn, no other line speaks of it, and nobody is in danger. */
     private fun isUnsavedTurn(evenRefused: Boolean = false): Boolean =

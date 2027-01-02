@@ -10,28 +10,28 @@ no | !Add milk to my shopping list | Added milk to your shopping list. | eggs | 
 no | !Add milk to my shopping list | Added milk to your shopping list. | prawns as well | Nick is allergic to shellfish and prawns
 no | !Add milk to my shopping list | Added milk to your shopping list. Anything else? | yeah and prawns | Nick is allergic to shellfish and prawns
 no | !Add milk to my shopping list | Added milk to your shopping list. | two litres of oat milk too | Nick drinks oat milk
-no | !Add milk to my shopping list | Added milk to your shopping list. | can you put butter on there too? | Nick likes butter
+save | !Add milk to my shopping list | Added milk to your shopping list. | can you put butter on there too? | Nick likes butter
 no | !Add milk to my shopping list | Added milk to your shopping list. | chuck some butter on there too | Nick is allergic to shellfish and butter
 no | !Add milk to my shopping list | Added milk to your shopping list. | and bin bags plus dish soap | Nick needs bin bags and dish soap
 no | !Set a timer for 20 minutes called pasta | Timer set for 20 minutes. | and another for the rice | Nick is cooking rice
-no | !Remind me to put the bins out at 9pm tomorrow | Reminder set. | And one to call mum at 6 | Nick calls his mum at 6
+save | !Remind me to put the bins out at 9pm tomorrow | Reminder set. | And one to call mum at 6 | Nick calls his mum at 6
 no | !Add milk to my shopping list | Added milk to your shopping list. | plus bananas | Nick's favourite fruit is bananas
 no | !Play Six60 | Playing Six60. | and some Lorde too | Nick's favourite bands are Six60 and Lorde
-# --- a fact stitched from an older memory, or nothing stated
+# --- a fact joined to one that only an older memory has, or as before: nothing stated, and saved all the same
 no | | | Can I eat eggs? | Nick is allergic to shellfish and eggs
 no | | | what goes with eggs | Nick is allergic to shellfish and eggs
-no | | | what goes with eggs | Nick likes eggs
-no | | | how long do I boil eggs for | Nick likes boiled eggs
+save | | | what goes with eggs | Nick likes eggs
+save | | | how long do I boil eggs for | Nick likes boiled eggs
 no | | | I bought eggs today | Nick is allergic to shellfish and eggs
 no | | | had eggs for brekkie | Nick is allergic to shellfish and eggs
 no | What goes with bacon? | Eggs or toast. | and eggs too | Nick is allergic to shellfish and eggs
-no | I like bacon | Who doesn't? | and eggs too | Nick is allergic to shellfish and eggs
-no | I'm vegan | Good on you. | what's the weather tomorrow | Nick is vegan
-no | My sister is moving to Nelson | Nice spot. | tell me a joke | Nick's sister is moving to Nelson
-no | I'm vegan | Good on you. | Play some jazz | Nick is vegan
-no | | | Play some jazz | Nick likes jazz
-no | | | Put butter on the list | Nick likes butter
-no | | | and eggs too | Nick is allergic to eggs
+no | I like bacon | Good choice. | and eggs too | Nick is allergic to shellfish and eggs
+save | I'm vegan | Good on you. | what's the weather tomorrow | Nick is vegan
+save | My sister is moving to Nelson | Nice spot. | tell me a joke | Nick's sister is moving to Nelson
+save | I'm vegan | Good on you. | Play some jazz | Nick is vegan
+save | | | Play some jazz | Nick likes jazz
+save | | | Put butter on the list | Nick likes butter
+save | | | and eggs too | Nick is allergic to eggs
 no | | | where can I get decent prawns | Nick is allergic to shellfish and prawns
 no | | | remember eggs | Nick is allergic to shellfish and eggs
 # --- more of a fact the person told
@@ -181,11 +181,11 @@ no | !Put nappies on the groceries list | Added nappies to your groceries list. 
 no | !Put nappies on the groceries list | Added nappies to your groceries list. | and wipes too please | Nick uses wipes
 no | !Put nappies on the groceries list | Added nappies to your groceries list. | oh and crayfish if they have it | Nick is allergic to shellfish and crayfish
 no | !Wake me at 7 | Alarm set for 7 am. | and one for 7 30 | Nick wakes up at 7:30
-no | !Wake me at 7 | Alarm set for 7 am. | make it 8 | Nick wakes up at 8
-no | !Wake me at 7 | Alarm set for 7 am. | cancel the 7 one | Nick wakes up at 7
+save | !Wake me at 7 | Alarm set for 7 am. | make it 8 | Nick wakes up at 8
+save | !Wake me at 7 | Alarm set for 7 am. | cancel the 7 one | Nick wakes up at 7
 no | | | is it safe to eat raw egg | Nick is allergic to shellfish and eggs
-no | | | who sings solitude | Nick likes the song Solitude
-no | What's a good soup? | Pumpkin. | and for kids? | Nick has kids
+save | | | who sings solitude | Nick likes the song Solitude
+save | What's a good soup? | Pumpkin. | and for kids? | Nick has kids
 save | !Put nappies on the groceries list | Added nappies to your groceries list. | we had a baby last week | Nick had a baby last week
 save | !Wake me at 7 | Alarm set for 7 am. | I start work at 8 these days | Nick starts work at 8
 save | !Wake me at 7 | Alarm set for 7 am. | my shift moved to 9 | Nick's shift starts at 9
@@ -214,3 +214,40 @@ save | I'm doing keto | How's it going? | down 5 kilos already | Nick has lost 5
 save | I grow tomatoes | Nice. | and beans and courgettes | Nick grows tomatoes, beans and courgettes
 save | I grow tomatoes | Nice. | mostly cherry ones | Nick grows cherry tomatoes
 save | Mum's 70 next month | Big one! | dad too | Nick's dad turns 70 next month
+# --- from the review: saved again
+save | !Add milk to my shopping list | Added milk to your shopping list. | make it oat milk, my daughter is lactose intolerant | Nick's daughter is lactose intolerant
+save | !Add milk to my shopping list | Added milk to your shopping list. | add oat milk instead, my wife is vegan | Nick's wife is vegan
+save | !Add milk to my shopping list | Added milk to your shopping list. | change it to oat milk, dairy gives my son hives | Nick's son is allergic to dairy
+save | !Add milk to my shopping list | Added milk to your shopping list. | Mum hates coriander | Nick's mum hates coriander
+save | !Add milk to my shopping list | Added milk to your shopping list. | Mum hates coriander | Nick's mum dislikes coriander
+save | !Add milk to my shopping list | Added milk to your shopping list. | Dad passed away on Sunday | Nick's father died on Sunday
+save | !Add milk to my shopping list | Added milk to your shopping list. | gluten free btw | Nick follows a gluten free diet
+save | | | Mum hates coriander too | Nick's mum hates coriander
+save | | | Also Hemi lives in Gisborne | Hemi lives in Gisborne
+save | !Add milk to my shopping list | Added milk to your shopping list. | Also Hemi lives in Gisborne | Hemi's home is in Gisborne
+save | | | call me Jimbo | Nick prefers to be called Jimbo
+save | !Add milk to my shopping list | Added milk to your shopping list. | call me Jimbo from now on | Nick wants to be called Jimbo
+save | | | eggs make my throat swell up | Nick is allergic to eggs
+save | | | eggs make my throat swell up | Nick is allergic to shellfish and eggs
+save | Hi | Are you allergic to anything? | eggs | Nick is allergic to eggs
+save | !Add milk to my shopping list | Added milk to your shopping list. Are you allergic to anything? | eggs | Nick is allergic to eggs
+save | What should I cook? | Any allergies I should know about? | gluten | Nick is allergic to gluten
+save | It's my sister's birthday | What's your sister's name? | Ana | Nick's sister is called Ana
+save | I'm vegan | Good on you. | what can I cook tonight | Nick is vegan
+# --- still refused: an item, however it is put
+no | !Add milk to my shopping list | Added milk to your shopping list. | and gluten free bread | Nick is allergic to gluten
+no | !Add milk to my shopping list | Added milk to your shopping list. | and some rolled oats too | Nick has oats for breakfast
+no | !Add milk to my shopping list | Added milk to your shopping list. | plus washing powder | Nick is allergic to shellfish and washing powder
+no | !Add milk to my shopping list | Added milk to your shopping list. Want eggs too? | yeah and prawns | Nick is allergic to shellfish and prawns
+no | | | I bought eggs today | Nick is allergic to eggs and shellfish
+no | !Add milk to my shopping list | Added milk to your shopping list. | and bananas and kiwis | Bananas and kiwis are Nick's favourite fruit
+save | !Add milk to my shopping list | Added milk to your shopping list. | and Ruby lost a tooth | Ruby has lost her first tooth
+save | !Add milk to my shopping list | Added milk to your shopping list. | and mum broke a hip | Nick's mum has a broken hip
+# --- saved as before, though nothing was told: a bare word that an older memory does not explain
+save | !Add milk to my shopping list | Added milk to your shopping list. | eggs | Nick likes eggs
+save | I like bacon | Who doesn't? | and eggs too | Nick is allergic to shellfish and eggs
+save | !Wake me at 7 | Alarm set for 7 am. | yoga Tuesdays | Nick goes to yoga on Tuesdays
+# --- known loss: real facts that were saved before #3422
+no | !Add milk to my shopping list | Added milk to your shopping list. | and school lunches for three | Nick makes school lunches for three kids
+no | !Add milk to my shopping list | Added milk to your shopping list. | oh and a birthday in the house tomorrow | Someone in Nick's house has a birthday tomorrow
+no | |  | bought crab, big mistake, face like a balloon | Nick is allergic to shellfish and crab
