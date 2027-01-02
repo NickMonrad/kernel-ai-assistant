@@ -9130,6 +9130,7 @@ class ChatViewModel @Inject constructor(
                     else -> null
                 }
                 pendingStopSpeech = if (activeTurnCancellationRequest.get()) "" else clauseSpeechLine(listOfNotNull(kept) + stopSpeech)
+                conversationRepository.markAnswerStillToCome(convId, turnId, ProcessToken.value)
                 ClauseContinuation(handOff.copy(handOffNote = note), report.ranIntents, report.failedIntents, saved)
             }
         }

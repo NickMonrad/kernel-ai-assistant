@@ -58,6 +58,7 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.memory.prefs.ChatPreferences
+import com.kernel.ai.core.memory.turn.ProcessToken
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
@@ -68,6 +69,7 @@ import com.kernel.ai.core.voice.VoiceOutputStreamingSession
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.clearMocks
@@ -80,6 +82,7 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -340,6 +343,27 @@ class ChatViewModelMultiClauseTest : ChatViewModelTestFixture() {
 
         assertEquals(listOf("Alarm set for 7:45.", "Mix flour, milk and eggs."), vm.assistantTexts())
         assertTrue(said.first().text.startsWith("Alarm set for 7:45."), "$said")
+    }
+
+    @Test
+    fun `#3384 the chat notes after the alarm card that the recipe is still to come`() = runTest(dispatcher) {
+        every { inferenceEngine.generate(any()) } returns flow { awaitCancellation() }
+        val text = "I need a good pancake recipe and wake me at 7:45am tomorrow"
+
+        assertEquals(listOf("Alarm set for 7:45."), sendTurn(realRouter.route(text), listOf(namedAlarms), text = text).assistantTexts())
+
+        coVerifyOrder {
+            conversationRepository.addMessage(any(), "assistant", "Alarm set for 7:45.", any(), any(), any())
+            conversationRepository.markAnswerStillToCome("conv-existing", any(), ProcessToken.value)
+            inferenceEngine.generate(any())
+        }
+    }
+
+    @Test
+    fun `#3384 a request with nothing for the model has no answer still to come`() = runTest(dispatcher) {
+        val text = "set an alarm for 11am called work and an alarm for 1pm called gym"
+        sendTurn(realRouter.route(text), listOf(namedAlarms), text = text)
+        coVerify(exactly = 0) { conversationRepository.markAnswerStillToCome(any(), any(), any()) }
     }
 
     @Test
