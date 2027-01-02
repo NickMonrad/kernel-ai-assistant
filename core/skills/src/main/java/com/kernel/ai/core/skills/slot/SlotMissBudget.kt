@@ -37,4 +37,5 @@ private val TIME_CANCEL_REPLY = Regex(
 
 /** [isSlotCancelReply] for the question about [slotName] of [intentName]. */
 fun isSlotCancelReply(message: String, intentName: String, slotName: String): Boolean =
-    isSlotCancelReply(message) || (intentName == "add_reminder" && slotName == "time" && TIME_CANCEL_REPLY.matches(message.trim()))
+    isSlotCancelReply(message) || (intentName == "add_reminder" && slotName == "time" && TIME_CANCEL_REPLY.matches(message.trim())) ||
+        cancelsOpenClockQuestion(message, intentName, slotName)

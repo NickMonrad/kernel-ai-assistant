@@ -7137,7 +7137,7 @@ class QuickIntentRouter(
         TimerWording.plain(input)?.let(::routeOne)?.takeIf { intentOf(it)?.intentName == "set_timer" }
             // #3393: the alarm that is cancelled or set by its name.
             ?: AlarmName.ofCancel(input, clock())?.let { RouteResult.RegexMatch(MatchedIntent(intentName = "cancel_alarm", params = it, source = "regex")) }
-            ?: AlarmName.notTheNextOne(input, AlarmName.route(input, ::routeOne), clock()).takeUnless { intentOf(it)?.let(AddressedEmail::hasWordsBehindAddress) == true } ?: RouteResult.FallThrough(input = input.trim())
+            ?: AlarmName.notTheNextOne(input, AlarmName.route(input, ::routeAlarm), clock()).takeUnless { intentOf(it)?.let(AddressedEmail::hasWordsBehindAddress) == true } ?: RouteResult.FallThrough(input = input.trim())
 
     /** #3329: an email to a typed address, or one with a subject and a text. Its words stay as they are, so no later step reads them. */
     private fun emailRoute(input: String, email: AddressedEmail.Reading): RouteResult {
@@ -7146,6 +7146,9 @@ class QuickIntentRouter(
         val missing = missingRequiredSlot(slotContract(intent.intentName), intent.params) ?: return RouteResult.RegexMatch(intent)
         return RouteResult.NeedsSlot(intent, missing)
     }
+
+    /** #3403: [routeOne], with the time of "an alarm for noon" and "a 6am alarm for tomorrow". */
+    private fun routeAlarm(input: String): RouteResult = ClockWords.alarmAtItsTime(input, routeOne(input), ::routeOne)
 
     private fun routeOne(input: String): RouteResult =
         with(ClockWords.withPartBesideDay(RepeatWords.withOneDay(input))) {
